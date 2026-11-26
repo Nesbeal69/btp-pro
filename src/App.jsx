@@ -175,6 +175,16 @@ export default function App() {
     return dayNum <= 5 ? dayNum : 1;
   });
 
+const [activeToolDetail, setActiveToolDetail] = useState(null);
+const [toolModalForm, setToolModalForm] = useState({
+  assignedTo: 'Dépôt Central',
+  status: 'Disponible',
+  brand: '',
+  name: '',
+  imageURL: '',
+  newNote: ''
+});
+
   const [pointageUserFilter, setPointageUserFilter] = useState('all');
   const [showPointageEditModal, setShowPointageEditModal] = useState(false);
   const [editingPointageData, setEditingPointageData] = useState(null);
@@ -183,6 +193,7 @@ export default function App() {
   const [toolStatusFilter, setToolStatusFilter] = useState('all');
   const [toolWorkerFilter, setToolWorkerFilter] = useState('all');
   const [toolUnassignedFilter, setToolUnassignedFilter] = useState(false);
+
 
   const [editingTool, setEditingTool] = useState(null);
   const [editToolForm, setEditToolForm] = useState({ assignedTo: '', status: '', imageURL: '' });
@@ -741,32 +752,125 @@ useEffect(() => {
     }
   };
 
-  const filteredEquipment = useMemo(() => {
-    return projectEquipment.filter(tool => {
-      const query = toolSearch.toLowerCase().trim();
-      const matchesSearch = (
-        tool.name?.toLowerCase().includes(query) ||
-        tool.id?.toLowerCase().includes(query) ||
-        tool.brand?.toLowerCase().includes(query) ||
-        (tool.assignedTo && tool.assignedTo.toLowerCase().includes(query))
+  const groupedEquipmentCards = useMemo(() => {
+  const query = toolSearch.toLowerCase().trim();
+
+  const matchingUnits = projectEquipment.filter(tool => {
+    const matchesSearch = !query || (
+      tool.name?.toLowerCase().includes(query) ||
+      tool.id?.toLowerCase().includes(query) ||
+      tool.brand?.toLowerCase().includes(query) ||
+      (tool.assignedTo && tool.assignedTo.toLowerCase().includes(query))
+    );
+
+    const matchesStatus = toolStatusFilter === 'all' || tool.status === toolStatusFilter;
+    const matchesWorker = toolWorkerFilter === 'all' || tool.assignedTo === toolWorkerFilter;
+
+    let matchesUnassigned = true;
+    if (toolUnassignedFilter) {
+      const isFree = !tool.assignedTo || ['Dépôt Central', 'Dépôt', 'Libre'].includes(tool.assignedTo);
+      matchesUnassigned = isFree;
+    }
+
+    return matchesSearch && matchesStatus && matchesWorker && matchesUnassigned;
+  });
+
+  const groupsMap = {};
+  matchingUnits.forEach(unit => {
+    const groupKey = `${(unit.brand || '').trim().toLowerCase()}__${(unit.name || 'Matériel').trim().toLowerCase()}`;
+    if (!groupsMap[groupKey]) {
+      groupsMap[groupKey] = {
+        key: groupKey,
+        name: unit.name || 'Matériel',
+        brand: unit.brand || 'Sans marque',
+        imageURL: unit.imageURL || '',
+        units: []
+      };
+    }
+    if (!groupsMap[groupKey].imageURL && unit.imageURL) {
+      groupsMap[groupKey].imageURL = unit.imageURL;
+    }
+    groupsMap[groupKey].units.push(unit);
+  });
+
+  return Object.values(groupsMap).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}, [projectEquipment, toolSearch, toolStatusFilter, toolWorkerFilter, toolUnassignedFilter]);
+
+const handleOpenSerialModal = (tool) => {
+  setActiveToolDetail(tool);
+  setToolModalForm({
+    assignedTo: tool.assignedTo || 'Dépôt Central',
+    status: tool.status || 'Disponible',
+    brand: tool.brand || '',
+    name: tool.name || '',
+    imageURL: tool.imageURL || '',
+    newNote: ''
+  });
+};
+
+const handleSaveSerialModal = async (e) => {
+  e.preventDefault();
+  if (!activeToolDetail?.firestoreId || !currentUser) return;
+
+  try {
+    const toolRef = doc(db, "equipment", activeToolDetail.firestoreId);
+    const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    const oldAssign = activeToolDetail.assignedTo || 'Dépôt Central';
+    const newAssign = toolModalForm.assignedTo || 'Dépôt Central';
+    const oldStatus = activeToolDetail.status || 'Disponible';
+    const newStatus = toolModalForm.status || 'Disponible';
+
+    const historyEntries = [];
+
+    if (oldAssign !== newAssign) {
+      historyEntries.push({
+        id: Date.now() + Math.random(),
+        author: authorFullName,
+        date: todayStr,
+        text: `🔄 Affectation changée : [${oldAssign}] ➔ [${newAssign}]`
+      });
+      await triggerNotification(
+        'tools',
+        '🔄 Transfert d\'outillage',
+        `${activeToolDetail.name} (${activeToolDetail.id}) transféré de ${oldAssign} à ${newAssign}.`,
+        'all'
       );
-      
-      const matchesStatus = toolStatusFilter === 'all' || tool.status === toolStatusFilter;
-      
-      let matchesWorker = true;
-      if (toolWorkerFilter !== 'all') {
-        matchesWorker = (tool.assignedTo === toolWorkerFilter);
-      }
+    }
 
-      let matchesUnassigned = true;
-      if (toolUnassignedFilter) {
-        const isFree = !tool.assignedTo || tool.assignedTo === 'Dépôt Central' || tool.assignedTo === 'Dépôt' || tool.assignedTo === 'Libre';
-        matchesUnassigned = isFree;
-      }
+    if (oldStatus !== newStatus) {
+      historyEntries.push({
+        id: Date.now() + Math.random() + 1,
+        author: authorFullName,
+        date: todayStr,
+        text: `⚙️ État modifié : [${oldStatus}] ➔ [${newStatus}]`
+      });
+    }
 
-      return matchesSearch && matchesStatus && matchesWorker && matchesUnassigned;
+    if (toolModalForm.newNote.trim()) {
+      historyEntries.push({
+        id: Date.now() + Math.random() + 2,
+        author: authorFullName,
+        date: todayStr,
+        text: toolModalForm.newNote.trim()
+      });
+    }
+
+    const updatedNotes = [...historyEntries, ...(activeToolDetail.notes || [])];
+
+    await updateDoc(toolRef, {
+      assignedTo: newAssign,
+      status: newStatus,
+      imageURL: toolModalForm.imageURL,
+      notes: updatedNotes
     });
-  }, [projectEquipment, toolSearch, toolStatusFilter, toolWorkerFilter, toolUnassignedFilter]);
+
+    setActiveToolDetail(null);
+  } catch (err) {
+    console.error("Erreur mise à jour machine :", err);
+  }
+};
 
   const handleCreateTool = async (e) => {
     e.preventDefault();
@@ -2870,150 +2974,216 @@ useEffect(() => {
         )}
 
         {activeTab === 'tools' && hasAccess('tools') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-indigo-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-indigo-600/20 border border-indigo-400/30 rounded-2xl">
-                  <Wrench className="w-7 h-7 text-indigo-400" />
-                </div>
+  <div className="space-y-6">
+    <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-indigo-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex items-center gap-4">
+        <div className="p-4 bg-indigo-600/20 border border-indigo-400/30 rounded-2xl">
+          <Wrench className="w-7 h-7 text-indigo-400" />
+        </div>
+        <div>
+          <h2 className="text-xl font-black tracking-wide">Parc Outillage & Équipements</h2>
+          <p className="text-xs text-slate-300 mt-0.5">
+            Cartes par matériel, numéros de série cliquables et historique complet.
+          </p>
+        </div>
+      </div>
+
+      {isAdmin && (
+        <button
+          onClick={() => setShowAddToolModal(true)}
+          className="px-4 py-2.5 bg-indigo-500 hover:bg-indigo-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition-all"
+        >
+          <Plus className="w-4 h-4" /> Ajouter une Machine
+        </button>
+      )}
+    </div>
+
+    <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-wrap items-center gap-3 dark:bg-white dark:border-slate-200">
+      <div className="relative flex-1 min-w-[220px]">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+        <input
+          type="text"
+          value={toolSearch}
+          onChange={e => setToolSearch(e.target.value)}
+          placeholder="Rechercher un compagnon (ex: Ilyes), un outil, un N° de série..."
+          className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none font-medium"
+        />
+        {toolSearch && (
+          <button
+            type="button"
+            onClick={() => setToolSearch('')}
+            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 text-xs font-bold"
+            title="Effacer la recherche"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+
+      <select
+        value={toolStatusFilter}
+        onChange={e => setToolStatusFilter(e.target.value)}
+        className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
+      >
+        <option value="all">🔍 Tous les états</option>
+        <option value="Disponible">🟢 Disponible</option>
+        <option value="En service">⚡ En service</option>
+        <option value="En révision">🛠️ En révision</option>
+      </select>
+
+      <select
+        value={toolWorkerFilter}
+        onChange={e => {
+          setToolWorkerFilter(e.target.value);
+          if (e.target.value !== 'all') setToolUnassignedFilter(false);
+        }}
+        className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
+      >
+        <option value="all">👷‍♂️ Tous les compagnons</option>
+        <option value="Dépôt Central">📦 Dépôt Central</option>
+        {approvedUsers.map(u => (
+          <option key={u.firestoreId} value={u.name}>👷‍♂️ {u.firstName} {u.name}</option>
+        ))}
+      </select>
+
+      <label
+        className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+          toolUnassignedFilter
+            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={toolUnassignedFilter}
+          onChange={e => {
+            setToolUnassignedFilter(e.target.checked);
+            if (e.target.checked) setToolWorkerFilter('all');
+          }}
+          className="hidden"
+        />
+        <span>✨ Non affectées / Libres</span>
+      </label>
+    </div>
+
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {groupedEquipmentCards.map(group => {
+        const totalCount = group.units.length;
+        const freeCount = group.units.filter(u => !u.assignedTo || u.assignedTo === 'Dépôt Central').length;
+        const issueCount = group.units.filter(u => u.status === 'En révision').length;
+
+        return (
+          <div
+            key={group.key}
+            className="bg-white border border-slate-200/80 hover:border-indigo-500/40 p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all space-y-4 dark:bg-white dark:border-slate-200"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                {group.imageURL ? (
+                  <img
+                    src={group.imageURL}
+                    alt={group.name}
+                    onClick={() => setSelectedToolImage(group.imageURL)}
+                    className="w-12 h-12 rounded-2xl object-cover border border-slate-200 cursor-pointer"
+                    title="Agrandir la photo"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-base border border-indigo-100">
+                    🔧
+                  </div>
+                )}
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Parc Outillage & Équipements</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">Suivi des machines, des transferts et de leur affectation par compagnon.</p>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block">
+                    {group.brand}
+                  </span>
+                  <h3 className="text-base font-black text-slate-900">{group.name}</h3>
                 </div>
               </div>
 
-              {isAdmin && (
-                <button onClick={() => setShowAddToolModal(true)} className="px-4 py-2.5 bg-indigo-500 hover:bg-indigo-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition-all">
-                  <Plus className="w-4 h-4" /> Ajouter une Machine
-                </button>
-              )}
-            </div>
-
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-wrap items-center gap-3 dark:bg-white dark:border-slate-200">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  value={toolSearch}
-                  onChange={e => setToolSearch(e.target.value)}
-                  placeholder="Rechercher par nom, marque, numéro de série..."
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none"
-                />
+              <div className="text-right text-[11px] space-y-1">
+                <span className="px-2.5 py-1 bg-slate-100 text-slate-800 font-bold rounded-full inline-block">
+                  {totalCount} {totalCount > 1 ? 'unités' : 'unité'}
+                </span>
+                <div className="text-[10px] text-slate-500 font-semibold">
+                  {freeCount} dépôt · {issueCount > 0 ? `${issueCount} révision` : 'RAS'}
+                </div>
               </div>
-
-              <select
-                value={toolStatusFilter}
-                onChange={e => setToolStatusFilter(e.target.value)}
-                className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-              >
-                <option value="all">🔍 Tous les statuts</option>
-                <option value="Disponible">🟢 Disponible</option>
-                <option value="En service">⚡ En service</option>
-                <option value="En révision">🛠️ En révision</option>
-              </select>
-
-              <select
-                value={toolWorkerFilter}
-                onChange={e => {
-                  setToolWorkerFilter(e.target.value);
-                  if (e.target.value !== 'all') setToolUnassignedFilter(false);
-                }}
-                className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-              >
-                <option value="all">👷‍♂️ Tous les compagnons</option>
-                <option value="Dépôt Central">📦 Dépôt Central</option>
-                {approvedUsers.map(u => (
-                  <option key={u.firestoreId} value={u.name}>👷‍♂️ {u.firstName} {u.name}</option>
-                ))}
-              </select>
-
-              <label className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
-                toolUnassignedFilter ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}>
-                <input
-                  type="checkbox"
-                  checked={toolUnassignedFilter}
-                  onChange={e => {
-                    setToolUnassignedFilter(e.target.checked);
-                    if (e.target.checked) setToolWorkerFilter('all');
-                  }}
-                  className="rounded border-slate-300 text-indigo-600 w-3.5 h-3.5 hidden"
-                />
-                <span>✨ Non affectées / Libres</span>
-              </label>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredEquipment.map(tool => (
-                <div key={tool.firestoreId} className="bg-white border border-slate-200/80 hover:border-indigo-500/50 p-6 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
-                  <div>
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold rounded-xl border border-indigo-100">
-                        {tool.id || 'N/S'}
-                      </span>
-                      <span className="text-xs text-slate-500 font-bold uppercase tracking-wider">{tool.brand || 'REMS'}</span>
-                    </div>
+            <div className="space-y-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                Numéros de série (cliquez sur un N° pour gérer / historique)
+              </span>
 
-                    <h3 className="text-base font-black text-slate-900">{tool.name}</h3>
+              {group.units.map(unit => (
+                <div
+                  key={unit.firestoreId}
+                  className="p-3 rounded-2xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200/70 flex flex-wrap items-center justify-between gap-2 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSerialModal(unit)}
+                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-mono text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+                      title="Ouvrir la fiche, changer l'affectation ou voir l'historique"
+                    >
+                      {unit.id || 'SANS-SN'}
+                    </button>
 
-                    <div className="mt-4 space-y-2 text-xs bg-slate-50 p-3.5 rounded-2xl border border-slate-200/60">
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-500 font-medium">Statut :</span>
-                        <span className="font-bold text-emerald-600">{tool.status || 'Disponible'}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-500 font-medium">Affectation :</span>
-                        <span className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200">
-                          {tool.assignedTo || 'Dépôt Central'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {tool.imageURL && (
-                      <div className="mt-3 flex items-center gap-3 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/60">
-                        <img 
-                          src={tool.imageURL} 
-                          alt={tool.name} 
-                          className="w-12 h-12 rounded-xl object-cover border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity"
-                          onClick={() => setSelectedToolImage(tool.imageURL)}
-                          title="Cliquer pour agrandir"
-                        />
-                        <button
-                          onClick={() => setSelectedToolImage(tool.imageURL)}
-                          className="text-xs text-indigo-600 font-bold hover:underline flex items-center gap-1"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" /> Agrandir la photo
-                        </button>
-                      </div>
-                    )}
+                    <span className="text-xs font-bold text-slate-800">
+                      👷‍♂️ {unit.assignedTo || 'Dépôt Central'}
+                    </span>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 flex items-center gap-2">
-                    <button onClick={() => setSelectedTool(tool)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-bold rounded-xl transition-colors">
-                      💬 Historique ({tool.notes?.length || 0})
-                    </button>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        unit.status === 'En révision'
+                          ? 'bg-red-100 text-red-700'
+                          : unit.status === 'En service'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {unit.status || 'Disponible'}
+                    </span>
+
+                    <span className="text-[10px] text-slate-400 font-semibold">
+                      ({unit.notes?.length || 0} hist.)
+                    </span>
+
                     {isAdmin && (
-                      <>
-                        <button onClick={() => handleOpenEditModal(tool)} className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold rounded-xl transition-colors font-bold">Modifier</button>
-                        <button onClick={() => handleDeleteTool(tool.firestoreId)} className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">🗑️</button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTool(unit.firestoreId)}
+                        className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg text-xs"
+                        title="Supprimer cette machine"
+                      >
+                        🗑️
+                      </button>
                     )}
                   </div>
                 </div>
               ))}
-
-              {filteredEquipment.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <Wrench className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucune machine trouvée</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Aucun outil ne correspond à vos filtres ou le parc est vide.</p>
-                </div>
-              )}
             </div>
           </div>
-        )}
+        );
+      })}
+
+      {groupedEquipmentCards.length === 0 && (
+        <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
+          <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center">
+            <Wrench className="w-6 h-6" />
+          </div>
+          <h4 className="text-sm font-bold text-slate-800">Aucun outil trouvé</h4>
+          <p className="text-xs text-slate-400 max-w-xs mx-auto">
+            Aucune machine ne correspond à votre recherche ou à vos filtres.
+          </p>
+        </div>
+      )}
+    </div>
+  </div>
+)}
 
         {activeTab === 'accounts' && isAdmin && (
           <div className="space-y-6">
@@ -4395,6 +4565,146 @@ useEffect(() => {
         </div>
       )}
 
+      {activeToolDetail && (
+  <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] overflow-y-auto dark:bg-white">
+      <div className="px-6 py-4 bg-slate-900 text-white flex justify-between items-center">
+        <div>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-300 block">
+            N° de série : {activeToolDetail.id}
+          </span>
+          <h3 className="text-base font-black">
+            {activeToolDetail.brand} — {activeToolDetail.name}
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => setActiveToolDetail(null)}
+          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-xs font-bold"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form onSubmit={handleSaveSerialModal} className="p-6 space-y-4">
+        {isAdmin ? (
+          <>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Affecter à :
+              </label>
+              <select
+                value={toolModalForm.assignedTo}
+                onChange={e => setToolModalForm({ ...toolModalForm, assignedTo: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+              >
+                <option value="Dépôt Central">📦 Dépôt Central (Libre)</option>
+                {approvedUsers.map(u => (
+                  <option key={u.firestoreId} value={u.name}>
+                    👷‍♂️ {u.firstName} {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                État de la machine :
+              </label>
+              <select
+                value={toolModalForm.status}
+                onChange={e => setToolModalForm({ ...toolModalForm, status: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+              >
+                <option value="Disponible">🟢 Disponible</option>
+                <option value="En service">⚡ En service</option>
+                <option value="En révision">🛠️ En révision</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Photo (optionnel) :
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const file = e.target.files[0];
+                  if (file) {
+                    const reader = new FileReader();
+                    reader.onloadend = () => setToolModalForm({ ...toolModalForm, imageURL: reader.result });
+                    reader.readAsDataURL(file);
+                  }
+                }}
+                className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700"
+              />
+            </div>
+          </>
+        ) : (
+          <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1">
+            <p><strong>Affecté à :</strong> {activeToolDetail.assignedTo || 'Dépôt Central'}</p>
+            <p><strong>État :</strong> {activeToolDetail.status || 'Disponible'}</p>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700 mb-1">
+            Ajouter une remarque / note à l'historique :
+          </label>
+          <input
+            type="text"
+            value={toolModalForm.newNote}
+            onChange={e => setToolModalForm({ ...toolModalForm, newNote: e.target.value })}
+            placeholder="Ex : Batterie changée, mandrin vérifié, laissé sur le chantier..."
+            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none"
+          />
+        </div>
+
+        <div className="space-y-2 pt-2 border-t border-slate-100">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+            Historique des mouvements & notes ({activeToolDetail.notes?.length || 0})
+          </span>
+          <div className="max-h-48 overflow-y-auto space-y-2">
+            {(activeToolDetail.notes || []).length > 0 ? (
+              activeToolDetail.notes.map(note => (
+                <div
+                  key={note.id}
+                  className="p-3 bg-slate-50 rounded-xl text-xs border border-slate-200/70 space-y-1"
+                >
+                  <div className="flex justify-between items-center text-[10px] text-slate-400 font-bold">
+                    <span>Par : {note.author || 'Admin'}</span>
+                    <span>{note.date}</span>
+                  </div>
+                  <p className="text-slate-800 font-medium">{note.text}</p>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-slate-400 italic">Aucun historique enregistré pour ce numéro de série.</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => setActiveToolDetail(null)}
+            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl"
+          >
+            Fermer
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md"
+          >
+            Enregistrer
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+)}
+     
       {showAddToolModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form onSubmit={handleCreateTool} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl dark:bg-white">
