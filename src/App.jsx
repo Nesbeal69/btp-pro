@@ -233,7 +233,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [newRequestData, setNewRequestData] = useState({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
 
   const [showAddReclamationModal, setShowAddReclamationModal] = useState(false);
-  const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal' });
+  const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
   const [reclamationSearch, setReclamationSearch] = useState('');
   
@@ -682,25 +682,42 @@ useEffect(() => {
   }, [projectReclamations, reclamationSearch, reclamationStatusFilter]);
 
   const handleCreateReclamation = async (e) => {
-    e.preventDefault();
-    if (!newReclamation.apartment || !newReclamation.observation || !myProjectCode || !currentUser) return;
-    try {
-      const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-      await addDoc(collection(db, "reclamations"), {
-        ...newReclamation,
-        projectCode: myProjectCode,
-        createdBy: creatorFullName,
-        status: 'À faire',
-        createdAt: new Date().toISOString(),
-        passages: []
-      });
+  e.preventDefault();
+  if (!newReclamation.apartment || !newReclamation.observation || !myProjectCode || !currentUser) return;
+  try {
+    const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
+    await addDoc(collection(db, "reclamations"), {
+      ...newReclamation,
+      hasRdv: !!newReclamation.hasRdv,
+      rdvDate: newReclamation.hasRdv ? newReclamation.rdvDate : '',
+      rdvTime: newReclamation.hasRdv ? newReclamation.rdvTime : '',
+      projectCode: myProjectCode,
+      createdBy: creatorFullName,
+      status: 'À faire',
+      createdAt: new Date().toISOString(),
+      passages: []
+    });
 
-      await triggerNotification('reclamations', '⚠️ Nouvelle Réclamation', `Logement ${newReclamation.apartment} : ${newReclamation.observation}`, 'all');
+    const rdvInfo = newReclamation.hasRdv && newReclamation.rdvDate
+      ? ` — RDV ${newReclamation.rdvDate}${newReclamation.rdvTime ? ` à ${newReclamation.rdvTime}` : ''}`
+      : '';
 
-      setShowAddReclamationModal(false);
-      setNewReclamation({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal' });
-    } catch (e) { console.error(e); }
-  };
+    await triggerNotification('reclamations', '⚠️ Nouvelle Réclamation', `Logement ${newReclamation.apartment} : ${newReclamation.observation}${rdvInfo}`, 'all');
+
+    setShowAddReclamationModal(false);
+    setNewReclamation({
+      building: '',
+      apartment: '',
+      floor: '',
+      clientName: '',
+      observation: '',
+      urgency: 'Normal',
+      hasRdv: false,
+      rdvDate: '',
+      rdvTime: ''
+    });
+  } catch (e) { console.error(e); }
+};
 
   const handleConfirmResolveReclamation = async (e) => {
     e.preventDefault();
@@ -2570,6 +2587,30 @@ const handleSaveSerialModal = async (e) => {
                                         Urgence : {sig.urgency || 'Normal'}
                                       </span>
                                     </div>
+                                    {sig.hasRdv && sig.rdvDate && (() => {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const isRdvToday = sig.rdvDate === todayStr;
+  const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+
+  return (
+    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
+      isRdvToday
+        ? 'bg-cyan-600 text-white border-cyan-700 shadow-xs'
+        : 'bg-blue-50 text-blue-800 border-blue-200'
+    }`}>
+      <span>📅 RDV : {isRdvToday ? "AUJOURD'HUI" : formattedRdvDate}</span>
+      {sig.rdvTime && (
+        <span className={isRdvToday ? 'text-cyan-100 font-mono' : 'text-blue-600 font-mono'}>
+          à {sig.rdvTime}
+        </span>
+      )}
+    </div>
+  );
+})()}
                                     <p className="text-xs text-slate-800 font-semibold leading-relaxed">
                                       "{sig.observation}"
                                     </p>
@@ -3517,6 +3558,49 @@ const handleSaveSerialModal = async (e) => {
                 <option value="Critique">🚨 Critique</option>
               </select>
             </div>
+
+            <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
+  <label className="flex items-center justify-between cursor-pointer">
+    <span className="text-xs font-bold text-slate-800">📅 Y a-t-il un RDV prévu pour cette réclamation ?</span>
+    <input
+      type="checkbox"
+      checked={!!newReclamation.hasRdv}
+      onChange={e => setNewReclamation({
+        ...newReclamation,
+        hasRdv: e.target.checked,
+        rdvDate: e.target.checked ? (newReclamation.rdvDate || new Date().toISOString().split('T')[0]) : '',
+        rdvTime: e.target.checked ? (newReclamation.rdvTime || '09:00') : ''
+      })}
+      className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
+    />
+  </label>
+
+  {newReclamation.hasRdv && (
+    <div className="grid grid-cols-2 gap-3 pt-1">
+      <div>
+        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Date du RDV *</label>
+        <input
+          type="date"
+          required={newReclamation.hasRdv}
+          value={newReclamation.rdvDate}
+          onChange={e => setNewReclamation({ ...newReclamation, rdvDate: e.target.value })}
+          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+        />
+      </div>
+
+      <div>
+        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Heure du RDV *</label>
+        <input
+          type="time"
+          required={newReclamation.hasRdv}
+          value={newReclamation.rdvTime}
+          onChange={e => setNewReclamation({ ...newReclamation, rdvTime: e.target.value })}
+          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+        />
+      </div>
+    </div>
+  )}
+</div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Observation / Problème constaté *</label>
