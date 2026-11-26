@@ -177,6 +177,7 @@ export default function App() {
 
 const [activeToolDetail, setActiveToolDetail] = useState(null);
 const [toolModalForm, setToolModalForm] = useState({
+  serialNumber: '',
   assignedTo: 'Dépôt Central',
   status: 'Disponible',
   brand: '',
@@ -184,7 +185,6 @@ const [toolModalForm, setToolModalForm] = useState({
   imageURL: '',
   newNote: ''
 });
-
   const [pointageUserFilter, setPointageUserFilter] = useState('all');
   const [showPointageEditModal, setShowPointageEditModal] = useState(false);
   const [editingPointageData, setEditingPointageData] = useState(null);
@@ -799,6 +799,7 @@ useEffect(() => {
 const handleOpenSerialModal = (tool) => {
   setActiveToolDetail(tool);
   setToolModalForm({
+    serialNumber: tool.id || '',
     assignedTo: tool.assignedTo || 'Dépôt Central',
     status: tool.status || 'Disponible',
     brand: tool.brand || '',
@@ -817,6 +818,13 @@ const handleSaveSerialModal = async (e) => {
     const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
     const todayStr = new Date().toISOString().split('T')[0];
 
+    const oldSerial = activeToolDetail.id || '';
+    const newSerial = isAdmin ? (toolModalForm.serialNumber.trim() || oldSerial) : oldSerial;
+    const oldBrand = activeToolDetail.brand || '';
+    const newBrand = isAdmin ? toolModalForm.brand.trim() : oldBrand;
+    const oldName = activeToolDetail.name || '';
+    const newName = isAdmin ? toolModalForm.name.trim() : oldName;
+
     const oldAssign = activeToolDetail.assignedTo || 'Dépôt Central';
     const newAssign = toolModalForm.assignedTo || 'Dépôt Central';
     const oldStatus = activeToolDetail.status || 'Disponible';
@@ -824,9 +832,27 @@ const handleSaveSerialModal = async (e) => {
 
     const historyEntries = [];
 
-    if (oldAssign !== newAssign) {
+    if (isAdmin && oldSerial !== newSerial) {
       historyEntries.push({
         id: Date.now() + Math.random(),
+        author: authorFullName,
+        date: todayStr,
+        text: `🔢 N° de série modifié : [${oldSerial || 'Vide'}] ➔ [${newSerial}]`
+      });
+    }
+
+    if (isAdmin && (oldBrand !== newBrand || oldName !== newName)) {
+      historyEntries.push({
+        id: Date.now() + Math.random() + 0.5,
+        author: authorFullName,
+        date: todayStr,
+        text: `🏷️ Désignation modifiée : [${oldBrand} ${oldName}] ➔ [${newBrand} ${newName}]`
+      });
+    }
+
+    if (oldAssign !== newAssign) {
+      historyEntries.push({
+        id: Date.now() + Math.random() + 1,
         author: authorFullName,
         date: todayStr,
         text: `🔄 Affectation changée : [${oldAssign}] ➔ [${newAssign}]`
@@ -834,14 +860,14 @@ const handleSaveSerialModal = async (e) => {
       await triggerNotification(
         'tools',
         '🔄 Transfert d\'outillage',
-        `${activeToolDetail.name} (${activeToolDetail.id}) transféré de ${oldAssign} à ${newAssign}.`,
+        `${newName || oldName} (${newSerial}) transféré de ${oldAssign} à ${newAssign}.`,
         'all'
       );
     }
 
     if (oldStatus !== newStatus) {
       historyEntries.push({
-        id: Date.now() + Math.random() + 1,
+        id: Date.now() + Math.random() + 2,
         author: authorFullName,
         date: todayStr,
         text: `⚙️ État modifié : [${oldStatus}] ➔ [${newStatus}]`
@@ -850,7 +876,7 @@ const handleSaveSerialModal = async (e) => {
 
     if (toolModalForm.newNote.trim()) {
       historyEntries.push({
-        id: Date.now() + Math.random() + 2,
+        id: Date.now() + Math.random() + 3,
         author: authorFullName,
         date: todayStr,
         text: toolModalForm.newNote.trim()
@@ -860,6 +886,9 @@ const handleSaveSerialModal = async (e) => {
     const updatedNotes = [...historyEntries, ...(activeToolDetail.notes || [])];
 
     await updateDoc(toolRef, {
+      id: newSerial,
+      brand: newBrand,
+      name: newName,
       assignedTo: newAssign,
       status: newStatus,
       imageURL: toolModalForm.imageURL,
@@ -4587,8 +4616,57 @@ const handleSaveSerialModal = async (e) => {
       </div>
 
       <form onSubmit={handleSaveSerialModal} className="p-6 space-y-4">
+        <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <span>Fiche machine & suivi</span>
+          {isAdmin && (
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">
+              Mode Admin : modification complète
+            </span>
+          )}
+        </div>
+
         {isAdmin ? (
           <>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Numéro de série / ID :
+              </label>
+              <input
+                type="text"
+                required
+                value={toolModalForm.serialNumber}
+                onChange={e => setToolModalForm({ ...toolModalForm, serialNumber: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Marque :
+                </label>
+                <input
+                  type="text"
+                  value={toolModalForm.brand}
+                  onChange={e => setToolModalForm({ ...toolModalForm, brand: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Nom de la machine :
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={toolModalForm.name}
+                  onChange={e => setToolModalForm({ ...toolModalForm, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Affecter à :
@@ -4617,6 +4695,7 @@ const handleSaveSerialModal = async (e) => {
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
               >
                 <option value="Disponible">🟢 Disponible</option>
+                <option value="Attribué">📌 Attribué</option>
                 <option value="En service">⚡ En service</option>
                 <option value="En révision">🛠️ En révision</option>
               </select>
