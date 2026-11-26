@@ -3070,9 +3070,14 @@ const handleSaveSerialModal = async (e) => {
       >
         <option value="all">👷‍♂️ Tous les compagnons</option>
         <option value="Dépôt Central">📦 Dépôt Central</option>
-        {approvedUsers.map(u => (
-          <option key={u.firestoreId} value={u.name}>👷‍♂️ {u.firstName} {u.name}</option>
-        ))}
+        {approvedUsers.map(u => {
+          const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
+          return (
+            <option key={u.firestoreId} value={fullName}>
+              👷‍♂️ {fullName}
+            </option>
+          );
+        })}
       </select>
 
       <label
@@ -4677,11 +4682,14 @@ const handleSaveSerialModal = async (e) => {
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
               >
                 <option value="Dépôt Central">📦 Dépôt Central (Libre)</option>
-                {approvedUsers.map(u => (
-                  <option key={u.firestoreId} value={u.name}>
-                    👷‍♂️ {u.firstName} {u.name}
-                  </option>
-                ))}
+                {approvedUsers.map(u => {
+  const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
+  return (
+    <option key={u.firestoreId} value={fullName}>
+      👷‍♂️ {fullName}
+    </option>
+  );
+})}
               </select>
             </div>
 
