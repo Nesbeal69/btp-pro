@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
+import BoutonNotifications from "./components/BoutonNotifications";
 
 import { 
   Users, 
@@ -1740,6 +1741,7 @@ const handleSaveSerialModal = async (e) => {
         <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/60 dark:bg-slate-100">
           <button onClick={() => setActiveTab('dashboard')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Accueil</button>
           
+
           {hasAccess('planning') && (
             <button onClick={() => { 
               const todayIndex = (() => {
@@ -1915,7 +1917,7 @@ const handleSaveSerialModal = async (e) => {
                 <h1 className="text-xl md:text-2xl font-black tracking-tight">
                   Bienvenue sur votre espace, <span className="text-blue-400">{currentUser?.firstName} {currentUser?.name}</span>.
                 </h1>
-                <p className="text-xs text-slate-300">Retrouvez ici vos feuilles de route, vos pointages et le suivi de vos chantiers.</p>
+                <p className="text-xs text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
               </div>
 
               <div className="flex items-center gap-3 px-4 py-2.5 bg-black/40 border border-white/20 rounded-2xl backdrop-blur-md relative z-10 shadow-inner">
@@ -1934,7 +1936,7 @@ const handleSaveSerialModal = async (e) => {
                   {restModeEnabled ? <BellOff className="w-6 h-6" /> : <Bell className="w-6 h-6" />}
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Mode Repos / Horaires de travail</h3>
+                  <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
                   <p className="text-xs text-slate-500">
                     {restModeEnabled 
                       ? "Actif : Les notifications pop-up sont suspendues hors horaires (Lun-Jeu : 8h-17h, Ven : 8h-13h)."
@@ -1943,15 +1945,19 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               </div>
 
-              <label className="flex items-center gap-3 cursor-pointer bg-slate-50 hover:bg-slate-100 px-4 py-2.5 rounded-2xl border border-slate-200 transition-colors">
-                <input 
-                  type="checkbox" 
-                  checked={restModeEnabled} 
-                  onChange={e => handleToggleRestMode(e.target.checked)} 
-                  className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
-                />
-                <span className="text-xs font-bold text-slate-800">Activer le mode repos (Hors horaires)</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <BoutonNotifications userId={currentUser?.uid || null} />
+
+                <label className="flex items-center gap-3 cursor-pointer bg-slate-50 hover:bg-slate-100 px-4 py-2.5 rounded-2xl border border-slate-200 transition-colors">
+                  <input 
+                    type="checkbox" 
+                    checked={restModeEnabled} 
+                    onChange={e => handleToggleRestMode(e.target.checked)} 
+                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-slate-800">Activer le mode repos (Hors horaires de travail)</span>
+                </label>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

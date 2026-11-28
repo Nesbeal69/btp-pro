@@ -2,12 +2,12 @@ importScripts('https://www.gstatic.com/firebasejs/10.0.0/firebase-app-compat.js'
 importScripts('https://www.gstatic.com/firebasejs/10.0.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: "MET_TON_API_KEY_ICI",
-  authDomain: "MET_TON_AUTH_DOMAIN_ICI",
-  projectId: "MET_TON_PROJECT_ID_ICI",
-  storageBucket: "MET_TON_STORAGE_BUCKET_ICI",
+  apiKey: "AIzaSyB6NIS1-Q0VwUQltAae-77oHL79FVsXH_w",
+  authDomain: "batirplus.firebaseapp.com",
+  projectId: "batirplus",
+  storageBucket: "batirplus.firebasestorage.app",
   messagingSenderId: "78436530479",
-  appId: "MET_TON_APP_ID_ICI"
+  appId: "1:784365309479:web:160eebc83b598851a88802"
 });
 
 const messaging = firebase.messaging();

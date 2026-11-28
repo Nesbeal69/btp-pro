@@ -1,7 +1,8 @@
 import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-import { getFirestore } from "firebase/firestore";
+import { getAnalytics, isSupported as isAnalyticsSupported } from "firebase/analytics";
 import { getAuth } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
+import { getMessaging, isSupported as isMessagingSupported } from "firebase/messaging";
 
 const firebaseConfig = {
   apiKey: "AIzaSyB6NIS1-Q0VwUQltAae-77oHL79FVsXH_w",
@@ -13,7 +14,24 @@ const firebaseConfig = {
   measurementId: "G-8G718D7WD"
 };
 
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
-export const db = getFirestore(app);
+export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+export const db = getFirestore(app);
+
+export let analytics = null;
+if (typeof window !== "undefined") {
+  isAnalyticsSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {});
+}
+
+export async function getMessagingInstance() {
+  if (typeof window === "undefined") return null;
+  const supported = await isMessagingSupported().catch(() => false);
+  if (!supported) return null;
+  return getMessaging(app);
+}
