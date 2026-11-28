@@ -2394,8 +2394,7 @@ const handleSaveSerialModal = async (e) => {
               >
                 <option value="all">🔍 Tous les statuts</option>
                 <option value="En attente">⏳ En attente</option>
-                <option value="Validé / Commandé">✅ Validé / Commandé</option>
-                <option value="Reçu au dépôt">📦 Reçu au dépôt</option>
+                <option value="Validé / Commandé">✅ Validé</option>
                 <option value="Refusé">❌ Refusé</option>
               </select>
 
