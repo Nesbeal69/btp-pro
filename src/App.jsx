@@ -351,6 +351,7 @@ useEffect(() => {
       const notifTime = new Date(latest.createdAt).getTime();
       const now = Date.now();
       if (now - notifTime < 5000) { // 5 secondes
+      if (!restModeEnabled || isWithinWorkingHours())
         setActiveToast(latest);
         // Disparaît au bout de 4 secondes
         setTimeout(() => {
@@ -361,7 +362,7 @@ useEffect(() => {
   });
 
   return () => unsub();
-}, [currentUser, myProjectCode, isAdmin]);
+}, [currentUser, myProjectCode, isAdmin, restModeEnabled, isWithinWorkingHours]);
 
   useEffect(() => {
     setLoadingUser(true);
