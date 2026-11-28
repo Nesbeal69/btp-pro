@@ -59,16 +59,6 @@ function getWeekNumber(date) {
   return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
 }
 
-const [showProjectCode, setShowProjectCode] = useState(false);
-
-useEffect(() => {
-  if (!showProjectCode) return;
-  const timer = setTimeout(() => {
-    setShowProjectCode(false);
-  }, 5000); // Se refloute automatiquement après 5 secondes
-  return () => clearTimeout(timer);
-}, [showProjectCode]);
-
 function isWithinWorkingHours() {
   const now = new Date();
   const day = now.getDay(); 
@@ -143,6 +133,16 @@ export default function App() {
       pointage: true
     }
   });
+
+  const [showProjectCode, setShowProjectCode] = useState(false);
+
+  useEffect(() => {
+    if (!showProjectCode) return;
+    const timer = setTimeout(() => {
+      setShowProjectCode(false);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [showProjectCode]);
 
   const [phoneRequests, setPhoneRequests] = useState([]); 
   const [showPhoneRequestModal, setShowPhoneRequestModal] = useState(false);
