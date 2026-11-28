@@ -4931,29 +4931,28 @@ const handleSaveSerialModal = async (e) => {
               />
             </div>
 
-            {activeToast && (
-  <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3">
-    <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
-      🔔
-    </div>
-    <div className="space-y-1 flex-1">
-      <h4 className="text-xs font-bold text-blue-400">{activeToast.title}</h4>
-      <p className="text-xs text-slate-200">{activeToast.message}</p>
-    </div>
-    <button 
-      onClick={() => setActiveToast(null)} 
-      className="text-slate-400 hover:text-white text-xs font-bold"
-    >
-      ✕
-    </button>
-  </div>
-)}
-
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowAddToolModal(false)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
               <button type="submit" className="px-4 py-2 bg-indigo-600 text-white text-xs rounded-xl font-bold">Enregistrer la machine</button>
             </div>
           </form>
+        </div>
+      )}
+      {activeToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3">
+          <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
+            🔔
+          </div>
+          <div className="space-y-1 flex-1">
+            <h4 className="text-xs font-bold text-blue-400">{activeToast.title}</h4>
+            <p className="text-xs text-slate-200">{activeToast.message}</p>
+          </div>
+          <button 
+            onClick={() => setActiveToast(null)} 
+            className="text-slate-400 hover:text-white text-xs font-bold"
+          >
+            ✕
+          </button>
         </div>
       )}
     </div>
