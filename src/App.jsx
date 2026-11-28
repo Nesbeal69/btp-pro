@@ -59,6 +59,16 @@ function getWeekNumber(date) {
   return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
 }
 
+const [showProjectCode, setShowProjectCode] = useState(false);
+
+useEffect(() => {
+  if (!showProjectCode) return;
+  const timer = setTimeout(() => {
+    setShowProjectCode(false);
+  }, 5000); // Se refloute automatiquement après 5 secondes
+  return () => clearTimeout(timer);
+}, [showProjectCode]);
+
 function isWithinWorkingHours() {
   const now = new Date();
   const day = now.getDay(); 
@@ -1457,7 +1467,7 @@ const handleSaveSerialModal = async (e) => {
       const trimmedCode = regProjectCode.toUpperCase().trim();
       const chefExists = users.some(u => u.role === 'admin' && u.projectCode === trimmedCode);
       if (!chefExists) {
-        setAuthError("Code de chantier introuvable. Vérifiez le code avec votre chef d'équipe.");
+        setAuthError("Code de chantier introuvable.");
         return;
       }
       assignedProjectCode = trimmedCode;
@@ -1701,13 +1711,13 @@ const handleSaveSerialModal = async (e) => {
 
                       {registrationType === 'join' && (
                         <div className="animate-fadeIn pt-1">
-                          <label className="block text-xs font-medium text-slate-300 mb-1">Code du chantier (transmis par votre chef)</label>
+                          <label className="block text-xs font-medium text-slate-300 mb-1">Code du chantier</label>
                           <input 
                             type="text" 
                             required={registrationType === 'join'} 
                             value={regProjectCode} 
                             onChange={e => setRegProjectCode(e.target.value)} 
-                            placeholder="ex: CHANTIER-4821" 
+                            placeholder="ex: CHANTIER-****" 
                             className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 uppercase font-mono tracking-wider focus:outline-none" 
                           />
                         </div>
@@ -1922,11 +1932,25 @@ const handleSaveSerialModal = async (e) => {
               </div>
 
               <div className="flex items-center gap-3 px-4 py-2.5 bg-black/40 border border-white/20 rounded-2xl backdrop-blur-md relative z-10 shadow-inner">
-                <Key className="w-4 h-4 text-blue-400" />
+                <Key className="w-4 h-4 text-blue-400 shrink-0" />
                 <div className="text-xs">
                   <span className="text-slate-400 block text-[10px] font-bold uppercase tracking-wider">Code Projet</span>
-                  <strong className="font-mono text-white tracking-widest">{myProjectCode}</strong>
+                  <strong
+                    className={`font-mono text-white tracking-widest transition-all duration-300 select-none ${
+                      showProjectCode ? 'blur-none' : 'blur-sm'
+                    }`}
+                  >
+                    {myProjectCode}
+                  </strong>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowProjectCode((prev) => !prev)}
+                  title={showProjectCode ? 'Masquer le code' : 'Afficher le code pendant 5 secondes'}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition"
+                >
+                  {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
