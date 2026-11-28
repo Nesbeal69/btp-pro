@@ -1804,7 +1804,7 @@ const handleSaveSerialModal = async (e) => {
 
             {/* Panneau déroulant de la cloche */}
             {showNotifPanel && (
-              <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-white border border-slate-200 rounded-3xl shadow-2xl z-50 overflow-hidden dark:bg-white animate-fadeIn">
+              <div className="fixed left-3 right-3 sm:left-auto sm:right-0 mt-3 sm:w-96 bg-white border border-slate-200 rounded-3xl shadow-2xl z-50 overflow-hidden dark:bg-white animate-fadeIn">
                 <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
                   <div className="flex items-center gap-2">
                     <Bell className="w-4 h-4 text-blue-400" />
