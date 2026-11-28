@@ -3,7 +3,11 @@ import { activerNotifications, ecouterNotificationsPremierPlan } from "../utils/
 
 const VAPID_KEY = "BObEpIaa54lTV4WW9t0AUAZvf7Q4a4EAfmPZHNkx8In76ZF8I5_goElSEEQoCwJqThnOmLLoa8SSg9FrEJ3H09A";
 
-export default function BoutonNotifications({ userId = null }) {
+export default function BoutonNotifications({
+  userId = null,
+  restModeEnabled = true,
+  isWithinWorkingHours = () => true,
+}) {
   const [statut, setStatut] = useState(
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
@@ -15,6 +19,10 @@ export default function BoutonNotifications({ userId = null }) {
   useEffect(() => {
     let unsubscribe = () => {};
     ecouterNotificationsPremierPlan((payload) => {
+      if (restModeEnabled && !isWithinWorkingHours()) {
+        return;
+      }
+
       setAlerteLive({
         title: payload?.notification?.title || "BÂTIR+ PRO",
         body: payload?.notification?.body || "Nouvelle notification reçue."
@@ -24,7 +32,7 @@ export default function BoutonNotifications({ userId = null }) {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [restModeEnabled, isWithinWorkingHours]);
 
   const handleClick = async () => {
     setChargement(true);
