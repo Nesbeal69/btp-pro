@@ -1619,15 +1619,15 @@ const handleSaveSerialModal = async (e) => {
                   <form onSubmit={handleRegister} className="space-y-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">Nom</label>
-                      <input type="text" required value={regName} onChange={e => setRegName(e.target.value)} placeholder="Martin" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
+                      <input type="text" required value={regName} onChange={e => setRegName(e.target.value)} placeholder="Nom" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">Prénom</label>
-                      <input type="text" required value={regFirstName} onChange={e => setRegFirstName(e.target.value)} placeholder="Jean" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
+                      <input type="text" required value={regFirstName} onChange={e => setRegFirstName(e.target.value)} placeholder="Prénom" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">Email</label>
-                      <input type="email" required value={regEmail} onChange={e => setRegEmail(e.target.value)} placeholder="jean@batirpluspro.fr" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
+                      <input type="email" required value={regEmail} onChange={e => setRegEmail(e.target.value)} placeholder="email@batirpluspro.com" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">Numéro de téléphone</label>
@@ -3085,7 +3085,7 @@ const handleSaveSerialModal = async (e) => {
           type="text"
           value={toolSearch}
           onChange={e => setToolSearch(e.target.value)}
-          placeholder="Rechercher un compagnon (ex: Ilyes), un outil, un N° de série..."
+          placeholder="Rechercher un compagnon, un outil, un N° de série..."
           className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none font-medium"
         />
         {toolSearch && (
