@@ -2401,7 +2401,7 @@ const handleSaveSerialModal = async (e) => {
                   <ClipboardList className="w-7 h-7 text-amber-400" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Demandes de Matériel & Fournitures</h2>
+                  <h2 className="text-xl font-black tracking-wide">Demandes de Matériel</h2>
                   <p className="text-xs text-slate-300 mt-0.5">
                     {isAdmin ? "Gestion centralisée des besoins de l'équipe et suivi des approvisionnements." : "Suivi de vos commandes et transmission de vos besoins chantier."}
                   </p>
