@@ -5021,7 +5021,7 @@ const handleSaveSerialModal = async (e) => {
       )}
 
       {showSmsModal && (() => {
-  const smsText = buildPendingSmsText(requests);
+  const smsText = buildPendingSmsText(projectRequests);
   const smsHref = `sms:?body=${encodeURIComponent(smsText)}`;
 
   return (
