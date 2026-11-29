@@ -105,6 +105,9 @@ export default function App() {
   const [regProjectCode, setRegProjectCode] = useState('');
   const [authError, setAuthError] = useState('');
 
+  const [showSmsModal, setShowSmsModal] = useState(false);
+  const [copiedSms, setCopiedSms] = useState(false);
+
   const [showUserModal, setShowUserModal] = useState(false);
   const [userModalData, setUserModalData] = useState({ 
     firestoreId: '', 
@@ -1310,6 +1313,27 @@ const handleSaveSerialModal = async (e) => {
     });
   };
 
+ const buildPendingSmsText = (listeDemandes) => {
+  const enAttente = (listeDemandes || []).filter((req) => req.status === 'En attente');
+
+  if (enAttente.length === 0) {
+    return '';
+  }
+
+  const lignes = enAttente.map((req) => {
+    const demandeur = req.requester || req.userName || 'Compagnon';
+    const materiel = req.material || 'Matériel';
+    const quantite = req.quantity ?? '';
+    const urgent = req.urgency === 'Urgent' ? ' [URGENT]' : '';
+    return `- ${demandeur} : ${materiel} — Qté : ${quantite}${urgent}`;
+  });
+
+  return [
+    'Bonjour, voici les demandes de matériel en attente :',
+    ...lignes,
+  ].join('\n');
+};
+
   const handleDownloadSinglePdf = (fileObj) => {
     if (!fileObj.data) return;
     
@@ -2411,6 +2435,17 @@ const handleSaveSerialModal = async (e) => {
                 </select>
               )}
             </div>
+
+            <button
+  type="button"
+  onClick={() => {
+    setCopiedSms(false);
+    setShowSmsModal(true);
+  }}
+  className="px-4 py-2 rounded-xl bg-amber-500 text-white text-sm font-medium hover:bg-amber-600 transition"
+>
+  SMS En attente
+</button>
 
             <div className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
               <div className="overflow-x-auto">
@@ -4968,6 +5003,65 @@ const handleSaveSerialModal = async (e) => {
           </form>
         </div>
       )}
+      
+      {showSmsModal && (() => {
+  const smsText = buildPendingSmsText(requests);
+  const smsHref = `sms:?body=${encodeURIComponent(smsText)}`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold text-slate-900">
+            SMS demandes en attente
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowSmsModal(false)}
+            className="text-slate-500 hover:text-slate-800"
+          >
+            ✕
+          </button>
+        </div>
+
+        {smsText ? (
+          <>
+            <textarea
+              readOnly
+              rows={7}
+              value={smsText}
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 text-sm text-slate-800"
+            />
+
+            <div className="flex flex-wrap gap-3 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(smsText);
+                  setCopiedSms(true);
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-800 font-medium hover:bg-slate-100"
+              >
+                {copiedSms ? 'Copié !' : 'Copier le texte'}
+              </button>
+
+              <a
+                href={smsHref}
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700"
+              >
+                Ouvrir dans SMS
+              </a>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-slate-600">
+            Aucune demande avec le statut « En attente » pour le moment.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+})()}
       {activeToast && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3">
           <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
