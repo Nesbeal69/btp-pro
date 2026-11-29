@@ -1314,7 +1314,9 @@ const handleSaveSerialModal = async (e) => {
   };
 
  const buildPendingSmsText = (listeDemandes) => {
-  const enAttente = (listeDemandes || []).filter((req) => req.status === 'En attente');
+  const enAttente = (listeDemandes || []).filter(
+    (req) => (req.status || 'En attente') === 'En attente'
+  );
 
   if (enAttente.length === 0) {
     return '';
@@ -1323,6 +1325,7 @@ const handleSaveSerialModal = async (e) => {
   const lignes = enAttente.map((req) => {
     const demandeur = req.requester || req.userName || req.name || 'Compagnon';
     const materiel =
+      req.items ||
       req.material ||
       req.materiel ||
       req.fourniture ||
@@ -1332,9 +1335,13 @@ const handleSaveSerialModal = async (e) => {
       req.designation ||
       'Non précisé';
     const quantite = req.quantity ?? req.quantite ?? req.qty ?? 1;
-    const urgent = req.urgency === 'Urgent' || req.urgence === 'Urgent' ? ' [URGENT]' : '';
+    const urgent =
+      req.urgency === 'Urgent' || req.urgency === 'Critique'
+        ? ` [${req.urgency.toUpperCase()}]`
+        : '';
+    const detail = req.description ? ` (${req.description})` : '';
 
-    return `- ${demandeur} : ${materiel} — Qté : ${quantite}${urgent}`;
+    return `- ${demandeur} : ${materiel} — Qté : ${quantite}${urgent}${detail}`;
   });
 
   return [
