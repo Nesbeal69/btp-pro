@@ -1321,10 +1321,19 @@ const handleSaveSerialModal = async (e) => {
   }
 
   const lignes = enAttente.map((req) => {
-    const demandeur = req.requester || req.userName || 'Compagnon';
-    const materiel = req.material || 'Matériel';
-    const quantite = req.quantity ?? '';
-    const urgent = req.urgency === 'Urgent' ? ' [URGENT]' : '';
+    const demandeur = req.requester || req.userName || req.name || 'Compagnon';
+    const materiel =
+      req.material ||
+      req.materiel ||
+      req.fourniture ||
+      req.item ||
+      req.label ||
+      req.title ||
+      req.designation ||
+      'Non précisé';
+    const quantite = req.quantity ?? req.quantite ?? req.qty ?? 1;
+    const urgent = req.urgency === 'Urgent' || req.urgence === 'Urgent' ? ' [URGENT]' : '';
+
     return `- ${demandeur} : ${materiel} — Qté : ${quantite}${urgent}`;
   });
 
@@ -5003,7 +5012,7 @@ const handleSaveSerialModal = async (e) => {
           </form>
         </div>
       )}
-      
+
       {showSmsModal && (() => {
   const smsText = buildPendingSmsText(requests);
   const smsHref = `sms:?body=${encodeURIComponent(smsText)}`;
