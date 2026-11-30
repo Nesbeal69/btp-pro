@@ -1,12 +1,13 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { db, auth } from './firebase';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, increment } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   sendPasswordResetEmail,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  updatePassword,
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
@@ -14,6 +15,7 @@ import BoutonNotifications from "./components/BoutonNotifications";
 
 import { 
   Users, 
+  ChevronDown,
   Wrench, 
   ClipboardList, 
   UserCheck, 
@@ -46,7 +48,9 @@ import {
   Trash2,
   Bell,
   BellOff,
-  Check
+  Check,
+  Crown,
+  Layers
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -146,6 +150,22 @@ export default function App() {
     }, 5000);
     return () => clearTimeout(timer);
   }, [showProjectCode]);
+
+  const [chantierDropdownOpen, setChantierDropdownOpen] = useState(false);
+  const chantierDropdownRef = useRef(null);
+
+  useEffect(() => {
+  if (!chantierDropdownOpen) return;
+
+  const handleClickOutside = (e) => {
+    if (chantierDropdownRef.current && !chantierDropdownRef.current.contains(e.target)) {
+      setChantierDropdownOpen(false);
+    }
+  };
+
+  document.addEventListener('mousedown', handleClickOutside);
+  return () => document.removeEventListener('mousedown', handleClickOutside);
+}, [chantierDropdownOpen]);
 
   const [phoneRequests, setPhoneRequests] = useState([]); 
   const [showPhoneRequestModal, setShowPhoneRequestModal] = useState(false);
@@ -261,9 +281,55 @@ const [toolModalForm, setToolModalForm] = useState({
   const [workerSearch, setWorkerSearch] = useState('');
   const [workerRoleFilter, setWorkerRoleFilter] = useState('all');
 
-  const isAdmin = currentUser?.role === 'admin';
-  const myProjectCode = currentUser ? (currentUser.projectCode || currentUser.adminProjectCode) : null;
-  const restModeEnabled = currentUser?.restModeEnabled ?? true;
+  // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
+  const [chantiers, setChantiers] = useState([]);
+  const [memberships, setMemberships] = useState([]);
+  const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
+  const [newChantierName, setNewChantierName] = useState('');
+  const [showJoinChantierModal, setShowJoinChantierModal] = useState(false);
+  const [joinChantierCodeInput, setJoinChantierCodeInput] = useState('');
+  const [showCreatorUpgradeModal, setShowCreatorUpgradeModal] = useState(false);
+
+  const canCreateChantiers = Boolean(
+    currentUser?.canCreateChantiers ||
+    currentUser?.accountTier === 'creator' ||
+    currentUser?.role === 'admin'
+  );
+
+  const myProjectCode = currentUser
+    ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
+    : null;
+
+  const activeChantierObj = useMemo(() => {
+    if (!myProjectCode) return null;
+    return chantiers.find(c => c.code === myProjectCode) || { code: myProjectCode, name: myProjectCode };
+  }, [chantiers, myProjectCode]);
+
+  const myMemberships = useMemo(() => {
+    if (!currentUser) return [];
+    const uid = currentUser.uid || currentUser.firestoreId;
+    return memberships.filter(m => m.userUid === uid);
+  }, [memberships, currentUser]);
+
+  const myApprovedChantiers = useMemo(() => {
+    const approvedCodes = myMemberships
+      .filter(m => m.status === 'approved')
+      .map(m => m.projectCode);
+
+    const list = chantiers.filter(c => approvedCodes.includes(c.code));
+    if (myProjectCode && !list.some(c => c.code === myProjectCode)) {
+      list.unshift({ code: myProjectCode, name: activeChantierObj?.name || myProjectCode });
+    }
+    return list;
+  }, [myMemberships, chantiers, myProjectCode, activeChantierObj]);
+
+const isAdmin = useMemo(() => {
+  if (!currentUser || !myProjectCode) return false;
+  const uid = currentUser.uid || currentUser.firestoreId;
+  const activeMembership = myMemberships.find(m => m.projectCode === myProjectCode && m.status === 'approved');
+  const createdThisChantier = activeChantierObj?.createdByUid === uid;
+  return currentUser.role === 'admin' || createdThisChantier || activeMembership?.chantierRole === 'admin';
+}, [currentUser, myProjectCode, myMemberships, activeChantierObj]);  const restModeEnabled = currentUser?.restModeEnabled ?? true;
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
   const handleToggleRestMode = async (newValue) => {
@@ -274,6 +340,153 @@ const [toolModalForm, setToolModalForm] = useState({
       setCurrentUser(prev => ({ ...prev, restModeEnabled: newValue }));
     } catch (e) {
       console.error("Erreur mise à jour mode repos :", e);
+    }
+  };
+
+  // --- BLOC 2A : FONCTIONS MULTI-CHANTIERS ---
+  const handleSwitchChantier = async (targetCode) => {
+    if (!currentUser?.firestoreId || !targetCode || targetCode === myProjectCode) return;
+    try {
+      await updateDoc(doc(db, "users", currentUser.firestoreId), {
+        activeChantierCode: targetCode,
+        projectCode: targetCode
+      });
+      setCurrentUser(prev => ({
+        ...prev,
+        activeChantierCode: targetCode,
+        projectCode: targetCode
+      }));
+      setActiveTab('dashboard');
+    } catch (e) {
+      console.error("Erreur changement chantier :", e);
+    }
+  };
+
+  const handleCreateNewChantier = async (e) => {
+    e.preventDefault();
+    if (!currentUser) return;
+
+    if (!canCreateChantiers) {
+      setShowCreateChantierModal(false);
+      setShowCreatorUpgradeModal(true);
+      return;
+    }
+
+    const cleanName = newChantierName.trim();
+    if (!cleanName) return;
+
+    let generatedCode = '';
+    let exists = true;
+    while (exists) {
+      const randomNum = Math.floor(1000 + Math.random() * 9000);
+      generatedCode = `CHANTIER-${randomNum}`;
+      exists = chantiers.some(
+        (c) => (c.code || '').trim().toUpperCase() === generatedCode
+      );
+    }
+
+    const uid = currentUser.uid || currentUser.firestoreId;
+    const fullName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim();
+
+    try {
+      await setDoc(doc(db, "chantiers", generatedCode), {
+        code: generatedCode,
+        name: cleanName,
+        createdByUid: uid,
+        createdByName: fullName,
+        createdAt: new Date().toISOString()
+      });
+
+      const membershipId = `${uid}_${generatedCode}`;
+      await setDoc(doc(db, "chantier_members", membershipId), {
+        userUid: uid,
+        userIdNum: currentUser.userIdNum || currentUser.id,
+        userName: fullName,
+        projectCode: generatedCode,
+        chantierRole: 'admin',
+        status: 'approved',
+        joinedAt: new Date().toISOString().split('T')[0]
+      });
+
+      await updateDoc(doc(db, "users", currentUser.firestoreId), {
+        activeChantierCode: generatedCode,
+        projectCode: generatedCode,
+        canCreateChantiers: true,
+        accountTier: 'creator',
+        createdChantiersCount: increment(1)
+      });
+
+      setCurrentUser(prev => ({
+        ...prev,
+        activeChantierCode: generatedCode,
+        projectCode: generatedCode,
+        canCreateChantiers: true,
+        accountTier: 'creator',
+        createdChantiersCount: (Number(prev.createdChantiersCount) || 0) + 1
+      }));
+
+      setNewChantierName('');
+      setShowCreateChantierModal(false);
+      setActiveTab('dashboard');
+    } catch (err) {
+      console.error("Erreur création nouveau chantier :", err);
+    }
+  };
+
+  const handleJoinAdditionalChantier = async (e) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    const code = joinChantierCodeInput.trim().toUpperCase();
+    if (!code) return;
+
+    const targetChantier = chantiers.find(c => c.code === code);
+    const chefExists = users.some(u => (u.role === 'admin' || u.canCreateChantiers) && (u.projectCode === code || u.activeChantierCode === code));
+
+    if (!targetChantier && !chefExists) {
+      alert("Code de chantier introuvable.");
+      return;
+    }
+
+    const uid = currentUser.uid || currentUser.firestoreId;
+    const fullName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim();
+    const membershipId = `${uid}_${code}`;
+
+    try {
+      await setDoc(doc(db, "chantier_members", membershipId), {
+        userUid: uid,
+        userIdNum: currentUser.userIdNum || currentUser.id,
+        userName: fullName,
+        projectCode: code,
+        chantierRole: 'member',
+        status: 'pending',
+        requestedAt: new Date().toISOString().split('T')[0]
+      });
+
+      setJoinChantierCodeInput('');
+      setShowJoinChantierModal(false);
+      alert(`✅ Demande envoyée pour le chantier ${code}. L'administrateur du chantier doit valider votre accès.`);
+    } catch (err) {
+      console.error("Erreur demande accès chantier :", err);
+    }
+  };
+
+  const handleActivateCreatorTestAccess = async () => {
+    if (!currentUser?.firestoreId) return;
+    try {
+      await updateDoc(doc(db, "users", currentUser.firestoreId), {
+        canCreateChantiers: true,
+        accountTier: 'creator',
+        creatorActivatedAt: new Date().toISOString()
+      });
+      setCurrentUser(prev => ({
+        ...prev,
+        canCreateChantiers: true,
+        accountTier: 'creator'
+      }));
+      setShowCreatorUpgradeModal(false);
+      setShowCreateChantierModal(true);
+    } catch (err) {
+      console.error("Erreur activation badge Créateur :", err);
     }
   };
 
@@ -344,6 +557,7 @@ useEffect(() => {
   // On écoute les notifications du projet
   const unsub = onSnapshot(collection(db, "notifications"), (snapshot) => {
     const allNotifs = snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id }));
+
     
     // Trouver la plus récente
     const latest = allNotifs
@@ -375,7 +589,7 @@ useEffect(() => {
   });
 
   return () => unsub();
-}, [currentUser, myProjectCode, isAdmin, restModeEnabled, isWithinWorkingHours]);
+}, [currentUser, myProjectCode, isAdmin, restModeEnabled,]);
 
   useEffect(() => {
     setLoadingUser(true);
@@ -408,8 +622,11 @@ useEffect(() => {
               return;
             }
 
-            setCurrentUser({ ...userData, firestoreId: userSnap.id });
-            setLoadingUser(false);
+         setCurrentUser({
+        ...userData,
+        firestoreId: userSnap.id,
+        activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
+      });            setLoadingUser(false);
             return;
           }
         } catch (err) {
@@ -451,6 +668,14 @@ useEffect(() => {
       setPointages(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
     });
 
+    const unsubChantiers = onSnapshot(collection(db, "chantiers"), (snapshot) => {
+      setChantiers(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+    });
+
+    const unsubMemberships = onSnapshot(collection(db, "chantier_members"), (snapshot) => {
+      setMemberships(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+    });
+
     const unsubPhoneReqs = onSnapshot(collection(db, "phoneRequests"), (snapshot) => {
       setPhoneRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
     });
@@ -460,6 +685,8 @@ useEffect(() => {
     });
 
     return () => {
+      unsubChantiers();
+      unsubMemberships();
       unsubscribeAuth();
       unsubUsers();
       unsubArchived();
@@ -1134,7 +1361,6 @@ const handleSaveSerialModal = async (e) => {
         firstName: userModalData.firstName,
         phone: userModalData.phone,
         sharePhone: userModalData.sharePhone,
-        password: userModalData.password,
         photoURL: userModalData.photoURL || '',
         restModeEnabled: userModalData.restModeEnabled,
         notifTabs: userModalData.notifTabs
@@ -1152,12 +1378,25 @@ const handleSaveSerialModal = async (e) => {
       }
 
       await updateDoc(doc(db, "users", userModalData.firestoreId), updatePayload);
+      const newPwd = (userModalData.password || '').trim();
+      if (newPwd && userModalData.firestoreId === currentUser.firestoreId && auth.currentUser) {
+        try {
+          await updatePassword(auth.currentUser, newPwd);
+        } catch (pwdErr) {
+          if (pwdErr.code === 'auth/requires-recent-login') {
+            alert("Pour des raisons de sécurité, veuillez vous reconnecter avant de changer votre mot de passe.");
+          } else {
+            alert("Erreur lors du changement de mot de passe : " + pwdErr.message);
+          }
+        }
+      }
       if (userModalData.firestoreId === currentUser.firestoreId) {
         setCurrentUser(prev => ({ ...prev, ...updatePayload }));
       }
       setShowUserModal(false);
     } catch (e) { console.error(e); }
   };
+  
 
   const handleDeleteUser = async (userObj) => {
     if (window.confirm(`Voulez-vous vraiment supprimer ${userObj.name} ? Il n'aura plus accès au site, mais son nom sera conservé dans l'historique des effectifs.`)) {
@@ -1457,7 +1696,11 @@ const handleSaveSerialModal = async (e) => {
 
       localStorage.setItem('loginTimestamp', Date.now().toString());
       
-      setCurrentUser({ ...userData, firestoreId: userSnap.id });
+      setCurrentUser({
+        ...userData,
+        firestoreId: userSnap.id,
+        activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
+      });
       setActiveTab('dashboard');
     } catch (error) {
       console.error(error);
@@ -1491,85 +1734,127 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleRegister = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
-      setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
+  e.preventDefault();
+  setAuthError('');
+  if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
+    setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
+    return;
+  }
+
+  const isAdminCreation = registrationType === 'create';
+  let assignedProjectCode = '';
+  const cleanChantierName = (typeof regChantierName === 'string' && regChantierName.trim())
+    ? regChantierName.trim()
+    : '';
+
+  if (isAdminCreation) {
+    let generatedCode = '';
+    let exists = true;
+    while (exists) {
+      const randomNum = Math.floor(1000 + Math.random() * 9000);
+      generatedCode = `CHANTIER-${randomNum}`;
+      const snap = await getDoc(doc(db, "chantiers", generatedCode));
+      exists = snap.exists() || (Array.isArray(chantiers) && chantiers.some(
+        (c) => (c.code || '').trim().toUpperCase() === generatedCode
+      ));
+    }
+    assignedProjectCode = generatedCode;
+  } else {
+    const trimmedCode = regProjectCode.toUpperCase().trim();
+    const chefExists = users.some(u => u.role === 'admin' && u.projectCode === trimmedCode);
+    if (!chefExists) {
+      setAuthError("Code de chantier introuvable.");
       return;
     }
+    assignedProjectCode = trimmedCode;
+  }
 
-    const isAdminCreation = registrationType === 'create';
-    let assignedProjectCode = '';
-    
+  try {
+    const userCredential = await createUserWithEmailAndPassword(auth, regEmail.trim(), regPassword);
+    const authUser = userCredential.user;
+    const userIdNum = Date.now();
+    const cleanFirstName = regFirstName.trim();
+    const cleanLastName = regName.trim();
+    const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
+
+    const newUser = {
+      uid: authUser.uid,
+      firestoreId: authUser.uid,
+      id: userIdNum,
+      userIdNum,
+      name: cleanLastName,
+      firstName: cleanFirstName,
+      email: regEmail.toLowerCase().trim(),
+      phone: regPhone.trim(),
+      sharePhone: regSharePhone,
+      role: isAdminCreation ? 'admin' : 'Employé',
+      team: isAdminCreation ? 'Direction Chantier' : 'Ouvriers',
+      status: isAdminCreation ? 'approved' : 'pending',
+      projectCode: assignedProjectCode,
+      activeChantierCode: assignedProjectCode,
+      canCreateChantiers: isAdminCreation,
+      accountTier: isAdminCreation ? 'creator' : 'member',
+      createdChantiersCount: isAdminCreation ? 1 : 0,
+      joinedAt: new Date().toISOString().split('T')[0],
+      restModeEnabled: true,
+      canViewPlanning: true,
+      canViewRequests: true,
+      canViewReclamations: true,
+      canViewWorkers: true,
+      canViewTools: true,
+      canViewPointage: true,
+      canAddReclamation: isAdminCreation,
+      canAddRequest: true,
+      notifTabs: {
+        planning: true,
+        requests: true,
+        reclamations: true,
+        workers: true,
+        tools: true,
+        pointage: true
+      }
+    };
+
+    await setDoc(doc(db, "users", authUser.uid), newUser);
+
     if (isAdminCreation) {
-      assignedProjectCode = 'CHANTIER-' + Math.floor(1000 + Math.random() * 9000);
-    } else {
-      const trimmedCode = regProjectCode.toUpperCase().trim();
-      const chefExists = users.some(u => u.role === 'admin' && u.projectCode === trimmedCode);
-      if (!chefExists) {
-        setAuthError("Code de chantier introuvable.");
-        return;
-      }
-      assignedProjectCode = trimmedCode;
-    }
+      await setDoc(doc(db, "chantiers", assignedProjectCode), {
+        code: assignedProjectCode,
+        name: cleanChantierName || assignedProjectCode,
+        createdByUid: authUser.uid,
+        createdByName: fullName,
+        createdAt: new Date().toISOString()
+      });
 
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, regEmail.trim(), regPassword);
-      const authUser = userCredential.user;
-
-      const newUser = {
-        uid: authUser.uid,
-        userIdNum: Date.now(),
-        name: regName,
-        firstName: regFirstName,
-        email: regEmail.toLowerCase().trim(),
-        phone: regPhone,
-        sharePhone: regSharePhone,
-        role: isAdminCreation ? 'admin' : 'Employé',
-        team: isAdminCreation ? 'Direction Chantier' : 'Ouvriers',
-        status: isAdminCreation ? 'approved' : 'pending',
+      const membershipId = `${authUser.uid}_${assignedProjectCode}`;
+      await setDoc(doc(db, "chantier_members", membershipId), {
+        userUid: authUser.uid,
+        userIdNum,
+        userName: fullName,
         projectCode: assignedProjectCode,
-        joinedAt: new Date().toISOString().split('T')[0],
-        restModeEnabled: true,
-        canViewPlanning: true,
-        canViewRequests: true,
-        canViewReclamations: true,
-        canViewWorkers: true,
-        canViewTools: true,
-        canViewPointage: true,
-        canAddReclamation: isAdminCreation,
-        canAddRequest: true,
-        notifTabs: {
-          planning: true,
-          requests: true,
-          reclamations: true,
-          workers: true,
-          tools: true,
-          pointage: true
-        }
-      };
+        chantierRole: 'admin',
+        status: 'approved',
+        joinedAt: new Date().toISOString().split('T')[0]
+      });
 
-      await setDoc(doc(db, "users", authUser.uid), newUser);
-
-      if (isAdminCreation) {
-        setCurrentUser(newUser);
-        setActiveTab('dashboard');
-      } else {
-        await signOut(auth);
-        setCurrentUser(null);
-        setAuthMode('pending');
-      }
-    } catch (error) {
-      console.error(error);
-      if (error.code === 'auth/email-already-in-use') {
-        setAuthError('Cette adresse email est déjà utilisée.');
-      } else if (error.code === 'auth/weak-password') {
-        setAuthError('Le mot de passe doit contenir au moins 6 caractères.');
-      } else {
-        setAuthError("Erreur lors de l'inscription : " + error.message);
-      }
+      setCurrentUser(newUser);
+      setActiveTab('dashboard');
+    } else {
+      await signOut(auth);
+      setCurrentUser(null);
+      setAuthMode('pending');
     }
-  };
+  } catch (error) {
+    console.error(error);
+    if (error.code === 'auth/email-already-in-use') {
+      setAuthError('Cette adresse email est déjà utilisée.');
+    } else if (error.code === 'auth/weak-password') {
+      setAuthError('Le mot de passe doit contenir au moins 6 caractères.');
+    } else {
+      setAuthError("Erreur lors de l'inscription : " + error.message);
+    }
+  }
+};
 
   const handleLogout = () => {
     localStorage.removeItem('loginTimestamp');
@@ -1958,6 +2243,100 @@ const handleSaveSerialModal = async (e) => {
         
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
+            {/* --- BOUTON CHANTIER ACTIF & MENU DÉROULANT --- */}
+            <div ref={chantierDropdownRef} className="relative inline-block">
+              <button
+                type="button"
+                onClick={() => setChantierDropdownOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 shadow-sm hover:bg-slate-50 transition"
+              >
+                {canCreateChantiers ? (
+                  <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                ) : (
+                  <Layers className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                )}
+                <span>{activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  Actif
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                    chantierDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {chantierDropdownOpen && (
+                <div className="absolute left-0 z-30 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                  {myApprovedChantiers.length > 0 && (
+                    <div className="mb-1">
+                      <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Mes chantiers
+                      </p>
+                      {myApprovedChantiers.map((c) => {
+                        const isCurrent = c.code === (activeChantierObj?.code || myProjectCode);
+                        return (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => {
+                              setChantierDropdownOpen(false);
+                              handleSwitchChantier(c.code);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                              isCurrent
+                                ? 'bg-slate-100 font-semibold text-slate-900'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {c.code}
+                              {c.name && c.name !== c.code ? ` — ${c.name}` : ''}
+                            </span>
+                            {isCurrent && (
+                              <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Actif
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="border-t border-slate-100 pt-1 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChantierDropdownOpen(false);
+                        if (canCreateChantiers) {
+                          setShowCreateChantierModal(true);
+                        } else {
+                          setShowCreatorUpgradeModal(true);
+                        }
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-900 hover:bg-slate-50 transition"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-slate-700" />
+                      Créer un nouveau chantier
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChantierDropdownOpen(false);
+                        setShowJoinChantierModal(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                    >
+                      <Key className="h-3.5 w-3.5 text-slate-500" />
+                      Rejoindre un chantier
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white px-6 md:px-8 py-6 rounded-3xl shadow-xl border border-blue-800/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 relative overflow-hidden">
               <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-48 h-48 bg-blue-500/10 rounded-full blur-2xl pointer-events-none"></div>
               
@@ -5078,6 +5457,135 @@ const handleSaveSerialModal = async (e) => {
     </div>
   );
 })()}
+
+{/* --- MODALE 1 : CRÉER UN NOUVEAU CHANTIER --- */}
+{showCreateChantierModal && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-lg font-bold text-slate-900">Créer un nouveau projet / chantier</h3>
+        <button onClick={() => setShowCreateChantierModal(false)} className="text-slate-400 hover:text-slate-600">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <form onSubmit={handleCreateNewChantier} className="space-y-4">
+        <div>
+           <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+            Nom du projet / chantier *
+           </label>
+           <input
+            type="text"
+            required
+            placeholder="Ex : Résidence Les Oliviers"
+            value={newChantierName}
+            onChange={(e) => setNewChantierName(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
+           />
+        </div>
+          <div>
+          <p className="text-xs text-slate-500">
+            Un code unique CHANTIER sera généré automatiquement.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowCreateChantierModal(false)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Annuler
+          </button>
+          <button
+            type="submit"
+            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            Créer le chantier
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+)}
+
+{/* --- MODALE 2 : REJOINDRE UN AUTRE CHANTIER --- */}
+{showJoinChantierModal && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-lg font-bold text-slate-900">Rejoindre un projet / chantier</h3>
+        <button onClick={() => setShowJoinChantierModal(false)} className="text-slate-400 hover:text-slate-600">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <form onSubmit={handleJoinAdditionalChantier} className="space-y-4">
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+            Code Projet / Chantier *
+          </label>
+          <input
+            type="text"
+            required
+            placeholder="Ex : CHANTIER-XXXX"
+            value={joinChantierCodeInput}
+            onChange={(e) => setJoinChantierCodeInput(e.target.value.toUpperCase())}
+            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm uppercase focus:border-slate-900 focus:outline-none"
+          />
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowJoinChantierModal(false)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Annuler
+          </button>
+          <button
+            type="submit"
+            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            Envoyer la demande
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+)}
+
+{/* --- MODALE 3 : PASSER EN COMPTE CRÉATEUR --- */}
+{showCreatorUpgradeModal && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          <Crown className="h-5 w-5 text-amber-500" />
+          <h3 className="text-lg font-bold text-slate-900">Devenir Créateur de chantier</h3>
+        </div>
+        <button onClick={() => setShowCreatorUpgradeModal(false)} className="text-slate-400 hover:text-slate-600">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <p className="text-sm text-slate-600 mb-5">
+        Créez vos propres chantiers indépendants, invitez vos équipes par code et pilotez chaque projet séparément.
+      </p>
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setShowCreatorUpgradeModal(false)}
+          className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Fermer
+        </button>
+        <button
+          type="button"
+          onClick={handleActivateCreatorTestAccess}
+          className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600"
+        >
+          Activer l'accès Créateur
+        </button>
+      </div>
+    </div>
+  </div>
+)}
       {activeToast && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3">
           <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
