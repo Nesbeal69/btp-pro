@@ -286,6 +286,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [memberships, setMemberships] = useState([]);
   const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
   const [newChantierName, setNewChantierName] = useState('');
+  const [newChantierDetail, setNewChantierDetail] = useState('');
   const [showJoinChantierModal, setShowJoinChantierModal] = useState(false);
   const [joinChantierCodeInput, setJoinChantierCodeInput] = useState('');
   const [showCreatorUpgradeModal, setShowCreatorUpgradeModal] = useState(false);
@@ -396,18 +397,20 @@ const isAdmin = useMemo(() => {
         (c) => (c.code || '').trim().toUpperCase() === generatedCode
       );
     }
+    const cleanDetail = (newChantierDetail || '').trim();
 
     const uid = currentUser.uid || currentUser.firestoreId;
     const fullName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim();
 
     try {
       await setDoc(doc(db, "chantiers", generatedCode), {
-        code: generatedCode,
-        name: cleanName,
-        createdByUid: uid,
-        createdByName: fullName,
-        createdAt: new Date().toISOString()
-      });
+  code: generatedCode,
+  name: cleanName,
+  detail: cleanDetail,
+  createdByUid: uid,
+  createdByName: fullName,
+  createdAt: new Date().toISOString()
+});
 
       const membershipId = `${uid}_${generatedCode}`;
       await setDoc(doc(db, "chantier_members", membershipId), {
@@ -438,6 +441,7 @@ const isAdmin = useMemo(() => {
       }));
 
       setNewChantierName('');
+      setNewChantierDetail('');
       setShowCreateChantierModal(false);
       setActiveTab('dashboard');
     } catch (err) {
@@ -5493,6 +5497,18 @@ const handleSaveSerialModal = async (e) => {
             className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
            />
         </div>
+        <div>
+  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+    Précision (corps d'état / chef d'équipe)
+  </label>
+  <input
+    type="text"
+    value={newChantierDetail}
+    onChange={(e) => setNewChantierDetail(e.target.value)}
+    placeholder="Ex : Plomberie — Eric"
+    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-slate-900"
+  />
+</div>
           <div>
           <p className="text-xs text-slate-500">
             Un code unique CHANTIER sera généré automatiquement.
