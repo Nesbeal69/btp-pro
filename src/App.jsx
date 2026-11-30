@@ -2267,7 +2267,7 @@ const handleSaveSerialModal = async (e) => {
                 ) : (
                   <Layers className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                 )}
-                <span>{activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
+                <span>{activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
                 <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                   Actif
                 </span>
@@ -2302,8 +2302,7 @@ const handleSaveSerialModal = async (e) => {
                             }`}
                           >
                             <span className="truncate">
-                              {c.code}
-                              {c.name && c.name !== c.code ? ` — ${c.name}` : ''}
+                            {c.name || c.code}
                             </span>
                             {isCurrent && (
                               <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
