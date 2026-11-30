@@ -306,22 +306,34 @@ const [toolModalForm, setToolModalForm] = useState({
   }, [chantiers, myProjectCode]);
 
   const myMemberships = useMemo(() => {
-    if (!currentUser) return [];
-    const uid = currentUser.uid || currentUser.firestoreId;
-    return memberships.filter(m => m.userUid === uid);
-  }, [memberships, currentUser]);
+  if (!currentUser) return [];
+  const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
+  return memberships.filter(m => String(m.userUid || '').trim() === uid);
+}, [memberships, currentUser]);
 
-  const myApprovedChantiers = useMemo(() => {
-    const approvedCodes = myMemberships
-      .filter(m => m.status === 'approved')
-      .map(m => m.projectCode);
+const myApprovedChantiers = useMemo(() => {
+  const approvedCodes = myMemberships
+    .filter(m => String(m.status || '').trim().toLowerCase() === 'approved')
+    .map(m => String(m.projectCode || '').trim().toUpperCase())
+    .filter(Boolean);
 
-    const list = chantiers.filter(c => approvedCodes.includes(c.code));
-    if (myProjectCode && !list.some(c => c.code === myProjectCode)) {
-      list.unshift({ code: myProjectCode, name: activeChantierObj?.name || myProjectCode });
+  const list = chantiers.filter(c => {
+    const code = String(c.code || c.firestoreId || '').trim().toUpperCase();
+    return approvedCodes.includes(code);
+  });
+
+  if (myProjectCode) {
+    const activeNorm = String(myProjectCode).trim().toUpperCase();
+    if (!list.some(c => String(c.code || c.firestoreId || '').trim().toUpperCase() === activeNorm)) {
+      list.unshift({
+        code: myProjectCode,
+        name: activeChantierObj?.name || myProjectCode
+      });
     }
-    return list;
-  }, [myMemberships, chantiers, myProjectCode, activeChantierObj]);
+  }
+
+  return list;
+}, [myMemberships, chantiers, myProjectCode, activeChantierObj]);
 
 const isAdmin = useMemo(() => {
   if (!currentUser || !myProjectCode) return false;
