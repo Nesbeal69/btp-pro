@@ -319,6 +319,7 @@ const [toolModalForm, setToolModalForm] = useState({
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
   const [chantiers, setChantiers] = useState([]);
   const [memberships, setMemberships] = useState([]);
+  const [membershipsLoaded, setMembershipsLoaded] = useState(false);
   const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
   const [newChantierName, setNewChantierName] = useState('');
   const [newChantierDetail, setNewChantierDetail] = useState('');
@@ -342,42 +343,64 @@ const [toolModalForm, setToolModalForm] = useState({
   }, [chantiers, myProjectCode]);
 
   const myMemberships = useMemo(() => {
-  if (!currentUser) return [];
-  const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
+    if (!currentUser) return [];
+    const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
   return memberships.filter(m => String(m.userUid || '').trim() === uid);
 }, [memberships, currentUser]);
 
-const myApprovedChantiers = useMemo(() => {
-  const approvedCodes = myMemberships
-    .filter(m => String(m.status || '').trim().toLowerCase() === 'approved')
-    .map(m => String(m.projectCode || '').trim().toUpperCase())
-    .filter(Boolean);
+  const activeProjectMemberships = useMemo(() => {
+    const activeCode = String(myProjectCode || '').trim().toUpperCase();
+    if (!activeCode) return [];
+    return myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === activeCode);
+  }, [myMemberships, myProjectCode]);
 
-  const list = chantiers.filter(c => {
-    const code = String(c.code || c.firestoreId || '').trim().toUpperCase();
-    return approvedCodes.includes(code);
-  });
-
-  if (myProjectCode) {
-    const activeNorm = String(myProjectCode).trim().toUpperCase();
-    if (!list.some(c => String(c.code || c.firestoreId || '').trim().toUpperCase() === activeNorm)) {
-      list.unshift({
-        code: myProjectCode,
-        name: activeChantierObj?.name || myProjectCode
-      });
+  const hasProjectAccess = useMemo(() => {
+    if (!currentUser || !myProjectCode || !membershipsLoaded) return false;
+    if (activeProjectMemberships.length > 0) {
+      return activeProjectMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved');
     }
-  }
 
-  return list;
-}, [myMemberships, chantiers, myProjectCode, activeChantierObj]);
+    const activeCode = String(myProjectCode).trim().toUpperCase();
+    return [currentUser.activeChantierCode, currentUser.projectCode, currentUser.adminProjectCode]
+      .some(code => String(code || '').trim().toUpperCase() === activeCode);
+  }, [currentUser, myProjectCode, membershipsLoaded, activeProjectMemberships]);
+
+const myApprovedChantiers = useMemo(() => {
+    const membershipCodes = [...new Set(myMemberships
+      .map(m => String(m.projectCode || '').trim().toUpperCase())
+      .filter(Boolean))];
+    const approvedCodes = membershipCodes.filter(code => {
+      const codeMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === code);
+      return codeMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved');
+    });
+    const list = chantiers.filter(c => approvedCodes.includes(String(c.code || c.firestoreId || '').trim().toUpperCase()));
+    const listedCodes = new Set(list.map(c => String(c.code || c.firestoreId || '').trim().toUpperCase()));
+
+    approvedCodes.forEach(code => {
+      if (!listedCodes.has(code)) list.push({ code, name: code });
+    });
+
+    const legacyCode = String(myProjectCode || '').trim().toUpperCase();
+    const hasLegacyMembershipRecord = myMemberships.some(
+      m => String(m.projectCode || '').trim().toUpperCase() === legacyCode
+    );
+    const legacyProfileMatches = [currentUser?.activeChantierCode, currentUser?.projectCode, currentUser?.adminProjectCode]
+      .some(code => String(code || '').trim().toUpperCase() === legacyCode);
+    if (legacyCode && legacyProfileMatches && !hasLegacyMembershipRecord && !listedCodes.has(legacyCode)) {
+      list.unshift({ code: myProjectCode, name: activeChantierObj?.name || myProjectCode });
+    }
+
+    return list;
+  }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser]);
 
 const isAdmin = useMemo(() => {
-  if (!currentUser || !myProjectCode) return false;
+    if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
   const uid = currentUser.uid || currentUser.firestoreId;
-  const activeMembership = myMemberships.find(m => m.projectCode === myProjectCode && m.status === 'approved');
+    const activeMembership = activeProjectMemberships.find(m => String(m.status || '').trim().toLowerCase() === 'approved');
   const createdThisChantier = activeChantierObj?.createdByUid === uid;
   return currentUser.role === 'admin' || createdThisChantier || activeMembership?.chantierRole === 'admin';
-}, [currentUser, myProjectCode, myMemberships, activeChantierObj]);  const restModeEnabled = currentUser?.restModeEnabled ?? true;
+  }, [currentUser, myProjectCode, hasProjectAccess, activeProjectMemberships, activeChantierObj]);
+    const restModeEnabled = currentUser?.restModeEnabled ?? true;
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
   const handleToggleRestMode = async (newValue) => {
@@ -393,7 +416,13 @@ const isAdmin = useMemo(() => {
 
   // --- BLOC 2A : FONCTIONS MULTI-CHANTIERS ---
   const handleSwitchChantier = async (targetCode) => {
-    if (!currentUser?.firestoreId || !targetCode || targetCode === myProjectCode) return;
+    if (!currentUser?.firestoreId || !targetCode || targetCode === myProjectCode || !membershipsLoaded) return;
+    const targetNorm = String(targetCode).trim().toUpperCase();
+    const targetMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === targetNorm);
+    const targetAllowed = targetMemberships.length > 0
+      ? targetMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved')
+      : myApprovedChantiers.some(c => String(c.code || c.firestoreId || '').trim().toUpperCase() === targetNorm);
+    if (!targetAllowed) return;
     try {
       await updateDoc(doc(db, "users", currentUser.firestoreId), {
         activeChantierCode: targetCode,
@@ -412,7 +441,7 @@ const isAdmin = useMemo(() => {
 
   const handleCreateNewChantier = async (e) => {
     e.preventDefault();
-    if (!currentUser) return;
+    if (!currentUser || !membershipsLoaded) return;
 
     if (!canCreateChantiers) {
       setShowCreateChantierModal(false);
@@ -486,7 +515,7 @@ const isAdmin = useMemo(() => {
 
   const handleJoinAdditionalChantier = async (e) => {
     e.preventDefault();
-    if (!currentUser) return;
+    if (!currentUser || !membershipsLoaded) return;
     const code = joinChantierCodeInput.trim().toUpperCase();
     if (!code) return;
 
@@ -510,8 +539,9 @@ const isAdmin = useMemo(() => {
         projectCode: code,
         chantierRole: 'member',
         status: 'pending',
-        requestedAt: new Date().toISOString().split('T')[0]
-      });
+        requestedAt: new Date().toISOString(),
+        requestedBy: uid
+      }, { merge: true });
 
       setJoinChantierCodeInput('');
       setShowJoinChantierModal(false);
@@ -543,7 +573,7 @@ const isAdmin = useMemo(() => {
 
   // Fonction centrale pour déclencher et stocker une notification avec ciblage strict
   const triggerNotification = async (tabName, title, message, targetUserId = 'all') => {
-    if (!currentUser || !myProjectCode) return false;
+    if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
 
     if (!isAdmin && currentUser.notifTabs?.[tabName] === false) {
       return false;
@@ -567,6 +597,7 @@ const isAdmin = useMemo(() => {
   };
 
   const hasAccess = (tabName) => {
+    if (!hasProjectAccess) return false;
     if (isAdmin) return true;
     if (!currentUser) return false;
     if (tabName === 'dashboard') return true;
@@ -604,7 +635,7 @@ const isAdmin = useMemo(() => {
   };
 
 useEffect(() => {
-  if (!currentUser || !myProjectCode) return;
+  if (!currentUser || !myProjectCode || !hasProjectAccess) return;
   const myId = currentUser.userIdNum || currentUser.id;
 
   // On écoute les notifications du projet
@@ -642,7 +673,7 @@ useEffect(() => {
   });
 
   return () => unsub();
-}, [currentUser, myProjectCode, isAdmin, restModeEnabled,]);
+}, [currentUser, myProjectCode, isAdmin, restModeEnabled, hasProjectAccess]);
 
   useEffect(() => {
     setLoadingUser(true);
@@ -727,6 +758,7 @@ useEffect(() => {
 
     const unsubMemberships = onSnapshot(collection(db, "chantier_members"), (snapshot) => {
       setMemberships(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+      setMembershipsLoaded(true);
     });
 
     const unsubPhoneReqs = onSnapshot(collection(db, "phoneRequests"), (snapshot) => {
@@ -755,7 +787,7 @@ useEffect(() => {
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
-    if (!myProjectCode || !currentUser) return [];
+    if (!myProjectCode || !currentUser || !hasProjectAccess) return [];
     const myId = currentUser.userIdNum || currentUser.id;
     
     return notifications.filter(n => {
@@ -769,13 +801,14 @@ useEffect(() => {
 
       return false;
     }).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [notifications, myProjectCode, currentUser, isAdmin]);
+  }, [notifications, myProjectCode, currentUser, isAdmin, hasProjectAccess]);
 
   const unreadNotifCount = useMemo(() => {
     return projectNotifications.filter(n => !n.read).length;
   }, [projectNotifications]);
 
   const markAllNotificationsAsRead = async () => {
+    if (!hasProjectAccess) return;
     try {
       for (const notif of projectNotifications) {
         if (!notif.read && notif.firestoreId) {
@@ -804,13 +837,53 @@ useEffect(() => {
 
   const projectUsers = useMemo(() => {
     if (!myProjectCode) return [];
-    return users.filter(u => u.projectCode === myProjectCode || u.adminProjectCode === myProjectCode);
-  }, [users, myProjectCode]);
+    const projectCode = String(myProjectCode).trim().toUpperCase();
+    return users.filter(user => {
+      const uid = String(user.uid || user.firestoreId || '').trim();
+      const userMemberships = memberships.filter(m =>
+        String(m.userUid || '').trim() === uid &&
+        String(m.projectCode || '').trim().toUpperCase() === projectCode
+      );
+      if (userMemberships.length > 0) {
+        return userMemberships.some(m => ['approved', 'pending'].includes(String(m.status || '').trim().toLowerCase()));
+      }
+      return [user.projectCode, user.adminProjectCode]
+        .some(code => String(code || '').trim().toUpperCase() === projectCode);
+    });
+  }, [users, memberships, myProjectCode]);
 
   const projectArchivedUsers = useMemo(() => {
     if (!myProjectCode) return [];
-    return archivedUsers.filter(u => u.projectCode === myProjectCode);
-  }, [archivedUsers, myProjectCode]);
+    const projectCode = String(myProjectCode).trim().toUpperCase();
+    const revokedMemberships = memberships
+      .filter(m => String(m.projectCode || '').trim().toUpperCase() === projectCode)
+      .flatMap(m => {
+        const status = String(m.status || '').trim().toLowerCase();
+        const removalEvents = Array.isArray(m.removedHistory) && m.removedHistory.length > 0
+          ? m.removedHistory
+          : status === 'revoked' ? [{ removedAt: m.removedAt, removedBy: m.removedBy, removedByName: m.removedByName }] : [];
+        if (removalEvents.length === 0) return [];
+        const memberUid = String(m.userUid || '').trim();
+        const profile = users.find(user => String(user.uid || user.firestoreId || '').trim() === memberUid);
+        return removalEvents.map((event, index) => ({
+          ...profile,
+          ...m,
+          ...event,
+          name: profile?.name || m.name || m.userName || '',
+          firstName: profile?.firstName || m.firstName || '',
+          role: profile?.role || m.role || m.chantierRole || 'Membre',
+          phone: profile?.phone || m.phone || '',
+          historyType: 'membership',
+          currentlyRevoked: status === 'revoked',
+          historyKey: `${m.firestoreId || memberUid}-${event.removedAt || index}`
+        }));
+      })
+      .sort((a, b) => new Date(b.removedAt || 0) - new Date(a.removedAt || 0));
+    const legacyArchived = archivedUsers
+      .filter(user => String(user.projectCode || '').trim().toUpperCase() === projectCode)
+      .map(user => ({ ...user, historyType: 'legacy' }));
+    return [...revokedMemberships, ...legacyArchived];
+  }, [memberships, users, archivedUsers, myProjectCode]);
 
   const projectReclamations = useMemo(() => {
     if (!myProjectCode) return [];
@@ -839,8 +912,24 @@ useEffect(() => {
     return list;
   }, [pointages, myProjectCode, currentUser, isAdmin, pointageUserFilter]);
 
-  const approvedUsers = useMemo(() => projectUsers.filter(u => u.status === 'approved'), [projectUsers]);
+  const approvedUsers = useMemo(() => projectUsers.filter(user => {
+    if (user.status !== 'approved') return false;
+    const uid = String(user.uid || user.firestoreId || '').trim();
+    const projectCode = String(myProjectCode || '').trim().toUpperCase();
+    const userMemberships = memberships.filter(m =>
+      String(m.userUid || '').trim() === uid &&
+      String(m.projectCode || '').trim().toUpperCase() === projectCode
+    );
+    if (userMemberships.length > 0) {
+      return userMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved');
+    }
+    return true;
+  }), [projectUsers, memberships, myProjectCode]);
   const pendingUsers = useMemo(() => projectUsers.filter(u => u.status === 'pending' && u.role !== 'admin'), [projectUsers]);
+  const pendingMemberships = useMemo(() => memberships.filter(m =>
+    String(m.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase() &&
+    String(m.status || '').trim().toLowerCase() === 'pending'
+  ), [memberships, myProjectCode]);
 
   const myIncomingPhoneRequests = useMemo(() => {
     if (!currentUser) return [];
@@ -1488,11 +1577,17 @@ const handleSaveSerialModal = async (e) => {
 
   const filteredWorkers = useMemo(() => {
     return approvedUsers.filter(user => {
-      const matchesSearch = user.name.toLowerCase().includes(workerSearch.toLowerCase().trim());
+      const fullName = `${user.firstName || ''} ${user.name || ''}`.trim().toLocaleLowerCase('fr-FR');
+      const matchesSearch = fullName.includes(workerSearch.trim().toLocaleLowerCase('fr-FR'));
       const matchesRole = workerRoleFilter === 'all' || user.role === workerRoleFilter;
       return matchesSearch && matchesRole;
     });
   }, [approvedUsers, workerSearch, workerRoleFilter]);
+
+  const workerRoles = useMemo(() => (
+    [...new Set(approvedUsers.map(user => user.role).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'fr'))
+  ), [approvedUsers]);
 
   const handleOpenUserModal = (userToEdit) => {
     const standardRoles = ['Employé', 'Intérimaire', 'Chef d’équipe', 'Apprenti'];
@@ -1579,22 +1674,74 @@ const handleSaveSerialModal = async (e) => {
   
 
   const handleDeleteUser = async (userObj) => {
-    if (window.confirm(`Voulez-vous vraiment supprimer ${userObj.name} ? Il n'aura plus accès au site, mais son nom sera conservé dans l'historique des effectifs.`)) {
-      try {
-        await addDoc(collection(db, "archivedUsers"), {
-          name: userObj.name,
-          firstName: userObj.firstName || '',
-          email: userObj.email,
-          phone: userObj.phone || '',
-          role: userObj.role,
-          projectCode: userObj.projectCode || myProjectCode,
-          joinedAt: userObj.joinedAt || '',
-          deletedAt: new Date().toISOString().split('T')[0]
-        });
-        await deleteDoc(doc(db, "users", userObj.firestoreId));
-      } catch (e) {
-        console.error("Erreur suppression utilisateur :", e);
-      }
+    if (!isAdmin || !userObj || !myProjectCode) return;
+    const targetUid = String(userObj.uid || userObj.firestoreId || '').trim();
+    const currentUid = String(currentUser?.uid || currentUser?.firestoreId || '').trim();
+    if (!targetUid || targetUid === currentUid) return;
+
+    const projectCode = String(myProjectCode).trim().toUpperCase();
+    const memberDoc = memberships.find(m =>
+      String(m.userUid || '').trim() === targetUid &&
+      String(m.projectCode || '').trim().toUpperCase() === projectCode
+    );
+    if (!window.confirm(`Retirer ${`${userObj.firstName || ''} ${userObj.name || ''}`.trim()} de ce chantier ? Son compte restera actif et ses accès aux autres chantiers ne changeront pas. Il pourra redemander l'accès à ce chantier.`)) return;
+
+    const removedAt = new Date().toISOString();
+    const removedBy = String(currentUser?.uid || currentUser?.firestoreId || '').trim();
+    const removalEvent = {
+      removedAt,
+      removedBy,
+      removedByName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
+    };
+    const membershipRef = doc(db, "chantier_members", memberDoc?.firestoreId || `${targetUid}_${myProjectCode}`);
+    try {
+      await setDoc(membershipRef, {
+        userUid: targetUid,
+        userIdNum: userObj.userIdNum || userObj.id || null,
+        userName: `${userObj.firstName || ''} ${userObj.name || ''}`.trim(),
+        firstName: userObj.firstName || '',
+        name: userObj.name || '',
+        role: userObj.role || '',
+        projectCode: myProjectCode,
+        chantierRole: memberDoc?.chantierRole || 'member',
+        status: 'revoked',
+        removedAt,
+        removedBy,
+        removedByName: removalEvent.removedByName,
+        removedHistory: [...(Array.isArray(memberDoc?.removedHistory) ? memberDoc.removedHistory : []), removalEvent]
+      }, { merge: true });
+    } catch (e) {
+      console.error("Erreur révocation de l'accès au chantier :", e);
+      alert("Impossible de retirer ce membre du chantier. Veuillez réessayer.");
+    }
+  };
+
+  const handleApproveMembership = async (membership) => {
+    if (!isAdmin || !membership?.firestoreId) return;
+    try {
+      await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
+        status: 'approved',
+        chantierRole: membership.chantierRole || 'member',
+        approvedAt: new Date().toISOString(),
+        approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
+      });
+    } catch (e) {
+      console.error("Erreur approbation de la demande d'accès :", e);
+      alert("Impossible d'approuver cette demande. Veuillez réessayer.");
+    }
+  };
+
+  const handleRejectMembership = async (membership) => {
+    if (!isAdmin || !membership?.firestoreId) return;
+    try {
+      await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
+        status: 'rejected',
+        rejectedAt: new Date().toISOString(),
+        rejectedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
+      });
+    } catch (e) {
+      console.error("Erreur refus de la demande d'accès :", e);
+      alert("Impossible de refuser cette demande. Veuillez réessayer.");
     }
   };
 
@@ -2439,7 +2586,38 @@ const handleSaveSerialModal = async (e) => {
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 space-y-8">
         
-        {activeTab === 'dashboard' && (
+        {!hasProjectAccess && (
+          <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-2xl">🔒</div>
+            <h2 className="mt-4 text-lg font-black text-slate-900">Accès à ce chantier indisponible</h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Votre accès est en attente ou a été retiré. Votre compte et vos accès aux autres chantiers restent actifs.
+              Vous pouvez redemander l'accès avec le code du chantier.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">
+                Demander à rejoindre ce chantier
+              </button>
+              <button onClick={() => setShowJoinChantierModal(true)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">
+                Saisir un autre code
+              </button>
+            </div>
+            {myApprovedChantiers.length > 0 && (
+              <div className="mt-6 pt-5 border-t border-slate-100">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-3">Chantiers auxquels vous avez accès</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {myApprovedChantiers.map(chantier => (
+                    <button key={chantier.code || chantier.firestoreId} onClick={() => handleSwitchChantier(chantier.code || chantier.firestoreId)} className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold rounded-xl">
+                      {chantier.name || chantier.code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === 'dashboard' && hasProjectAccess && (
           <div className="space-y-6">
             {/* --- BOUTON CHANTIER ACTIF & MENU DÉROULANT --- */}
             <div ref={chantierDropdownRef} className="relative inline-block">
@@ -4038,19 +4216,34 @@ const handleSaveSerialModal = async (e) => {
               </div>
               <div className="relative w-full sm:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder="Rechercher un collaborateur..." className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
+                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder="Rechercher prénom ou nom..." className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
               </div>
+            </div>
+
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+              <p className="text-xs font-semibold text-slate-600" aria-live="polite">
+                <span className="text-slate-900 font-black">{approvedUsers.length}</span> membre{approvedUsers.length === 1 ? '' : 's'} actif{approvedUsers.length === 1 ? '' : 's'}
+                <span className="mx-2 text-slate-300">•</span>
+                <span className="text-emerald-700 font-black">{filteredWorkers.length}</span> résultat{filteredWorkers.length === 1 ? '' : 's'} affiché{filteredWorkers.length === 1 ? '' : 's'}
+              </p>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                <span>Filtrer par rôle</span>
+                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
+                  <option value="all">Tous les rôles</option>
+                  {workerRoles.map(role => <option key={role} value={role}>{role}</option>)}
+                </select>
+              </label>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-6 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
                     <div>
-                      <div className="flex justify-between items-start">
-                        <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name}</h3>
-                        <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-xl border border-emerald-200">{user.role}</span>
+                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+                        <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
+                        <span className="self-start px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-xl border border-emerald-200">{user.role}</span>
                       </div>
 
                       {canSeePhone ? (
@@ -4086,14 +4279,14 @@ const handleSaveSerialModal = async (e) => {
                         </div>
                       )}
 
-                      <div className="mt-2 text-[11px] text-slate-400 font-medium">Inscrit le : {user.joinedAt}</div>
+                      <div className="mt-3 text-[11px] text-slate-400 font-medium">Inscrit le : {user.joinedAt || 'Date inconnue'}</div>
                     </div>
 
                     {(isAdmin || user.email === currentUser.email) && (
-                      <div className="pt-3 border-t border-slate-100 flex gap-2">
+                      <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
                         <button onClick={() => handleOpenUserModal(user)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors">Modifier</button>
-                        {isAdmin && user.email !== currentUser.email && (
-                          <button onClick={() => handleDeleteUser(user)} className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs rounded-xl transition-colors font-bold" title="Supprimer et archiver">🗑️</button>
+                        {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
+                          <button onClick={() => handleDeleteUser(user)} className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-xs rounded-xl transition-colors font-bold" title="Révoquer uniquement l'accès à ce chantier">Retirer du chantier</button>
                         )}
                       </div>
                     )}
@@ -4116,18 +4309,26 @@ const handleSaveSerialModal = async (e) => {
               <div className="mt-12 space-y-4 pt-8 border-t border-slate-200">
                 <div className="flex items-center gap-2 text-slate-700">
                   <Archive className="w-5 h-5 text-slate-500" />
-                  <h3 className="text-base font-bold">Historique des effectifs archivés</h3>
+                  <h3 className="text-base font-bold">Historique des accès à ce chantier</h3>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
                   <div className="divide-y divide-slate-100">
                     {projectArchivedUsers.map((arch, idx) => (
-                      <div key={idx} className="p-4 flex justify-between items-center text-xs">
+                      <div key={arch.historyKey || arch.firestoreId || `${arch.userUid || arch.email}-${idx}`} className="p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 text-xs">
                         <div>
                           <span className="font-bold text-slate-800 text-sm">{arch.firstName} {arch.name}</span>
                           <span className="ml-2 px-2 py-0.5 bg-slate-100 text-slate-600 rounded-lg">{arch.role}</span>
-                          <p className="text-slate-400 mt-0.5">Tél : {formatPhoneFr(arch.phone)} | Supprimé le : {arch.deletedAt}</p>
+                          <p className="text-slate-400 mt-0.5">
+                            {arch.historyType === 'membership'
+                              ? `Accès retiré le : ${(arch.removedAt || '').slice(0, 10) || 'Date inconnue'}`
+                              : `Ancienne archive de compte · Supprimé le : ${arch.deletedAt || 'Date inconnue'}`}
+                          </p>
                         </div>
-                        <span className="px-2.5 py-1 bg-red-50 text-red-600 font-semibold rounded-xl border border-red-100">Accès révoqué</span>
+                        <span className={`self-start sm:self-auto px-2.5 py-1 font-semibold rounded-xl border ${arch.historyType === 'membership' ? 'bg-red-50 text-red-700 border-red-100' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                          {arch.historyType === 'membership'
+                            ? (arch.currentlyRevoked ? 'Accès actuellement révoqué' : 'Ancienne révocation')
+                            : 'Archive historique'}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -4380,7 +4581,20 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               ))}
 
-              {pendingUsers.length === 0 && (
+              {pendingMemberships.map(membership => (
+                <div key={membership.firestoreId} className="bg-white border border-amber-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">{membership.userName || 'Membre'} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">Demande d'accès au chantier</span></h3>
+                    <p className="text-xs text-slate-500 mt-1">Demandé le : {(membership.requestedAt || '').slice(0, 10) || 'Date inconnue'}</p>
+                  </div>
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <button onClick={() => handleApproveMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">Approuver l'accès</button>
+                    <button onClick={() => handleRejectMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">Refuser</button>
+                  </div>
+                </div>
+              ))}
+
+              {pendingUsers.length === 0 && pendingMemberships.length === 0 && (
                 <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
                   <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl mx-auto flex items-center justify-center">
                     <UserCheck className="w-6 h-6" />
@@ -6395,7 +6609,7 @@ const handleSaveSerialModal = async (e) => {
     </div>
   </div>
 )}
-      {activeToast && (
+      {activeToast && hasProjectAccess && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3">
           <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
             🔔
