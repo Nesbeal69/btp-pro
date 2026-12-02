@@ -166,17 +166,18 @@ service cloud.firestore {
 
     function notificationIsForCurrentUser(data) {
       let userIdNum = currentNumericUserId();
-      return data.targetUserId == 'all'
+      let targetUserId = data.get('targetUserId', null);
+      return targetUserId == 'all'
         || (
           userIdNum != null
-          && data.targetUserId == userIdNum
+          && targetUserId == userIdNum
         )
         || (
           userIdNum != null
-          && data.targetUserId is list
+          && targetUserId is list
           && (
-            data.targetUserId.hasAny([userIdNum])
-            || data.targetUserId.hasAny(['all'])
+            targetUserId.hasAny([userIdNum])
+            || targetUserId.hasAny(['all'])
           )
         );
     }
@@ -187,18 +188,20 @@ service cloud.firestore {
 
     function planTargetsCurrentUser(data) {
       let userIdNum = currentNumericUserId();
-      return data.targetUserId == 'all'
+      let targetUserId = data.get('targetUserId', null);
+      let targetUserIds = data.get('targetUserIds', []);
+      return targetUserId == 'all'
         || (
           userIdNum != null
-          && data.targetUserId == userIdNum
+          && targetUserId == userIdNum
         )
         || (
-          data.targetUserIds is list
+          targetUserIds is list
           && (
-            data.targetUserIds.hasAny(['all'])
+            targetUserIds.hasAny(['all'])
             || (
               userIdNum != null
-              && data.targetUserIds.hasAny([userIdNum])
+              && targetUserIds.hasAny([userIdNum])
             )
           )
         );
@@ -211,27 +214,27 @@ service cloud.firestore {
 
     function canReadNotificationTab(data) {
       return (
-          data.tabName == 'planning'
+          data.get('tabName', '') == 'planning'
           && canReadTab(data.projectCode, 'canViewPlanning')
         )
         || (
-          data.tabName == 'requests'
+          data.get('tabName', '') == 'requests'
           && canReadTab(data.projectCode, 'canViewRequests')
         )
         || (
-          data.tabName == 'reclamations'
+          data.get('tabName', '') == 'reclamations'
           && canReadTab(data.projectCode, 'canViewReclamations')
         )
         || (
-          data.tabName == 'workers'
+          data.get('tabName', '') == 'workers'
           && canReadTab(data.projectCode, 'canViewWorkers')
         )
         || (
-          data.tabName == 'tools'
+          data.get('tabName', '') == 'tools'
           && canReadTab(data.projectCode, 'canViewTools')
         )
         || (
-          data.tabName == 'pointage'
+          data.get('tabName', '') == 'pointage'
           && canReadTab(data.projectCode, 'canViewPointage')
         );
     }

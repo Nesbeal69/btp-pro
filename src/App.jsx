@@ -987,11 +987,13 @@ const isAdmin = useMemo(() => {
     if (hasAccess('planning')) {
       const planQueries = isAdmin
         ? [projectQuery("plans")]
-        : myId == null ? [] : [
+        : [
           projectQuery("plans", where("targetUserId", "==", "all")),
-          projectQuery("plans", where("targetUserId", "==", myId)),
           projectQuery("plans", where("targetUserIds", "array-contains", "all")),
-          projectQuery("plans", where("targetUserIds", "array-contains", myId))
+          ...(myId == null ? [] : [
+            projectQuery("plans", where("targetUserId", "==", myId)),
+            projectQuery("plans", where("targetUserIds", "array-contains", myId))
+          ])
         ];
       subscribeMergedQueries(planQueries, setPlans, "plans");
     }
