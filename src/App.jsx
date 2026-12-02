@@ -361,8 +361,9 @@ const [toolModalForm, setToolModalForm] = useState({
     }
 
     const activeCode = String(myProjectCode).trim().toUpperCase();
-    return [currentUser.activeChantierCode, currentUser.projectCode, currentUser.adminProjectCode]
-      .some(code => String(code || '').trim().toUpperCase() === activeCode);
+    return String(currentUser.status || '').trim().toLowerCase() === 'approved' &&
+      [currentUser.activeChantierCode, currentUser.projectCode, currentUser.adminProjectCode]
+        .some(code => String(code || '').trim().toUpperCase() === activeCode);
   }, [currentUser, myProjectCode, membershipsLoaded, activeProjectMemberships]);
 
 const myApprovedChantiers = useMemo(() => {
@@ -634,47 +635,6 @@ const isAdmin = useMemo(() => {
     return dateString;
   };
 
-useEffect(() => {
-  if (!currentUser || !myProjectCode || !hasProjectAccess) return;
-  const myId = currentUser.userIdNum || currentUser.id;
-
-  // On écoute les notifications du projet
-  const unsub = onSnapshot(collection(db, "notifications"), (snapshot) => {
-    const allNotifs = snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id }));
-
-    
-    // Trouver la plus récente
-    const latest = allNotifs
-      .filter(n => {
-        if (n.projectCode !== myProjectCode) return false;
-        if (n.read) return false; // Uniquement les non lues
-        if (isAdmin) return true;
-        const target = n.targetUserId;
-        if (target === 'all') return true;
-        if (target === myId || target?.toString() === myId?.toString()) return true;
-        if (Array.isArray(target) && (target.includes('all') || target.includes(myId))) return true;
-        return false;
-      })
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
-
-    // Si on a une notif très récente (créée il y a moins de 5 secondes) et qu'on ne l'affiche pas déjà
-    if (latest && latest.createdAt) {
-      const notifTime = new Date(latest.createdAt).getTime();
-      const now = Date.now();
-      if (now - notifTime < 5000) { // 5 secondes
-      if (!restModeEnabled || isWithinWorkingHours())
-        setActiveToast(latest);
-        // Disparaît au bout de 4 secondes
-        setTimeout(() => {
-          setActiveToast(null);
-        }, 4000);
-      }
-    }
-  });
-
-  return () => unsub();
-}, [currentUser, myProjectCode, isAdmin, restModeEnabled, hasProjectAccess]);
-
   useEffect(() => {
     setLoadingUser(true);
 
@@ -768,33 +728,12 @@ useEffect(() => {
     setPhoneRequests([]);
     setNotifications([]);
 
-    // Lot 1A: listeners remain unfiltered until project-scoped queries are added in Lot 1B.
     const unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
       setUsers(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
     });
 
     const unsubArchived = onSnapshot(collection(db, "archivedUsers"), (snapshot) => {
       setArchivedUsers(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
-    const unsubEquipment = onSnapshot(collection(db, "equipment"), (snapshot) => {
-      setEquipment(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
-    const unsubRequests = onSnapshot(collection(db, "requests"), (snapshot) => {
-      setRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
-    const unsubPlans = onSnapshot(collection(db, "plans"), (snapshot) => {
-      setPlans(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
-    const unsubReclamations = onSnapshot(collection(db, "reclamations"), (snapshot) => {
-      setReclamations(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
-    const unsubPointages = onSnapshot(collection(db, "pointages"), (snapshot) => {
-      setPointages(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
     });
 
     const unsubChantiers = onSnapshot(collection(db, "chantiers"), (snapshot) => {
@@ -806,28 +745,96 @@ useEffect(() => {
       setMembershipsLoaded(true);
     });
 
-    const unsubPhoneReqs = onSnapshot(collection(db, "phoneRequests"), (snapshot) => {
-      setPhoneRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
-    const unsubNotifs = onSnapshot(collection(db, "notifications"), (snapshot) => {
-      setNotifications(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    });
-
     return () => {
       unsubUsers();
       unsubArchived();
-      unsubEquipment();
-      unsubRequests();
-      unsubPlans();
-      unsubReclamations();
-      unsubPointages();
       unsubChantiers();
       unsubMemberships();
-      unsubPhoneReqs();
-      unsubNotifs();
     };
   }, [authenticatedUserId]);
+
+  useEffect(() => {
+    if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
+      setEquipment([]);
+      setRequests([]);
+      setPlans([]);
+      setReclamations([]);
+      setPointages([]);
+      setPhoneRequests([]);
+      setNotifications([]);
+      setActiveToast(null);
+      return undefined;
+    }
+
+    setEquipment([]);
+    setRequests([]);
+    setPlans([]);
+    setReclamations([]);
+    setPointages([]);
+    setPhoneRequests([]);
+    setNotifications([]);
+    setActiveToast(null);
+
+    const projectQuery = (collectionName) =>
+      query(collection(db, collectionName), where("projectCode", "==", myProjectCode));
+    const unsubscribers = [];
+    let toastTimeout;
+
+    unsubscribers.push(onSnapshot(projectQuery("equipment"), (snapshot) => {
+      setEquipment(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
+    }, (error) => console.error("Erreur d'écoute equipment :", error)));
+
+    unsubscribers.push(onSnapshot(projectQuery("requests"), (snapshot) => {
+      setRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
+    }, (error) => console.error("Erreur d'écoute requests :", error)));
+
+    unsubscribers.push(onSnapshot(projectQuery("plans"), (snapshot) => {
+      setPlans(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
+    }, (error) => console.error("Erreur d'écoute plans :", error)));
+
+    unsubscribers.push(onSnapshot(projectQuery("reclamations"), (snapshot) => {
+      setReclamations(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
+    }, (error) => console.error("Erreur d'écoute reclamations :", error)));
+
+    unsubscribers.push(onSnapshot(projectQuery("pointages"), (snapshot) => {
+      setPointages(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
+    }, (error) => console.error("Erreur d'écoute pointages :", error)));
+
+    unsubscribers.push(onSnapshot(projectQuery("phoneRequests"), (snapshot) => {
+      setPhoneRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
+    }, (error) => console.error("Erreur d'écoute phoneRequests :", error)));
+
+    const myId = currentUser.userIdNum || currentUser.id;
+    unsubscribers.push(onSnapshot(projectQuery("notifications"), (snapshot) => {
+      const projectNotifications = snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id }));
+      setNotifications(projectNotifications);
+
+      const latest = projectNotifications
+        .filter(notification => {
+          if (notification.read) return false;
+          if (isAdmin) return true;
+          const target = notification.targetUserId;
+          if (target === 'all') return true;
+          if (target === myId || target?.toString() === myId?.toString()) return true;
+          if (Array.isArray(target) && (target.includes('all') || target.includes(myId))) return true;
+          return false;
+        })
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+
+      if (latest?.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
+        if (!restModeEnabled || isWithinWorkingHours()) {
+          clearTimeout(toastTimeout);
+          setActiveToast(latest);
+          toastTimeout = setTimeout(() => setActiveToast(null), 4000);
+        }
+      }
+    }, (error) => console.error("Erreur d'écoute notifications :", error)));
+
+    return () => {
+      unsubscribers.forEach(unsubscribe => unsubscribe());
+      clearTimeout(toastTimeout);
+    };
+  }, [authenticatedUserId, currentUser, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, restModeEnabled]);
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
@@ -2630,7 +2637,13 @@ const handleSaveSerialModal = async (e) => {
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 space-y-8">
         
-        {!hasProjectAccess && (
+        {currentUser && myProjectCode && !membershipsLoaded && (
+          <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
+            <p className="text-sm font-semibold text-slate-600">Vérification de votre accès au chantier…</p>
+          </section>
+        )}
+
+        {currentUser && membershipsLoaded && !hasProjectAccess && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-2xl">🔒</div>
             <h2 className="mt-4 text-lg font-black text-slate-900">Accès à ce chantier indisponible</h2>
