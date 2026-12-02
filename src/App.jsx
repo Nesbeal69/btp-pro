@@ -587,8 +587,7 @@ const isAdmin = useMemo(() => {
         return;
       }
 
-      const membershipToReuse = existingMemberships.find(membership => membership.firestoreId === membershipId);
-      const membershipRef = doc(db, "chantier_members", membershipToReuse?.firestoreId || membershipId);
+      const membershipRef = doc(db, "chantier_members", membershipId);
       await setDoc(membershipRef, {
         userUid: uid,
         userIdNum: currentUser.userIdNum || currentUser.id,
@@ -596,16 +595,9 @@ const isAdmin = useMemo(() => {
         firstName: currentUser.firstName || '',
         name: currentUser.name || '',
         projectCode: code,
-        chantierRole: 'member',
         status: 'pending',
         requestedAt: new Date().toISOString(),
-        requestedBy: uid,
-        approvedAt: null,
-        approvedBy: null,
-        rejectedAt: null,
-        rejectedBy: null,
-        removedAt: null,
-        removedBy: null
+        requestedBy: uid
       }, { merge: true });
 
       setJoinChantierCodeInput('');

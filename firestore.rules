@@ -336,12 +336,16 @@ service cloud.firestore {
         && (
           (
             resource.data.userUid == request.auth.uid
+            && membershipId == request.auth.uid + '_' + resource.data.projectCode
             && resource.data.status in ['rejected', 'revoked']
             && request.resource.data.status == 'pending'
             && accountApproved(request.auth.uid)
-            && request.resource.data.chantierRole == 'member'
+            && request.resource.data.get('chantierRole', null) == resource.data.get('chantierRole', null)
+            && request.resource.data.get('role', null) == resource.data.get('role', null)
+            && request.resource.data.get('approvedAt', null) == resource.data.get('approvedAt', null)
+            && request.resource.data.get('approvedBy', null) == resource.data.get('approvedBy', null)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'status', 'chantierRole', 'requestedAt', 'requestedBy',
+              'status', 'requestedAt', 'requestedBy',
               'userIdNum', 'userName', 'firstName', 'name'
             ])
           )
