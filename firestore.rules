@@ -63,6 +63,12 @@ service cloud.firestore {
       return profile.get('activeChantierCode', profile.get('projectCode', ''));
     }
 
+    function profileBelongsToProject(data, projectCode) {
+      return data.get('projectCode', '') == projectCode
+        || data.get('activeChantierCode', '') == projectCode
+        || data.get('adminProjectCode', '') == projectCode;
+    }
+
     function pendingMembership(uid, projectCode) {
       return projectCode is string
         && exists(membershipPath(uid, projectCode))
@@ -78,14 +84,21 @@ service cloud.firestore {
           (
             isProjectAdmin(projectCode)
             && (
-              approvedMembership(uid, projectCode)
+              profileBelongsToProject(data, projectCode)
+              || (
+                data.status == 'approved'
+                && approvedMembership(uid, projectCode)
+              )
               || pendingMembership(uid, projectCode)
             )
           )
           || (
             data.status == 'approved'
             && canReadTab(projectCode, 'canViewWorkers')
-            && approvedMembership(uid, projectCode)
+            && (
+              profileBelongsToProject(data, projectCode)
+              || approvedMembership(uid, projectCode)
+            )
           )
         );
     }
@@ -136,11 +149,15 @@ service cloud.firestore {
     }
 
     function notificationIsForCurrentUser(data) {
-      let userIdNum = get(userPath(request.auth.uid)).data.userIdNum;
+      let userIdNum = get(userPath(request.auth.uid)).data.get('userIdNum', null);
       return data.targetUserId == 'all'
-        || data.targetUserId == userIdNum
         || (
-          data.targetUserId is list
+          userIdNum != null
+          && data.targetUserId == userIdNum
+        )
+        || (
+          userIdNum != null
+          && data.targetUserId is list
           && (
             data.targetUserId.hasAny([userIdNum])
             || data.targetUserId.hasAny(['all'])
@@ -510,8 +527,7 @@ service cloud.firestore {
     }
 
     match /notifications/{documentId} {
-      // This recipient check intentionally rejects the current projectCode-only listener.
-      // Split notifications into recipient/all queries before enabling these rules.
+      // Reads require the matching project, tab and recipient/all query constraints.
       allow get, list: if canReadNotification(resource.data);
       allow create: if hasProjectAccess(request.resource.data.projectCode)
         && canReadNotificationTab(request.resource.data)

@@ -805,6 +805,7 @@ const isAdmin = useMemo(() => {
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     projectMembershipRecords
       .filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
+      .filter(membership => membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode))
       .map(membership => String(membership.userUid || '').trim())
       .filter(uid => uid && uid !== String(authenticatedUserId || '').trim())
   )].sort(), [projectMembershipRecords, authenticatedUserId]);
@@ -1034,11 +1035,12 @@ const isAdmin = useMemo(() => {
       ['tools', 'tools'],
       ['pointage', 'pointage']
     ].filter(([, tabName]) => hasAccess(tabName));
+    const notificationUserId = currentUser.userIdNum;
     const notificationQueries = notificationTabs.flatMap(([tabName]) => [
       projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", "all")),
-      ...(myId == null ? [] : [
-        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", myId)),
-        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", myId))
+      ...(notificationUserId == null ? [] : [
+        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", notificationUserId)),
+        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", notificationUserId))
       ]),
       projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", "all"))
     ]);
@@ -1068,7 +1070,7 @@ const isAdmin = useMemo(() => {
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
     if (!myProjectCode || !currentUser || !hasProjectAccess) return [];
-    const myId = currentUser.userIdNum || currentUser.id;
+    const myId = currentUser.userIdNum;
     
     return notifications.filter(n => {
       if (n.projectCode !== myProjectCode) return false;
