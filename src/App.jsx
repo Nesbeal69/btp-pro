@@ -203,6 +203,7 @@ export default function App() {
 
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [userToApprove, setUserToApprove] = useState(null);
+  const [membershipToApprove, setMembershipToApprove] = useState(null);
   const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('Employé');
   const [customRoleInput, setCustomRoleInput] = useState('');
   const [approvePermissions, setApprovePermissions] = useState({
@@ -981,6 +982,18 @@ const isAdmin = useMemo(() => {
     String(m.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase() &&
     String(m.status || '').trim().toLowerCase() === 'pending'
   ), [memberships, myProjectCode]);
+  const pendingMembershipsByUserUid = useMemo(() => {
+    const membershipMap = new Map();
+    pendingMemberships.forEach(membership => {
+      const uid = String(membership.userUid || '').trim();
+      if (uid && !membershipMap.has(uid)) membershipMap.set(uid, membership);
+    });
+    return membershipMap;
+  }, [pendingMemberships]);
+  const standalonePendingMemberships = useMemo(() => pendingMemberships.filter(membership => {
+    const uid = String(membership.userUid || '').trim();
+    return !pendingUsers.some(user => String(user.uid || user.firestoreId || '').trim() === uid);
+  }), [pendingMemberships, pendingUsers]);
 
   const myIncomingPhoneRequests = useMemo(() => {
     if (!currentUser) return [];
@@ -1768,7 +1781,9 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleApproveMembership = async (membership) => {
-    if (!isAdmin || !membership?.firestoreId) return;
+    if (!isAdmin || !membership?.firestoreId ||
+      String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase() ||
+      String(membership.status || '').trim().toLowerCase() !== 'pending') return;
     try {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
         status: 'approved',
@@ -1783,7 +1798,9 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleRejectMembership = async (membership) => {
-    if (!isAdmin || !membership?.firestoreId) return;
+    if (!isAdmin || !membership?.firestoreId ||
+      String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase() ||
+      String(membership.status || '').trim().toLowerCase() !== 'pending') return;
     try {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
         status: 'rejected',
@@ -1796,8 +1813,9 @@ const handleSaveSerialModal = async (e) => {
     }
   };
 
-  const handleOpenApproveModal = (user) => {
+  const handleOpenApproveModal = (user, membership = null) => {
     setUserToApprove(user);
+    setMembershipToApprove(membership);
     setSelectedRoleToAssign('Employé');
     setCustomRoleInput('');
     setApprovePermissions({
@@ -1822,12 +1840,25 @@ const handleSaveSerialModal = async (e) => {
 
   const handleConfirmApprove = async (e) => {
     e.preventDefault();
-    if (!userToApprove) return;
+    if (!isAdmin || !userToApprove?.firestoreId ||
+      String(userToApprove.status || '').trim().toLowerCase() !== 'pending') return;
 
     const finalRole = selectedRoleToAssign === 'Autre' ? (customRoleInput.trim() || 'Employé') : selectedRoleToAssign;
 
     try {
-      await updateDoc(doc(db, "users", userToApprove.firestoreId), { 
+      const approvalBatch = writeBatch(db);
+      const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
+      const userProjectCodes = [
+        userToApprove.projectCode,
+        userToApprove.activeChantierCode,
+        userToApprove.adminProjectCode
+      ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
+      if (!membershipToApprove && !userProjectCodes.includes(activeProjectCode)) {
+        alert("Ce compte n'est pas en attente pour votre chantier.");
+        return;
+      }
+
+      const userUpdates = {
         status: 'approved',
         role: finalRole,
         canViewPlanning: approvePermissions.canViewPlanning,
@@ -1838,16 +1869,86 @@ const handleSaveSerialModal = async (e) => {
         canViewPointage: approvePermissions.canViewPointage,
         canAddReclamation: approvePermissions.canAddReclamation,
         notifTabs: approvePermissions.notifTabs
-      });
+      };
+
+      if (membershipToApprove) {
+        const userUid = String(userToApprove.uid || userToApprove.firestoreId).trim();
+        const membershipUid = String(membershipToApprove.userUid || '').trim();
+        if (
+          !membershipToApprove.firestoreId ||
+          userUid !== membershipUid ||
+          String(membershipToApprove.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
+          String(membershipToApprove.status || '').trim().toLowerCase() !== 'pending'
+        ) {
+          alert("Cette demande ne correspond plus à une adhésion en attente de votre chantier.");
+          return;
+        }
+
+        userUpdates.projectCode = myProjectCode;
+        userUpdates.activeChantierCode = myProjectCode;
+        approvalBatch.update(doc(db, "chantier_members", membershipToApprove.firestoreId), {
+          status: 'approved',
+          chantierRole: membershipToApprove.chantierRole || 'member',
+          approvedAt: new Date().toISOString(),
+          approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
+        });
+      }
+
+      approvalBatch.update(doc(db, "users", userToApprove.firestoreId), userUpdates);
+      await approvalBatch.commit();
       setShowApproveModal(false);
       setUserToApprove(null);
+      setMembershipToApprove(null);
     } catch (e) { 
-      console.error("Erreur approbation :", e); 
+      console.error("Erreur approbation :", e);
+      alert("Impossible d'approuver cette demande. Veuillez réessayer.");
     }
   };
 
-  const handleRejectAccount = async (firestoreId) => {
-    try { await deleteDoc(doc(db, "users", firestoreId)); } catch (e) { console.error(e); }
+  const handleRejectAccount = async (user, membership = null) => {
+    const firestoreId = user?.firestoreId;
+    if (!isAdmin || !firestoreId ||
+      String(user.status || '').trim().toLowerCase() !== 'pending') return;
+
+    try {
+      const userUid = String(user.uid || firestoreId).trim();
+      const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
+      if (!membership) {
+        const userProjectCodes = [
+          user.projectCode,
+          user.activeChantierCode,
+          user.adminProjectCode
+        ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
+        if (!userProjectCodes.includes(activeProjectCode)) {
+          alert("Ce compte n'est pas en attente pour votre chantier.");
+          return;
+        }
+        await deleteDoc(doc(db, "users", firestoreId));
+        return;
+      }
+
+      if (
+        !membership.firestoreId ||
+        String(membership.userUid || '').trim() !== userUid ||
+        String(membership.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
+        String(membership.status || '').trim().toLowerCase() !== 'pending'
+      ) {
+        alert("Cette demande ne correspond plus à une adhésion en attente de votre chantier.");
+        return;
+      }
+
+      const rejectionBatch = writeBatch(db);
+      rejectionBatch.delete(doc(db, "users", firestoreId));
+      rejectionBatch.update(doc(db, "chantier_members", membership.firestoreId), {
+        status: 'rejected',
+        rejectedAt: new Date().toISOString(),
+        rejectedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
+      });
+      await rejectionBatch.commit();
+    } catch (error) {
+      console.error("Erreur lors du refus du compte :", error);
+      alert("Impossible de refuser cette demande. Veuillez réessayer.");
+    }
   };
 
   const handleRequestPhoneNumber = async (worker) => {
@@ -4665,20 +4766,24 @@ const handleSaveSerialModal = async (e) => {
             </div>
 
             <div className="space-y-4">
-              {pendingUsers.map(user => (
-                <div key={user.firestoreId} className="bg-white border border-slate-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white dark:border-slate-200">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name} <span className="text-xs font-normal text-slate-500">({user.email})</span></h3>
-                    <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-emerald-600" /> <span className="font-mono">{formatPhoneFr(user.phone)}</span></p>
+              {pendingUsers.map(user => {
+                const linkedMembership = pendingMembershipsByUserUid.get(String(user.uid || user.firestoreId || '').trim());
+                return (
+                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white dark:border-slate-200">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name} <span className="text-xs font-normal text-slate-500">({user.email})</span></h3>
+                      <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-emerald-600" /> <span className="font-mono">{formatPhoneFr(user.phone)}</span></p>
+                      {linkedMembership && <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">Compte et accès à ce chantier en attente</p>}
+                    </div>
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">Approuver & Assigner un rôle</button>
+                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">Refuser</button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button onClick={() => handleOpenApproveModal(user)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">Approuver & Assigner un rôle</button>
-                    <button onClick={() => handleRejectAccount(user.firestoreId)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">Refuser</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
 
-              {pendingMemberships.map(membership => (
+              {standalonePendingMemberships.map(membership => (
                 <div key={membership.firestoreId} className="bg-white border border-amber-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">{membership.userName || 'Membre'} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">Demande d'accès au chantier</span></h3>
@@ -4691,7 +4796,7 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               ))}
 
-              {pendingUsers.length === 0 && pendingMemberships.length === 0 && (
+              {pendingUsers.length === 0 && standalonePendingMemberships.length === 0 && (
                 <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
                   <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl mx-auto flex items-center justify-center">
                     <UserCheck className="w-6 h-6" />
@@ -5470,7 +5575,7 @@ const handleSaveSerialModal = async (e) => {
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => setShowApproveModal(false)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-bold rounded-xl transition-colors">Annuler</button>
+              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-bold rounded-xl transition-colors">Annuler</button>
               <button type="submit" className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold rounded-xl shadow-md transition-all">Valider l'accès</button>
             </div>
           </form>
