@@ -1264,11 +1264,20 @@ const handleSaveSerialModal = async (e) => {
 
   const handleCreateRequest = async (e) => {
     e.preventDefault();
-    if (!newRequestData.items || !myProjectCode || !currentUser) return;
+    const items = newRequestData.items.trim();
+    const quantity = Number(newRequestData.quantity);
+    if (!items || !myProjectCode || !currentUser) return;
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      alert("La quantité doit être un nombre entier supérieur à zéro.");
+      return;
+    }
+
     try {
       const requesterFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
       await addDoc(collection(db, "requests"), {
         ...newRequestData,
+        items,
+        quantity,
         projectCode: myProjectCode,
         requester: requesterFullName,
         requesterId: currentUser.userIdNum || currentUser.id,
@@ -1281,20 +1290,34 @@ const handleSaveSerialModal = async (e) => {
 
       setShowAddRequestModal(false);
       setNewRequestData({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error("Erreur création demande matériel :", e);
+      alert("Impossible d'envoyer la demande de matériel. Veuillez réessayer.");
+    }
   };
 
   const handleUpdateRequestStatus = async (firestoreId, newStatus) => {
     try {
       const reqRef = doc(db, "requests", firestoreId);
-      const updateData = { status: newStatus };
-      if (newStatus === 'Reçu au dépôt') updateData.receivedDate = new Date().toISOString().split('T')[0];
+      const updateData = {
+        status: newStatus,
+        receivedDate: newStatus === 'Reçu au dépôt' ? new Date().toISOString().split('T')[0] : null
+      };
       await updateDoc(reqRef, updateData);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error("Erreur modification statut demande :", e);
+      alert("Impossible de modifier le statut de la demande. Veuillez réessayer.");
+    }
   };
 
   const handleDeleteRequest = async (firestoreId) => {
-    try { if (firestoreId) await deleteDoc(doc(db, "requests", firestoreId)); } catch (e) { console.error(e); }
+    if (!firestoreId || !window.confirm("Supprimer définitivement cette demande de matériel ?")) return;
+    try {
+      await deleteDoc(doc(db, "requests", firestoreId));
+    } catch (e) {
+      console.error("Erreur suppression demande matériel :", e);
+      alert("Impossible de supprimer la demande. Veuillez réessayer.");
+    }
   };
 
   const filteredRequests = useMemo(() => {
@@ -1307,19 +1330,22 @@ const handleSaveSerialModal = async (e) => {
     }
 
     if (isAdmin && requestWorkerFilter !== 'all') {
-      list = list.filter(r => (r.requester || r.userName) === requestWorkerFilter);
+      list = list.filter(r => String(r.requesterId) === requestWorkerFilter);
     }
 
     if (requestSearch.trim()) {
       const query = requestSearch.toLowerCase().trim();
-      list = list.filter(r => 
-        (r.items && r.items.toLowerCase().includes(query)) ||
-        (r.requester && r.requester.toLowerCase().includes(query)) ||
-        (r.description && r.description.toLowerCase().includes(query))
-      );
+      list = list.filter(r => [
+        r.items,
+        r.requester || r.userName,
+        r.description,
+        r.attachmentName,
+        r.urgency,
+        r.status
+      ].some(value => String(value || '').toLowerCase().includes(query)));
     }
 
-    return list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    return [...list].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   }, [projectRequests, currentUser, isAdmin, requestStatusFilter, requestWorkerFilter, requestSearch]);
 
   const filteredWorkers = useMemo(() => {
@@ -2847,6 +2873,7 @@ const handleSaveSerialModal = async (e) => {
                 <option value="all">🔍 Tous les statuts</option>
                 <option value="En attente">⏳ En attente</option>
                 <option value="Validé / Commandé">✅ Validé</option>
+                <option value="Reçu au dépôt">📦 Reçu au dépôt</option>
                 <option value="Refusé">❌ Refusé</option>
               </select>
 
@@ -2858,24 +2885,42 @@ const handleSaveSerialModal = async (e) => {
                 >
                   <option value="all">👷‍♂️ Tous les compagnons</option>
                   {approvedUsers.map(u => (
-                    <option key={u.firestoreId} value={u.name}>👷‍♂️ {u.firstName} {u.name}</option>
+                    <option key={u.firestoreId} value={String(u.userIdNum || u.id)}>👷‍♂️ {u.firstName} {u.name}</option>
                   ))}
                 </select>
               )}
+
+              <span className="text-xs font-semibold text-slate-500">
+                {filteredRequests.length} demande{filteredRequests.length === 1 ? '' : 's'}
+              </span>
+              {(requestSearch || requestStatusFilter !== 'all' || (isAdmin && requestWorkerFilter !== 'all')) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequestSearch('');
+                    setRequestStatusFilter('all');
+                    setRequestWorkerFilter('all');
+                  }}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
+                >
+                  Effacer les filtres
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCopiedSms(false);
+                    setShowSmsModal(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition"
+                >
+                  SMS en attente
+                </button>
+              )}
             </div>
 
-            <button
-  type="button"
-  onClick={() => {
-    setCopiedSms(false);
-    setShowSmsModal(true);
-  }}
-  className="px-4 py-2 rounded-xl bg-amber-500 text-white text-sm font-medium hover:bg-amber-600 transition"
->
-  SMS En attente
-</button>
-
-            <div className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
+            <div className="hidden md:block bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
@@ -2903,6 +2948,16 @@ const handleSaveSerialModal = async (e) => {
                           <td className="p-4">
                             <strong className="text-slate-900 font-black uppercase block">{req.items}</strong>
                             {req.description && <span className="text-slate-500 text-[11px] block mt-0.5">{req.description}</span>}
+                            {req.attachmentData && (
+                              <a
+                                href={req.attachmentData}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-cyan-700 hover:text-cyan-900 text-[11px] font-bold inline-block mt-1"
+                              >
+                                📎 {req.attachmentName || 'Ouvrir la pièce jointe'}
+                              </a>
+                            )}
                           </td>
                           <td className="p-4 text-center">
                             <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 font-mono font-bold rounded-lg">
@@ -2964,6 +3019,87 @@ const handleSaveSerialModal = async (e) => {
                 </table>
               </div>
 
+              <div className="md:hidden p-3 space-y-3">
+                {filteredRequests.map(req => {
+                  const requesterName = req.requester || req.userName || 'Compagnon';
+                  const status = req.status || 'En attente';
+                  return (
+                    <article key={req.firestoreId} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[11px] text-slate-500 font-mono">
+                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString('fr-FR') : 'Date inconnue'}
+                          </p>
+                          <p className="text-xs text-slate-800 font-bold mt-1">👷‍♂️ {requesterName}</p>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                          req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
+                          req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
+                          'bg-slate-100 text-slate-600'
+                        }`}>
+                          {req.urgency || 'Normal'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <p className="text-sm text-slate-900 font-black uppercase">{req.items}</p>
+                        <p className="text-xs text-amber-800 font-bold mt-1">Quantité : {req.quantity}</p>
+                        {req.description && <p className="text-xs text-slate-600 mt-2 whitespace-pre-wrap">{req.description}</p>}
+                        {req.attachmentData && (
+                          <a
+                            href={req.attachmentData}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-cyan-700 hover:text-cyan-900 text-xs font-bold inline-block mt-2"
+                          >
+                            📎 {req.attachmentName || 'Ouvrir la pièce jointe'}
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        {isAdmin ? (
+                          <select
+                            value={status}
+                            onChange={e => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
+                            className={`min-w-0 px-3 py-2 rounded-xl font-bold text-xs outline-none border ${
+                              status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
+                              status === 'Reçu au dépôt' ? 'bg-blue-50 text-blue-800 border-blue-300' :
+                              status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
+                              'bg-amber-50 text-amber-800 border-amber-300'
+                            }`}
+                          >
+                            <option value="En attente">⏳ En attente</option>
+                            <option value="Validé / Commandé">✅ Validé / Commandé</option>
+                            <option value="Reçu au dépôt">📦 Reçu au dépôt</option>
+                            <option value="Refusé">❌ Refusé</option>
+                          </select>
+                        ) : (
+                          <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                            status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
+                            status === 'Reçu au dépôt' ? 'bg-blue-100 text-blue-800' :
+                            status === 'Refusé' ? 'bg-red-100 text-red-800' :
+                            'bg-amber-100 text-amber-800'
+                          }`}>
+                            {status}
+                          </span>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRequest(req.firestoreId)}
+                            className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
+                            title="Supprimer la demande"
+                          >
+                            🗑️ Supprimer
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
               {filteredRequests.length === 0 && (
                 <div className="py-16 text-center space-y-3">
                   <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
@@ -2971,6 +3107,15 @@ const handleSaveSerialModal = async (e) => {
                   </div>
                   <h4 className="text-sm font-bold text-slate-800">Aucune demande trouvée</h4>
                   <p className="text-xs text-slate-400 max-w-xs mx-auto">Aucun matériel ou fourniture ne correspond à vos filtres actuels.</p>
+                </div>
+              )}
+              {filteredRequests.length === 0 && (
+                <div className="md:hidden py-12 text-center space-y-2">
+                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
+                    <ClipboardList className="w-6 h-6" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-800">Aucune demande trouvée</h4>
+                  <p className="text-xs text-slate-400">Modifiez les filtres ou créez une nouvelle demande.</p>
                 </div>
               )}
             </div>
@@ -4661,6 +4806,7 @@ const handleSaveSerialModal = async (e) => {
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     required
                     value={newRequestData.quantity}
                     onChange={e => setNewRequestData({ ...newRequestData, quantity: e.target.value })}
@@ -4683,22 +4829,52 @@ const handleSaveSerialModal = async (e) => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Pièce jointe / Photo (optionnel)</label>
-                <div className="flex items-center gap-3 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Pièce jointe / Photo (optionnel, 600 Ko maximum)</label>
+                <div className="space-y-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
                   <input
                     type="file"
+                    accept=".pdf,image/*"
                     onChange={e => {
-                      const file = e.target.files[0];
-                      if (file) {
-                        const reader = new FileReader();
-                        reader.onloadend = () => {
-                          setNewRequestData(prev => ({ ...prev, attachmentName: file.name, attachmentData: reader.result }));
-                        };
-                        reader.readAsDataURL(file);
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const isSupported = file.type === 'application/pdf' || file.type.startsWith('image/');
+                      if (!isSupported) {
+                        alert("La pièce jointe doit être un PDF ou une image.");
+                        e.target.value = '';
+                        return;
                       }
+                      if (file.size > 600 * 1024) {
+                        alert("La pièce jointe ne peut pas dépasser 600 Ko.");
+                        e.target.value = '';
+                        return;
+                      }
+
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setNewRequestData(prev => ({ ...prev, attachmentName: file.name, attachmentData: reader.result }));
+                        }
+                      };
+                      reader.onerror = () => {
+                        console.error("Erreur lecture pièce jointe :", reader.error);
+                        alert("Impossible de lire la pièce jointe.");
+                      };
+                      reader.readAsDataURL(file);
                     }}
                     className="text-xs text-slate-500 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100 cursor-pointer"
                   />
+                  {newRequestData.attachmentName && (
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-700 font-semibold truncate">📎 {newRequestData.attachmentName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setNewRequestData(prev => ({ ...prev, attachmentName: '', attachmentData: '' }))}
+                        className="text-red-600 hover:text-red-700 font-bold shrink-0"
+                      >
+                        Retirer
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
