@@ -63,6 +63,37 @@ function getWeekNumber(date) {
   return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
 }
 
+function getTodayDateString() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function getMonthOffset(baseDateString, targetDateString) {
+  const [baseYear, baseMonth] = baseDateString.split('-').map(Number);
+  const [targetYear, targetMonth] = targetDateString.split('-').map(Number);
+  return (targetYear - baseYear) * 12 + targetMonth - baseMonth;
+}
+
+function buildRdvMonthCalendar(todayString, monthOffset) {
+  const [year, month] = todayString.split('-').map(Number);
+  const firstDay = new Date(year, month - 1 + monthOffset, 1);
+  const daysInMonth = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0).getDate();
+  const leadingDays = (firstDay.getDay() + 6) % 7;
+  const cellCount = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
+  const cells = Array.from({ length: cellCount }, (_, index) => {
+    const day = index - leadingDays + 1;
+    if (day < 1 || day > daysInMonth) return null;
+
+    const date = new Date(firstDay.getFullYear(), firstDay.getMonth(), day);
+    const dateString = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return { day, dateString };
+  });
+
+  return {
+    label: firstDay.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }),
+    cells
+  };
+}
+
 function isWithinWorkingHours() {
   const now = new Date();
   const day = now.getDay(); 
@@ -271,6 +302,9 @@ const [toolModalForm, setToolModalForm] = useState({
   const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
   const [reclamationSearch, setReclamationSearch] = useState('');
+  const [reclamationView, setReclamationView] = useState('cards');
+  const [rdvCalendarOffset, setRdvCalendarOffset] = useState(0);
+  const [selectedRdvDate, setSelectedRdvDate] = useState('');
   
   const [selectedReclamationHistory, setSelectedReclamationHistory] = useState(null);
   const [resolvingReclamation, setResolvingReclamation] = useState(null);
@@ -942,6 +976,49 @@ useEffect(() => {
     });
   }, [projectReclamations, reclamationSearch, reclamationStatusFilter]);
 
+  const today = getTodayDateString();
+  const reclamationRdvSummary = useMemo(() => {
+    const activeAppointments = projectReclamations.filter(rec =>
+      rec.hasRdv && rec.rdvDate && rec.status !== 'Fait'
+    );
+    const upcomingAppointments = activeAppointments
+      .filter(rec => rec.rdvDate >= today)
+      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
+
+    return {
+      upcomingCount: upcomingAppointments.length,
+      overdueCount: activeAppointments.filter(rec => rec.rdvDate < today).length,
+      nextAppointment: upcomingAppointments[0] || null
+    };
+  }, [projectReclamations, today]);
+  const reclamationAppointments = useMemo(() => {
+    const query = reclamationSearch.toLowerCase().trim();
+    return projectReclamations
+      .filter(rec => rec.hasRdv && rec.rdvDate && rec.status !== 'Fait')
+      .filter(rec => !query || [
+        rec.building,
+        rec.apartment,
+        rec.floor,
+        rec.clientName,
+        rec.observation
+      ].some(value => String(value || '').toLowerCase().includes(query)))
+      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
+  }, [projectReclamations, reclamationSearch]);
+  const appointmentCountsByDate = useMemo(() => reclamationAppointments.reduce((counts, appointment) => {
+    counts[appointment.rdvDate] = (counts[appointment.rdvDate] || 0) + 1;
+    return counts;
+  }, {}), [reclamationAppointments]);
+  const overdueAppointments = useMemo(
+    () => reclamationAppointments.filter(appointment => appointment.rdvDate < today),
+    [reclamationAppointments, today]
+  );
+  const reclamationCalendarMonth = useMemo(
+    () => buildRdvMonthCalendar(today, rdvCalendarOffset),
+    [today, rdvCalendarOffset]
+  );
+  const agendaSelectedDate = selectedRdvDate || today;
+  const appointmentsForSelectedDay = reclamationAppointments.filter(appointment => appointment.rdvDate === agendaSelectedDate);
+
   const handleCreateReclamation = async (e) => {
   e.preventDefault();
   if (!newReclamation.apartment || !newReclamation.observation || !myProjectCode || !currentUser) return;
@@ -1009,9 +1086,16 @@ useEffect(() => {
   const handleSaveEditSignalement = async (e) => {
     e.preventDefault();
     if (!editingSignalement || !currentUser) return;
+    if (editingSignalement.hasRdv && (!editingSignalement.rdvDate || !editingSignalement.rdvTime)) {
+      alert("Renseignez la date et l'heure du rendez-vous.");
+      return;
+    }
     try {
       await updateDoc(doc(db, "reclamations", editingSignalement.firestoreId), {
-        observation: editSignalementText
+        observation: editSignalementText.trim(),
+        hasRdv: Boolean(editingSignalement.hasRdv),
+        rdvDate: editingSignalement.hasRdv ? editingSignalement.rdvDate : '',
+        rdvTime: editingSignalement.hasRdv ? editingSignalement.rdvTime : ''
       });
       setEditingSignalement(null);
       setEditSignalementText('');
@@ -2539,16 +2623,44 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('reclamations') && (
-                <div onClick={() => setActiveTab('reclamations')} className="group bg-white border border-slate-200/80 hover:border-red-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => {
+                  const targetDate = reclamationRdvSummary.nextAppointment?.rdvDate || today;
+                  setActiveTab('reclamations');
+                  setReclamationView('agenda');
+                  setSelectedRdvDate(targetDate);
+                  setRdvCalendarOffset(getMonthOffset(today, targetDate));
+                }} className="group bg-white border border-slate-200/80 hover:border-red-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-red-50 text-red-600 rounded-2xl"><AlertTriangle className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-red-50 text-red-700 text-xs font-bold rounded-full">
-                        {projectReclamations.filter(r => r.status === 'À faire').length} en cours
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="px-2.5 py-1 bg-red-50 text-red-700 text-xs font-bold rounded-full">
+                          {projectReclamations.filter(r => r.status !== 'Fait').length} en cours
+                        </span>
+                        <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded-full">
+                          📅 {reclamationRdvSummary.upcomingCount} RDV à venir
+                        </span>
+                        {reclamationRdvSummary.overdueCount > 0 && (
+                          <span className="px-2.5 py-1 bg-rose-100 text-rose-800 text-[10px] font-bold rounded-full">
+                            ⚠️ {reclamationRdvSummary.overdueCount} en retard
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <h3 className="text-base font-bold text-slate-900 group-hover:text-red-600">Réclamations</h3>
                     <p className="text-xs text-slate-500 mt-1">Suivi par logement, appartement et étage.</p>
+                    {reclamationRdvSummary.nextAppointment && (
+                      <p
+                        className="text-[11px] text-slate-600 mt-2 truncate"
+                        title={`Prochain RDV : ${reclamationRdvSummary.nextAppointment.building ? `Bâtiment ${reclamationRdvSummary.nextAppointment.building}, ` : ''}Logement ${reclamationRdvSummary.nextAppointment.apartment}`}
+                      >
+                        Prochain RDV : {formatDateFr(reclamationRdvSummary.nextAppointment.rdvDate)}
+                        {reclamationRdvSummary.nextAppointment.rdvTime && ` à ${reclamationRdvSummary.nextAppointment.rdvTime}`}
+                        {' · '}
+                        {reclamationRdvSummary.nextAppointment.building && `Bât. ${reclamationRdvSummary.nextAppointment.building}, `}
+                        Logement {reclamationRdvSummary.nextAppointment.apartment}
+                      </p>
+                    )}
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-red-600">
                     <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
@@ -3221,15 +3333,34 @@ const handleSaveSerialModal = async (e) => {
                   />
                 </div>
 
-                <select 
-                  value={reclamationStatusFilter} 
-                  onChange={e => setReclamationStatusFilter(e.target.value)}
-                  className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
-                >
-                  <option value="all" className="bg-slate-900">🔍 Tous les statuts</option>
-                  <option value="À faire" className="bg-slate-900">⚠️ Réclamations en cours</option>
-                  <option value="Fait" className="bg-slate-900">✅ Toutes résolues</option>
-                </select>
+                {reclamationView === 'cards' && (
+                  <select
+                    value={reclamationStatusFilter}
+                    onChange={e => setReclamationStatusFilter(e.target.value)}
+                    className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
+                  >
+                    <option value="all" className="bg-slate-900">🔍 Tous les statuts</option>
+                    <option value="À faire" className="bg-slate-900">⚠️ Réclamations en cours</option>
+                    <option value="Fait" className="bg-slate-900">✅ Toutes résolues</option>
+                  </select>
+                )}
+
+                <div className="flex items-center gap-1 p-1 bg-black/30 border border-white/10 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setReclamationView('cards')}
+                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
+                  >
+                    Signalements
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReclamationView('agenda')}
+                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'agenda' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
+                  >
+                    📅 Agenda ({reclamationAppointments.length})
+                  </button>
+                </div>
 
                  {(isAdmin || currentUser?.canAddReclamation) && (
                   <button 
@@ -3242,6 +3373,194 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
+            {reclamationView === 'agenda' && (
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-5">
+                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm dark:bg-white dark:border-slate-200">
+                  <div className="flex items-center justify-between gap-3 mb-5">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">Agenda des rendez-vous</h3>
+                      <p className="text-[11px] text-slate-500 mt-1">{reclamationAppointments.length} rendez-vous actifs</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRdvCalendarOffset(offset => offset - 1)}
+                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
+                        aria-label="Mois précédent"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="min-w-32 text-center text-xs font-black text-slate-800 capitalize">
+                        {reclamationCalendarMonth.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRdvCalendarOffset(offset => offset + 1)}
+                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
+                        aria-label="Mois suivant"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5 mb-2">
+                    {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(day => (
+                      <span key={day} className="text-center text-[10px] font-bold text-slate-400 py-1">{day}</span>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {reclamationCalendarMonth.cells.map((cell, index) => {
+                      if (!cell) return <div key={`empty-${index}`} />;
+                      const count = appointmentCountsByDate[cell.dateString] || 0;
+                      const isSelected = agendaSelectedDate === cell.dateString;
+                      const isToday = today === cell.dateString;
+                      const hasOverdue = cell.dateString < today && count > 0;
+                      return (
+                        <button
+                          key={cell.dateString}
+                          type="button"
+                          onClick={() => setSelectedRdvDate(cell.dateString)}
+                          title={count ? `${count} rendez-vous` : `Aucun rendez-vous`}
+                          className={`min-h-14 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                            isSelected ? 'bg-red-600 border-red-600 text-white' :
+                            isToday ? 'bg-red-50 border-red-300 text-red-800' :
+                            'bg-white border-slate-100 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="text-xs font-bold">{cell.day}</span>
+                          {count > 0 && (
+                            <span className={`text-[9px] font-black ${isSelected ? 'text-red-100' : hasOverdue ? 'text-rose-600' : 'text-blue-600'}`}>
+                              {count} RDV
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-500">
+                    <span><i className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />Rendez-vous à venir</span>
+                    <span><i className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5" />Date dépassée</span>
+                  </div>
+                </section>
+
+                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-4 dark:bg-white dark:border-slate-200">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">{formatDateFr(agendaSelectedDate)}</h3>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {appointmentsForSelectedDay.length} rendez-vous ce jour
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRdvDate(today);
+                          setRdvCalendarOffset(0);
+                        }}
+                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold"
+                      >
+                        Aujourd'hui
+                      </button>
+                      {overdueAppointments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const latestOverdueDate = overdueAppointments[overdueAppointments.length - 1].rdvDate;
+                            setSelectedRdvDate(latestOverdueDate);
+                            setRdvCalendarOffset(getMonthOffset(today, latestOverdueDate));
+                          }}
+                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-[10px] font-bold"
+                        >
+                          Voir les retards ({overdueAppointments.length})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {appointmentsForSelectedDay.length > 0 ? (
+                    <div className="space-y-3">
+                      {appointmentsForSelectedDay.map(appointment => {
+                        const urgencyClass = appointment.urgency === 'Critique'
+                          ? 'border-red-500'
+                          : appointment.urgency === 'Urgent'
+                            ? 'border-amber-500'
+                            : 'border-blue-400';
+                        const isOverdue = appointment.rdvDate < today;
+                        return (
+                          <article key={appointment.firestoreId} className={`p-4 bg-slate-50 border border-slate-200 border-l-4 ${urgencyClass} rounded-2xl space-y-3`}>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="text-xs font-black text-slate-900">
+                                  {appointment.rdvTime || 'Heure à préciser'}
+                                  {' · '}
+                                  {appointment.building ? `Bâtiment ${appointment.building}, ` : ''}
+                                  Logement {appointment.apartment}
+                                </p>
+                                <p className="text-[11px] text-slate-500 mt-1">
+                                  {appointment.clientName ? `${appointment.clientName} · ` : ''}
+                                  Étage {appointment.floor || 'non précisé'}
+                                </p>
+                              </div>
+                              <div className="flex flex-col items-end gap-1 shrink-0">
+                                <span className={`px-2 py-1 rounded-lg text-[9px] font-black ${
+                                  appointment.urgency === 'Critique' ? 'bg-red-100 text-red-800' :
+                                  appointment.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
+                                  'bg-slate-200 text-slate-700'
+                                }`}>
+                                  {appointment.urgency || 'Normal'}
+                                </span>
+                                {isOverdue && (
+                                  <span className="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[9px] font-black">
+                                    En retard
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <p className="text-xs text-slate-700 whitespace-pre-wrap">{appointment.observation}</p>
+                            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
+                              <button
+                                type="button"
+                                onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
+                                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-bold"
+                              >
+                                Mettre à jour
+                              </button>
+                              {(isAdmin || currentUser?.canAddReclamation) && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setEditingSignalement(appointment); setEditSignalementText(appointment.observation); }}
+                                  className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-bold"
+                                >
+                                  Modifier le RDV
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReclamationHistory([appointment])}
+                                className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-xl text-[10px] font-bold"
+                              >
+                                Historique ({(appointment.passages || []).length})
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="py-12 text-center bg-slate-50 border border-slate-200 rounded-2xl">
+                      <CalendarIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                      <p className="text-xs font-bold text-slate-700">Aucun rendez-vous actif ce jour</p>
+                      <p className="text-[11px] text-slate-500 mt-1">Choisissez une date avec un indicateur dans le calendrier.</p>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {reclamationView === 'cards' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[...filteredGroupedReclamations]
                 .sort((a, b) => (b.pendingCount || 0) - (a.pendingCount || 0))
@@ -3398,6 +3717,7 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 
@@ -4197,6 +4517,47 @@ const handleSaveSerialModal = async (e) => {
                   onChange={e => setEditSignalementText(e.target.value)}
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-28 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none resize-none"
                 />
+              </div>
+
+              <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="text-xs font-bold text-slate-800">📅 Prévoir un rendez-vous</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingSignalement.hasRdv)}
+                    onChange={e => setEditingSignalement({
+                      ...editingSignalement,
+                      hasRdv: e.target.checked,
+                      rdvDate: e.target.checked ? (editingSignalement.rdvDate || today) : '',
+                      rdvTime: e.target.checked ? (editingSignalement.rdvTime || '09:00') : ''
+                    })}
+                    className="w-4 h-4 rounded text-blue-600 border-slate-300"
+                  />
+                </label>
+                {editingSignalement.hasRdv && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={editingSignalement.rdvDate || ''}
+                        onChange={e => setEditingSignalement({ ...editingSignalement, rdvDate: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">Heure *</label>
+                      <input
+                        type="time"
+                        required
+                        value={editingSignalement.rdvTime || ''}
+                        onChange={e => setEditingSignalement({ ...editingSignalement, rdvTime: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
