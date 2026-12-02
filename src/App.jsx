@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { db, auth } from './firebase';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, increment, writeBatch } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, increment, writeBatch, query, where } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -677,8 +677,13 @@ useEffect(() => {
 
   useEffect(() => {
     setLoadingUser(true);
-    
+
+    let authGeneration = 0;
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      const callbackGeneration = ++authGeneration;
+      setLoadingUser(true);
+      setCurrentUser(null);
+
       if (user) {
         const loginTimestamp = localStorage.getItem('loginTimestamp');
         const now = Date.now();
@@ -686,6 +691,7 @@ useEffect(() => {
         if (loginTimestamp && (now - parseInt(loginTimestamp, 10) > ONE_DAY_IN_MS)) {
           localStorage.removeItem('loginTimestamp');
           await signOut(auth);
+          if (callbackGeneration !== authGeneration) return;
           setCurrentUser(null);
           setLoadingUser(false);
           return;
@@ -694,14 +700,16 @@ useEffect(() => {
         try {
           const userDocRef = doc(db, "users", user.uid);
           const userSnap = await getDoc(userDocRef);
+          if (callbackGeneration !== authGeneration) return;
 
           if (userSnap.exists()) {
             const userData = userSnap.data();
 
             if (userData.status === 'pending' && userData.role !== 'admin') {
-              await signOut(auth);
-              setCurrentUser(null);
               setAuthMode('pending');
+              await signOut(auth);
+              if (callbackGeneration !== authGeneration) return;
+              setCurrentUser(null);
               setLoadingUser(false);
               return;
             }
@@ -717,13 +725,50 @@ useEffect(() => {
           console.error("Erreur vérification statut utilisateur :", err);
         }
 
+        if (callbackGeneration !== authGeneration) return;
         setCurrentUser(null);
       } else {
         setCurrentUser(null);
       }
       setLoadingUser(false);
     });
-    
+
+    return () => unsubscribeAuth();
+  }, []);
+
+  const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
+
+  useEffect(() => {
+    if (!authenticatedUserId) {
+      setUsers([]);
+      setArchivedUsers([]);
+      setEquipment([]);
+      setRequests([]);
+      setPlans([]);
+      setReclamations([]);
+      setPointages([]);
+      setChantiers([]);
+      setMemberships([]);
+      setMembershipsLoaded(false);
+      setPhoneRequests([]);
+      setNotifications([]);
+      return undefined;
+    }
+
+    setUsers([]);
+    setArchivedUsers([]);
+    setEquipment([]);
+    setRequests([]);
+    setPlans([]);
+    setReclamations([]);
+    setPointages([]);
+    setChantiers([]);
+    setMemberships([]);
+    setMembershipsLoaded(false);
+    setPhoneRequests([]);
+    setNotifications([]);
+
+    // Lot 1A: listeners remain unfiltered until project-scoped queries are added in Lot 1B.
     const unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
       setUsers(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
     });
@@ -770,9 +815,6 @@ useEffect(() => {
     });
 
     return () => {
-      unsubChantiers();
-      unsubMemberships();
-      unsubscribeAuth();
       unsubUsers();
       unsubArchived();
       unsubEquipment();
@@ -780,10 +822,12 @@ useEffect(() => {
       unsubPlans();
       unsubReclamations();
       unsubPointages();
+      unsubChantiers();
+      unsubMemberships();
       unsubPhoneReqs();
       unsubNotifs();
     };
-  }, []);
+  }, [authenticatedUserId]);
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
