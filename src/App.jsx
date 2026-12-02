@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { db, auth } from './firebase';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, increment, writeBatch, query, where } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, increment, writeBatch, query, where } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -120,6 +120,50 @@ const matchesChantierCode = (snapshot, code) => {
     .map(normalizeProjectCode)
     .filter(Boolean);
   return storedCodes.length > 0 && storedCodes.every(storedCode => storedCode === normalizeProjectCode(code));
+};
+
+const getMembershipEventTime = membership => {
+  const status = String(membership.status || '').trim().toLowerCase();
+  const timestampFields = status === 'approved'
+    ? ['approvedAt', 'joinedAt', 'updatedAt', 'createdAt']
+    : status === 'pending'
+      ? ['requestedAt', 'updatedAt', 'createdAt']
+      : status === 'rejected'
+        ? ['rejectedAt', 'updatedAt', 'createdAt']
+        : status === 'revoked'
+          ? ['removedAt', 'revokedAt', 'updatedAt', 'createdAt']
+          : ['updatedAt', 'createdAt'];
+
+  for (const field of timestampFields) {
+    const value = membership[field];
+    if (value == null) continue;
+    const timestamp = typeof value.toDate === 'function'
+      ? value.toDate().getTime()
+      : typeof value === 'number'
+        ? value
+        : Date.parse(value);
+    if (Number.isFinite(timestamp)) return timestamp;
+  }
+  return 0;
+};
+
+const getEffectiveMembership = memberships => {
+  if (!memberships?.length) return null;
+  const latestForStatuses = statuses => memberships
+    .filter(membership => statuses.includes(String(membership.status || '').trim().toLowerCase()))
+    .sort((a, b) => getMembershipEventTime(b) - getMembershipEventTime(a))[0] || null;
+
+  const approved = latestForStatuses(['approved']);
+  const pending = latestForStatuses(['pending']);
+  const terminal = latestForStatuses(['rejected', 'revoked']);
+  const terminalTime = terminal ? getMembershipEventTime(terminal) : Number.NEGATIVE_INFINITY;
+  const approvedTime = approved ? getMembershipEventTime(approved) : Number.NEGATIVE_INFINITY;
+  const pendingTime = pending ? getMembershipEventTime(pending) : Number.NEGATIVE_INFINITY;
+
+  if (terminal && terminalTime >= Math.max(approvedTime, pendingTime)) return terminal;
+  if (approved && approvedTime >= terminalTime) return approved;
+  if (pending && pendingTime > terminalTime) return pending;
+  return terminal || approved || pending;
 };
 
 export default function App() {
@@ -366,7 +410,12 @@ const [toolModalForm, setToolModalForm] = useState({
     const membershipsById = new Map();
     [...myMembershipRecords, ...projectMembershipRecords].forEach(membership => {
       const membershipId = String(membership.firestoreId || `${membership.userUid}_${membership.projectCode}`).trim();
-      if (membershipId) membershipsById.set(membershipId, membership);
+      if (!membershipId) return;
+      const existingMembership = membershipsById.get(membershipId);
+      membershipsById.set(
+        membershipId,
+        existingMembership ? getEffectiveMembership([existingMembership, membership]) || membership : membership
+      );
     });
     return [...membershipsById.values()];
   }, [myMembershipRecords, projectMembershipRecords]);
@@ -391,7 +440,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const hasProjectAccess = useMemo(() => {
     if (!currentUser || !myProjectCode || !membershipsLoaded) return false;
     if (activeProjectMemberships.length > 0) {
-      return activeProjectMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved');
+      return String(getEffectiveMembership(activeProjectMemberships)?.status || '').trim().toLowerCase() === 'approved';
     }
 
     const activeCode = String(myProjectCode).trim().toUpperCase();
@@ -419,7 +468,7 @@ const myApprovedChantiers = useMemo(() => {
       .filter(Boolean))];
     const approvedCodes = membershipCodes.filter(code => {
       const codeMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === code);
-      return codeMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved');
+      return String(getEffectiveMembership(codeMemberships)?.status || '').trim().toLowerCase() === 'approved';
     });
     const list = chantiers.filter(c => approvedCodes.includes(String(c.code || c.firestoreId || '').trim().toUpperCase()));
     const listedCodes = new Set(list.map(c => String(c.code || c.firestoreId || '').trim().toUpperCase()));
@@ -468,7 +517,7 @@ const isAdmin = useMemo(() => {
     const targetNorm = String(targetCode).trim().toUpperCase();
     const targetMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === targetNorm);
     const targetAllowed = targetMemberships.length > 0
-      ? targetMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved')
+      ? String(getEffectiveMembership(targetMemberships)?.status || '').trim().toLowerCase() === 'approved'
       : myApprovedChantiers.some(c => String(c.code || c.firestoreId || '').trim().toUpperCase() === targetNorm);
     if (!targetAllowed) return;
     try {
@@ -586,20 +635,66 @@ const isAdmin = useMemo(() => {
       return;
     }
 
-    const uid = currentUser.uid || currentUser.firestoreId;
+    const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
     const fullName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim();
     const membershipId = `${uid}_${code}`;
 
     try {
-      await setDoc(doc(db, "chantier_members", membershipId), {
+      const membershipSnapshot = await getDocs(query(
+        collection(db, "chantier_members"),
+        where("userUid", "==", uid)
+      ));
+      const userMembershipRecords = membershipSnapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id }));
+      setMyMembershipRecords(userMembershipRecords);
+      const existingMemberships = userMembershipRecords
+        .filter(membership => normalizeProjectCode(membership.projectCode) === normalizeProjectCode(code));
+      const effectiveMembership = getEffectiveMembership(existingMemberships);
+      const effectiveStatus = String(effectiveMembership?.status || '').trim().toLowerCase();
+
+      if (effectiveStatus === 'approved') {
+        if (normalizeProjectCode(myProjectCode) !== normalizeProjectCode(code)) {
+          await updateDoc(doc(db, "users", currentUser.firestoreId), {
+            activeChantierCode: code,
+            projectCode: code
+          });
+          setCurrentUser(prev => ({
+            ...prev,
+            activeChantierCode: code,
+            projectCode: code
+          }));
+          setActiveTab('dashboard');
+        }
+        setJoinChantierCodeInput('');
+        setShowJoinChantierModal(false);
+        alert("Vous avez déjà accès à ce chantier.");
+        return;
+      }
+
+      if (effectiveStatus === 'pending') {
+        alert("Votre demande d'accès à ce chantier est déjà en attente de validation.");
+        return;
+      }
+
+      const membershipToReuse = existingMemberships.find(membership => membership.firestoreId === membershipId)
+        || effectiveMembership;
+      const membershipRef = doc(db, "chantier_members", membershipToReuse?.firestoreId || membershipId);
+      await setDoc(membershipRef, {
         userUid: uid,
         userIdNum: currentUser.userIdNum || currentUser.id,
         userName: fullName,
+        firstName: currentUser.firstName || '',
+        name: currentUser.name || '',
         projectCode: code,
         chantierRole: 'member',
         status: 'pending',
         requestedAt: new Date().toISOString(),
-        requestedBy: uid
+        requestedBy: uid,
+        approvedAt: null,
+        approvedBy: null,
+        rejectedAt: null,
+        rejectedBy: null,
+        removedAt: null,
+        removedBy: null
       }, { merge: true });
 
       setJoinChantierCodeInput('');
@@ -607,6 +702,7 @@ const isAdmin = useMemo(() => {
       alert(`✅ Demande envoyée pour le chantier ${code}. L'administrateur du chantier doit valider votre accès.`);
     } catch (err) {
       console.error("Erreur demande accès chantier :", err);
+      alert("Impossible de vérifier ou d'enregistrer votre demande d'accès. Veuillez réessayer.");
     }
   };
 
@@ -1062,9 +1158,11 @@ const isAdmin = useMemo(() => {
         String(m.projectCode || '').trim().toUpperCase() === projectCode
       );
       if (userMemberships.length > 0) {
-        return userMemberships.some(m => ['approved', 'pending'].includes(String(m.status || '').trim().toLowerCase()));
+        return ['approved', 'pending'].includes(
+          String(getEffectiveMembership(userMemberships)?.status || '').trim().toLowerCase()
+        );
       }
-      return [user.projectCode, user.adminProjectCode]
+      return [user.projectCode, user.activeChantierCode, user.adminProjectCode]
         .some(code => String(code || '').trim().toUpperCase() === projectCode);
     });
   }, [users, memberships, myProjectCode]);
@@ -1138,15 +1236,26 @@ const isAdmin = useMemo(() => {
       String(m.projectCode || '').trim().toUpperCase() === projectCode
     );
     if (userMemberships.length > 0) {
-      return userMemberships.every(m => String(m.status || '').trim().toLowerCase() === 'approved');
+      return String(getEffectiveMembership(userMemberships)?.status || '').trim().toLowerCase() === 'approved';
     }
     return true;
   }), [projectUsers, memberships, myProjectCode]);
   const pendingUsers = useMemo(() => projectUsers.filter(u => u.status === 'pending' && u.role !== 'admin'), [projectUsers]);
-  const pendingMemberships = useMemo(() => memberships.filter(m =>
-    String(m.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase() &&
-    String(m.status || '').trim().toLowerCase() === 'pending'
-  ), [memberships, myProjectCode]);
+  const pendingMemberships = useMemo(() => {
+    const activeCode = String(myProjectCode || '').trim().toUpperCase();
+    const membershipGroups = new Map();
+    memberships
+      .filter(membership => String(membership.projectCode || '').trim().toUpperCase() === activeCode)
+      .forEach(membership => {
+        const key = String(membership.userUid || membership.firestoreId || '').trim();
+        if (!key) return;
+        if (!membershipGroups.has(key)) membershipGroups.set(key, []);
+        membershipGroups.get(key).push(membership);
+      });
+    return [...membershipGroups.values()]
+      .map(getEffectiveMembership)
+      .filter(membership => String(membership?.status || '').trim().toLowerCase() === 'pending');
+  }, [memberships, myProjectCode]);
   const pendingMembershipsByUserUid = useMemo(() => {
     const membershipMap = new Map();
     pendingMemberships.forEach(membership => {
