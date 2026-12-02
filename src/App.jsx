@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { db, auth } from './firebase';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, increment } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, increment, writeBatch } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -1539,29 +1539,37 @@ const handleSaveSerialModal = async (e) => {
     return !!acceptedReq;
   };
 
-  const handleMultipleFilesChange = (e) => {
-    const selectedFiles = Array.from(e.target.files);
+  const handleMultipleFilesChange = (e, updatePlanData = setNewPlanData) => {
+    const selectedFiles = Array.from(e.target.files || []);
     if (selectedFiles.length === 0) return;
 
     let processedFiles = [];
     let loadedCount = 0;
-    let hasError = false;
+    const acceptedFiles = selectedFiles.filter(file => {
+      if (file.size <= 600 * 1024) return true;
+      alert(`❌ Le fichier "${file.name}" est trop lourd (${Math.round(file.size / 1024)} Ko).\n\nLa taille max est de 600 Ko. Compresse ton PDF sur ILovePDF avant de le joindre !`);
+      return false;
+    });
 
-    selectedFiles.forEach((file) => {
-      if (file.size > 600 * 1024) {
-        alert(`❌ Le fichier "${file.name}" est trop lourd (${Math.round(file.size / 1024)} Ko).\n\nLa taille max est de 600 Ko. Compresse ton PDF sur ILovePDF avant de le joindre !`);
-        hasError = true;
-        return;
-      }
+    if (acceptedFiles.length === 0) return;
 
+    acceptedFiles.forEach((file) => {
       const reader = new FileReader();
       reader.onloadend = () => {
-        if (!hasError) {
+        if (reader.result) {
           processedFiles.push({ name: file.name, data: reader.result });
           loadedCount++;
-          if (loadedCount === selectedFiles.length) {
-            setNewPlanData(prev => ({ ...prev, files: [...prev.files, ...processedFiles] }));
+          if (loadedCount === acceptedFiles.length) {
+            updatePlanData(prev => ({ ...prev, files: [...(prev.files || []), ...processedFiles] }));
           }
+        }
+      };
+      reader.onerror = () => {
+        console.error(`Erreur de lecture du fichier "${file.name}" :`, reader.error);
+        alert(`Impossible de lire le fichier "${file.name}".`);
+        loadedCount++;
+        if (loadedCount === acceptedFiles.length && processedFiles.length > 0) {
+          updatePlanData(prev => ({ ...prev, files: [...(prev.files || []), ...processedFiles] }));
         }
       };
       reader.readAsDataURL(file);
@@ -1648,7 +1656,17 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleOpenEditPlan = (plan) => {
-    setEditingPlan(JSON.parse(JSON.stringify(plan)));
+    const targetUserIds = Array.isArray(plan.targetUserIds)
+      ? plan.targetUserIds
+      : [plan.targetUserId ?? 'all'];
+    setEditingPlan({
+      ...JSON.parse(JSON.stringify(plan)),
+      targetUserIds,
+      files: Array.isArray(plan.files) ? plan.files : [],
+      tasksList: Array.isArray(plan.tasksList) && plan.tasksList.length > 0
+        ? plan.tasksList
+        : [{ slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title || '', description: plan.description || '' }]
+    });
   };
 
   const handleDeletePlan = async (firestoreId) => {
@@ -3266,7 +3284,7 @@ const handleSaveSerialModal = async (e) => {
                 const groupedMap = {};
                 
                 (visiblePlans || []).forEach(plan => {
-                  const targetKey = Array.isArray(plan.targetUserIds) ? plan.targetUserIds.sort().join('-') : (plan.targetUserId || 'all');
+                  const targetKey = Array.isArray(plan.targetUserIds) ? [...plan.targetUserIds].sort().join('-') : (plan.targetUserId || 'all');
                   const key = `${plan.date || 'no-date'}_${targetKey}`;
                   
                   const planFiles = Array.isArray(plan.files) ? plan.files.filter(f => f && f.data) : [];
@@ -3279,10 +3297,12 @@ const handleSaveSerialModal = async (e) => {
                     groupedMap[key] = {
                       ...plan,
                       tasksList: [...planTasks],
-                      files: [...planFiles]
+                      files: [...planFiles],
+                      sourcePlanIds: plan.firestoreId ? [plan.firestoreId] : []
                     };
                   } else {
                     groupedMap[key].tasksList.push(...planTasks);
+                    if (plan.firestoreId) groupedMap[key].sourcePlanIds.push(plan.firestoreId);
                     planFiles.forEach(f => {
                       if (!groupedMap[key].files.some(existing => existing.name === f.name)) {
                         groupedMap[key].files.push(f);
@@ -5023,16 +5043,38 @@ const handleSaveSerialModal = async (e) => {
             e.preventDefault();
             if (!editingPlan.firestoreId) return;
             try {
-              const planRef = doc(db, "plans", editingPlan.firestoreId);
-              await updateDoc(planRef, {
+              const selectedIds = editingPlan.targetUserIds || ['all'];
+              const isAll = selectedIds.includes('all');
+              const targetUserIds = isAll ? ['all'] : selectedIds.map(Number);
+              const targetName = isAll
+                ? "Toute l'équipe"
+                : selectedIds.map(id => {
+                    const found = approvedUsers.find(u => String(u.userIdNum || u.id) === String(id));
+                    return found ? `${found.firstName || ''} ${found.name}`.trim() : '';
+                  }).filter(Boolean).join(', ') || 'Aucun compagnon';
+              const planData = {
                 date: editingPlan.date,
                 formattedDate: formatDateFr(editingPlan.date),
                 tasksList: editingPlan.tasksList,
-                files: editingPlan.files || []
-              });
+                files: editingPlan.files || [],
+                targetUserId: isAll ? 'all' : (targetUserIds[0] ?? null),
+                targetUserIds,
+                targetName
+              };
+              const batch = writeBatch(db);
+              batch.update(doc(db, "plans", editingPlan.firestoreId), planData);
+              (editingPlan.sourcePlanIds || [])
+                .filter(id => id && id !== editingPlan.firestoreId)
+                .forEach(id => batch.delete(doc(db, "plans", id)));
+              await batch.commit();
+              const targetDateObj = new Date(editingPlan.date);
+              setSelectedWeek(getWeekNumber(targetDateObj));
+              setSelectedYear(targetDateObj.getFullYear());
+              setSelectedDayOfWeek(null);
               setEditingPlan(null);
             } catch (err) {
               console.error("Erreur modification plan :", err);
+              alert("Impossible d'enregistrer les modifications du planning. Veuillez réessayer.");
             }
           }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
@@ -5049,6 +5091,46 @@ const handleSaveSerialModal = async (e) => {
                 required 
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer pb-2 border-b border-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={editingPlan.targetUserIds?.includes('all')}
+                    onChange={e => setEditingPlan({
+                      ...editingPlan,
+                      targetUserIds: e.target.checked ? ['all'] : []
+                    })}
+                    className="rounded text-cyan-600 w-4 h-4"
+                  />
+                  <span>🌐 Toute l'équipe</span>
+                </label>
+
+                {approvedUsers.map(u => {
+                  const uid = u.userIdNum || u.id;
+                  const isChecked = editingPlan.targetUserIds?.some(id => String(id) === String(uid));
+                  return (
+                    <label key={u.firestoreId} className="flex items-center gap-2 cursor-pointer text-slate-700 py-1">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={e => {
+                          const current = (editingPlan.targetUserIds || []).filter(id => id !== 'all');
+                          const updated = e.target.checked
+                            ? (current.some(id => String(id) === String(uid)) ? current : [...current, uid])
+                            : current.filter(id => String(id) !== String(uid));
+                          setEditingPlan({ ...editingPlan, targetUserIds: updated });
+                        }}
+                        className="rounded text-cyan-600 w-4 h-4"
+                      />
+                      <span>👷‍♂️ {u.firstName} {u.name} ({u.role})</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-3 pt-2">
@@ -5151,6 +5233,37 @@ const handleSaveSerialModal = async (e) => {
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">Documents PDF joints (plans, fiches techniques)</label>
+              <input
+                type="file"
+                accept=".pdf"
+                multiple
+                onChange={e => handleMultipleFilesChange(e, setEditingPlan)}
+                className="w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100"
+              />
+              {(editingPlan.files || []).length > 0 && (
+                <div className="space-y-1.5">
+                  {editingPlan.files.map((file, idx) => (
+                    <div key={`${file.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl">
+                      <span className="text-xs text-slate-700 font-semibold truncate">{file.name || 'Document.pdf'}</span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPlan({
+                          ...editingPlan,
+                          files: editingPlan.files.filter((_, fileIdx) => fileIdx !== idx)
+                        })}
+                        className="text-[10px] text-red-600 hover:text-red-700 font-bold shrink-0"
+                        title="Retirer ce document"
+                      >
+                        Retirer
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
