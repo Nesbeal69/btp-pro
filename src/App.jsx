@@ -1027,7 +1027,7 @@ const isAdmin = useMemo(() => {
       ['tools', 'tools'],
       ['pointage', 'pointage']
     ].filter(([, tabName]) => hasAccess(tabName));
-    const notificationUserId = currentUser.userIdNum;
+    const notificationUserId = currentUser.userIdNum || currentUser.id;
     const notificationQueries = notificationTabs.flatMap(([tabName]) => [
       projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", "all")),
       ...(notificationUserId == null ? [] : [
@@ -1062,7 +1062,7 @@ const isAdmin = useMemo(() => {
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
     if (!myProjectCode || !currentUser || !hasProjectAccess) return [];
-    const myId = currentUser.userIdNum;
+    const myId = currentUser.userIdNum || currentUser.id;
     
     return notifications.filter(n => {
       if (n.projectCode !== myProjectCode) return false;

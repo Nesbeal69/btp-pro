@@ -58,9 +58,25 @@ service cloud.firestore {
         && get(userPath(request.auth.uid)).data.userIdNum == userIdNum;
     }
 
+    function currentNumericUserId() {
+      let profile = get(userPath(request.auth.uid)).data;
+      let userIdNum = profile.get('userIdNum', null);
+      return userIdNum is int && userIdNum != 0
+        ? userIdNum
+        : userIdNum is string && userIdNum != ''
+          ? userIdNum
+          : profile.get('id', null);
+    }
+
     function currentActiveProjectCode() {
       let profile = get(userPath(request.auth.uid)).data;
-      return profile.get('activeChantierCode', profile.get('projectCode', ''));
+      let activeCode = profile.get('activeChantierCode', null);
+      let projectCode = profile.get('projectCode', null);
+      return activeCode is string && activeCode != ''
+        ? activeCode
+        : projectCode is string && projectCode != ''
+          ? projectCode
+          : profile.get('adminProjectCode', '');
     }
 
     function profileBelongsToProject(data, projectCode) {
@@ -86,14 +102,14 @@ service cloud.firestore {
             && (
               profileBelongsToProject(data, projectCode)
               || (
-                data.status == 'approved'
+                data.get('status', '') == 'approved'
                 && approvedMembership(uid, projectCode)
               )
               || pendingMembership(uid, projectCode)
             )
           )
           || (
-            data.status == 'approved'
+            data.get('status', '') == 'approved'
             && canReadTab(projectCode, 'canViewWorkers')
             && (
               profileBelongsToProject(data, projectCode)
@@ -149,7 +165,7 @@ service cloud.firestore {
     }
 
     function notificationIsForCurrentUser(data) {
-      let userIdNum = get(userPath(request.auth.uid)).data.get('userIdNum', null);
+      let userIdNum = currentNumericUserId();
       return data.targetUserId == 'all'
         || (
           userIdNum != null
@@ -170,14 +186,20 @@ service cloud.firestore {
     }
 
     function planTargetsCurrentUser(data) {
-      let userIdNum = get(userPath(request.auth.uid)).data.userIdNum;
+      let userIdNum = currentNumericUserId();
       return data.targetUserId == 'all'
-        || data.targetUserId == userIdNum
+        || (
+          userIdNum != null
+          && data.targetUserId == userIdNum
+        )
         || (
           data.targetUserIds is list
           && (
             data.targetUserIds.hasAny(['all'])
-            || data.targetUserIds.hasAny([userIdNum])
+            || (
+              userIdNum != null
+              && data.targetUserIds.hasAny([userIdNum])
+            )
           )
         );
     }
@@ -379,11 +401,8 @@ service cloud.firestore {
     // Registration/join code checks need a trusted callable or unguessable invite token.
     match /chantiers/{projectCode} {
       allow get: if signedIn() && (
-        hasProjectAccess(projectCode)
-        || (
-          exists(membershipPath(request.auth.uid, projectCode))
-          && get(membershipPath(request.auth.uid, projectCode)).data.status == 'pending'
-        )
+        approvedMembership(request.auth.uid, projectCode)
+        || pendingMembership(request.auth.uid, projectCode)
       );
       allow list: if false;
 
