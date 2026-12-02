@@ -817,6 +817,15 @@ useEffect(() => {
     return reclamations.filter(r => r.projectCode === myProjectCode);
   }, [reclamations, myProjectCode]);
 
+  const projectArchivedReclamations = useMemo(
+    () => projectReclamations.filter(r => Boolean(r.archivedAt || r.isArchived)),
+    [projectReclamations]
+  );
+  const projectActiveReclamations = useMemo(
+    () => projectReclamations.filter(r => !r.archivedAt && !r.isArchived),
+    [projectReclamations]
+  );
+
   const projectPointages = useMemo(() => {
     if (!myProjectCode) return [];
     let list = pointages.filter(p => p.projectCode === myProjectCode);
@@ -924,8 +933,10 @@ useEffect(() => {
   };
 
   const filteredGroupedReclamations = useMemo(() => {
+    const showArchived = reclamationView === 'archives';
+    const sourceReclamations = showArchived ? projectArchivedReclamations : projectActiveReclamations;
     const grouped = {};
-    projectReclamations.forEach(rec => {
+    sourceReclamations.forEach(rec => {
       const key = `${rec.building || 'Sans Bât'}_${rec.apartment || 'Sans Apt'}`;
       if (!grouped[key]) {
         grouped[key] = {
@@ -941,20 +952,24 @@ useEffect(() => {
     });
 
     return Object.values(grouped).map(group => {
-      
       group.items.sort((a, b) => {
-      // 1. Mettre les réclamations non résolues ("À faire" ou autres) avant les résolues ("Fait")
-      const aDone = a.status === 'Fait';
-      const bDone = b.status === 'Fait';
-      if (aDone && !bDone) return 1;
-      if (!aDone && bDone) return -1;
+        if (showArchived) return new Date(b.archivedAt || b.createdAt || 0) - new Date(a.archivedAt || a.createdAt || 0);
+        const aDone = a.status === 'Fait';
+        const bDone = b.status === 'Fait';
+        if (aDone !== bDone) return aDone ? 1 : -1;
+        if (!aDone) {
+          const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
+          const urgencyDifference = (urgencyRank[a.urgency] ?? 2) - (urgencyRank[b.urgency] ?? 2);
+          if (urgencyDifference) return urgencyDifference;
+        }
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      });
 
-      // 2. Si elles ont le même statut, trier par date de création (la plus récente en premier)
-      return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-    });
-
-      group.latestTwo = group.items.slice(0, 2);
-      group.pendingCount = group.items.filter(i => i.status !== 'Fait').length;
+      const unresolvedItems = group.items.filter(item => item.status !== 'Fait');
+      const resolvedItems = group.items.filter(item => item.status === 'Fait');
+      group.displayItems = showArchived ? group.items : [...unresolvedItems, ...resolvedItems.slice(0, 2)];
+      group.pendingCount = unresolvedItems.length;
+      group.highestPriorityItem = unresolvedItems[0] || group.items[0];
       return group;
     }).filter(group => {
       const query = reclamationSearch.toLowerCase().trim();
@@ -966,19 +981,19 @@ useEffect(() => {
       );
 
       let matchesStatus = true;
-      if (reclamationStatusFilter === 'À faire') {
+      if (!showArchived && reclamationStatusFilter === 'À faire') {
         matchesStatus = group.items.some(i => i.status !== 'Fait');
-      } else if (reclamationStatusFilter === 'Fait') {
+      } else if (!showArchived && reclamationStatusFilter === 'Fait') {
         matchesStatus = group.items.every(i => i.status === 'Fait');
       }
 
       return matchesSearch && matchesStatus;
     });
-  }, [projectReclamations, reclamationSearch, reclamationStatusFilter]);
+  }, [projectActiveReclamations, projectArchivedReclamations, reclamationSearch, reclamationStatusFilter, reclamationView]);
 
   const today = getTodayDateString();
   const reclamationRdvSummary = useMemo(() => {
-    const activeAppointments = projectReclamations.filter(rec =>
+    const activeAppointments = projectActiveReclamations.filter(rec =>
       rec.hasRdv && rec.rdvDate && rec.status !== 'Fait'
     );
     const upcomingAppointments = activeAppointments
@@ -990,10 +1005,10 @@ useEffect(() => {
       overdueCount: activeAppointments.filter(rec => rec.rdvDate < today).length,
       nextAppointment: upcomingAppointments[0] || null
     };
-  }, [projectReclamations, today]);
+  }, [projectActiveReclamations, today]);
   const reclamationAppointments = useMemo(() => {
     const query = reclamationSearch.toLowerCase().trim();
-    return projectReclamations
+    return projectActiveReclamations
       .filter(rec => rec.hasRdv && rec.rdvDate && rec.status !== 'Fait')
       .filter(rec => !query || [
         rec.building,
@@ -1003,7 +1018,7 @@ useEffect(() => {
         rec.observation
       ].some(value => String(value || '').toLowerCase().includes(query)))
       .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
-  }, [projectReclamations, reclamationSearch]);
+  }, [projectActiveReclamations, reclamationSearch]);
   const appointmentCountsByDate = useMemo(() => reclamationAppointments.reduce((counts, appointment) => {
     counts[appointment.rdvDate] = (counts[appointment.rdvDate] || 0) + 1;
     return counts;
@@ -1102,16 +1117,25 @@ useEffect(() => {
     } catch (e) { console.error(e); }
   };
 
-  const handleDeleteGroupCard = async (items) => {
-    if (window.confirm("Voulez-vous vraiment supprimer toutes les réclamations de ce logement ?")) {
-      try {
-        for (const item of items) {
-          if (item.firestoreId) {
-            await deleteDoc(doc(db, "reclamations", item.firestoreId));
-          }
-        }
-      } catch (e) { console.error(e); }
-    }
+  const handleArchiveReclamation = async (item) => {
+    if (!isAdmin || !item?.firestoreId || !window.confirm("Archiver cette réclamation ? Elle restera disponible dans les archives et pourra être restaurée.")) return;
+    try {
+      await updateDoc(doc(db, "reclamations", item.firestoreId), {
+        archivedAt: new Date().toISOString(),
+        archivedBy: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
+      });
+    } catch (e) { console.error(e); }
+  };
+
+  const handleRestoreReclamation = async (item) => {
+    if (!isAdmin || !item?.firestoreId) return;
+    try {
+      await updateDoc(doc(db, "reclamations", item.firestoreId), {
+        archivedAt: null,
+        archivedBy: null,
+        isArchived: false
+      });
+    } catch (e) { console.error(e); }
   };
 
   const groupedEquipmentCards = useMemo(() => {
@@ -2629,7 +2653,7 @@ const handleSaveSerialModal = async (e) => {
                       <div className="p-3.5 bg-red-50 text-red-600 rounded-2xl"><AlertTriangle className="w-6 h-6" /></div>
                       <div className="flex flex-col items-end gap-1">
                         <span className="px-2.5 py-1 bg-red-50 text-red-700 text-xs font-bold rounded-full">
-                          {projectReclamations.filter(r => r.status !== 'Fait').length} en cours
+                          {projectActiveReclamations.filter(r => r.status !== 'Fait').length} en cours
                         </span>
                         <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded-full">
                           📅 {reclamationRdvSummary.upcomingCount} RDV à venir
@@ -3354,6 +3378,14 @@ const handleSaveSerialModal = async (e) => {
                   >
                     📅 Agenda ({reclamationAppointments.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setReclamationView('archives')}
+                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'archives' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
+                  >
+                    <Archive className="w-3.5 h-3.5 inline mr-1" />
+                    Archives ({projectArchivedReclamations.length})
+                  </button>
                 </div>
 
                  {(isAdmin || currentUser?.canAddReclamation) && (
@@ -3554,53 +3586,53 @@ const handleSaveSerialModal = async (e) => {
               </div>
             )}
 
-            {reclamationView === 'cards' && (
+            {(reclamationView === 'cards' || reclamationView === 'archives') && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[...filteredGroupedReclamations]
-                .sort((a, b) => (b.pendingCount || 0) - (a.pendingCount || 0))
+                .sort((a, b) => {
+                  const aPending = a.pendingCount > 0;
+                  const bPending = b.pendingCount > 0;
+                  if (aPending !== bPending) return aPending ? -1 : 1;
+                  const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
+                  const aRank = urgencyRank[a.highestPriorityItem?.urgency] ?? 2;
+                  const bRank = urgencyRank[b.highestPriorityItem?.urgency] ?? 2;
+                  if (aRank !== bRank) return aRank - bRank;
+                  return new Date(b.highestPriorityItem?.createdAt || 0) - new Date(a.highestPriorityItem?.createdAt || 0);
+                })
                 .map(group => {
                   const pendingItemsCount = group.items ? group.items.filter(i => i.status !== 'Fait').length : (group.pendingCount || 0);
                   const hasPending = pendingItemsCount > 0;
                   return (
-                    <div key={group.key} className="bg-white border border-slate-200/80 hover:border-red-500/50 p-6 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between relative group/card dark:bg-white dark:border-slate-200">
-                      
-                      {isAdmin && (
-                        <button
-                          onClick={() => handleDeleteGroupCard(group.items)}
-                          className="absolute right-4 top-4 w-7 h-7 bg-red-50 hover:bg-red-600 text-red-500 hover:text-white rounded-full flex items-center justify-center transition-colors shadow-xs z-10"
-                          title="Supprimer toute cette fiche logement"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-
+                    <div key={group.key} className="bg-white border border-slate-200/80 hover:border-red-500/50 p-4 sm:p-5 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
                       <div>
-                        <div className="flex justify-between items-start pb-3 border-b border-slate-100 pr-8">
+                        <div className="flex justify-between items-start gap-3 pb-3 border-b border-slate-100">
                           <div>
                             {group.building ? (
-  <span className="inline-block px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-black uppercase tracking-wider">
-    🏢 Bâtiment {group.building}
-  </span>
-) : (
-  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-    Bâtiment non précisé
-  </span>
-)}
-                            <h3 className="text-lg font-black text-slate-900 flex items-center gap-1.5">
+                              <span className="inline-block px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-black uppercase tracking-wider">
+                                🏢 Bâtiment {group.building}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                Bâtiment non précisé
+                              </span>
+                            )}
+                            <h3 className="text-lg font-black text-slate-900 flex items-center gap-1.5 mt-1">
                               <Home className="w-4 h-4 text-blue-600" /> Logement {group.apartment}
                             </h3>
                             <p className="text-xs text-slate-500 mt-0.5">Étage : <strong>{group.floor || 'Non précisé'}</strong> {group.clientName && `| Occupant : ${group.clientName}`}</p>
                           </div>
 
-                          <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full ${hasPending ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700'}`}>
-                           {hasPending ? `⚠️ ${pendingItemsCount} en cours` : '🟢 Tout résolu'}
+                          <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full text-right shrink-0 ${reclamationView === 'archives' ? 'bg-slate-100 text-slate-700 border border-slate-200' : hasPending ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700'}`}>
+                           {reclamationView === 'archives' ? `${group.items.length} archivé(s)` : hasPending ? `${pendingItemsCount} en cours` : 'Tout résolu'}
                           </span>
                         </div>
 
                         <div className="mt-3 space-y-3">
-                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Derniers signalements</span>
+                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                            {reclamationView === 'archives' ? 'Réclamations archivées' : `${group.displayItems.filter(i => i.status !== 'Fait').length ? 'Réclamations actives' : 'Derniers signalements résolus'}`}
+                          </span>
                           
-                          {group.latestTwo && group.latestTwo.map((sig, sIdx) => {
+                          {group.displayItems.map((sig, sIdx) => {
                             const urgencyColor = 
                               sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border-red-200' :
                               sig.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800 border-amber-200' :
@@ -3615,37 +3647,31 @@ const handleSaveSerialModal = async (e) => {
                                         Urgence : {sig.urgency || 'Normal'}
                                       </span>
                                     </div>
-                                    {sig.hasRdv && sig.rdvDate && (() => {
-  const todayStr = new Date().toISOString().split('T')[0];
-  const isRdvToday = sig.rdvDate === todayStr;
-  const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
-
-  return (
-    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
-      isRdvToday
-        ? 'bg-cyan-600 text-white border-cyan-700 shadow-xs'
-        : 'bg-blue-50 text-blue-800 border-blue-200'
-    }`}>
-      <span>📅 RDV : {isRdvToday ? "AUJOURD'HUI" : formattedRdvDate}</span>
-      {sig.rdvTime && (
-        <span className={isRdvToday ? 'text-cyan-100 font-mono' : 'text-blue-600 font-mono'}>
-          à {sig.rdvTime}
-        </span>
-      )}
-    </div>
-  );
-})()}
+                                    {reclamationView === 'cards' && sig.status !== 'Fait' && sig.hasRdv && sig.rdvDate && (() => {
+                                      const isOverdue = sig.rdvDate < today;
+                                      const isRdvToday = sig.rdvDate === today;
+                                      const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString('fr-FR', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric'
+                                      });
+                                      return (
+                                        <div className={`inline-flex flex-wrap items-center gap-x-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
+                                          isOverdue ? 'bg-red-100 text-red-800 border-red-200' : 'bg-blue-50 text-blue-800 border-blue-200'
+                                        }`}>
+                                          <span>{isOverdue ? 'RDV en retard :' : isRdvToday ? "RDV aujourd'hui :" : 'RDV à venir :'}</span>
+                                          <span>{isRdvToday ? "Aujourd'hui" : formattedRdvDate}</span>
+                                          {sig.rdvTime && <span className="font-mono">à {sig.rdvTime}</span>}
+                                        </div>
+                                      );
+                                    })()}
                                     <p className="text-xs text-slate-800 font-semibold leading-relaxed">
                                       "{sig.observation}"
                                     </p>
                                   </div>
 
                                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                    sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                    sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
                                   }`}>
                                     {sig.status || 'À faire'}
                                   </span>
@@ -3654,33 +3680,64 @@ const handleSaveSerialModal = async (e) => {
                                 <div className="flex flex-wrap justify-between items-center text-[11px] text-slate-500 pt-2 border-t border-slate-200/60 gap-2">
                                   <span>Par : <strong>{sig.createdBy}</strong> ({new Date(sig.createdAt).toLocaleDateString('fr-FR')})</span>
                                   
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
-                                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
-                                      title="Mettre à jour le statut ou noter le passage"
-                                    >
-                                      <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
-                                    </button>
+                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                    {reclamationView === 'cards' ? (
+                                      <>
+                                        <button
+                                          onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
+                                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
+                                          title="Mettre à jour le statut ou noter le passage"
+                                        >
+                                          <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
+                                        </button>
 
-                                    {(isAdmin || currentUser?.canAddReclamation) && (
-                                      <button
-                                        onClick={() => { setEditingSignalement(sig); setEditSignalementText(sig.observation); }}
-                                        className="p-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl transition-colors"
-                                        title="Modifier le contenu du signalement"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                      </button>
+                                        {(isAdmin || currentUser?.canAddReclamation) && (
+                                          <button
+                                            onClick={() => { setEditingSignalement(sig); setEditSignalementText(sig.observation); }}
+                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
+                                            title="Modifier le contenu du signalement"
+                                          >
+                                            <Edit3 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+
+                                        <button
+                                          onClick={() => setSelectedReclamationHistory([sig])}
+                                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold"
+                                          title="Voir l'historique des passages de ce signalement"
+                                        >
+                                          <History className="w-3.5 h-3.5" />
+                                          <span>({(sig.passages || []).length})</span>
+                                        </button>
+                                        {isAdmin && (
+                                          <button
+                                            onClick={() => handleArchiveReclamation(sig)}
+                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
+                                            title="Archiver cette réclamation"
+                                          >
+                                            <Archive className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <button
+                                          onClick={() => setSelectedReclamationHistory([sig])}
+                                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
+                                          title="Consulter l'historique"
+                                        >
+                                          <History className="w-3.5 h-3.5" /> Historique
+                                        </button>
+                                        {isAdmin && (
+                                          <button
+                                            onClick={() => handleRestoreReclamation(sig)}
+                                            className="px-2.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
+                                          >
+                                            <CheckCircle2 className="w-3.5 h-3.5" /> Restaurer
+                                          </button>
+                                        )}
+                                      </>
                                     )}
-
-                                    <button
-                                      onClick={() => setSelectedReclamationHistory([sig])}
-                                      className="p-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-xl transition-colors flex items-center gap-1 font-bold"
-                                      title="Voir l'historique des passages de ce signalement"
-                                    >
-                                      <History className="w-3.5 h-3.5" />
-                                      <span>({(sig.passages || []).length})</span>
-                                    </button>
                                   </div>
                                 </div>
                               </div>
@@ -3694,7 +3751,7 @@ const handleSaveSerialModal = async (e) => {
                           onClick={() => setSelectedReclamationHistory(group.items)}
                           className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
                         >
-                          <History className="w-4 h-4" /> Voir tous les signalements du logement ({group.items.length})
+                          <History className="w-4 h-4" /> Voir tous les signalements ({group.items.length})
                         </button>
                       </div>
                     </div>
@@ -3704,10 +3761,16 @@ const handleSaveSerialModal = async (e) => {
               {filteredGroupedReclamations.length === 0 && (
                 <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
                   <div className="w-12 h-12 bg-red-50 text-red-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <AlertTriangle className="w-6 h-6" />
+                    {reclamationView === 'archives' ? <Archive className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucune réclamation trouvée</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Toutes les réclamations de ce chantier sont réglées ou aucune n'a été ajoutée.</p>
+                  <h4 className="text-sm font-bold text-slate-800">
+                    {reclamationView === 'archives' ? 'Aucune réclamation archivée' : 'Aucune réclamation trouvée'}
+                  </h4>
+                  <p className="text-xs text-slate-400 max-w-xs mx-auto">
+                    {reclamationView === 'archives'
+                      ? 'Les réclamations archivées apparaîtront ici et pourront être restaurées par un administrateur.'
+                      : "Modifiez les filtres ou créez une réclamation pour ce chantier."}
+                  </p>
                 </div>
               )}
             </div>
