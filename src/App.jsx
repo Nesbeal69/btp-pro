@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { db, auth } from './firebase';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, increment, writeBatch, query, where } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, query, where } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
+  deleteUser,
   sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
@@ -112,15 +113,8 @@ function isWithinWorkingHours() {
 }
 
 const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
-
-const matchesChantierCode = (snapshot, code) => {
-  if (!snapshot.exists()) return false;
-  const chantierData = snapshot.data();
-  const storedCodes = [chantierData.code, chantierData.projectCode]
-    .map(normalizeProjectCode)
-    .filter(Boolean);
-  return storedCodes.length > 0 && storedCodes.every(storedCode => storedCode === normalizeProjectCode(code));
-};
+const canonicalMembershipId = (userUid, projectCode) =>
+  `${String(userUid || '').trim()}_${normalizeProjectCode(projectCode)}`;
 
 const getMembershipEventTime = membership => {
   const status = String(membership.status || '').trim().toLowerCase();
@@ -439,20 +433,17 @@ const [toolModalForm, setToolModalForm] = useState({
 
   const hasProjectAccess = useMemo(() => {
     if (!currentUser || !myProjectCode || !membershipsLoaded) return false;
-    if (activeProjectMemberships.length > 0) {
-      return String(getEffectiveMembership(activeProjectMemberships)?.status || '').trim().toLowerCase() === 'approved';
-    }
-
-    const activeCode = String(myProjectCode).trim().toUpperCase();
-    return String(currentUser.status || '').trim().toLowerCase() === 'approved' &&
-      [currentUser.activeChantierCode, currentUser.projectCode, currentUser.adminProjectCode]
-        .some(code => String(code || '').trim().toUpperCase() === activeCode);
+    if (String(currentUser.status || '').trim().toLowerCase() !== 'approved') return false;
+    const activeMembership = getEffectiveMembership(activeProjectMemberships);
+    return String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
+      && activeMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
   }, [currentUser, myProjectCode, membershipsLoaded, activeProjectMemberships]);
 
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
       myMemberships
         .filter(membership => ['approved', 'pending'].includes(String(membership.status || '').trim().toLowerCase()))
+        .filter(membership => membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode))
         .map(membership => String(membership.projectCode || '').trim().toUpperCase())
         .filter(Boolean)
     );
@@ -464,11 +455,14 @@ const [toolModalForm, setToolModalForm] = useState({
 
 const myApprovedChantiers = useMemo(() => {
     const membershipCodes = [...new Set(myMemberships
+      .filter(m => m.firestoreId === canonicalMembershipId(m.userUid, m.projectCode))
       .map(m => String(m.projectCode || '').trim().toUpperCase())
       .filter(Boolean))];
     const approvedCodes = membershipCodes.filter(code => {
       const codeMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === code);
-      return String(getEffectiveMembership(codeMemberships)?.status || '').trim().toLowerCase() === 'approved';
+      const effectiveMembership = getEffectiveMembership(codeMemberships);
+      return String(effectiveMembership?.status || '').trim().toLowerCase() === 'approved'
+        && effectiveMembership.firestoreId === canonicalMembershipId(currentUser?.uid || currentUser?.firestoreId, code);
     });
     const list = chantiers.filter(c => approvedCodes.includes(String(c.code || c.firestoreId || '').trim().toUpperCase()));
     const listedCodes = new Set(list.map(c => String(c.code || c.firestoreId || '').trim().toUpperCase()));
@@ -477,26 +471,15 @@ const myApprovedChantiers = useMemo(() => {
       if (!listedCodes.has(code)) list.push({ code, name: code });
     });
 
-    const legacyCode = String(myProjectCode || '').trim().toUpperCase();
-    const hasLegacyMembershipRecord = myMemberships.some(
-      m => String(m.projectCode || '').trim().toUpperCase() === legacyCode
-    );
-    const legacyProfileMatches = [currentUser?.activeChantierCode, currentUser?.projectCode, currentUser?.adminProjectCode]
-      .some(code => String(code || '').trim().toUpperCase() === legacyCode);
-    if (legacyCode && legacyProfileMatches && !hasLegacyMembershipRecord && !listedCodes.has(legacyCode)) {
-      list.unshift({ code: myProjectCode, name: activeChantierObj?.name || myProjectCode });
-    }
-
     return list;
   }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser]);
 
 const isAdmin = useMemo(() => {
     if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
-  const uid = currentUser.uid || currentUser.firestoreId;
-    const activeMembership = activeProjectMemberships.find(m => String(m.status || '').trim().toLowerCase() === 'approved');
-  const createdThisChantier = activeChantierObj?.createdByUid === uid;
-  return currentUser.role === 'admin' || createdThisChantier || activeMembership?.chantierRole === 'admin';
-  }, [currentUser, myProjectCode, hasProjectAccess, activeProjectMemberships, activeChantierObj]);
+    const activeMembership = getEffectiveMembership(activeProjectMemberships);
+    return String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
+      && String(activeMembership?.chantierRole || '').trim().toLowerCase() === 'admin';
+  }, [currentUser, myProjectCode, hasProjectAccess, activeProjectMemberships]);
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
@@ -516,9 +499,9 @@ const isAdmin = useMemo(() => {
     if (!currentUser?.firestoreId || !targetCode || targetCode === myProjectCode || !membershipsLoaded) return;
     const targetNorm = String(targetCode).trim().toUpperCase();
     const targetMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === targetNorm);
-    const targetAllowed = targetMemberships.length > 0
-      ? String(getEffectiveMembership(targetMemberships)?.status || '').trim().toLowerCase() === 'approved'
-      : myApprovedChantiers.some(c => String(c.code || c.firestoreId || '').trim().toUpperCase() === targetNorm);
+    const effectiveTargetMembership = getEffectiveMembership(targetMemberships);
+    const targetAllowed = String(effectiveTargetMembership?.status || '').trim().toLowerCase() === 'approved'
+      && effectiveTargetMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, targetNorm);
     if (!targetAllowed) return;
     try {
       await updateDoc(doc(db, "users", currentUser.firestoreId), {
@@ -546,73 +529,8 @@ const isAdmin = useMemo(() => {
       return;
     }
 
-    const cleanName = newChantierName.trim();
-    if (!cleanName) return;
-
-    let generatedCode = '';
-    let exists = true;
-    while (exists) {
-      const randomNum = Math.floor(1000 + Math.random() * 9000);
-      generatedCode = `CHANTIER-${randomNum}`;
-      try {
-        const snapshot = await getDoc(doc(db, "chantiers", generatedCode));
-        exists = snapshot.exists();
-      } catch (error) {
-        console.error("Erreur lors de la vérification du code chantier :", error);
-        alert("Impossible de vérifier la disponibilité du code chantier. Réessayez.");
-        return;
-      }
-    }
-    const cleanDetail = (newChantierDetail || '').trim();
-
-    const uid = currentUser.uid || currentUser.firestoreId;
-    const fullName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim();
-
-    try {
-      await setDoc(doc(db, "chantiers", generatedCode), {
-  code: generatedCode,
-  name: cleanName,
-  detail: cleanDetail,
-  createdByUid: uid,
-  createdByName: fullName,
-  createdAt: new Date().toISOString()
-});
-
-      const membershipId = `${uid}_${generatedCode}`;
-      await setDoc(doc(db, "chantier_members", membershipId), {
-        userUid: uid,
-        userIdNum: currentUser.userIdNum || currentUser.id,
-        userName: fullName,
-        projectCode: generatedCode,
-        chantierRole: 'admin',
-        status: 'approved',
-        joinedAt: new Date().toISOString().split('T')[0]
-      });
-
-      await updateDoc(doc(db, "users", currentUser.firestoreId), {
-        activeChantierCode: generatedCode,
-        projectCode: generatedCode,
-        canCreateChantiers: true,
-        accountTier: 'creator',
-        createdChantiersCount: increment(1)
-      });
-
-      setCurrentUser(prev => ({
-        ...prev,
-        activeChantierCode: generatedCode,
-        projectCode: generatedCode,
-        canCreateChantiers: true,
-        accountTier: 'creator',
-        createdChantiersCount: (Number(prev.createdChantiersCount) || 0) + 1
-      }));
-
-      setNewChantierName('');
-      setNewChantierDetail('');
-      setShowCreateChantierModal(false);
-      setActiveTab('dashboard');
-    } catch (err) {
-      console.error("Erreur création nouveau chantier :", err);
-    }
+    setShowCreateChantierModal(false);
+    alert("La création d'un chantier et l'attribution du rôle administrateur doivent être effectuées par le service sécurisé. Contactez un administrateur pour activer cette fonction.");
   };
 
   const handleJoinAdditionalChantier = async (e) => {
@@ -621,23 +539,9 @@ const isAdmin = useMemo(() => {
     const code = joinChantierCodeInput.trim().toUpperCase();
     if (!code) return;
 
-    let targetChantierSnapshot;
-    try {
-      targetChantierSnapshot = await getDoc(doc(db, "chantiers", code));
-    } catch (error) {
-      console.error("Erreur lors de la vérification du chantier à rejoindre :", error);
-      alert("Impossible de vérifier ce code chantier. Vérifiez votre connexion puis réessayez.");
-      return;
-    }
-
-    if (!matchesChantierCode(targetChantierSnapshot, code)) {
-      alert("Code de chantier introuvable.");
-      return;
-    }
-
     const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
     const fullName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim();
-    const membershipId = `${uid}_${code}`;
+    const membershipId = canonicalMembershipId(uid, code);
 
     try {
       const membershipSnapshot = await getDocs(query(
@@ -652,6 +556,10 @@ const isAdmin = useMemo(() => {
       const effectiveStatus = String(effectiveMembership?.status || '').trim().toLowerCase();
 
       if (effectiveStatus === 'approved') {
+        if (effectiveMembership?.firestoreId !== membershipId) {
+          alert("Cette adhésion utilise un ancien identifiant. Un administrateur doit la migrer avant de pouvoir changer de chantier.");
+          return;
+        }
         if (normalizeProjectCode(myProjectCode) !== normalizeProjectCode(code)) {
           await updateDoc(doc(db, "users", currentUser.firestoreId), {
             activeChantierCode: code,
@@ -671,12 +579,15 @@ const isAdmin = useMemo(() => {
       }
 
       if (effectiveStatus === 'pending') {
+        if (effectiveMembership?.firestoreId !== membershipId) {
+          alert("Votre demande existe sous un ancien identifiant. Un administrateur doit la migrer avant sa validation.");
+          return;
+        }
         alert("Votre demande d'accès à ce chantier est déjà en attente de validation.");
         return;
       }
 
-      const membershipToReuse = existingMemberships.find(membership => membership.firestoreId === membershipId)
-        || effectiveMembership;
+      const membershipToReuse = existingMemberships.find(membership => membership.firestoreId === membershipId);
       const membershipRef = doc(db, "chantier_members", membershipToReuse?.firestoreId || membershipId);
       await setDoc(membershipRef, {
         userUid: uid,
@@ -702,35 +613,20 @@ const isAdmin = useMemo(() => {
       alert(`✅ Demande envoyée pour le chantier ${code}. L'administrateur du chantier doit valider votre accès.`);
     } catch (err) {
       console.error("Erreur demande accès chantier :", err);
-      alert("Impossible de vérifier ou d'enregistrer votre demande d'accès. Veuillez réessayer.");
+      alert("Code de chantier invalide ou demande refusée par les règles de sécurité. Vérifiez le code et réessayez.");
     }
   };
 
   const handleActivateCreatorTestAccess = async () => {
-    if (!currentUser?.firestoreId) return;
-    try {
-      await updateDoc(doc(db, "users", currentUser.firestoreId), {
-        canCreateChantiers: true,
-        accountTier: 'creator',
-        creatorActivatedAt: new Date().toISOString()
-      });
-      setCurrentUser(prev => ({
-        ...prev,
-        canCreateChantiers: true,
-        accountTier: 'creator'
-      }));
-      setShowCreatorUpgradeModal(false);
-      setShowCreateChantierModal(true);
-    } catch (err) {
-      console.error("Erreur activation badge Créateur :", err);
-    }
+    setShowCreatorUpgradeModal(false);
+    alert("L'activation du compte créateur doit être accordée côté serveur. Contactez un administrateur.");
   };
 
   // Fonction centrale pour déclencher et stocker une notification avec ciblage strict
   const triggerNotification = async (tabName, title, message, targetUserId = 'all') => {
     if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
 
-    if (!isAdmin && currentUser.notifTabs?.[tabName] === false) {
+    if (!hasAccess(tabName) || (!isAdmin && currentUser.notifTabs?.[tabName] === false)) {
       return false;
     }
 
@@ -764,6 +660,7 @@ const isAdmin = useMemo(() => {
     if (tabName === 'pointage') return currentUser.canViewPointage ?? true;
     return true;
   };
+  const canViewWorkers = hasAccess('workers');
 
   const formatPhoneFr = (phoneStr) => {
     if (!phoneStr) return 'Non renseigné';
@@ -887,21 +784,27 @@ const isAdmin = useMemo(() => {
       return undefined;
     }
 
-    const projectMembershipsQuery = query(
-      collection(db, "chantier_members"),
-      where("projectCode", "==", myProjectCode)
-    );
+    const projectMembershipsQuery = isAdmin
+      ? query(
+        collection(db, "chantier_members"),
+        where("projectCode", "==", myProjectCode)
+      )
+      : query(
+        collection(db, "chantier_members"),
+        where("projectCode", "==", myProjectCode),
+        where("status", "==", "approved")
+      );
     return onSnapshot(projectMembershipsQuery, (snapshot) => {
       setProjectMembershipRecords(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
       setProjectMembershipsLoaded(true);
     }, (error) => {
       console.error("Erreur d'écoute des adhésions du chantier actif :", error);
     });
-  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess]);
+  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin]);
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     projectMembershipRecords
-      .filter(membership => ['approved', 'pending'].includes(String(membership.status || '').trim().toLowerCase()))
+      .filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
       .map(membership => String(membership.userUid || '').trim())
       .filter(uid => uid && uid !== String(authenticatedUserId || '').trim())
   )].sort(), [projectMembershipRecords, authenticatedUserId]);
@@ -909,7 +812,7 @@ const isAdmin = useMemo(() => {
 
   useEffect(() => {
     setMembershipUserProfiles([]);
-    if (!authenticatedUserId || !hasProjectAccess || !projectMembershipsLoaded || !projectMembershipProfileUidKey) {
+    if (!authenticatedUserId || !hasProjectAccess || !canViewWorkers || !projectMembershipsLoaded || !projectMembershipProfileUidKey) {
       return undefined;
     }
 
@@ -929,12 +832,12 @@ const isAdmin = useMemo(() => {
     );
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, hasProjectAccess, projectMembershipsLoaded, projectMembershipProfileUidKey]);
+  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey]);
 
   useEffect(() => {
     setProjectUserProfiles([]);
     setArchivedUsers([]);
-    if (!authenticatedUserId || !myProjectCode || !hasProjectAccess) return undefined;
+    if (!authenticatedUserId || !myProjectCode || !hasProjectAccess || !canViewWorkers) return undefined;
 
     const profilesByField = new Map();
     const publishProfiles = () => {
@@ -946,7 +849,13 @@ const isAdmin = useMemo(() => {
     };
     const profileFields = ['projectCode', 'activeChantierCode', 'adminProjectCode'];
     const unsubscribers = profileFields.map(field => {
-      const projectUsersQuery = query(collection(db, "users"), where(field, "==", myProjectCode));
+      const projectUsersQuery = isAdmin
+        ? query(collection(db, "users"), where(field, "==", myProjectCode))
+        : query(
+          collection(db, "users"),
+          where(field, "==", myProjectCode),
+          where("status", "==", "approved")
+        );
       return onSnapshot(projectUsersQuery, (snapshot) => {
         profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
         publishProfiles();
@@ -955,18 +864,20 @@ const isAdmin = useMemo(() => {
       });
     });
 
-    const archivedUsersQuery = query(
-      collection(db, "archivedUsers"),
-      where("projectCode", "==", myProjectCode)
-    );
-    unsubscribers.push(onSnapshot(archivedUsersQuery, (snapshot) => {
-      setArchivedUsers(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
-    }, (error) => {
-      console.error("Erreur d'écoute des archives du chantier :", error);
-    }));
+    if (isAdmin) {
+      const archivedUsersQuery = query(
+        collection(db, "archivedUsers"),
+        where("projectCode", "==", myProjectCode)
+      );
+      unsubscribers.push(onSnapshot(archivedUsersQuery, (snapshot) => {
+        setArchivedUsers(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+      }, (error) => {
+        console.error("Erreur d'écoute des archives du chantier :", error);
+      }));
+    }
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, myProjectCode, hasProjectAccess]);
+  }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin]);
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
   useEffect(() => {
@@ -1037,60 +948,116 @@ const isAdmin = useMemo(() => {
     setNotifications([]);
     setActiveToast(null);
 
-    const projectQuery = (collectionName) =>
-      query(collection(db, collectionName), where("projectCode", "==", myProjectCode));
+    const projectQuery = (collectionName, ...constraints) =>
+      query(collection(db, collectionName), where("projectCode", "==", myProjectCode), ...constraints);
     const unsubscribers = [];
     let toastTimeout;
-
-    unsubscribers.push(onSnapshot(projectQuery("equipment"), (snapshot) => {
-      setEquipment(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    }, (error) => console.error("Erreur d'écoute equipment :", error)));
-
-    unsubscribers.push(onSnapshot(projectQuery("requests"), (snapshot) => {
-      setRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    }, (error) => console.error("Erreur d'écoute requests :", error)));
-
-    unsubscribers.push(onSnapshot(projectQuery("plans"), (snapshot) => {
-      setPlans(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    }, (error) => console.error("Erreur d'écoute plans :", error)));
-
-    unsubscribers.push(onSnapshot(projectQuery("reclamations"), (snapshot) => {
-      setReclamations(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    }, (error) => console.error("Erreur d'écoute reclamations :", error)));
-
-    unsubscribers.push(onSnapshot(projectQuery("pointages"), (snapshot) => {
-      setPointages(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    }, (error) => console.error("Erreur d'écoute pointages :", error)));
-
-    unsubscribers.push(onSnapshot(projectQuery("phoneRequests"), (snapshot) => {
-      setPhoneRequests(snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id })));
-    }, (error) => console.error("Erreur d'écoute phoneRequests :", error)));
+    let lastToastNotificationId = null;
 
     const myId = currentUser.userIdNum || currentUser.id;
-    unsubscribers.push(onSnapshot(projectQuery("notifications"), (snapshot) => {
-      const projectNotifications = snapshot.docs.map(doc => ({ ...doc.data(), firestoreId: doc.id }));
-      setNotifications(projectNotifications);
+    const subscribeMergedQueries = (queries, setState, label, onDocuments) => {
+      if (queries.length === 0) {
+        setState([]);
+        return;
+      }
 
+      const documentsByQuery = new Map();
+      const subscriptions = queries.map((firestoreQuery, index) => onSnapshot(firestoreQuery, (snapshot) => {
+        documentsByQuery.set(index, snapshot.docs.map(document => ({
+          ...document.data(),
+          firestoreId: document.id
+        })));
+        const mergedDocuments = new Map();
+        documentsByQuery.forEach(documents => documents.forEach(document => {
+          mergedDocuments.set(document.firestoreId, document);
+        }));
+        const documents = [...mergedDocuments.values()];
+        setState(documents);
+        onDocuments?.(documents);
+      }, error => console.error(`Erreur d'écoute ${label} :`, error)));
+      unsubscribers.push(...subscriptions);
+    };
+
+    if (hasAccess('tools')) {
+      unsubscribers.push(onSnapshot(projectQuery("equipment"), (snapshot) => {
+        setEquipment(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
+      }, (error) => console.error("Erreur d'écoute equipment :", error)));
+    }
+
+    if (hasAccess('requests')) {
+      const requestQueries = isAdmin
+        ? [projectQuery("requests")]
+        : myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))];
+      subscribeMergedQueries(requestQueries, setRequests, "requests");
+    }
+
+    if (hasAccess('planning')) {
+      const planQueries = isAdmin
+        ? [projectQuery("plans")]
+        : myId == null ? [] : [
+          projectQuery("plans", where("targetUserId", "==", "all")),
+          projectQuery("plans", where("targetUserId", "==", myId)),
+          projectQuery("plans", where("targetUserIds", "array-contains", "all")),
+          projectQuery("plans", where("targetUserIds", "array-contains", myId))
+        ];
+      subscribeMergedQueries(planQueries, setPlans, "plans");
+    }
+
+    if (hasAccess('reclamations')) {
+      unsubscribers.push(onSnapshot(projectQuery("reclamations"), (snapshot) => {
+        setReclamations(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
+      }, (error) => console.error("Erreur d'écoute reclamations :", error)));
+    }
+
+    if (hasAccess('pointage')) {
+      const pointageQueries = isAdmin
+        ? [projectQuery("pointages")]
+        : myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))];
+      subscribeMergedQueries(pointageQueries, setPointages, "pointages");
+    }
+
+    if (hasAccess('workers')) {
+      const phoneRequestQueries = isAdmin
+        ? [projectQuery("phoneRequests")]
+        : myId == null ? [] : [
+          projectQuery("phoneRequests", where("requesterId", "==", myId)),
+          projectQuery("phoneRequests", where("targetUserId", "==", myId))
+        ];
+      subscribeMergedQueries(phoneRequestQueries, setPhoneRequests, "phoneRequests");
+    }
+
+    const notificationTabs = [
+      ['planning', 'planning'],
+      ['requests', 'requests'],
+      ['reclamations', 'reclamations'],
+      ['workers', 'workers'],
+      ['tools', 'tools'],
+      ['pointage', 'pointage']
+    ].filter(([, tabName]) => hasAccess(tabName));
+    const notificationQueries = notificationTabs.flatMap(([tabName]) => [
+      projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", "all")),
+      ...(myId == null ? [] : [
+        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", myId)),
+        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", myId))
+      ]),
+      projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", "all"))
+    ]);
+
+    subscribeMergedQueries(notificationQueries, setNotifications, "notifications", (projectNotifications) => {
       const latest = projectNotifications
-        .filter(notification => {
-          if (notification.read) return false;
-          if (isAdmin) return true;
-          const target = notification.targetUserId;
-          if (target === 'all') return true;
-          if (target === myId || target?.toString() === myId?.toString()) return true;
-          if (Array.isArray(target) && (target.includes('all') || target.includes(myId))) return true;
-          return false;
-        })
+        .filter(notification => !notification.read)
         .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
 
-      if (latest?.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
+      if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
+        && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
+        lastToastNotificationId = latest.firestoreId;
         if (!restModeEnabled || isWithinWorkingHours()) {
           clearTimeout(toastTimeout);
           setActiveToast(latest);
           toastTimeout = setTimeout(() => setActiveToast(null), 4000);
         }
       }
-    }, (error) => console.error("Erreur d'écoute notifications :", error)));
+    });
 
     return () => {
       unsubscribers.forEach(unsubscribe => unsubscribe());
@@ -1305,7 +1272,7 @@ const isAdmin = useMemo(() => {
     return days;
   }, [selectedWeek, selectedYear]);
 
-  const handleQuickPointDay = async (day, status, hours, reason = '', startTime = '08:00', endTime = day.isFriday ? '13:00' : '17:00', isValidated = true) => {
+  const handleQuickPointDay = async (day, status, hours, reason = '', startTime = '08:00', endTime = day.isFriday ? '13:00' : '17:00') => {
     if (!currentUser || !myProjectCode) return;
     const myId = currentUser.userIdNum || currentUser.id;
     const docId = `${myProjectCode}_${myId}_${day.dateStr}`;
@@ -1321,7 +1288,7 @@ const isAdmin = useMemo(() => {
         absenceReason: reason,
         startTime,
         endTime,
-        isValidated,
+        isValidated: false,
         updatedAt: new Date().toISOString()
       }, { merge: true });
 
@@ -1335,7 +1302,7 @@ const isAdmin = useMemo(() => {
 
   const handleAdminSavePointage = async (e) => {
     e.preventDefault();
-    if (!editingPointageData || !myProjectCode) return;
+    if (!isAdmin || !editingPointageData || !myProjectCode) return;
 
     const docId = `${myProjectCode}_${editingPointageData.userId}_${editingPointageData.date}`;
     try {
@@ -1349,7 +1316,7 @@ const isAdmin = useMemo(() => {
         absenceReason: editingPointageData.reason || '',
         startTime: editingPointageData.startTime || '08:00',
         endTime: editingPointageData.endTime || '17:00',
-        isValidated: editingPointageData.isValidated ?? true,
+        isValidated: true,
         updatedAt: new Date().toISOString()
       }, { merge: true });
       setShowPointageEditModal(false);
@@ -2022,6 +1989,10 @@ const handleSaveSerialModal = async (e) => {
       String(m.userUid || '').trim() === targetUid &&
       String(m.projectCode || '').trim().toUpperCase() === projectCode
     );
+    if (!memberDoc?.firestoreId) {
+      alert("Aucune adhésion existante n'a été trouvée pour ce membre sur le chantier.");
+      return;
+    }
     if (!window.confirm(`Retirer ${`${userObj.firstName || ''} ${userObj.name || ''}`.trim()} de ce chantier ? Son compte restera actif et ses accès aux autres chantiers ne changeront pas. Il pourra redemander l'accès à ce chantier.`)) return;
 
     const removedAt = new Date().toISOString();
@@ -2031,7 +2002,7 @@ const handleSaveSerialModal = async (e) => {
       removedBy,
       removedByName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
     };
-    const membershipRef = doc(db, "chantier_members", memberDoc?.firestoreId || `${targetUid}_${myProjectCode}`);
+    const membershipRef = doc(db, "chantier_members", memberDoc.firestoreId);
     try {
       await setDoc(membershipRef, {
         userUid: targetUid,
@@ -2058,10 +2029,14 @@ const handleSaveSerialModal = async (e) => {
     if (!isAdmin || !membership?.firestoreId ||
       String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase() ||
       String(membership.status || '').trim().toLowerCase() !== 'pending') return;
+    if (membership.firestoreId !== canonicalMembershipId(membership.userUid, membership.projectCode)) {
+      alert("Cette adhésion utilise un ancien identifiant. Elle doit être migrée avant validation.");
+      return;
+    }
     try {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
         status: 'approved',
-        chantierRole: membership.chantierRole || 'member',
+        chantierRole: 'member',
         approvedAt: new Date().toISOString(),
         approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
       });
@@ -2116,21 +2091,20 @@ const handleSaveSerialModal = async (e) => {
     e.preventDefault();
     if (!isAdmin || !userToApprove?.firestoreId ||
       String(userToApprove.status || '').trim().toLowerCase() !== 'pending') return;
+    if (!membershipToApprove) {
+      alert("Ce compte n'a pas d'adhésion chantier canonique associée. Une migration serveur est nécessaire avant validation.");
+      return;
+    }
 
     const finalRole = selectedRoleToAssign === 'Autre' ? (customRoleInput.trim() || 'Employé') : selectedRoleToAssign;
+    if (finalRole.trim().toLowerCase() === 'admin') {
+      alert("Le rôle global admin ne peut pas être accordé depuis cette validation.");
+      return;
+    }
 
     try {
       const approvalBatch = writeBatch(db);
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
-      const userProjectCodes = [
-        userToApprove.projectCode,
-        userToApprove.activeChantierCode,
-        userToApprove.adminProjectCode
-      ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
-      if (!membershipToApprove && !userProjectCodes.includes(activeProjectCode)) {
-        alert("Ce compte n'est pas en attente pour votre chantier.");
-        return;
-      }
 
       const userUpdates = {
         status: 'approved',
@@ -2157,12 +2131,16 @@ const handleSaveSerialModal = async (e) => {
           alert("Cette demande ne correspond plus à une adhésion en attente de votre chantier.");
           return;
         }
+        if (membershipToApprove.firestoreId !== canonicalMembershipId(userUid, activeProjectCode)) {
+          alert("Cette adhésion utilise un ancien identifiant. Elle doit être migrée avant validation.");
+          return;
+        }
 
         userUpdates.projectCode = myProjectCode;
         userUpdates.activeChantierCode = myProjectCode;
         approvalBatch.update(doc(db, "chantier_members", membershipToApprove.firestoreId), {
           status: 'approved',
-          chantierRole: membershipToApprove.chantierRole || 'member',
+          chantierRole: 'member',
           approvedAt: new Date().toISOString(),
           approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
         });
@@ -2505,137 +2483,74 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleRegister = async (e) => {
-  e.preventDefault();
-  setAuthError('');
-  if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
-    setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
-    return;
-  }
-
-  const isAdminCreation = registrationType === 'create';
-  let assignedProjectCode = '';
-  const cleanChantierName = (typeof regChantierName === 'string' && regChantierName.trim())
-    ? regChantierName.trim()
-    : '';
-
-  if (isAdminCreation) {
-    let generatedCode = '';
-    let exists = true;
-    while (exists) {
-      const randomNum = Math.floor(1000 + Math.random() * 9000);
-      generatedCode = `CHANTIER-${randomNum}`;
-      let snap;
-      try {
-        snap = await getDoc(doc(db, "chantiers", generatedCode));
-      } catch (error) {
-        console.error("Erreur lors de la vérification du code chantier :", error);
-        setAuthError("Impossible de vérifier la disponibilité du code chantier. Réessayez.");
-        return;
-      }
-      exists = snap.exists();
-    }
-    assignedProjectCode = generatedCode;
-  } else {
-    const trimmedCode = String(regProjectCode || '').toUpperCase().trim();
-    if (!trimmedCode) {
-      setAuthError("Code de chantier introuvable.");
+    e.preventDefault();
+    setAuthError('');
+    if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
+      setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
       return;
     }
 
-    let chantierSnapshot;
+    if (registrationType === 'create') {
+      setAuthError("La création d'un compte administrateur doit être effectuée par le service sécurisé. Inscrivez-vous comme collaborateur avec un code chantier.");
+      return;
+    }
+
+    const assignedProjectCode = normalizeProjectCode(regProjectCode);
+    if (!assignedProjectCode) {
+      setAuthError("Saisissez un code chantier valide.");
+      return;
+    }
+
+    let authUser = null;
+    let registrationCommitted = false;
     try {
-      chantierSnapshot = await getDoc(doc(db, "chantiers", trimmedCode));
-    } catch (error) {
-      console.error("Erreur lors de la vérification du code chantier :", error);
-      setAuthError("Impossible de vérifier le code du chantier. Vérifiez votre connexion puis réessayez.");
-      return;
-    }
+      const userCredential = await createUserWithEmailAndPassword(auth, regEmail.trim(), regPassword);
+      authUser = userCredential.user;
+      const userIdNum = Date.now();
+      const cleanFirstName = regFirstName.trim();
+      const cleanLastName = regName.trim();
+      const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
+      const registeredAt = new Date().toISOString();
+      const membershipId = canonicalMembershipId(authUser.uid, assignedProjectCode);
 
-    if (!chantierSnapshot.exists()) {
-      setAuthError("Code de chantier introuvable.");
-      return;
-    }
-
-    if (!matchesChantierCode(chantierSnapshot, trimmedCode)) {
-      setAuthError("Le code du chantier est incohérent avec les informations enregistrées.");
-      return;
-    }
-
-    assignedProjectCode = trimmedCode;
-  }
-
-  try {
-    const userCredential = await createUserWithEmailAndPassword(auth, regEmail.trim(), regPassword);
-    const authUser = userCredential.user;
-    const userIdNum = Date.now();
-    const cleanFirstName = regFirstName.trim();
-    const cleanLastName = regName.trim();
-    const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
-    const registeredAt = new Date().toISOString();
-
-    const newUser = {
-      uid: authUser.uid,
-      firestoreId: authUser.uid,
-      id: userIdNum,
-      userIdNum,
-      name: cleanLastName,
-      firstName: cleanFirstName,
-      email: regEmail.toLowerCase().trim(),
-      phone: regPhone.trim(),
-      sharePhone: regSharePhone,
-      role: isAdminCreation ? 'admin' : 'Employé',
-      team: isAdminCreation ? 'Direction Chantier' : 'Ouvriers',
-      status: isAdminCreation ? 'approved' : 'pending',
-      projectCode: assignedProjectCode,
-      activeChantierCode: assignedProjectCode,
-      canCreateChantiers: isAdminCreation,
-      accountTier: isAdminCreation ? 'creator' : 'member',
-      createdChantiersCount: isAdminCreation ? 1 : 0,
-      joinedAt: registeredAt.split('T')[0],
-      restModeEnabled: true,
-      canViewPlanning: true,
-      canViewRequests: true,
-      canViewReclamations: true,
-      canViewWorkers: true,
-      canViewTools: true,
-      canViewPointage: true,
-      canAddReclamation: isAdminCreation,
-      canAddRequest: true,
-      notifTabs: {
-        planning: true,
-        requests: true,
-        reclamations: true,
-        workers: true,
-        tools: true,
-        pointage: true
-      }
-    };
-
-    if (isAdminCreation) {
-      await setDoc(doc(db, "users", authUser.uid), newUser);
-      await setDoc(doc(db, "chantiers", assignedProjectCode), {
-        code: assignedProjectCode,
-        name: cleanChantierName || assignedProjectCode,
-        createdByUid: authUser.uid,
-        createdByName: fullName,
-        createdAt: registeredAt
-      });
-
-      const membershipId = `${authUser.uid}_${assignedProjectCode}`;
-      await setDoc(doc(db, "chantier_members", membershipId), {
-        userUid: authUser.uid,
+      const newUser = {
+        uid: authUser.uid,
+        firestoreId: authUser.uid,
+        id: userIdNum,
         userIdNum,
-        userName: fullName,
+        name: cleanLastName,
+        firstName: cleanFirstName,
+        email: regEmail.toLowerCase().trim(),
+        phone: regPhone.trim(),
+        sharePhone: regSharePhone,
+        role: 'Employé',
+        team: 'Ouvriers',
+        status: 'pending',
         projectCode: assignedProjectCode,
-        chantierRole: 'admin',
-        status: 'approved',
-        joinedAt: new Date().toISOString().split('T')[0]
-      });
+        activeChantierCode: assignedProjectCode,
+        canCreateChantiers: false,
+        accountTier: 'member',
+        createdChantiersCount: 0,
+        joinedAt: registeredAt.split('T')[0],
+        restModeEnabled: true,
+        canViewPlanning: true,
+        canViewRequests: true,
+        canViewReclamations: true,
+        canViewWorkers: true,
+        canViewTools: true,
+        canViewPointage: true,
+        canAddReclamation: false,
+        canAddRequest: true,
+        notifTabs: {
+          planning: true,
+          requests: true,
+          reclamations: true,
+          workers: true,
+          tools: true,
+          pointage: true
+        }
+      };
 
-      setCurrentUser(newUser);
-      setActiveTab('dashboard');
-    } else {
-      const membershipId = `${authUser.uid}_${assignedProjectCode}`;
       const registrationBatch = writeBatch(db);
       registrationBatch.set(doc(db, "users", authUser.uid), newUser);
       registrationBatch.set(doc(db, "chantier_members", membershipId), {
@@ -2651,20 +2566,37 @@ const handleSaveSerialModal = async (e) => {
         requestedBy: authUser.uid
       });
       await registrationBatch.commit();
+      registrationCommitted = true;
       await signOut(auth);
       setCurrentUser(null);
       setAuthMode('pending');
+    } catch (error) {
+      console.error(error);
+      if (authUser && !registrationCommitted) {
+        try {
+          await deleteUser(authUser);
+        } catch (cleanupError) {
+          console.error("Erreur suppression du compte Auth après échec de l'inscription :", cleanupError);
+          try {
+            await signOut(auth);
+          } catch (signOutError) {
+            console.error("Erreur déconnexion après échec du nettoyage Auth :", signOutError);
+          }
+          setAuthError("L'inscription Firestore a échoué et le compte Auth n'a pas pu être supprimé. Contactez un administrateur avant de réessayer.");
+          return;
+        }
+      }
+
+      if (error.code === 'auth/email-already-in-use') {
+        setAuthError('Cette adresse email est déjà utilisée.');
+      } else if (error.code === 'auth/weak-password') {
+        setAuthError('Le mot de passe doit contenir au moins 6 caractères.');
+      } else if (error.code === 'permission-denied') {
+        setAuthError("Code chantier invalide ou accès refusé. Vérifiez le code puis réessayez.");
+      } else {
+        setAuthError("Erreur lors de l'inscription : " + error.message);
+      }
     }
-  } catch (error) {
-    console.error(error);
-    if (error.code === 'auth/email-already-in-use') {
-      setAuthError('Cette adresse email est déjà utilisée.');
-    } else if (error.code === 'auth/weak-password') {
-      setAuthError('Le mot de passe doit contenir au moins 6 caractères.');
-    } else {
-      setAuthError("Erreur lors de l'inscription : " + error.message);
-    }
-  }
 };
 
   const handleLogout = () => {
@@ -3513,7 +3445,7 @@ const handleSaveSerialModal = async (e) => {
                             onClick={() => {
                               const motif = prompt("Expliquez l'erreur à corriger pour le chef d'équipe :");
                               if (motif) {
-                                handleQuickPointDay(day, 'DemandeModification', record.hours, motif, record.startTime, record.endTime, true);
+                                handleQuickPointDay(day, 'DemandeModification', record.hours, motif, record.startTime, record.endTime);
                               }
                             }}
                             className="px-4 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
@@ -3523,17 +3455,17 @@ const handleSaveSerialModal = async (e) => {
                         ) : (
                           <>
                             <button
-                              onClick={() => handleQuickPointDay(day, 'Présent', defaultHours, '', '08:00', day.isFriday ? '13:00' : '17:00', true)}
+                              onClick={() => handleQuickPointDay(day, 'Présent', defaultHours, '', '08:00', day.isFriday ? '13:00' : '17:00')}
                               className="flex-1 sm:flex-none px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
                             >
-                              <CheckCircle className="w-3.5 h-3.5" /> Valider définitivement ({defaultHours}h)
+                              <CheckCircle className="w-3.5 h-3.5" /> Soumettre le pointage ({defaultHours}h)
                             </button>
 
                             <button
                               onClick={() => {
                                 const customH = prompt("Nombre d'heures travaillées ce jour ?", defaultHours);
                                 if (customH !== null) {
-                                  handleQuickPointDay(day, 'Présent', Number(customH), '', '08:00', '17:00', true);
+                                  handleQuickPointDay(day, 'Présent', Number(customH), '', '08:00', '17:00');
                                 }
                               }}
                               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
@@ -3546,7 +3478,7 @@ const handleSaveSerialModal = async (e) => {
                               onClick={() => {
                                 const reason = prompt("Motif de l'absence (Congés, Maladie, Intempéries) :", "Congés");
                                 if (reason !== null) {
-                                  handleQuickPointDay(day, 'Absent', 0, reason, '00:00', '00:00', true);
+                                  handleQuickPointDay(day, 'Absent', 0, reason, '00:00', '00:00');
                                 }
                               }}
                               className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors"
@@ -7064,7 +6996,7 @@ const handleSaveSerialModal = async (e) => {
         </button>
       </div>
       <p className="text-sm text-slate-600 mb-5">
-        Créez vos propres chantiers indépendants, invitez vos équipes par code et pilotez chaque projet séparément.
+        La création d'un chantier et l'activation du compte créateur doivent être autorisées côté serveur. Contactez un administrateur pour demander cette activation.
       </p>
       <div className="flex justify-end gap-2">
         <button
@@ -7079,7 +7011,7 @@ const handleSaveSerialModal = async (e) => {
           onClick={handleActivateCreatorTestAccess}
           className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600"
         >
-          Activer l'accès Créateur
+          Demander l'activation à un administrateur
         </button>
       </div>
     </div>

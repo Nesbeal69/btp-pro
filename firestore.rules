@@ -1,0 +1,543 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function chantierPath(projectCode) {
+      return /databases/$(database)/documents/chantiers/$(projectCode);
+    }
+
+    // This draft expects one canonical membership document per user and project.
+    function membershipPath(uid, projectCode) {
+      return /databases/$(database)/documents/chantier_members/$(uid + "_" + projectCode);
+    }
+
+    function accountApproved(uid) {
+      return signedIn()
+        && exists(userPath(uid))
+        && get(userPath(uid)).data.status == 'approved';
+    }
+
+    function approvedMembership(uid, projectCode) {
+      return signedIn()
+        && projectCode is string
+        && exists(membershipPath(uid, projectCode))
+        && get(membershipPath(uid, projectCode)).data.userUid == uid
+        && get(membershipPath(uid, projectCode)).data.projectCode == projectCode
+        && get(membershipPath(uid, projectCode)).data.status == 'approved';
+    }
+
+    function hasProjectAccess(projectCode) {
+      return accountApproved(request.auth.uid)
+        && approvedMembership(request.auth.uid, projectCode);
+    }
+
+    // Project admin comes from the approved, project-scoped membership, never users.role.
+    function isProjectAdmin(projectCode) {
+      return hasProjectAccess(projectCode)
+        && get(membershipPath(request.auth.uid, projectCode)).data.chantierRole == 'admin';
+    }
+
+    function canReadTab(projectCode, permissionField) {
+      return hasProjectAccess(projectCode)
+        && (
+          isProjectAdmin(projectCode)
+          || get(userPath(request.auth.uid)).data.get(permissionField, true) == true
+        );
+    }
+
+    function ownsNumericUserId(userIdNum) {
+      return accountApproved(request.auth.uid)
+        && get(userPath(request.auth.uid)).data.userIdNum == userIdNum;
+    }
+
+    function currentActiveProjectCode() {
+      let profile = get(userPath(request.auth.uid)).data;
+      return profile.get('activeChantierCode', profile.get('projectCode', ''));
+    }
+
+    function pendingMembership(uid, projectCode) {
+      return projectCode is string
+        && exists(membershipPath(uid, projectCode))
+        && get(membershipPath(uid, projectCode)).data.userUid == uid
+        && get(membershipPath(uid, projectCode)).data.projectCode == projectCode
+        && get(membershipPath(uid, projectCode)).data.status == 'pending';
+    }
+
+    function canReadProfile(uid, data) {
+      let projectCode = currentActiveProjectCode();
+      return projectCode is string
+        && (
+          (
+            isProjectAdmin(projectCode)
+            && (
+              approvedMembership(uid, projectCode)
+              || pendingMembership(uid, projectCode)
+            )
+          )
+          || (
+            data.status == 'approved'
+            && canReadTab(projectCode, 'canViewWorkers')
+            && approvedMembership(uid, projectCode)
+          )
+        );
+    }
+
+    function canManageProfile(uid, data) {
+      return (
+          data.projectCode is string
+          && isProjectAdmin(data.projectCode)
+          && approvedMembership(uid, data.projectCode)
+        )
+        || (
+          data.activeChantierCode is string
+          && isProjectAdmin(data.activeChantierCode)
+          && approvedMembership(uid, data.activeChantierCode)
+        )
+        || (
+          data.adminProjectCode is string
+          && isProjectAdmin(data.adminProjectCode)
+          && approvedMembership(uid, data.adminProjectCode)
+        );
+    }
+
+    function accountApprovalIsPaired(uid, projectCode) {
+      return projectCode is string
+        && isProjectAdmin(projectCode)
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'approved'
+        && existsAfter(membershipPath(uid, projectCode))
+        && getAfter(membershipPath(uid, projectCode)).data.userUid == uid
+        && getAfter(membershipPath(uid, projectCode)).data.projectCode == projectCode
+        && getAfter(membershipPath(uid, projectCode)).data.status == 'approved';
+    }
+
+    function pendingMembershipRequest(data, uid) {
+      return data.userUid == uid
+        && data.projectCode is string
+        && data.status == 'pending'
+        && data.chantierRole == 'member'
+        && exists(chantierPath(data.projectCode))
+        && (
+          (
+            existsAfter(userPath(uid))
+            && getAfter(userPath(uid)).data.status == 'pending'
+            && getAfter(userPath(uid)).data.projectCode == data.projectCode
+          )
+          || accountApproved(uid)
+        );
+    }
+
+    function notificationIsForCurrentUser(data) {
+      let userIdNum = get(userPath(request.auth.uid)).data.userIdNum;
+      return data.targetUserId == 'all'
+        || data.targetUserId == userIdNum
+        || (
+          data.targetUserId is list
+          && (
+            data.targetUserId.hasAny([userIdNum])
+            || data.targetUserId.hasAny(['all'])
+          )
+        );
+    }
+
+    function requestBelongsToCurrentUser(data) {
+      return ownsNumericUserId(data.requesterId);
+    }
+
+    function planTargetsCurrentUser(data) {
+      let userIdNum = get(userPath(request.auth.uid)).data.userIdNum;
+      return data.targetUserId == 'all'
+        || data.targetUserId == userIdNum
+        || (
+          data.targetUserIds is list
+          && (
+            data.targetUserIds.hasAny(['all'])
+            || data.targetUserIds.hasAny([userIdNum])
+          )
+        );
+    }
+
+    function phoneRequestInvolvesCurrentUser(data) {
+      let userIdNum = get(userPath(request.auth.uid)).data.userIdNum;
+      return data.requesterId == userIdNum || data.targetUserId == userIdNum;
+    }
+
+    function canReadNotificationTab(data) {
+      return (
+          data.tabName == 'planning'
+          && canReadTab(data.projectCode, 'canViewPlanning')
+        )
+        || (
+          data.tabName == 'requests'
+          && canReadTab(data.projectCode, 'canViewRequests')
+        )
+        || (
+          data.tabName == 'reclamations'
+          && canReadTab(data.projectCode, 'canViewReclamations')
+        )
+        || (
+          data.tabName == 'workers'
+          && canReadTab(data.projectCode, 'canViewWorkers')
+        )
+        || (
+          data.tabName == 'tools'
+          && canReadTab(data.projectCode, 'canViewTools')
+        )
+        || (
+          data.tabName == 'pointage'
+          && canReadTab(data.projectCode, 'canViewPointage')
+        );
+    }
+
+    function canReadNotification(data) {
+      return data.projectCode is string
+        && canReadNotificationTab(data)
+        && notificationIsForCurrentUser(data);
+    }
+
+    // Users: self profile, approved project roster, and project-admin account workflows.
+    match /users/{uid} {
+      allow get: if signedIn() && (
+        uid == request.auth.uid
+        || canReadProfile(uid, resource.data)
+      );
+      allow list: if signedIn() && canReadProfile(uid, resource.data);
+
+      // New standard accounts must be pending and paired atomically with a pending membership.
+      // Admin account bootstrap must move to a trusted backend; client self-assignment is denied.
+      allow create: if signedIn()
+        && uid == request.auth.uid
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.role != 'admin'
+        && request.resource.data.projectCode is string
+        && request.resource.data.canCreateChantiers == false
+        && request.resource.data.accountTier == 'member'
+        && request.resource.data.createdChantiersCount == 0
+        && existsAfter(membershipPath(uid, request.resource.data.projectCode))
+        && getAfter(membershipPath(uid, request.resource.data.projectCode)).data.userUid == uid
+        && getAfter(membershipPath(uid, request.resource.data.projectCode)).data.status == 'pending';
+
+      allow update: if signedIn() && (
+        (
+          uid == request.auth.uid
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'firstName', 'phone', 'sharePhone', 'photoURL',
+            'restModeEnabled', 'notifTabs', 'activeChantierCode',
+            'projectCode', 'adminProjectCode'
+          ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'activeChantierCode', 'projectCode', 'adminProjectCode'
+            ])
+            || (
+              request.resource.data.activeChantierCode is string
+              && approvedMembership(uid, request.resource.data.activeChantierCode)
+            )
+          )
+        )
+        || (
+          canManageProfile(uid, resource.data)
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.projectCode == resource.data.projectCode
+          && request.resource.data.role != 'admin'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'firstName', 'phone', 'sharePhone', 'photoURL',
+            'restModeEnabled', 'notifTabs', 'role', 'canViewPlanning',
+            'canViewRequests', 'canViewReclamations', 'canViewWorkers',
+            'canViewTools', 'canViewPointage', 'canAddReclamation'
+          ])
+        )
+        || (
+          resource.data.projectCode is string
+          && accountApprovalIsPaired(uid, resource.data.projectCode)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'role', 'canViewPlanning', 'canViewRequests',
+            'canViewReclamations', 'canViewWorkers', 'canViewTools',
+            'canViewPointage', 'canAddReclamation', 'notifTabs',
+            'projectCode', 'activeChantierCode'
+          ])
+          && request.resource.data.role != 'admin'
+        )
+      );
+
+      allow delete: if signedIn()
+        && resource.data.status == 'pending'
+        && (
+          (resource.data.projectCode is string && isProjectAdmin(resource.data.projectCode))
+          || (resource.data.activeChantierCode is string && isProjectAdmin(resource.data.activeChantierCode))
+          || (resource.data.adminProjectCode is string && isProjectAdmin(resource.data.adminProjectCode))
+        );
+    }
+
+    // Membership reads are limited to the caller's own records or an approved project roster.
+    match /chantier_members/{membershipId} {
+      allow get: if signedIn() && (
+        resource.data.userUid == request.auth.uid
+        || (
+          resource.data.projectCode is string
+          && hasProjectAccess(resource.data.projectCode)
+        )
+      );
+      allow list: if signedIn() && (
+        resource.data.userUid == request.auth.uid
+        || (
+          resource.data.projectCode is string
+          && hasProjectAccess(resource.data.projectCode)
+          && (
+            resource.data.status == 'approved'
+            || isProjectAdmin(resource.data.projectCode)
+          )
+        )
+      );
+
+      allow create: if signedIn() && (
+        pendingMembershipRequest(request.resource.data, request.auth.uid)
+        || (
+          request.resource.data.userUid == request.auth.uid
+          && request.resource.data.projectCode is string
+          && request.resource.data.status == 'approved'
+          && request.resource.data.chantierRole == 'admin'
+          && exists(chantierPath(request.resource.data.projectCode))
+          && get(chantierPath(request.resource.data.projectCode)).data.createdByUid == request.auth.uid
+        )
+      );
+
+      allow update: if signedIn()
+        && request.resource.data.userUid == resource.data.userUid
+        && request.resource.data.projectCode == resource.data.projectCode
+        && (
+          (
+            resource.data.userUid == request.auth.uid
+            && resource.data.status in ['rejected', 'revoked']
+            && request.resource.data.status == 'pending'
+            && accountApproved(request.auth.uid)
+            && request.resource.data.chantierRole == 'member'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'chantierRole', 'requestedAt', 'requestedBy',
+              'userIdNum', 'userName', 'firstName', 'name'
+            ])
+          )
+          || (
+            resource.data.projectCode is string
+            && isProjectAdmin(resource.data.projectCode)
+            && request.resource.data.status in ['approved', 'rejected', 'revoked']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'chantierRole', 'approvedAt', 'approvedBy',
+              'rejectedAt', 'rejectedBy', 'removedAt', 'removedBy',
+              'removedByName', 'removedHistory', 'userIdNum', 'userName',
+              'firstName', 'name', 'role'
+            ])
+            && (
+              request.resource.data.status != 'approved'
+              || (
+                accountApproved(resource.data.userUid)
+                || (
+                  existsAfter(userPath(resource.data.userUid))
+                  && getAfter(userPath(resource.data.userUid)).data.status == 'approved'
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // A chantier document is not a public code-lookup endpoint.
+    // Registration/join code checks need a trusted callable or unguessable invite token.
+    match /chantiers/{projectCode} {
+      allow get: if signedIn() && (
+        hasProjectAccess(projectCode)
+        || (
+          exists(membershipPath(request.auth.uid, projectCode))
+          && get(membershipPath(request.auth.uid, projectCode)).data.status == 'pending'
+        )
+      );
+      allow list: if false;
+
+      // Creator entitlement must be provisioned as a custom claim by a trusted backend.
+      allow create: if signedIn()
+        && accountApproved(request.auth.uid)
+        && request.auth.token.canCreateChantiers == true
+        && request.resource.data.code == projectCode
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /equipment/{documentId} {
+      allow get, list: if canReadTab(resource.data.projectCode, 'canViewTools');
+      allow create: if isProjectAdmin(request.resource.data.projectCode)
+        && request.resource.data.projectCode is string;
+      allow update: if hasProjectAccess(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && (
+          (
+            isProjectAdmin(resource.data.projectCode)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'id', 'name', 'brand', 'assignedTo', 'status', 'imageURL', 'notes'
+            ])
+          )
+          || (
+            !isProjectAdmin(resource.data.projectCode)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'assignedTo', 'status', 'imageURL', 'notes'
+            ])
+          )
+        );
+      allow delete: if isProjectAdmin(resource.data.projectCode);
+    }
+
+    match /requests/{documentId} {
+      allow get, list: if canReadTab(resource.data.projectCode, 'canViewRequests')
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || requestBelongsToCurrentUser(resource.data)
+        );
+      allow create: if canReadTab(request.resource.data.projectCode, 'canViewRequests')
+        && request.resource.data.requesterId == get(userPath(request.auth.uid)).data.userIdNum
+        && request.resource.data.status == 'En attente';
+      allow update: if isProjectAdmin(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'receivedDate'
+        ]);
+      allow delete: if isProjectAdmin(resource.data.projectCode);
+    }
+
+    match /plans/{documentId} {
+      allow get, list: if canReadTab(resource.data.projectCode, 'canViewPlanning')
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || planTargetsCurrentUser(resource.data)
+        );
+      allow create: if isProjectAdmin(request.resource.data.projectCode)
+        && request.resource.data.projectCode is string;
+      allow update: if isProjectAdmin(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'tasksList', 'date', 'formattedDate', 'files',
+          'targetUserId', 'targetUserIds', 'targetName'
+        ]);
+      allow delete: if isProjectAdmin(resource.data.projectCode);
+    }
+
+    match /reclamations/{documentId} {
+      allow get, list: if canReadTab(resource.data.projectCode, 'canViewReclamations');
+      allow create: if canReadTab(request.resource.data.projectCode, 'canViewReclamations')
+        && (
+          isProjectAdmin(request.resource.data.projectCode)
+          || get(userPath(request.auth.uid)).data.canAddReclamation == true
+        )
+        && request.resource.data.createdBy is string;
+      allow update: if hasProjectAccess(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'passages', 'observation', 'hasRdv', 'rdvDate', 'rdvTime'
+          ])
+          || (
+            isProjectAdmin(resource.data.projectCode)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'passages', 'observation', 'hasRdv', 'rdvDate',
+              'rdvTime', 'archivedAt', 'archivedBy', 'isArchived'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /pointages/{documentId} {
+      allow get, list: if canReadTab(resource.data.projectCode, 'canViewPointage')
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || ownsNumericUserId(resource.data.userId)
+        );
+      allow create: if hasProjectAccess(request.resource.data.projectCode)
+        && (
+          isProjectAdmin(request.resource.data.projectCode)
+          || (
+            ownsNumericUserId(request.resource.data.userId)
+            && request.resource.data.isValidated == false
+          )
+        )
+        && request.resource.data.projectCode is string;
+      allow update: if hasProjectAccess(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || (
+            ownsNumericUserId(resource.data.userId)
+            && request.resource.data.userId == resource.data.userId
+            && request.resource.data.isValidated == false
+          )
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'userName', 'status', 'hours', 'absenceReason', 'startTime',
+          'endTime', 'isValidated', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /phoneRequests/{documentId} {
+      allow get, list: if canReadTab(resource.data.projectCode, 'canViewWorkers')
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || phoneRequestInvolvesCurrentUser(resource.data)
+        );
+      allow create: if canReadTab(request.resource.data.projectCode, 'canViewWorkers')
+        && request.resource.data.requesterId == get(userPath(request.auth.uid)).data.userIdNum
+        && request.resource.data.status == 'pending';
+      allow update: if hasProjectAccess(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['accepted', 'refused']
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || ownsNumericUserId(resource.data.targetUserId)
+        );
+      allow delete: if false;
+    }
+
+    match /notifications/{documentId} {
+      // This recipient check intentionally rejects the current projectCode-only listener.
+      // Split notifications into recipient/all queries before enabling these rules.
+      allow get, list: if canReadNotification(resource.data);
+      allow create: if hasProjectAccess(request.resource.data.projectCode)
+        && canReadNotificationTab(request.resource.data)
+        && request.resource.data.read == false
+        && request.resource.data.targetUserId != null
+        && (
+          request.resource.data.targetUserId == 'all'
+          || isProjectAdmin(request.resource.data.projectCode)
+        );
+      allow update: if hasProjectAccess(resource.data.projectCode)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && notificationIsForCurrentUser(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+      allow delete: if false;
+    }
+
+    match /archivedUsers/{documentId} {
+      // App.jsx currently subscribes for all approved members; gate that listener to admins.
+      allow get, list: if resource.data.projectCode is string
+        && isProjectAdmin(resource.data.projectCode);
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
