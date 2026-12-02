@@ -2156,12 +2156,36 @@ const handleSaveSerialModal = async (e) => {
     }
     assignedProjectCode = generatedCode;
   } else {
-    const trimmedCode = regProjectCode.toUpperCase().trim();
-    const chefExists = users.some(u => u.role === 'admin' && u.projectCode === trimmedCode);
-    if (!chefExists) {
+    const trimmedCode = String(regProjectCode || '').toUpperCase().trim();
+    if (!trimmedCode) {
       setAuthError("Code de chantier introuvable.");
       return;
     }
+
+    let chantierSnapshot;
+    try {
+      chantierSnapshot = await getDoc(doc(db, "chantiers", trimmedCode));
+    } catch (error) {
+      console.error("Erreur lors de la vérification du code chantier :", error);
+      setAuthError("Impossible de vérifier le code du chantier. Vérifiez votre connexion puis réessayez.");
+      return;
+    }
+
+    if (!chantierSnapshot.exists()) {
+      setAuthError("Code de chantier introuvable.");
+      return;
+    }
+
+    const chantierData = chantierSnapshot.data();
+    const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
+    const storedCodes = [chantierData.code, chantierData.projectCode]
+      .map(normalizeProjectCode)
+      .filter(Boolean);
+    if (!storedCodes.length || storedCodes.some(code => code !== trimmedCode)) {
+      setAuthError("Le code du chantier est incohérent avec les informations enregistrées.");
+      return;
+    }
+
     assignedProjectCode = trimmedCode;
   }
 
@@ -2172,6 +2196,7 @@ const handleSaveSerialModal = async (e) => {
     const cleanFirstName = regFirstName.trim();
     const cleanLastName = regName.trim();
     const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
+    const registeredAt = new Date().toISOString();
 
     const newUser = {
       uid: authUser.uid,
@@ -2191,7 +2216,7 @@ const handleSaveSerialModal = async (e) => {
       canCreateChantiers: isAdminCreation,
       accountTier: isAdminCreation ? 'creator' : 'member',
       createdChantiersCount: isAdminCreation ? 1 : 0,
-      joinedAt: new Date().toISOString().split('T')[0],
+      joinedAt: registeredAt.split('T')[0],
       restModeEnabled: true,
       canViewPlanning: true,
       canViewRequests: true,
@@ -2211,15 +2236,14 @@ const handleSaveSerialModal = async (e) => {
       }
     };
 
-    await setDoc(doc(db, "users", authUser.uid), newUser);
-
     if (isAdminCreation) {
+      await setDoc(doc(db, "users", authUser.uid), newUser);
       await setDoc(doc(db, "chantiers", assignedProjectCode), {
         code: assignedProjectCode,
         name: cleanChantierName || assignedProjectCode,
         createdByUid: authUser.uid,
         createdByName: fullName,
-        createdAt: new Date().toISOString()
+        createdAt: registeredAt
       });
 
       const membershipId = `${authUser.uid}_${assignedProjectCode}`;
@@ -2236,6 +2260,22 @@ const handleSaveSerialModal = async (e) => {
       setCurrentUser(newUser);
       setActiveTab('dashboard');
     } else {
+      const membershipId = `${authUser.uid}_${assignedProjectCode}`;
+      const registrationBatch = writeBatch(db);
+      registrationBatch.set(doc(db, "users", authUser.uid), newUser);
+      registrationBatch.set(doc(db, "chantier_members", membershipId), {
+        userUid: authUser.uid,
+        userIdNum,
+        userName: fullName,
+        firstName: cleanFirstName,
+        name: cleanLastName,
+        projectCode: assignedProjectCode,
+        chantierRole: 'member',
+        status: 'pending',
+        requestedAt: registeredAt,
+        requestedBy: authUser.uid
+      });
+      await registrationBatch.commit();
       await signOut(auth);
       setCurrentUser(null);
       setAuthMode('pending');
