@@ -263,6 +263,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [requestStatusFilter, setRequestStatusFilter] = useState('all');
   const [requestWorkerFilter, setRequestWorkerFilter] = useState('all');
   const [requestSearch, setRequestSearch] = useState('');
+  const [markingRequestReceivedId, setMarkingRequestReceivedId] = useState(null);
 
   const [newRequestData, setNewRequestData] = useState({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
 
@@ -508,10 +509,10 @@ const isAdmin = useMemo(() => {
 
   // Fonction centrale pour déclencher et stocker une notification avec ciblage strict
   const triggerNotification = async (tabName, title, message, targetUserId = 'all') => {
-    if (!currentUser || !myProjectCode) return;
+    if (!currentUser || !myProjectCode) return false;
 
     if (!isAdmin && currentUser.notifTabs?.[tabName] === false) {
-      return; 
+      return false;
     }
 
     try {
@@ -524,8 +525,10 @@ const isAdmin = useMemo(() => {
         createdAt: new Date().toISOString(),
         read: false
       });
+      return true;
     } catch (e) {
       console.error("Erreur enregistrement notification :", e);
+      return false;
     }
   };
 
@@ -1298,15 +1301,40 @@ const handleSaveSerialModal = async (e) => {
 
   const handleUpdateRequestStatus = async (firestoreId, newStatus) => {
     try {
-      const reqRef = doc(db, "requests", firestoreId);
-      const updateData = {
-        status: newStatus,
-        receivedDate: newStatus === 'Reçu au dépôt' ? new Date().toISOString().split('T')[0] : null
-      };
-      await updateDoc(reqRef, updateData);
+      await updateDoc(doc(db, "requests", firestoreId), { status: newStatus });
     } catch (e) {
       console.error("Erreur modification statut demande :", e);
       alert("Impossible de modifier le statut de la demande. Veuillez réessayer.");
+    }
+  };
+
+  const isRequestReceived = (request) => Boolean(request.receivedDate) || request.status === 'Reçu au dépôt';
+
+  const handleMarkRequestReceived = async (request) => {
+    if (!isAdmin || markingRequestReceivedId || !request.firestoreId || request.status !== 'Validé / Commandé' || isRequestReceived(request)) return;
+    if (request.requesterId === undefined || request.requesterId === null) {
+      alert("Impossible de notifier le demandeur : son compte n'est pas associé à cette demande.");
+      return;
+    }
+
+    const receivedDate = new Date().toISOString().split('T')[0];
+    setMarkingRequestReceivedId(request.firestoreId);
+    try {
+      await updateDoc(doc(db, "requests", request.firestoreId), { receivedDate });
+      const notificationSent = await triggerNotification(
+        'requests',
+        '📦 Matériel disponible au dépôt',
+        `Votre demande de ${request.items} (quantité : ${request.quantity}) est arrivée au dépôt le ${formatDateFr(receivedDate)}.`,
+        request.requesterId
+      );
+      if (!notificationSent) {
+        alert("La réception est enregistrée, mais la notification n'a pas pu être envoyée.");
+      }
+    } catch (e) {
+      console.error("Erreur enregistrement réception matériel :", e);
+      alert("Impossible d'enregistrer la réception. Veuillez réessayer.");
+    } finally {
+      setMarkingRequestReceivedId(null);
     }
   };
 
@@ -1325,7 +1353,9 @@ const handleSaveSerialModal = async (e) => {
     const myId = currentUser.userIdNum || currentUser.id;
     let list = isAdmin ? projectRequests : projectRequests.filter(r => r.requesterId === myId);
 
-    if (requestStatusFilter !== 'all') {
+    if (requestStatusFilter === 'received') {
+      list = list.filter(r => Boolean(r.receivedDate) || r.status === 'Reçu au dépôt');
+    } else if (requestStatusFilter !== 'all') {
       list = list.filter(r => r.status === requestStatusFilter);
     }
 
@@ -2873,7 +2903,7 @@ const handleSaveSerialModal = async (e) => {
                 <option value="all">🔍 Tous les statuts</option>
                 <option value="En attente">⏳ En attente</option>
                 <option value="Validé / Commandé">✅ Validé</option>
-                <option value="Reçu au dépôt">📦 Reçu au dépôt</option>
+                <option value="received">📦 Réception effectuée</option>
                 <option value="Refusé">❌ Refusé</option>
               </select>
 
@@ -2937,6 +2967,8 @@ const handleSaveSerialModal = async (e) => {
                   <tbody className="divide-y divide-slate-100 font-medium">
                     {filteredRequests.map(req => {
                       const requesterName = req.requester || req.userName || "Compagnon";
+                      const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
+                      const received = isRequestReceived(req);
                       return (
                         <tr key={req.firestoreId} className="hover:bg-slate-50/80 transition-colors">
                           <td className="p-4 text-slate-500 font-mono">
@@ -2975,41 +3007,65 @@ const handleSaveSerialModal = async (e) => {
                           </td>
                           <td className="p-4">
                             {isAdmin ? (
-                              <select 
-                                value={req.status || 'En attente'} 
-                                onChange={(e) => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                                className={`px-3 py-1.5 rounded-xl font-bold text-xs outline-none border cursor-pointer ${
-                                  req.status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                  req.status === 'Reçu au dépôt' ? 'bg-blue-50 text-blue-800 border-blue-300' :
-                                  req.status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                                  'bg-amber-50 text-amber-800 border-amber-300'
-                                }`}
-                              >
-                                <option value="En attente">⏳ En attente</option>
-                                <option value="Validé / Commandé">✅ Validé / Commandé</option>
-                                <option value="Reçu au dépôt">📦 Reçu au dépôt</option>
-                                <option value="Refusé">❌ Refusé</option>
-                              </select>
+                              <div className="space-y-1">
+                                <select
+                                  value={status}
+                                  onChange={(e) => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
+                                  className={`px-3 py-1.5 rounded-xl font-bold text-xs outline-none border cursor-pointer ${
+                                    status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
+                                    status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
+                                    'bg-amber-50 text-amber-800 border-amber-300'
+                                  }`}
+                                >
+                                  <option value="En attente">⏳ En attente</option>
+                                  <option value="Validé / Commandé">✅ Validé / Commandé</option>
+                                  <option value="Refusé">❌ Refusé</option>
+                                </select>
+                                {received && (
+                                  <span className="block text-[10px] text-blue-700 font-bold">
+                                    📦 Reçu {req.receivedDate ? `le ${formatDateFr(req.receivedDate)}` : 'au dépôt'}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
-                              <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${
-                                req.status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                                req.status === 'Reçu au dépôt' ? 'bg-blue-100 text-blue-800' :
-                                req.status === 'Refusé' ? 'bg-red-100 text-red-800' :
+                              <div className="space-y-1">
+                                <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${
+                                status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
+                                status === 'Refusé' ? 'bg-red-100 text-red-800' :
                                 'bg-amber-100 text-amber-800'
                               }`}>
-                                {req.status || 'En attente'}
-                              </span>
+                                  {status}
+                                </span>
+                                {received && (
+                                  <span className="block text-[10px] text-blue-700 font-bold">
+                                    📦 Reçu {req.receivedDate ? `le ${formatDateFr(req.receivedDate)}` : 'au dépôt'}
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </td>
                           {isAdmin && (
                             <td className="p-4 text-right">
-                              <button 
-                                onClick={() => handleDeleteRequest(req.firestoreId)}
-                                className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors font-bold"
-                                title="Supprimer la demande"
-                              >
-                                🗑️
-                              </button>
+                              <div className="flex items-center justify-end gap-2">
+                                {status === 'Validé / Commandé' && !received && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(markingRequestReceivedId)}
+                                    onClick={() => handleMarkRequestReceived(req)}
+                                    className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-[10px] font-bold whitespace-nowrap"
+                                  >
+                                    {markingRequestReceivedId === req.firestoreId ? 'Enregistrement...' : '📦 Marquer reçu'}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRequest(req.firestoreId)}
+                                  className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors font-bold"
+                                  title="Supprimer la demande"
+                                >
+                                  🗑️
+                                </button>
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -3019,10 +3075,23 @@ const handleSaveSerialModal = async (e) => {
                 </table>
               </div>
 
-              <div className="md:hidden p-3 space-y-3">
+              {filteredRequests.length === 0 && (
+                <div className="py-16 text-center space-y-3">
+                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
+                    <ClipboardList className="w-6 h-6" />
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-800">Aucune demande trouvée</h4>
+                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Aucun matériel ou fourniture ne correspond à vos filtres actuels.</p>
+                </div>
+              )}
+            </div>
+
+            <div className="md:hidden bg-white border border-slate-200/80 rounded-3xl shadow-sm dark:bg-white dark:border-slate-200">
+              <div className="p-3 space-y-3">
                 {filteredRequests.map(req => {
                   const requesterName = req.requester || req.userName || 'Compagnon';
-                  const status = req.status || 'En attente';
+                  const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
+                  const received = isRequestReceived(req);
                   return (
                     <article key={req.firestoreId} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
                       <div className="flex items-start justify-between gap-3">
@@ -3064,27 +3133,41 @@ const handleSaveSerialModal = async (e) => {
                             onChange={e => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
                             className={`min-w-0 px-3 py-2 rounded-xl font-bold text-xs outline-none border ${
                               status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                              status === 'Reçu au dépôt' ? 'bg-blue-50 text-blue-800 border-blue-300' :
                               status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
                               'bg-amber-50 text-amber-800 border-amber-300'
                             }`}
                           >
                             <option value="En attente">⏳ En attente</option>
                             <option value="Validé / Commandé">✅ Validé / Commandé</option>
-                            <option value="Reçu au dépôt">📦 Reçu au dépôt</option>
                             <option value="Refusé">❌ Refusé</option>
                           </select>
                         ) : (
                           <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${
                             status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                            status === 'Reçu au dépôt' ? 'bg-blue-100 text-blue-800' :
                             status === 'Refusé' ? 'bg-red-100 text-red-800' :
                             'bg-amber-100 text-amber-800'
                           }`}>
                             {status}
                           </span>
                         )}
-                        {isAdmin && (
+                      </div>
+                      {received && (
+                        <p className="text-[11px] text-blue-700 font-bold">
+                          📦 Reçu {req.receivedDate ? `le ${formatDateFr(req.receivedDate)}` : 'au dépôt'}
+                        </p>
+                      )}
+                      {isAdmin && (
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {status === 'Validé / Commandé' && !received && (
+                            <button
+                              type="button"
+                              disabled={Boolean(markingRequestReceivedId)}
+                              onClick={() => handleMarkRequestReceived(req)}
+                              className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-xs font-bold"
+                            >
+                              {markingRequestReceivedId === req.firestoreId ? 'Enregistrement...' : '📦 Marquer reçu'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDeleteRequest(req.firestoreId)}
@@ -3093,22 +3176,13 @@ const handleSaveSerialModal = async (e) => {
                           >
                             🗑️ Supprimer
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </article>
                   );
                 })}
               </div>
 
-              {filteredRequests.length === 0 && (
-                <div className="py-16 text-center space-y-3">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucune demande trouvée</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Aucun matériel ou fourniture ne correspond à vos filtres actuels.</p>
-                </div>
-              )}
               {filteredRequests.length === 0 && (
                 <div className="md:hidden py-12 text-center space-y-2">
                   <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
