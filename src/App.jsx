@@ -13,6 +13,7 @@ import {
 
 import PrivacyFooter from './components/PrivacyFooter';
 import BoutonNotifications from "./components/BoutonNotifications";
+import Vitrine from './vitrine/Vitrine';
 
 import { 
   Users, 
@@ -162,6 +163,7 @@ const getEffectiveMembership = memberships => {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
+  const [showVitrine, setShowVitrine] = useState(() => localStorage.getItem('batirplus_has_account') !== 'true');
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [loadingUser, setLoadingUser] = useState(true);
@@ -717,6 +719,8 @@ const isAdmin = useMemo(() => {
               return;
             }
 
+         localStorage.setItem('batirplus_has_account', 'true');
+         setShowVitrine(false);
          setCurrentUser({
         ...userData,
         firestoreId: userSnap.id,
@@ -2416,6 +2420,44 @@ const handleSaveSerialModal = async (e) => {
     return list;
   }, [projectPlans, currentUser, selectedWorkerFilter, selectedWeek, selectedYear, selectedDayOfWeek]);
 
+  const todayPlanningTasks = useMemo(() => {
+    if (!currentUser) return [];
+
+    const myId = currentUser.userIdNum || currentUser.id;
+    let list = projectPlans.filter(plan => plan.date === getTodayDateString());
+
+    if (currentUser.role !== 'admin') {
+      list = list.filter(plan =>
+        plan.targetUserId === 'all' ||
+        plan.targetUserId === myId ||
+        (plan.targetUserIds && (plan.targetUserIds.includes(myId) || plan.targetUserIds.includes('all')))
+      );
+    } else if (selectedWorkerFilter !== 'all') {
+      const workerId = Number(selectedWorkerFilter);
+      list = list.filter(plan =>
+        plan.targetUserId === 'all' ||
+        plan.targetUserId === workerId ||
+        (plan.targetUserIds && (plan.targetUserIds.includes('all') || plan.targetUserIds.includes(workerId)))
+      );
+    }
+
+    return list.flatMap(plan => {
+      const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
+        ? plan.tasksList
+        : [{
+            slotType: plan.slotType || 'Journée complète',
+            timeLabel: plan.timeLabel || '08h00 - 17h00',
+            title: plan.title || '',
+            description: plan.description || ''
+          }];
+
+      return tasks.map((task, index) => ({
+        ...task,
+        key: `${plan.firestoreId || plan.date}-${index}`
+      }));
+    });
+  }, [projectPlans, currentUser, selectedWorkerFilter]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -2440,6 +2482,8 @@ const handleSaveSerialModal = async (e) => {
       }
 
       localStorage.setItem('loginTimestamp', Date.now().toString());
+      localStorage.setItem('batirplus_has_account', 'true');
+      setShowVitrine(false);
       
       setCurrentUser({
         ...userData,
@@ -2563,6 +2607,8 @@ const handleSaveSerialModal = async (e) => {
       });
       await registrationBatch.commit();
       registrationCommitted = true;
+      localStorage.setItem('batirplus_has_account', 'true');
+      setShowVitrine(false);
       await signOut(auth);
       setCurrentUser(null);
       setAuthMode('pending');
@@ -2617,6 +2663,18 @@ const handleSaveSerialModal = async (e) => {
   }
 
   if (!currentUser) {
+    if (showVitrine) {
+      return (
+        <Vitrine
+          onOpenAuth={(mode) => {
+            setAuthMode(mode);
+            setAuthError('');
+            setShowVitrine(false);
+          }}
+        />
+      );
+    }
+
     return (
       <div className="min-h-screen text-slate-100 flex flex-col relative overflow-hidden bg-white dark:bg-black">
         <div 
@@ -2797,6 +2855,11 @@ const handleSaveSerialModal = async (e) => {
         </div>
 
         <div className="relative z-10">
+          <div className="pb-3 text-center">
+            <button type="button" onClick={() => setShowVitrine(true)} className="text-xs font-medium text-slate-400 underline underline-offset-4 transition hover:text-white">
+              Voir la page vitrine
+            </button>
+          </div>
           <PrivacyFooter />
         </div>
       </div>
@@ -2805,12 +2868,12 @@ const handleSaveSerialModal = async (e) => {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
-      <header className="bg-white border-b border-slate-200 px-6 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs dark:bg-white">
-        <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveTab('dashboard')}>
+      <header className={`bg-white border-b border-slate-200 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'px-3 sm:px-4 md:px-6' : 'px-6'}`}>
+        <div className={`flex min-w-0 items-center cursor-pointer ${activeTab === 'dashboard' ? 'gap-2 md:gap-3' : 'gap-3'}`} onClick={() => setActiveTab('dashboard')}>
           <div className="flex items-center">
-            <img src="/logo-off.png" alt="Bâtir+ Pro" className="w-12 h-12 object-contain" />
+            <img src="/logo-off.png" alt="Bâtir+ Pro" className={`object-contain ${activeTab === 'dashboard' ? 'h-10 w-10 sm:h-12 sm:w-12' : 'h-12 w-12'}`} />
           </div>
-          <span className="font-black text-base text-slate-900 tracking-tight">BÂTIR+ <span className="text-blue-600 font-light">PRO</span></span>
+          <span className={`font-black text-base text-slate-900 tracking-tight ${activeTab === 'dashboard' ? 'max-[379px]:hidden' : ''}`}>BÂTIR+ <span className="text-blue-600 font-light">PRO</span></span>
         </div>
 
         <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/60 dark:bg-slate-100">
@@ -2850,14 +2913,15 @@ const handleSaveSerialModal = async (e) => {
           )}
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className={`flex min-w-0 items-center ${activeTab === 'dashboard' ? 'gap-1.5 sm:gap-3' : 'gap-3'}`}>
           {myIncomingPhoneRequests.length > 0 && (
             <button 
               onClick={() => setShowPhoneRequestModal(true)}
-              className="relative px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1.5 animate-pulse shadow-md"
+              title={`Demande tél (${myIncomingPhoneRequests.length})`}
+              className={`relative py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1.5 animate-pulse shadow-md ${activeTab === 'dashboard' ? 'px-2 sm:px-3' : 'px-3'}`}
             >
               <Phone className="w-4 h-4" />
-              <span>Demande tél ({myIncomingPhoneRequests.length})</span>
+              <span className={activeTab === 'dashboard' ? 'hidden sm:inline' : ''}>Demande tél ({myIncomingPhoneRequests.length})</span>
             </button>
           )}
 
@@ -2958,7 +3022,7 @@ const handleSaveSerialModal = async (e) => {
         </div>
       </header>
 
-      <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2.5 overflow-x-auto flex items-center gap-2 shadow-xs dark:bg-white">
+      <div className={`lg:hidden bg-white border-b border-slate-200 py-2.5 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'flex flex-wrap items-center gap-1.5 overflow-visible px-3' : 'flex items-center gap-2 overflow-x-auto px-4'}`}>
         <button onClick={() => setActiveTab('dashboard')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'dashboard' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}>📊 Accueil</button>
         {hasAccess('planning') && <button onClick={() => { 
           const todayIndex = (() => {
@@ -2978,7 +3042,7 @@ const handleSaveSerialModal = async (e) => {
         {isAdmin && <button onClick={() => setActiveTab('accounts')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'accounts' ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-700'}`}>🛡️ Comptes</button>}
       </div>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 space-y-8">
+      <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         
         {currentUser && myProjectCode && !membershipsLoaded && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
@@ -3018,20 +3082,20 @@ const handleSaveSerialModal = async (e) => {
         )}
 
         {activeTab === 'dashboard' && hasProjectAccess && (
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-4 md:space-y-6">
             {/* --- BOUTON CHANTIER ACTIF & MENU DÉROULANT --- */}
-            <div ref={chantierDropdownRef} className="relative inline-block">
+            <div ref={chantierDropdownRef} className="relative w-full md:inline-block md:w-auto">
               <button
                 type="button"
                 onClick={() => setChantierDropdownOpen((prev) => !prev)}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 shadow-sm hover:bg-slate-50 transition"
+                className="inline-flex w-full max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-slate-50 md:w-auto md:py-2"
               >
                 {canCreateChantiers ? (
                   <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                 ) : (
                   <Layers className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                 )}
-                <span>{activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
+                <span className="min-w-0 flex-1 truncate md:flex-none">{activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
                 <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                   Actif
                 </span>
@@ -3043,7 +3107,7 @@ const handleSaveSerialModal = async (e) => {
               </button>
 
               {chantierDropdownOpen && (
-                <div className="absolute left-0 z-30 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                <div className="absolute left-0 z-30 mt-2 w-full min-w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg md:w-64">
                   {myApprovedChantiers.length > 0 && (
                     <div className="mb-1">
                       <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -3112,25 +3176,231 @@ const handleSaveSerialModal = async (e) => {
               )}
             </div>
 
-            <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white px-6 md:px-8 py-6 rounded-3xl shadow-xl border border-blue-800/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 relative overflow-hidden">
-              <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-48 h-48 bg-blue-500/10 rounded-full blur-2xl pointer-events-none"></div>
-              
-              <div className="space-y-1 relative z-10">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-500/20 border border-blue-400/30 rounded-2xl text-blue-300 text-[11px] font-bold uppercase tracking-wider mb-1">
-                  ✨ Tableau de bord • Actif
+            <section className="space-y-3 md:hidden">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Accès par chantier</p>
+                    <h1 className="mt-1 break-words text-lg font-black leading-tight text-slate-950">
+                      {activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'Chantier'}
+                    </h1>
+                    <p className="mt-1 text-xs text-slate-600">Coordination du jour</p>
+                  </div>
+                  <span className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-3 text-xs font-bold text-emerald-800">
+                    <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
+                    En cours
+                  </span>
                 </div>
-                <h1 className="text-xl md:text-2xl font-black tracking-tight">
-                  Bienvenue sur votre espace, <span className="text-blue-400">{currentUser?.firstName} {currentUser?.name}</span>.
-                </h1>
-                <p className="text-xs text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
+                <div className="mt-3 flex min-h-11 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-semibold text-slate-500">Code chantier</span>
+                    <strong className={`break-all font-mono text-xs tracking-wide text-slate-900 ${showProjectCode ? '' : 'blur-sm'}`}>
+                      {myProjectCode}
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowProjectCode(prev => !prev)}
+                    aria-label={showProjectCode ? 'Masquer le code chantier' : 'Afficher le code chantier'}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    {showProjectCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-3 px-4 py-2.5 bg-black/40 border border-white/20 rounded-2xl backdrop-blur-md relative z-10 shadow-inner">
-                <Key className="w-4 h-4 text-blue-400 shrink-0" />
+              <div className="grid grid-cols-2 gap-3">
+                {hasAccess('planning') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const day = new Date().getDay();
+                      setSelectedDayOfWeek(day === 0 ? 7 : day > 5 ? 1 : day);
+                      setActiveTab('planning');
+                    }}
+                    aria-label={`Planning du jour : ${todayPlanningTasks.length} tâche${todayPlanningTasks.length === 1 ? '' : 's'}. Ouvrir le planning.`}
+                    className="min-h-44 min-w-0 rounded-2xl border border-blue-100 bg-white p-3.5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:scale-[0.99]"
+                  >
+                    <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <CalendarIcon className="h-4 w-4 shrink-0 text-blue-700" />
+                      Planning
+                    </span>
+                    <span className="mt-3 block text-xs font-semibold text-slate-700">Tâches du jour · {todayPlanningTasks.length}</span>
+                    {todayPlanningTasks.length > 0 ? (
+                      <>
+                        <div className="mt-2 space-y-1.5">
+                          {todayPlanningTasks.slice(0, 2).map(task => (
+                            <div key={task.key} className="rounded-lg bg-blue-50/80 px-2 py-1.5">
+                              <span className="block text-[10px] font-semibold text-blue-900">
+                                {task.timeLabel || task.slotType || 'Horaire à consulter'}
+                              </span>
+                              <span className="mt-0.5 block break-words text-xs font-bold leading-snug text-slate-950">
+                                {task.title || 'Tâche à consulter'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        {todayPlanningTasks.length > 2 && (
+                          <span className="mt-2 inline-flex rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-800">
+                            +{todayPlanningTasks.length - 2} autre{todayPlanningTasks.length > 3 ? 's' : ''} tâche{todayPlanningTasks.length > 3 ? 's' : ''}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="mt-1 block text-xs leading-5 text-slate-600">Aucune tâche prévue aujourd’hui.</span>
+                    )}
+                    <span className="mt-3 block text-[11px] font-bold text-blue-800">Ouvrir la feuille de route</span>
+                  </button>
+                )}
+
+                {hasAccess('workers') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('workers')}
+                    aria-label={`Équipe : ${approvedUsers.length} membres autorisés. Ouvrir les effectifs.`}
+                    className="min-h-40 min-w-0 rounded-2xl border border-emerald-100 bg-white p-3.5 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 active:scale-[0.99]"
+                  >
+                    <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <Users className="h-4 w-4 shrink-0 text-emerald-700" />
+                      Équipe
+                    </span>
+                    <span className="mt-3 block text-xl font-black text-slate-950">{approvedUsers.length}</span>
+                    <span className="block text-xs text-slate-600">membres autorisés</span>
+                    <span className="mt-3 flex min-h-8 items-center">
+                      {approvedUsers.slice(0, 3).map((member, index) => {
+                        const initials = `${member.firstName?.charAt(0) || ''}${member.name?.charAt(0) || ''}`.toUpperCase() || 'U';
+                        return (
+                          <span
+                            key={member.firestoreId || member.uid || index}
+                            aria-hidden="true"
+                            className={`-ml-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-emerald-100 text-[10px] font-bold text-emerald-900 first:ml-0`}
+                          >
+                            {initials}
+                          </span>
+                        );
+                      })}
+                      {approvedUsers.length > 3 && (
+                        <span aria-hidden="true" className="-ml-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-amber-100 text-[10px] font-bold text-amber-900">
+                          +{approvedUsers.length - 3}
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-2 block text-[11px] font-bold text-emerald-800">Voir l’équipe</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 px-4 py-3">
+                  <h2 className="text-sm font-bold text-slate-900">Suivi terrain</h2>
+                </div>
+                <div className="divide-y divide-slate-100 px-4">
+                  {hasAccess('requests') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('requests')}
+                      aria-label={`Demandes de matériel : ${projectRequests.length} demandes. Ouvrir le suivi.`}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-slate-800">
+                        <ClipboardList className="h-4 w-4 shrink-0 text-amber-700" />
+                        <span className="truncate">Demande de matériel</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-900">
+                        {projectRequests.length} demande{projectRequests.length === 1 ? '' : 's'}
+                      </span>
+                    </button>
+                  )}
+                  {hasAccess('reclamations') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReclamationView('cards');
+                        setActiveTab('reclamations');
+                      }}
+                      aria-label={`Réserves logement : ${projectActiveReclamations.filter(item => item.status !== 'Fait').length} en cours. Ouvrir les réclamations.`}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-slate-800">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-700" />
+                        <span className="truncate">Réserves logement</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-bold text-blue-900">
+                        {projectActiveReclamations.filter(item => item.status !== 'Fait').length} en cours
+                      </span>
+                    </button>
+                  )}
+                  {hasAccess('pointage') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('pointage')}
+                      aria-label={`Pointage équipe : ${projectPointages.filter(item => item.date === getTodayDateString()).length} pointages aujourd’hui. Ouvrir le pointage.`}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-slate-800">
+                        <Clock className="h-4 w-4 shrink-0 text-slate-700" />
+                        <span className="truncate">Pointage équipe</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-800">
+                        {projectPointages.filter(item => item.date === getTodayDateString()).length} aujourd’hui
+                      </span>
+                    </button>
+                  )}
+                  {hasAccess('tools') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tools')}
+                      aria-label={`Parc outillage : ${projectEquipment.length} équipements. Ouvrir le parc.`}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-slate-800">
+                        <Wrench className="h-4 w-4 shrink-0 text-indigo-700" />
+                        <span className="truncate">Parc outillage</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-indigo-100 px-2.5 py-1 text-[10px] font-bold text-indigo-900">
+                        {projectEquipment.length} équipement{projectEquipment.length === 1 ? '' : 's'}
+                      </span>
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('accounts')}
+                      aria-label={`Validation des comptes : ${pendingUsers.length} en attente. Ouvrir les validations.`}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-slate-800">
+                        <UserCheck className="h-4 w-4 shrink-0 text-purple-700" />
+                        <span className="truncate">Validation des comptes</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-purple-100 px-2.5 py-1 text-[10px] font-bold text-purple-900">
+                        {pendingUsers.length} en attente
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <div className="relative hidden min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-slate-200 bg-white px-4 py-4 text-slate-900 shadow-sm md:flex md:flex-row md:items-center md:rounded-3xl md:border-blue-800/50 md:bg-gradient-to-r md:from-blue-900 md:via-indigo-900 md:to-slate-900 md:px-8 md:py-6 md:text-white md:shadow-xl">
+              <div className="pointer-events-none absolute right-0 top-0 hidden h-48 w-48 translate-x-8 -translate-y-8 rounded-full bg-blue-500/10 blur-2xl md:block"></div>
+              
+              <div className="relative z-10 min-w-0 space-y-1">
+                <div className="mb-1 inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 md:rounded-2xl md:border md:border-blue-400/30 md:bg-blue-500/20 md:text-[11px] md:text-blue-300">
+                  ✨ Tableau de bord • Actif
+                </div>
+                <h1 className="break-words text-lg font-black tracking-tight sm:text-xl md:text-2xl">
+                  Bienvenue sur votre espace, <span className="text-amber-700 md:text-blue-400">{currentUser?.firstName} {currentUser?.name}</span>.
+                </h1>
+                <p className="text-xs leading-5 text-slate-600 md:text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
+              </div>
+
+              <div className="relative z-10 flex w-full max-w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 sm:w-auto md:rounded-2xl md:border-white/20 md:bg-black/40 md:px-4 md:backdrop-blur-md md:shadow-inner">
+                <Key className="h-4 w-4 shrink-0 text-amber-700 md:text-blue-400" />
                 <div className="text-xs">
-                  <span className="text-slate-400 block text-[10px] font-bold uppercase tracking-wider">Code Projet</span>
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 md:text-slate-400">Code Projet</span>
                   <strong
-                    className={`font-mono text-white tracking-widest transition-all duration-300 select-none ${
+                    className={`break-all font-mono tracking-widest transition-all duration-300 select-none md:break-normal md:text-white ${
                       showProjectCode ? 'blur-none' : 'blur-sm'
                     }`}
                   >
@@ -3141,7 +3411,7 @@ const handleSaveSerialModal = async (e) => {
                   type="button"
                   onClick={() => setShowProjectCode((prev) => !prev)}
                   title={showProjectCode ? 'Masquer le code' : 'Afficher le code pendant 5 secondes'}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white transition"
+                  className="rounded-lg bg-white px-2.5 py-2 text-slate-700 transition hover:bg-slate-100 md:bg-white/10 md:p-1.5 md:text-slate-200 md:hover:bg-white/20 md:hover:text-white"
                 >
                   {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -3149,14 +3419,14 @@ const handleSaveSerialModal = async (e) => {
             </div>
 
             {/* Widget Mode Repos sauvegardé dans Firebase */}
-            <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 dark:bg-white dark:border-slate-200">
-              <div className="flex items-center gap-3">
+            <div className="flex min-w-0 flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:bg-white dark:border-slate-200 sm:flex-row sm:items-center md:rounded-3xl md:p-5">
+              <div className="flex min-w-0 items-center gap-3">
                 <div className={`p-3 rounded-2xl ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
                   {restModeEnabled ? <BellOff className="w-6 h-6" /> : <Bell className="w-6 h-6" />}
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs leading-5 text-slate-500">
                     {restModeEnabled 
                       ? "Actif : Les notifications pop-up sont suspendues hors horaires (Lun-Jeu : 8h-17h, Ven : 8h-13h)."
                       : "Inactif : Vous recevez les notifications en continu 24h/24."}
@@ -3164,13 +3434,13 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex w-full min-w-0 flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               <BoutonNotifications
               userId={currentUser?.firestoreId || currentUser?.uid || null}
               restModeEnabled={restModeEnabled}
               isWithinWorkingHours={isWithinWorkingHours}
               />                
-              <label className="flex items-center gap-3 cursor-pointer bg-slate-50 hover:bg-slate-100 px-4 py-2.5 rounded-2xl border border-slate-200 transition-colors">
+              <label className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 transition-colors hover:bg-slate-100 sm:w-auto">
                   <input 
                     type="checkbox" 
                     checked={restModeEnabled} 
@@ -3182,7 +3452,7 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="hidden min-w-0 grid-cols-1 gap-4 md:grid md:grid-cols-2 md:gap-6 lg:grid-cols-3">
               {hasAccess('planning') && (
                 <div onClick={() => { 
                   const todayIndex = (() => {
@@ -3193,7 +3463,7 @@ const handleSaveSerialModal = async (e) => {
                   })();
                   setSelectedDayOfWeek(todayIndex); 
                   setActiveTab('planning'); 
-                }} className="group bg-white border border-slate-200/80 hover:border-cyan-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                }} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-cyan-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-cyan-50 text-cyan-600 rounded-2xl"><CalendarIcon className="w-6 h-6" /></div>
@@ -3209,7 +3479,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('requests') && (
-                <div onClick={() => setActiveTab('requests')} className="group bg-white border border-slate-200/80 hover:border-amber-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => setActiveTab('requests')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-amber-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-amber-50 text-amber-600 rounded-2xl"><ClipboardList className="w-6 h-6" /></div>
@@ -3225,7 +3495,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('reclamations') && (
-                <div onClick={() => {setReclamationView('cards'); setActiveTab('reclamations');}} className="group bg-white border border-slate-200/80 hover:border-red-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => {setReclamationView('cards'); setActiveTab('reclamations');}} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-red-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-red-50 text-red-600 rounded-2xl"><AlertTriangle className="w-6 h-6" /></div>
@@ -3265,7 +3535,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('workers') && (
-                <div onClick={() => setActiveTab('workers')} className="group bg-white border border-slate-200/80 hover:border-emerald-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => setActiveTab('workers')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-emerald-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-2xl"><Users className="w-6 h-6" /></div>
@@ -3281,7 +3551,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('tools') && (
-                <div onClick={() => setActiveTab('tools')} className="group bg-white border border-slate-200/80 hover:border-indigo-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => setActiveTab('tools')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-indigo-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-indigo-50 text-indigo-600 rounded-2xl"><Wrench className="w-6 h-6" /></div>
@@ -3297,7 +3567,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('pointage') && (
-                <div onClick={() => setActiveTab('pointage')} className="group bg-white border border-slate-200/80 hover:border-blue-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => setActiveTab('pointage')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-blue-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-blue-50 text-blue-600 rounded-2xl"><Clock className="w-6 h-6" /></div>
@@ -3313,7 +3583,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {isAdmin && (
-                <div onClick={() => setActiveTab('accounts')} className="group bg-white border border-slate-200/80 hover:border-purple-500/60 p-6 rounded-3xl cursor-pointer shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
+                <div onClick={() => setActiveTab('accounts')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-purple-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-purple-50 text-purple-600 rounded-2xl"><UserCheck className="w-6 h-6" /></div>
