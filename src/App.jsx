@@ -56,6 +56,8 @@ import {
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
+// Passe à true quand tu voudras réactiver la page vitrine
+const SHOW_LANDING_PAGE = false;
 
 function getWeekNumber(date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -163,7 +165,7 @@ const getEffectiveMembership = memberships => {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
-  const [showVitrine, setShowVitrine] = useState(() => localStorage.getItem('batirplus_has_account') !== 'true');
+  const [showVitrine, setShowVitrine] = useState(SHOW_LANDING_PAGE);
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [loadingUser, setLoadingUser] = useState(true);
