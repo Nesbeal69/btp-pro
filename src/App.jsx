@@ -954,7 +954,7 @@ const isAdmin = useMemo(() => {
     let lastToastNotificationId = null;
 
     const myId = currentUser.userIdNum || currentUser.id;
-    const subscribeMergedQueries = (queries, setState, label, onDocuments) => {
+    const subscribeMergedQueries = (queries, setState, label, onDocuments, queryLabels = []) => {
       if (queries.length === 0) {
         setState([]);
         return;
@@ -973,7 +973,10 @@ const isAdmin = useMemo(() => {
         const documents = [...mergedDocuments.values()];
         setState(documents);
         onDocuments?.(documents);
-      }, error => console.error(`Erreur d'écoute ${label} :`, error)));
+      }, error => console.error(
+        `Erreur d'écoute ${label}${queryLabels[index] ? ` (${queryLabels[index]})` : ''} :`,
+        error
+      )));
       unsubscribers.push(...subscriptions);
     };
 
@@ -1036,30 +1039,49 @@ const isAdmin = useMemo(() => {
       ['pointage', 'pointage']
     ].filter(([, tabName]) => hasAccess(tabName));
     const notificationUserId = currentUser.userIdNum || currentUser.id;
-    const notificationQueries = notificationTabs.flatMap(([tabName]) => [
-      projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", "all")),
-      ...(notificationUserId == null ? [] : [
-        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "==", notificationUserId)),
-        projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", notificationUserId))
-      ]),
-      projectQuery("notifications", where("tabName", "==", tabName), where("targetUserId", "array-contains", "all"))
+    const notificationRecipients = notificationUserId == null
+      ? ["all"]
+      : [notificationUserId, "all"];
+    const notificationQueries = notificationTabs.flatMap(([, tabName]) => [
+      {
+        label: `${tabName}, destinataire scalaire`,
+        firestoreQuery: projectQuery(
+          "notifications",
+          where("tabName", "==", tabName),
+          where("targetUserId", "in", notificationRecipients)
+        )
+      },
+      {
+        label: `${tabName}, destinataire en liste`,
+        firestoreQuery: projectQuery(
+          "notifications",
+          where("tabName", "==", tabName),
+          where("targetUserId", "array-contains-any", notificationRecipients)
+        )
+      }
     ]);
 
-    subscribeMergedQueries(notificationQueries, setNotifications, "notifications", (projectNotifications) => {
-      const latest = projectNotifications
-        .filter(notification => !notification.read)
-        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+    subscribeMergedQueries(
+      notificationQueries.map(({ firestoreQuery }) => firestoreQuery),
+      setNotifications,
+      "notifications",
+      (projectNotifications) => {
+        const latest = projectNotifications
+          .filter(notification => !notification.read)
+          .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
 
-      if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
-        && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
-        lastToastNotificationId = latest.firestoreId;
-        if (!restModeEnabled || isWithinWorkingHours()) {
-          clearTimeout(toastTimeout);
-          setActiveToast(latest);
-          toastTimeout = setTimeout(() => setActiveToast(null), 4000);
+        if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
+          && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
+          lastToastNotificationId = latest.firestoreId;
+          if (!restModeEnabled || isWithinWorkingHours()) {
+            clearTimeout(toastTimeout);
+            setActiveToast(latest);
+            toastTimeout = setTimeout(() => setActiveToast(null), 4000);
+          }
         }
-      }
-    });
+      },
+      notificationQueries.map(({ label }) => label)
+    );
 
     return () => {
       unsubscribers.forEach(unsubscribe => unsubscribe());
