@@ -105,12 +105,12 @@ export default function BoutonNotifications({
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-row flex-wrap items-center gap-2">
       <button
         type="button"
         onClick={handleClick}
         disabled={chargement}
-        className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
+        className="w-fit rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
       >
         {chargement
           ? "Mise à jour..."
@@ -122,9 +122,9 @@ export default function BoutonNotifications({
       </button>
 
       {alerteLive && (
-        <div className="p-3 rounded-lg border border-slate-200 bg-white text-slate-900 text-sm shadow">
-          <div className="font-semibold">{alerteLive.title}</div>
-          <div className="text-slate-600">{alerteLive.body}</div>
+        <div className="basis-full rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-900 shadow-sm">
+          <div className="truncate font-semibold">{alerteLive.title}</div>
+          <div className="line-clamp-2 text-slate-600">{alerteLive.body}</div>
         </div>
       )}
     </div>

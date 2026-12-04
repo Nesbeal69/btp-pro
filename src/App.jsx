@@ -52,7 +52,8 @@ import {
   BellOff,
   Check,
   Crown,
-  Layers
+  Layers,
+  MoreVertical
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -65,6 +66,16 @@ function getWeekNumber(date) {
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+}
+
+function getTodayPlanningSelection() {
+  const now = new Date();
+  const day = now.getDay();
+  return {
+    year: now.getFullYear(),
+    week: getWeekNumber(now),
+    day: day === 0 ? 7 : day
+  };
 }
 
 function getTodayDateString() {
@@ -169,6 +180,7 @@ export default function App() {
   const [showVitrine, setShowVitrine] = useState(SHOW_LANDING_PAGE);
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loadingUser, setLoadingUser] = useState(true);
   
   // État pour la cloche de notifications
@@ -177,6 +189,24 @@ export default function App() {
 
   const [activeToast, setActiveToast] = useState(null);
   const pushRouteHandlingRef = useRef(false);
+
+  const goToTodayPlanning = () => {
+    const todaySelection = getTodayPlanningSelection();
+    setSelectedYear(todaySelection.year);
+    setSelectedWeek(todaySelection.week);
+    setSelectedDayOfWeek(todaySelection.day);
+  };
+
+  const handleMobileNavigation = (tab) => {
+    if (tab === 'planning') goToTodayPlanning();
+    if (tab === 'reclamations') {
+      setReclamationView('cards');
+      setReclamationStatusFilter('À faire');
+      setReclamationSearch('');
+    }
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  };
   
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -1502,6 +1532,33 @@ const isAdmin = useMemo(() => {
   }, [projectActiveReclamations, projectArchivedReclamations, reclamationSearch, reclamationStatusFilter, reclamationView]);
 
   const today = getTodayDateString();
+  const todayPlanTasks = useMemo(() => {
+    if (!currentUser) return [];
+    const userId = String(currentUser.userIdNum || currentUser.id || '');
+    if (!userId && !isAdmin) return [];
+
+    return projectPlans
+      .filter(plan => {
+        if (plan.date !== today) return false;
+        if (isAdmin || plan.targetUserId === 'all' || String(plan.targetUserId) === userId) return true;
+        return Array.isArray(plan.targetUserIds)
+          && plan.targetUserIds.some(targetId => targetId === 'all' || String(targetId) === userId);
+      })
+      .flatMap(plan => (
+        Array.isArray(plan.tasksList) && plan.tasksList.length > 0
+          ? plan.tasksList
+          : [{ title: plan.title, description: plan.description }]
+      ));
+  }, [projectPlans, currentUser, isAdmin, today]);
+
+  const pendingRequestCount = useMemo(() => {
+    const userId = String(currentUser?.userIdNum || currentUser?.id || '');
+    return projectRequests.filter(request =>
+      request.status === 'En attente'
+      && (isAdmin || String(request.requesterId || '') === userId)
+    ).length;
+  }, [projectRequests, currentUser, isAdmin]);
+
   const reclamationRdvSummary = useMemo(() => {
     const activeAppointments = projectActiveReclamations.filter(rec =>
       rec.hasRdv && rec.rdvDate && rec.status !== 'Fait'
@@ -1968,8 +2025,10 @@ const handleSaveSerialModal = async (e) => {
 
   const filteredRequests = useMemo(() => {
     if (!currentUser) return [];
-    const myId = currentUser.userIdNum || currentUser.id;
-    let list = isAdmin ? projectRequests : projectRequests.filter(r => r.requesterId === myId);
+    const myId = String(currentUser.userIdNum || currentUser.id || '');
+    let list = isAdmin
+      ? projectRequests
+      : projectRequests.filter(request => String(request.requesterId || '') === myId);
 
     if (requestStatusFilter === 'received') {
       list = list.filter(r => Boolean(r.receivedDate) || r.status === 'Reçu au dépôt');
@@ -2946,8 +3005,8 @@ const handleSaveSerialModal = async (e) => {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
-      <header className={`bg-white border-b border-slate-200 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'px-3 sm:px-4 md:px-6' : 'px-6'}`}>
-        <div className={`flex min-w-0 items-center cursor-pointer ${activeTab === 'dashboard' ? 'gap-2 md:gap-3' : 'gap-3'}`} onClick={() => setActiveTab('dashboard')}>
+      <header className={`relative bg-white border-b border-slate-200 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'px-3 sm:px-4 md:px-6' : 'px-6'}`}>
+        <div className={`flex min-w-0 items-center cursor-pointer ${activeTab === 'dashboard' ? 'gap-2 md:gap-3' : 'gap-3'}`} onClick={() => { setActiveTab('dashboard'); setMobileNavOpen(false); }}>
           <div className="flex items-center">
             <img src="/logo-off.png" alt="Bâtir+ Pro" className={`object-contain ${activeTab === 'dashboard' ? 'h-10 w-10 sm:h-12 sm:w-12' : 'h-12 w-12'}`} />
           </div>
@@ -3002,6 +3061,59 @@ const handleSaveSerialModal = async (e) => {
               <span className={activeTab === 'dashboard' ? 'hidden sm:inline' : ''}>Demande tél ({myIncomingPhoneRequests.length})</span>
             </button>
           )}
+
+          <div className="relative lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(open => !open)}
+              aria-label="Ouvrir le menu des modules"
+              aria-expanded={mobileNavOpen}
+              aria-controls="mobile-module-menu"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+                mobileNavOpen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <MoreVertical className="h-5 w-5" aria-hidden="true" />
+            </button>
+            {mobileNavOpen && (
+              <div
+                id="mobile-module-menu"
+                role="menu"
+                className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+              >
+                {[
+                  { tab: 'dashboard', label: 'Accueil', Icon: Home },
+                  { tab: 'reclamations', label: 'Réclamations', access: 'reclamations', Icon: AlertTriangle },
+                  { tab: 'planning', label: 'Planning', access: 'planning', Icon: CalendarIcon },
+                  { tab: 'requests', label: 'Matériel', access: 'requests', Icon: ClipboardList },
+                  { tab: 'workers', label: 'Effectifs', access: 'workers', Icon: Users },
+                  { tab: 'tools', label: 'Outillage', access: 'tools', Icon: Wrench },
+                  { tab: 'pointage', label: 'Pointage', access: 'pointage', Icon: Clock },
+                  { tab: 'accounts', label: 'Comptes', admin: true, Icon: Shield },
+                ]
+                  .filter(item => item.tab === 'dashboard' || (item.admin ? isAdmin : hasAccess(item.access)))
+                  .map(({ tab, label, Icon }) => {
+                    const isActive = activeTab === tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="menuitem"
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => handleMobileNavigation(tab)}
+                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
+                          isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
+                        <span className="flex-1">{label}</span>
+                        {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">Actif</span>}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
 
           {/* CLOCHE DE NOTIFICATIONS (LU / NON LU) */}
           <div className="relative">
@@ -3099,26 +3211,6 @@ const handleSaveSerialModal = async (e) => {
           <button onClick={handleLogout} title="Se déconnecter" className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors"><LogOut className="w-4 h-4" /></button>
         </div>
       </header>
-
-      <div className={`lg:hidden bg-white border-b border-slate-200 py-2.5 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'flex flex-wrap items-center gap-1.5 overflow-visible px-3' : 'flex items-center gap-2 overflow-x-auto px-4'}`}>
-        <button onClick={() => setActiveTab('dashboard')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'dashboard' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}>📊 Accueil</button>
-        {hasAccess('planning') && <button onClick={() => { 
-          const todayIndex = (() => {
-            const d = new Date();
-            let dayNum = d.getDay();
-            if (dayNum === 0) dayNum = 7;
-            return dayNum <= 5 ? dayNum : 1;
-          })();
-          setSelectedDayOfWeek(todayIndex); 
-          setActiveTab('planning'); 
-        }} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'planning' ? 'bg-cyan-600 text-white' : 'bg-slate-100 text-slate-700'}`}>📅 Planning</button>}
-        {hasAccess('requests') && <button onClick={() => setActiveTab('requests')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'requests' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'}`}>📦 Matériel</button>}
-        {hasAccess('reclamations') && <button onClick={() => {setReclamationView('cards'); setActiveTab('reclamations');}} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'reclamations' ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700'}`}>⚠️ Réclamations</button>}
-        {hasAccess('workers') && <button onClick={() => setActiveTab('workers')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'workers' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`}>👥 Effectifs</button>}
-        {hasAccess('tools') && <button onClick={() => setActiveTab('tools')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'tools' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}`}>🔧 Outillage</button>}
-        {hasAccess('pointage') && <button onClick={() => setActiveTab('pointage')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'pointage' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}`}>⏱️ Pointage</button>}
-        {isAdmin && <button onClick={() => setActiveTab('accounts')} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${activeTab === 'accounts' ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-700'}`}>🛡️ Comptes</button>}
-      </div>
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         
@@ -3267,22 +3359,30 @@ const handleSaveSerialModal = async (e) => {
                 <p className="text-xs leading-5 text-slate-600 md:text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
               </div>
 
-              <div className="relative z-10 flex w-full max-w-full items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 sm:w-auto md:rounded-2xl md:border-white/20 md:bg-black/40 md:px-4 md:backdrop-blur-md md:shadow-inner">
+              <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 md:gap-3 md:rounded-2xl md:border-white/20 md:bg-black/40 md:px-4 md:backdrop-blur-md md:shadow-inner">
                 <Key className="h-4 w-4 shrink-0 text-amber-700 md:text-blue-400" />
-                <div className="text-xs">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 md:text-slate-400">Code Projet</span>
+                <div className="min-w-0 text-xs">
+                  <span className="md:hidden text-[10px] font-bold text-slate-600">Code projet</span>
+                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-500 md:block md:text-slate-400">Code Projet</span>
                   <strong
-                    className={`break-all font-mono tracking-widest transition-all duration-300 select-none md:break-normal md:text-white ${
+                    className={`hidden break-all font-mono tracking-widest transition-all duration-300 select-none md:block md:break-normal md:text-white ${
                       showProjectCode ? 'blur-none' : 'blur-sm'
                     }`}
                   >
                     {myProjectCode}
                   </strong>
+                  {showProjectCode && (
+                    <strong className="block max-w-[11rem] break-all font-mono text-[10px] tracking-wide text-slate-800 md:hidden">
+                      {myProjectCode}
+                    </strong>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowProjectCode((prev) => !prev)}
                   title={showProjectCode ? 'Masquer le code' : 'Afficher le code pendant 5 secondes'}
+                  aria-label={showProjectCode ? 'Masquer le code projet' : 'Afficher le code projet pendant 5 secondes'}
+                  aria-expanded={showProjectCode}
                   className="rounded-lg bg-white px-2.5 py-2 text-slate-700 transition hover:bg-slate-100 md:bg-white/10 md:p-1.5 md:text-slate-200 md:hover:bg-white/20 md:hover:text-white"
                 >
                   {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -3291,36 +3391,41 @@ const handleSaveSerialModal = async (e) => {
             </div>
 
             {/* Widget Mode Repos sauvegardé dans Firebase */}
-            <div className="flex min-w-0 flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:bg-white dark:border-slate-200 sm:flex-row sm:items-center md:rounded-3xl md:p-5">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className={`p-3 rounded-2xl ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
-                  {restModeEnabled ? <BellOff className="w-6 h-6" /> : <Bell className="w-6 h-6" />}
+            <div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-slate-200/80 bg-white p-3 shadow-sm dark:bg-white dark:border-slate-200 md:flex-row md:items-center md:justify-between md:gap-4 md:rounded-3xl md:p-5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className={`rounded-xl p-2 ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
+                  {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
-                  <p className="text-xs leading-5 text-slate-500">
-                    {restModeEnabled 
-                      ? "Actif : Les notifications pop-up sont suspendues hors horaires (Lun-Jeu : 8h-17h, Ven : 8h-13h)."
-                      : "Inactif : Vous recevez les notifications en continu 24h/24."}
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-slate-900 md:text-sm">Notifications</h3>
+                  <p className="text-[10px] leading-4 text-slate-500 md:text-xs md:leading-5">
+                    {restModeEnabled
+                      ? 'Mode repos activé · suspendues hors horaires'
+                      : 'Mode repos désactivé · notifications en continu'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex w-full min-w-0 flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-              <BoutonNotifications
-              userId={currentUser?.firestoreId || currentUser?.uid || null}
-              restModeEnabled={restModeEnabled}
-              isWithinWorkingHours={isWithinWorkingHours}
-              notifTabs={currentUser?.notifTabs}
-              />                
-              <label className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 transition-colors hover:bg-slate-100 sm:w-auto">
-                  <input 
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:justify-end">
+                <BoutonNotifications
+                  userId={currentUser?.firestoreId || currentUser?.uid || null}
+                  restModeEnabled={restModeEnabled}
+                  isWithinWorkingHours={isWithinWorkingHours}
+                  notifTabs={currentUser?.notifTabs}
+                />
+                <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors hover:bg-slate-100">
+                  <input
                     type="checkbox" 
                     checked={restModeEnabled} 
                     onChange={e => handleToggleRestMode(e.target.checked)} 
-                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    className="h-4 w-4 cursor-pointer rounded text-blue-600 focus:ring-blue-500"
                   />
-                  <span className="text-xs font-bold text-slate-800">Activer le mode repos (Hors horaires de travail)</span>
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 md:text-xs">
+                    Mode repos
+                    <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${restModeEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'}`}>
+                      {restModeEnabled ? 'Activé' : 'Désactivé'}
+                    </span>
+                  </span>
                 </label>
               </div>
             </div>
@@ -3329,51 +3434,77 @@ const handleSaveSerialModal = async (e) => {
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className="text-sm font-black text-slate-900">Résumé du jour</h2>
                 <span className="shrink-0 text-[10px] font-semibold text-slate-500">
-                  {new Date().toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
+                  {new Date(`${today}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {hasAccess('planning') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const todayIndex = (() => {
-                        const day = new Date().getDay();
-                        return day === 0 ? 7 : day > 5 ? 1 : day;
-                      })();
-                      setSelectedDayOfWeek(todayIndex);
-                      setActiveTab('planning');
-                    }}
-                    className="min-h-24 min-w-[7rem] flex-1 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-blue-50"
-                  >
-                    <span className="block text-[10px] font-bold text-blue-800">Planning</span>
-                    <span className="mt-1 block text-xl font-black text-slate-950">{projectPlans.filter(plan => plan.date === getTodayDateString()).length}</span>
-                    <span className="text-[10px] text-slate-600">tâches aujourd’hui</span>
-                  </button>
-                )}
-                {hasAccess('requests') && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('requests')}
-                    className="min-h-24 min-w-[7rem] flex-1 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-amber-50"
-                  >
-                    <span className="block text-[10px] font-bold text-amber-800">Matériel</span>
-                    <span className="mt-1 block text-xl font-black text-slate-950">{projectRequests.length}</span>
-                    <span className="text-[10px] text-slate-600">demandes suivies</span>
-                  </button>
-                )}
+              <div className="grid grid-cols-2 gap-2">
                 {hasAccess('reclamations') && (
                   <button
                     type="button"
                     onClick={() => {
                       setReclamationView('cards');
+                      setReclamationStatusFilter('À faire');
+                      setReclamationSearch('');
                       setActiveTab('reclamations');
                     }}
-                    className="min-h-24 min-w-[7rem] flex-1 rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-rose-50"
+                    className="col-span-2 min-h-16 rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-rose-50"
                   >
-                    <span className="block text-[10px] font-bold text-rose-800">Réclamations</span>
-                    <span className="mt-1 block text-xl font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
-                    <span className="text-[10px] text-slate-600">en cours</span>
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-rose-800">Réclamations actives</span>
+                      <span className="text-lg font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
+                    </span>
+                    <span className="text-[10px] text-slate-600">Accéder aux interventions en cours →</span>
+                  </button>
+                )}
+                {hasAccess('planning') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      goToTodayPlanning();
+                      setActiveTab('planning');
+                    }}
+                    className="min-h-28 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-blue-50"
+                  >
+                    <span className="block text-[10px] font-bold text-blue-800">Planning du jour</span>
+                    {todayPlanTasks.length > 0 ? (
+                      <>
+                        <span className="mt-1 block line-clamp-2 text-xs font-black text-slate-950">
+                          {todayPlanTasks.find(task => task.title || task.description)?.title
+                            || todayPlanTasks.find(task => task.description)?.description
+                            || 'Détail de la tâche à renseigner'}
+                        </span>
+                        {todayPlanTasks.find(task => task.title && task.description)?.description && (
+                          <span className="mt-1 block line-clamp-2 text-[10px] text-slate-600">
+                            {todayPlanTasks.find(task => task.title && task.description).description}
+                          </span>
+                        )}
+                        {todayPlanTasks.length > 1 && (
+                          <span className="mt-1 block text-[10px] font-semibold text-blue-800">
+                            + {todayPlanTasks.length - 1} autre{todayPlanTasks.length > 2 ? 's' : ''} tâche{todayPlanTasks.length > 2 ? 's' : ''}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="mt-1 block text-xs font-semibold text-slate-700">Aucune tâche prévue aujourd’hui.</span>
+                    )}
+                    <span className="mt-2 block text-[10px] font-bold text-blue-800">Ouvrir le planning →</span>
+                  </button>
+                )}
+                {hasAccess('requests') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRequestStatusFilter('En attente');
+                      setRequestSearch('');
+                      setRequestWorkerFilter('all');
+                      setActiveTab('requests');
+                    }}
+                    className="min-h-28 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-amber-50"
+                  >
+                    <span className="block text-[10px] font-bold text-amber-800">Matériel · En attente</span>
+                    <span className="mt-1 block text-xl font-black text-slate-950">{pendingRequestCount}</span>
+                    <span className="text-[10px] text-slate-600">demande{pendingRequestCount === 1 ? '' : 's'} à traiter</span>
+                    <span className="mt-2 block text-[10px] font-bold text-amber-800">Filtrer les demandes →</span>
                   </button>
                 )}
               </div>
