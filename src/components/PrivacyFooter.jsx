@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale } from 'lucide-react';
 
-export default function PrivacyFooter() {
+export default function PrivacyFooter({ showLogo = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('privacy');
 
@@ -10,17 +10,18 @@ export default function PrivacyFooter() {
     setIsOpen(true);
   };
 
+  const brandName = showLogo ? 'BÂTIR+ PRO' : 'Bâtir+ Pro';
   const tabMeta = {
     mentions: {
-      title: 'Mentions Légales — Bâtir+ Pro',
+      title: `Mentions Légales — ${brandName}`,
       icon: FileText,
     },
     privacy: {
-      title: 'Politique de Confidentialité & RGPD — Bâtir+ Pro',
+      title: `Politique de Confidentialité & RGPD — ${brandName}`,
       icon: ShieldCheck,
     },
     cgu: {
-      title: 'Conditions Générales d’Utilisation — Bâtir+ Pro',
+      title: `Conditions Générales d’Utilisation — ${brandName}`,
       icon: Scale,
     },
   };
@@ -33,7 +34,11 @@ export default function PrivacyFooter() {
       <footer className="w-full border-t border-slate-200 bg-slate-50 py-4 px-4 mt-auto">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            {showLogo ? (
+              <img src="/logo-off.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
+            ) : (
+              <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
+            )}
             <span>
               <strong>BÂTIR+ PRO</strong> — Plateforme sécurisée de coordination de chantier
             </span>
@@ -71,7 +76,7 @@ export default function PrivacyFooter() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Informations légales Bâtir+ Pro"
+          aria-label={`Informations légales ${brandName}`}
         >
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden">
             {/* En-tête de la modale */}
@@ -143,7 +148,7 @@ export default function PrivacyFooter() {
                       1. Édition et Administration
                     </h3>
                     <p>
-                      L&apos;application web <strong>Bâtir+ Pro</strong> est une solution numérique indépendante
+                      L&apos;application web <strong>{brandName}</strong> est une solution numérique indépendante
                       dédiée à la coordination opérationnelle sur le terrain, au suivi des plannings et à la
                       gestion des réserves de chantier, actuellement en phase de déploiement et de structuration.
                     </p>
@@ -205,7 +210,7 @@ export default function PrivacyFooter() {
                 <div className="space-y-6">
                   <p className="text-slate-600">
                     La présente Politique de Confidentialité informe les utilisateurs de l&apos;application web{' '}
-                    <strong>Bâtir+ Pro</strong> (ci-après « l&apos;Application ») sur la manière dont leurs données
+                    <strong>{brandName}</strong> (ci-après « l&apos;Application ») sur la manière dont leurs données
                     personnelles sont collectées, traitées et protégées, conformément au Règlement (UE) 2016/679
                     (Règlement Général sur la Protection des Données, dit « RGPD ») et à la loi « Informatique et
                     Libertés ».
@@ -216,7 +221,7 @@ export default function PrivacyFooter() {
                       1. Objet et Champ d&apos;Application
                     </h3>
                     <p>
-                      <strong>Bâtir+ Pro</strong> est une solution numérique indépendante dédiée à la coordination
+                      <strong>{brandName}</strong> est une solution numérique indépendante dédiée à la coordination
                       opérationnelle sur le terrain, au suivi des plannings et à la gestion des réserves de chantier.
                       L&apos;accès à l&apos;Application est strictement réservé aux collaborateurs, compagnons et
                       intervenants habilités travaillant sur les chantiers concernés.
@@ -229,7 +234,7 @@ export default function PrivacyFooter() {
                     </h3>
                     <ul className="list-disc pl-5 space-y-1">
                       <li>
-                        <strong>Éditeur et Administrateur :</strong> L&apos;Application <strong>Bâtir+ Pro</strong> est
+                        <strong>Éditeur et Administrateur :</strong> L&apos;Application <strong>{brandName}</strong> est
                         une plateforme indépendante conçue, développée et administrée pour l&apos;optimisation de la
                         gestion de chantier.
                       </li>
@@ -284,7 +289,7 @@ export default function PrivacyFooter() {
                     </div>
                     <p>
                       Pour garantir la confidentialité, l&apos;intégrité et la disponibilité des données,{' '}
-                      <strong>Bâtir+ Pro</strong> s&apos;appuie sur des prestataires Cloud répondant aux plus hauts
+                      <strong>{brandName}</strong> s&apos;appuie sur des prestataires Cloud répondant aux plus hauts
                       standards :
                     </p>
                     <ul className="list-disc pl-5 space-y-1">
@@ -387,7 +392,7 @@ export default function PrivacyFooter() {
                       1. Acceptation des CGU
                     </h3>
                     <p>
-                      L&apos;accès et l&apos;utilisation de <strong>Bâtir+ Pro</strong> impliquent l&apos;acceptation
+                      L&apos;accès et l&apos;utilisation de <strong>{brandName}</strong> impliquent l&apos;acceptation
                       pleine et entière des présentes Conditions Générales d&apos;Utilisation par tout utilisateur
                       disposant d&apos;un compte.
                     </p>

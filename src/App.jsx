@@ -57,7 +57,7 @@ import {
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Passe à true quand tu voudras réactiver la page vitrine
-const SHOW_LANDING_PAGE = false;
+const SHOW_LANDING_PAGE = true;
 
 function getWeekNumber(date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
