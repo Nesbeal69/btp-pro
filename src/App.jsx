@@ -3535,14 +3535,16 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
+            <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 ${
+              hasAccess('requests') || hasAccess('reclamations') ? '' : 'md:hidden'
+            }`}>
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
                 <span className="shrink-0 text-[10px] font-semibold text-slate-500">
                   {new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 md:gap-3">
                 {hasAccess('planning') && (
                   (() => {
                     const task = todayPlanTasks[0];
@@ -3557,7 +3559,7 @@ const handleSaveSerialModal = async (e) => {
                           : 'bg-blue-100 text-blue-800 border-blue-200';
 
                     return (
-                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15">
+                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15 md:hidden">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-base font-black tracking-tight text-slate-950">{t('dashboard.todayPlanning')}</h3>
                           <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
@@ -3650,12 +3652,24 @@ const handleSaveSerialModal = async (e) => {
                       setRequestWorkerFilter('all');
                       setActiveTab('requests');
                     }}
-                    className="min-h-20 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-amber-50"
+                    className="group flex min-h-[148px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] hover:border-amber-300 hover:shadow-md md:min-h-[160px] md:p-4"
                   >
-                    <span className="block text-[10px] font-bold text-amber-800">{t('dashboard.pendingMaterial')}</span>
-                    <span className="mt-1 block text-xl font-black text-slate-950">{pendingRequestCount}</span>
-                    <span className="text-[10px] text-slate-600">{t('dashboard.requestsToProcess', { count: pendingRequestCount })}</span>
-                    <span className="mt-2 block text-[10px] font-bold text-amber-800">{t('dashboard.filterRequests')} →</span>
+                    <span className="min-w-0">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[10px] font-bold text-slate-700 sm:text-xs">{t('dashboard.pendingMaterial')}</span>
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                          <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-2xl font-black leading-none tracking-tight text-slate-950">{pendingRequestCount}</span>
+                      <span className="mt-1 flex min-h-8 items-start text-[10px] leading-4 text-slate-600">
+                        {t('dashboard.requestsToProcess', { count: pendingRequestCount })}
+                      </span>
+                    </span>
+                    <span className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2 text-[10px] font-bold text-amber-700 sm:text-xs">
+                      <span className="truncate">{t('dashboard.filterRequests')}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    </span>
                   </button>
                 )}
                 {hasAccess('reclamations') && (
@@ -3667,19 +3681,34 @@ const handleSaveSerialModal = async (e) => {
                       setReclamationSearch('');
                       setActiveTab('reclamations');
                     }}
-                    className="min-h-20 rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-rose-50"
+                    className="group flex min-h-[148px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] hover:border-rose-300 hover:shadow-md md:min-h-[160px] md:p-4"
                   >
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-rose-800">{t('dashboard.activeComplaints')}</span>
-                      <span className="text-lg font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
+                    <span className="min-w-0">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[10px] font-bold text-slate-700 sm:text-xs">{t('dashboard.activeComplaints')}</span>
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
+                          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-2xl font-black leading-none tracking-tight text-slate-950">
+                        {projectActiveReclamations.filter(item => item.status !== 'Fait').length}
+                      </span>
+                      <span
+                        className={`mt-1 flex min-h-8 min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-[9px] leading-3 ${
+                          reclamationRdvSummary.upcomingCount > 0
+                            ? 'border-rose-100 bg-rose-50 text-rose-700'
+                            : 'border-slate-200 bg-slate-50 text-slate-600'
+                        }`}
+                        title={upcomingAppointmentReminder}
+                      >
+                        <CalendarIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span className="line-clamp-2 min-w-0">{upcomingAppointmentReminder}</span>
+                      </span>
                     </span>
-                    <span
-                      className="mt-0.5 line-clamp-2 text-[9px] leading-3 text-slate-600"
-                      title={upcomingAppointmentReminder}
-                    >
-                      {upcomingAppointmentReminder}
+                    <span className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2 text-[10px] font-bold text-rose-700 sm:text-xs">
+                      <span className="truncate">{t('dashboard.viewComplaints')}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </span>
-                    <span className="text-[10px] text-slate-600">{t('dashboard.viewComplaints')} →</span>
                   </button>
                 )}
               </div>
