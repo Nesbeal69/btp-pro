@@ -61,7 +61,7 @@ service cloud.firestore {
     function currentNumericUserId() {
       let profile = get(userPath(request.auth.uid)).data;
       let userIdNum = profile.get('userIdNum', null);
-      return userIdNum is int && userIdNum != 0
+      return userIdNum is int && userIdNum > 0
         ? userIdNum
         : userIdNum is string && userIdNum != ''
           ? userIdNum
@@ -167,19 +167,13 @@ service cloud.firestore {
     function notificationIsForCurrentUser(data) {
       let userIdNum = currentNumericUserId();
       let targetUserId = data.get('targetUserId', null);
+      let recipientIds = userIdNum == null ? ['all'] : [userIdNum, 'all'];
       return targetUserId == 'all'
         || (
           userIdNum != null
           && targetUserId == userIdNum
         )
-        || (
-          userIdNum != null
-          && targetUserId is list
-          && (
-            targetUserId.hasAny([userIdNum])
-            || targetUserId.hasAny(['all'])
-          )
-        );
+        || (targetUserId is list && targetUserId.hasAny(recipientIds));
     }
 
     function requestBelongsToCurrentUser(data) {

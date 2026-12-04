@@ -1039,24 +1039,30 @@ const isAdmin = useMemo(() => {
       ['pointage', 'pointage']
     ].filter(([, tabName]) => hasAccess(tabName));
     const notificationUserId = currentUser.userIdNum || currentUser.id;
-    const notificationRecipients = notificationUserId == null
+    const listRecipientUserId = currentUser.userIdNum;
+    const hasValidListRecipientUserId = Number.isSafeInteger(listRecipientUserId)
+      && listRecipientUserId > 0;
+    const listNotificationRecipients = hasValidListRecipientUserId
+      ? [listRecipientUserId, "all"]
+      : [];
+    const scalarNotificationRecipients = notificationUserId == null
       ? ["all"]
       : [notificationUserId, "all"];
     const notificationQueries = notificationTabs.flatMap(([, tabName]) => [
+      ...(hasValidListRecipientUserId ? [{
+        label: `${tabName}, destinataire en liste`,
+        firestoreQuery: projectQuery(
+          "notifications",
+          where("tabName", "==", tabName),
+          where("targetUserId", "array-contains-any", listNotificationRecipients)
+        )
+      }] : []),
       {
         label: `${tabName}, destinataire scalaire`,
         firestoreQuery: projectQuery(
           "notifications",
           where("tabName", "==", tabName),
-          where("targetUserId", "in", notificationRecipients)
-        )
-      },
-      {
-        label: `${tabName}, destinataire en liste`,
-        firestoreQuery: projectQuery(
-          "notifications",
-          where("tabName", "==", tabName),
-          where("targetUserId", "array-contains-any", notificationRecipients)
+          where("targetUserId", "in", scalarNotificationRecipients)
         )
       }
     ]);
