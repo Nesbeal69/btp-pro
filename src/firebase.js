@@ -24,7 +24,7 @@ export const app = initializeApp(firebaseConfig);
 export const appCheck =
   typeof window !== "undefined"
     ? initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider("6L1GMT8uAAAAALWkdDDLCOkhk6oQFCsmE_YVDPI5"),
+        provider: new ReCaptchaEnterpriseProvider("6LfGMT8uAAAAALWkdDDLCOkhk6oQFCsmE_JYDPl5"),
         isTokenAutoRefreshEnabled: true,
       })
     : null;
