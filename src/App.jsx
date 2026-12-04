@@ -3535,9 +3535,7 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
-            <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 ${
-              hasAccess('requests') || hasAccess('reclamations') ? '' : 'md:hidden'
-            }`}>
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
                 <span className="shrink-0 text-[10px] font-semibold text-slate-500">
