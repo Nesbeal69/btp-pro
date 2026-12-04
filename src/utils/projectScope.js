@@ -26,7 +26,8 @@ export const TAB_PERMISSION_FIELDS = Object.freeze({
   pointage: 'canViewPointage',
 });
 
-const cleanId = value => typeof value === 'string' ? value.trim() : '';
+const asObject = value => (value && typeof value === 'object' ? value : {});
+const cleanId = value => (typeof value === 'string' ? value.trim() : '');
 
 const uniqueIds = values => [...new Set(
   (Array.isArray(values) ? values : [])
@@ -48,7 +49,8 @@ export function normalizeCompanyRole(value) {
 }
 
 export function getCompanyRole(user = {}) {
-  return normalizeCompanyRole(user.companyRole || user.role);
+  const u = asObject(user);
+  return normalizeCompanyRole(u.companyRole || u.role);
 }
 
 export function normalizeTerrainRole(value) {
@@ -69,23 +71,28 @@ export function normalizeTerrainRole(value) {
 }
 
 export function getTerrainRole(membership = {}, user = {}) {
-  return normalizeTerrainRole(membership.terrainRole)
-    || normalizeTerrainRole(user.terrainRole)
-    || normalizeTerrainRole(membership.role)
-    || normalizeTerrainRole(user.role)
+  const m = asObject(membership);
+  const u = asObject(user);
+  return normalizeTerrainRole(m.terrainRole)
+    || normalizeTerrainRole(u.terrainRole)
+    || normalizeTerrainRole(m.role)
+    || normalizeTerrainRole(u.role)
     || null;
 }
 
 export function getProjectSpecialty(membership = {}, user = {}) {
-  return String(membership.specialty || membership.team || user.specialty || user.team || 'intervenant')
+  const m = asObject(membership);
+  const u = asObject(user);
+  return String(m.specialty || m.team || u.specialty || u.team || 'intervenant')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
 }
 
 export function hasProjectTabPermission(user = {}, tabName) {
+  const u = asObject(user);
   const permissionField = TAB_PERMISSION_FIELDS[tabName];
-  return permissionField ? user[permissionField] !== false : true;
+  return permissionField ? u[permissionField] !== false : true;
 }
 
 /**
@@ -93,21 +100,22 @@ export function hasProjectTabPermission(user = {}, tabName) {
  * Legacy records infer their mode from companyId and ownerId from createdByUid.
  */
 export function normalizeProjectScope(project = {}) {
-  const companyId = cleanId(project.companyId);
-  const explicitMode = project.mode;
+  const p = asObject(project);
+  const companyId = cleanId(p.companyId);
+  const explicitMode = p.mode;
   const mode = explicitMode === PROJECT_MODES.COMPANY || explicitMode === PROJECT_MODES.INDIVIDUAL
     ? explicitMode
     : companyId ? PROJECT_MODES.COMPANY : PROJECT_MODES.INDIVIDUAL;
   const conductorIds = uniqueIds(
-    Array.isArray(project.conductorIds)
-      ? project.conductorIds
-      : [project.conductorId]
+    Array.isArray(p.conductorIds)
+      ? p.conductorIds
+      : [p.conductorId]
   );
 
   return {
-    ...project,
+    ...p,
     mode,
-    ownerId: cleanId(project.ownerId) || cleanId(project.createdByUid) || null,
+    ownerId: cleanId(p.ownerId) || cleanId(p.createdByUid) || null,
     companyId: companyId || null,
     conductorIds,
   };
@@ -158,11 +166,13 @@ export function buildProjectMembershipFields({
 }
 
 export function normalizeProjectMembership(membership = {}, user = {}) {
-  const terrainRole = getTerrainRole(membership, user);
-  const specialty = String(membership.specialty || membership.team || user.specialty || '').trim();
+  const m = asObject(membership);
+  const u = asObject(user);
+  const terrainRole = getTerrainRole(m, u);
+  const specialty = String(m.specialty || m.team || u.specialty || '').trim();
 
   return {
-    ...membership,
+    ...m,
     ...(terrainRole ? { terrainRole } : {}),
     ...(specialty ? { specialty: specialty.toLowerCase() } : {}),
   };
@@ -175,13 +185,15 @@ export function canManageProjectScope(project, user, membership = {}) {
   const userId = cleanId(user.uid) || cleanId(user.firestoreId);
   if (!userId) return false;
 
-  const projectCode = String(project.code || project.firestoreId || project.id || '').trim().toUpperCase();
-  const membershipCode = String(membership.projectCode || '').trim().toUpperCase();
+  const p = asObject(project);
+  const m = asObject(membership);
+  const projectCode = String(p.code || p.firestoreId || p.id || '').trim().toUpperCase();
+  const membershipCode = String(m.projectCode || '').trim().toUpperCase();
   const approvedMembership = Boolean(projectCode)
     && membershipCode === projectCode
-    && String(membership.status || '').trim().toLowerCase() === 'approved';
+    && String(m.status || '').trim().toLowerCase() === 'approved';
   const hasProjectAdminMembership = approvedMembership
-    && normalizeRoleToken(membership.chantierRole) === 'admin';
+    && normalizeRoleToken(m.chantierRole) === 'admin';
 
   if (scope.mode === PROJECT_MODES.COMPANY) {
     const sameCompany = scope.companyId && cleanId(user.companyId) === scope.companyId;
@@ -194,7 +206,7 @@ export function canManageProjectScope(project, user, membership = {}) {
         && (
           scope.ownerId === userId
           || scope.conductorIds.includes(userId)
-          || (approvedMembership && normalizeRoleToken(membership.chantierRole) === 'conducteur_travaux')
+          || (approvedMembership && normalizeRoleToken(m.chantierRole) === 'conducteur_travaux')
         )
       )
       || hasProjectAdminMembership

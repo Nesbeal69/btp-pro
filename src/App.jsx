@@ -1,5 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { db, auth } from './firebase';
+import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
 import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, query, where } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
@@ -12,7 +11,7 @@ import {
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
-import BoutonNotifications from "./components/BoutonNotifications";
+const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
 import { useTranslation } from './i18n/useTranslation';
 import LanguageSelector from './i18n/LanguageSelector';
@@ -156,6 +155,57 @@ const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
 const canonicalMembershipId = (userUid, projectCode) =>
   `${String(userUid || '').trim()}_${normalizeProjectCode(projectCode)}`;
 
+let db;
+let auth;
+
+const readLocalStorage = key => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (error) {
+    console.warn(`Impossible de lire le stockage local (${key}) :`, error);
+    return null;
+  }
+};
+
+const writeLocalStorage = (key, value) => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (error) {
+    console.warn(`Impossible d'écrire dans le stockage local (${key}) :`, error);
+  }
+};
+
+const removeLocalStorage = key => {
+  try {
+    window.localStorage.removeItem(key);
+  } catch (error) {
+    console.warn(`Impossible de supprimer la donnée locale (${key}) :`, error);
+  }
+};
+
+const subscribeToSnapshot = (reference, onNext, onError) => {
+  const reportError = error => {
+    if (onError) {
+      onError(error);
+    } else {
+      console.error("Erreur d'écoute Firestore :", error);
+    }
+  };
+
+  try {
+    return onSnapshot(reference, snapshot => {
+      try {
+        onNext(snapshot);
+      } catch (error) {
+        reportError(error);
+      }
+    }, reportError);
+  } catch (error) {
+    reportError(error);
+    return () => {};
+  }
+};
+
 const getMembershipEventTime = membership => {
   const status = String(membership.status || '').trim().toLowerCase();
   const timestampFields = status === 'approved'
@@ -200,7 +250,42 @@ const getEffectiveMembership = memberships => {
   return terminal || approved || pending;
 };
 
-export default function App() {
+class AppErrorBoundary extends React.Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    console.error("Erreur de rendu de l'application :", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-white">
+          <section role="alert" className="max-w-lg rounded-2xl border border-red-400/30 bg-slate-900 p-6 text-center shadow-xl">
+            <h1 className="text-lg font-bold">L'interface n'a pas pu s'afficher</h1>
+            <p className="mt-2 text-sm text-slate-300">
+              Une erreur est survenue. Rechargez la page ou réessayez plus tard.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
+            >
+              Recharger la page
+            </button>
+          </section>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function AppContent() {
   const { t, dateLocale } = useTranslation();
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
@@ -209,6 +294,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loadingUser, setLoadingUser] = useState(true);
+  const [firebaseReady, setFirebaseReady] = useState(false);
+  const [firebaseError, setFirebaseError] = useState('');
+  const [membershipVerificationFailed, setMembershipVerificationFailed] = useState(false);
+  const reportFirebaseError = useCallback((context, error) => {
+    console.error(`${context} :`, error);
+    const errorCode = error?.code ? ` (${error.code})` : '';
+    setFirebaseError(`${context}${errorCode}. Les données concernées peuvent être indisponibles, mais le reste de l'interface reste accessible.`);
+  }, []);
   
   // État pour la cloche de notifications
   const [notifications, setNotifications] = useState([]);
@@ -947,67 +1040,104 @@ const isAdmin = useMemo(() => {
   };
 
   useEffect(() => {
-    setLoadingUser(true);
-
-    let authGeneration = 0;
-    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      const callbackGeneration = ++authGeneration;
-      setLoadingUser(true);
-      setCurrentUser(null);
-
-      if (user) {
-        const loginTimestamp = localStorage.getItem('loginTimestamp');
-        const now = Date.now();
-
-        if (loginTimestamp && (now - parseInt(loginTimestamp, 10) > ONE_DAY_IN_MS)) {
-          localStorage.removeItem('loginTimestamp');
-          await signOut(auth);
-          if (callbackGeneration !== authGeneration) return;
-          setCurrentUser(null);
-          setLoadingUser(false);
-          return;
-        }
-
-        try {
-          const userDocRef = doc(db, "users", user.uid);
-          const userSnap = await getDoc(userDocRef);
-          if (callbackGeneration !== authGeneration) return;
-
-          if (userSnap.exists()) {
-            const userData = userSnap.data();
-
-            if (userData.status === 'pending' && userData.role !== 'admin') {
-              setAuthMode('pending');
-              await signOut(auth);
-              if (callbackGeneration !== authGeneration) return;
-              setCurrentUser(null);
-              setLoadingUser(false);
-              return;
-            }
-
-         localStorage.setItem('batirplus_has_account', 'true');
-         setShowVitrine(false);
-         setCurrentUser({
-        ...userData,
-        firestoreId: userSnap.id,
-        activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
-      });            setLoadingUser(false);
-            return;
-          }
-        } catch (err) {
-          console.error("Erreur vérification statut utilisateur :", err);
-        }
-
-        if (callbackGeneration !== authGeneration) return;
-        setCurrentUser(null);
-      } else {
-        setCurrentUser(null);
+    let active = true;
+    import('./firebase').then(firebase => {
+      if (!firebase.auth || !firebase.db) {
+        throw new Error('Les services Firebase requis sont indisponibles.');
       }
+      if (!active) return;
+      auth = firebase.auth;
+      db = firebase.db;
+      setFirebaseError('');
+      setFirebaseReady(true);
+    }).catch(error => {
+      console.error("Erreur d'initialisation Firebase :", error);
+      if (!active) return;
+      setFirebaseError("Les services de connexion ne sont pas disponibles. Vérifiez votre connexion puis réessayez.");
+      setAuthError("Impossible d'initialiser les services de connexion. Vous pouvez réessayer en rechargeant la page.");
+      setShowVitrine(false);
       setLoadingUser(false);
     });
 
-    return () => unsubscribeAuth();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (!firebaseReady) return undefined;
+
+    let active = true;
+    let authGeneration = 0;
+    let unsubscribeAuth;
+    const reportAuthError = error => {
+      console.error("Erreur de suivi de la session utilisateur :", error);
+      if (!active) return;
+      setCurrentUser(null);
+      setAuthError("La session n'a pas pu être vérifiée. Vérifiez votre connexion puis réessayez.");
+      setFirebaseError("La vérification de session ou du profil a échoué. Les données privées restent masquées.");
+      setLoadingUser(false);
+    };
+
+    try {
+      unsubscribeAuth = onAuthStateChanged(auth, async user => {
+        const callbackGeneration = ++authGeneration;
+        setCurrentUser(null);
+        setLoadingUser(true);
+        try {
+          if (user) {
+            const loginTimestamp = readLocalStorage('loginTimestamp');
+            const parsedLoginTimestamp = Number.parseInt(loginTimestamp || '', 10);
+            if (Number.isFinite(parsedLoginTimestamp)
+              && Date.now() - parsedLoginTimestamp > ONE_DAY_IN_MS) {
+              removeLocalStorage('loginTimestamp');
+              await signOut(auth);
+              return;
+            }
+
+            const userSnap = await getDoc(doc(db, "users", user.uid));
+            if (!active || callbackGeneration !== authGeneration) return;
+            if (!userSnap.exists()) {
+              setAuthError("Compte authentifié, mais profil introuvable dans la base.");
+              return;
+            }
+
+            const userData = userSnap.data();
+            if (!userData || typeof userData !== 'object') {
+              throw new Error('Le profil utilisateur est vide ou invalide.');
+            }
+            if (userData.status === 'pending' && userData.role !== 'admin') {
+              setAuthMode('pending');
+              await signOut(auth);
+              return;
+            }
+
+            writeLocalStorage('batirplus_has_account', 'true');
+            setShowVitrine(false);
+            setAuthError('');
+            setCurrentUser({
+              ...userData,
+              firestoreId: userSnap.id,
+              activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
+            });
+          } else {
+            setCurrentUser(null);
+          }
+        } catch (error) {
+          if (active && callbackGeneration === authGeneration) reportAuthError(error);
+        } finally {
+          if (active && callbackGeneration === authGeneration) setLoadingUser(false);
+        }
+      });
+    } catch (error) {
+      reportAuthError(error);
+    }
+
+    return () => {
+      active = false;
+      unsubscribeAuth?.();
+    };
+  }, [firebaseReady]);
 
   useEffect(() => {
     setProjectUserProfiles([]);
@@ -1018,24 +1148,29 @@ const isAdmin = useMemo(() => {
     setProjectMembershipRecords([]);
     setMembershipsLoaded(false);
     setProjectMembershipsLoaded(false);
+    setMembershipVerificationFailed(false);
   }, [authenticatedUserId]);
 
   useEffect(() => {
     setMyMembershipRecords([]);
     setMembershipsLoaded(false);
+    setMembershipVerificationFailed(false);
     if (!authenticatedUserId) return undefined;
 
     const membershipsQuery = query(
       collection(db, "chantier_members"),
       where("userUid", "==", authenticatedUserId)
     );
-    return onSnapshot(membershipsQuery, (snapshot) => {
+    return subscribeToSnapshot(membershipsQuery, (snapshot) => {
       setMyMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
       setMembershipsLoaded(true);
+      setMembershipVerificationFailed(false);
     }, (error) => {
-      console.error("Erreur d'écoute des adhésions personnelles :", error);
+      setMembershipsLoaded(true);
+      setMembershipVerificationFailed(true);
+      reportFirebaseError("Impossible de vérifier les adhésions personnelles", error);
     });
-  }, [authenticatedUserId]);
+  }, [authenticatedUserId, reportFirebaseError]);
 
   useEffect(() => {
     setProjectMembershipRecords([]);
@@ -1054,13 +1189,14 @@ const isAdmin = useMemo(() => {
         where("projectCode", "==", myProjectCode),
         where("status", "==", "approved")
       );
-    return onSnapshot(projectMembershipsQuery, (snapshot) => {
+    return subscribeToSnapshot(projectMembershipsQuery, (snapshot) => {
       setProjectMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
       setProjectMembershipsLoaded(true);
     }, (error) => {
-      console.error("Erreur d'écoute des adhésions du chantier actif :", error);
+      setProjectMembershipsLoaded(true);
+      reportFirebaseError("Impossible de charger les adhésions du chantier", error);
     });
-  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin]);
+  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, reportFirebaseError]);
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     projectMembershipRecords
@@ -1080,7 +1216,7 @@ const isAdmin = useMemo(() => {
     const profilesByUid = new Map();
     const publishProfiles = () => setMembershipUserProfiles([...profilesByUid.values()]);
     const unsubscribers = projectMembershipProfileUidKey.split('\n').map(uid =>
-      onSnapshot(doc(db, "users", uid), (profileSnapshot) => {
+      subscribeToSnapshot(doc(db, "users", uid), (profileSnapshot) => {
         if (profileSnapshot.exists()) {
           profilesByUid.set(uid, { ...profileSnapshot.data(), firestoreId: profileSnapshot.id });
         } else {
@@ -1088,12 +1224,12 @@ const isAdmin = useMemo(() => {
         }
         publishProfiles();
       }, (error) => {
-        console.error(`Erreur d'écoute du profil membre ${uid} :`, error);
+        reportFirebaseError("Impossible de charger un profil membre", error);
       })
     );
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey]);
+  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey, reportFirebaseError]);
 
   useEffect(() => {
     setProjectUserProfiles([]);
@@ -1117,11 +1253,11 @@ const isAdmin = useMemo(() => {
           where(field, "==", myProjectCode),
           where("status", "==", "approved")
         );
-      return onSnapshot(projectUsersQuery, (snapshot) => {
+      return subscribeToSnapshot(projectUsersQuery, (snapshot) => {
         profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
         publishProfiles();
       }, (error) => {
-        console.error(`Erreur d'écoute des profils du chantier (${field}) :`, error);
+        reportFirebaseError("Impossible de charger les profils du chantier", error);
       });
     });
 
@@ -1130,15 +1266,15 @@ const isAdmin = useMemo(() => {
         collection(db, "archivedUsers"),
         where("projectCode", "==", myProjectCode)
       );
-      unsubscribers.push(onSnapshot(archivedUsersQuery, (snapshot) => {
+      unsubscribers.push(subscribeToSnapshot(archivedUsersQuery, (snapshot) => {
         setArchivedUsers(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
       }, (error) => {
-        console.error("Erreur d'écoute des archives du chantier :", error);
+        reportFirebaseError("Impossible de charger les archives du chantier", error);
       }));
     }
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin]);
+  }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin, reportFirebaseError]);
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
   useEffect(() => {
@@ -1148,7 +1284,7 @@ const isAdmin = useMemo(() => {
     const chantiersByCode = new Map();
     const publishChantiers = () => setChantiers([...chantiersByCode.values()]);
     const unsubscribers = chantierCodeKey.split('\n').map(code =>
-      onSnapshot(doc(db, "chantiers", code), (chantierSnapshot) => {
+      subscribeToSnapshot(doc(db, "chantiers", code), (chantierSnapshot) => {
         if (chantierSnapshot.exists()) {
           chantiersByCode.set(
             code,
@@ -1159,12 +1295,12 @@ const isAdmin = useMemo(() => {
         }
         publishChantiers();
       }, (error) => {
-        console.error(`Erreur d'écoute du chantier ${code} :`, error);
+        reportFirebaseError("Impossible de charger un chantier", error);
       })
     );
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, membershipsLoaded, chantierCodeKey]);
+  }, [authenticatedUserId, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
 
   useEffect(() => {
     if (!authenticatedUserId) {
@@ -1226,7 +1362,7 @@ const isAdmin = useMemo(() => {
       }
 
       const documentsByQuery = new Map();
-      const subscriptions = queries.map((firestoreQuery, index) => onSnapshot(firestoreQuery, (snapshot) => {
+      const subscriptions = queries.map((firestoreQuery, index) => subscribeToSnapshot(firestoreQuery, (snapshot) => {
         documentsByQuery.set(index, snapshot.docs.map(document => ({
           ...document.data(),
           firestoreId: document.id
@@ -1238,17 +1374,17 @@ const isAdmin = useMemo(() => {
         const documents = [...mergedDocuments.values()];
         setState(documents);
         onDocuments?.(documents);
-      }, error => console.error(
-        `Erreur d'écoute ${label}${queryLabels[index] ? ` (${queryLabels[index]})` : ''} :`,
+      }, error => reportFirebaseError(
+        `Impossible de charger ${label}${queryLabels[index] ? ` (${queryLabels[index]})` : ''}`,
         error
       )));
       unsubscribers.push(...subscriptions);
     };
 
     if (hasAccess('tools')) {
-      unsubscribers.push(onSnapshot(projectQuery("equipment"), (snapshot) => {
+      unsubscribers.push(subscribeToSnapshot(projectQuery("equipment"), (snapshot) => {
         setEquipment(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-      }, (error) => console.error("Erreur d'écoute equipment :", error)));
+      }, (error) => reportFirebaseError("Impossible de charger le matériel", error)));
     }
 
     if (hasAccess('requests')) {
@@ -1273,9 +1409,9 @@ const isAdmin = useMemo(() => {
     }
 
     if (hasAccess('reclamations')) {
-      unsubscribers.push(onSnapshot(projectQuery("reclamations"), (snapshot) => {
+      unsubscribers.push(subscribeToSnapshot(projectQuery("reclamations"), (snapshot) => {
         setReclamations(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-      }, (error) => console.error("Erreur d'écoute reclamations :", error)));
+      }, (error) => reportFirebaseError("Impossible de charger les réclamations", error)));
     }
 
     if (hasAccess('pointage')) {
@@ -1358,7 +1494,7 @@ const isAdmin = useMemo(() => {
       unsubscribers.forEach(unsubscribe => unsubscribe());
       clearTimeout(toastTimeout);
     };
-  }, [authenticatedUserId, currentUser, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, restModeEnabled]);
+  }, [authenticatedUserId, currentUser, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, restModeEnabled, reportFirebaseError]);
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
@@ -2840,6 +2976,10 @@ const handleSaveSerialModal = async (e) => {
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
+    if (!firebaseReady || !auth || !db) {
+      setAuthError(firebaseError || "Les services de connexion ne sont pas prêts. Réessayez dans quelques instants.");
+      return;
+    }
     try {
       const userCredential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       const authUser = userCredential.user;
@@ -2860,8 +3000,8 @@ const handleSaveSerialModal = async (e) => {
         return;
       }
 
-      localStorage.setItem('loginTimestamp', Date.now().toString());
-      localStorage.setItem('batirplus_has_account', 'true');
+      writeLocalStorage('loginTimestamp', Date.now().toString());
+      writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
       
       setCurrentUser({
@@ -2881,6 +3021,10 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleForgotPassword = async () => {
+    if (!firebaseReady || !auth) {
+      setAuthError(firebaseError || "Les services de connexion ne sont pas prêts. Réessayez dans quelques instants.");
+      return;
+    }
     if (!loginEmail.trim()) {
       setAuthError("Veuillez d'abord saisir votre adresse email dans le champ ci-dessus.");
       return;
@@ -2904,6 +3048,11 @@ const handleSaveSerialModal = async (e) => {
   const handleRegister = async (e) => {
     e.preventDefault();
     setAuthError('');
+
+    if (!firebaseReady || !auth || !db) {
+      setAuthError(firebaseError || "Les services d'inscription ne sont pas prêts. Réessayez dans quelques instants.");
+      return;
+    }
 
     if (registrationType === 'create') {
       setAuthError('La création de votre espace sera bientôt disponible.');
@@ -2988,7 +3137,7 @@ const handleSaveSerialModal = async (e) => {
       });
       await registrationBatch.commit();
       registrationCommitted = true;
-      localStorage.setItem('batirplus_has_account', 'true');
+      writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
       await signOut(auth);
       setCurrentUser(null);
@@ -3022,14 +3171,20 @@ const handleSaveSerialModal = async (e) => {
     }
 };
 
-  const handleLogout = () => {
-    localStorage.removeItem('loginTimestamp');
-    auth.signOut();
+  const handleLogout = async () => {
+    removeLocalStorage('loginTimestamp');
     setCurrentUser(null);
     setAuthMode('login');
     setLoginEmail('');
     setLoginPassword('');
     setResetSent(false);
+    try {
+      if (auth) await signOut(auth);
+    } catch (error) {
+      reportFirebaseError("Impossible de fermer complètement la session", error);
+      setAuthError("La déconnexion n'a pas pu être confirmée par Firebase. Rechargez la page avant de réessayer.");
+      setShowVitrine(false);
+    }
   };
 
   if (loadingUser) {
@@ -3460,12 +3615,16 @@ const handleSaveSerialModal = async (e) => {
                       : t('notifications.restModeDisabledDescription')}
                   </p>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <BoutonNotifications
-                      userId={currentUser?.firestoreId || currentUser?.uid || null}
-                      restModeEnabled={restModeEnabled}
-                      isWithinWorkingHours={isWithinWorkingHours}
-                      notifTabs={currentUser?.notifTabs}
-                    />
+                    {firebaseReady && (
+                      <Suspense fallback={null}>
+                        <BoutonNotifications
+                          userId={currentUser?.firestoreId || currentUser?.uid || null}
+                          restModeEnabled={restModeEnabled}
+                          isWithinWorkingHours={isWithinWorkingHours}
+                          notifTabs={currentUser?.notifTabs}
+                        />
+                      </Suspense>
+                    )}
                     <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors hover:bg-slate-100">
                       <input
                         type="checkbox"
@@ -3548,6 +3707,14 @@ const handleSaveSerialModal = async (e) => {
       </header>
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+        {firebaseError && (
+          <section role="alert" className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p>{firebaseError}</p>
+            <button type="button" onClick={() => setFirebaseError('')} className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold hover:bg-amber-100">
+              Fermer
+            </button>
+          </section>
+        )}
         
         {currentUser && myProjectCode && !membershipsLoaded && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
@@ -3558,16 +3725,28 @@ const handleSaveSerialModal = async (e) => {
         {currentUser && membershipsLoaded && !hasProjectAccess && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-2xl">🔒</div>
-            <h2 className="mt-4 text-lg font-black text-slate-900">{t('dashboard.accessUnavailable')}</h2>
-            <p className="mt-2 text-sm text-slate-600">{t('dashboard.accessPendingOrRevoked')}</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">
-                {t('dashboard.requestJoin')}
+            <h2 className="mt-4 text-lg font-black text-slate-900">
+              {membershipVerificationFailed ? "Impossible de vérifier votre accès" : t('dashboard.accessUnavailable')}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              {membershipVerificationFailed
+                ? "L'accès n'a pas pu être confirmé. Les données du chantier restent masquées ; reconnectez-vous ou réessayez plus tard."
+                : t('dashboard.accessPendingOrRevoked')}
+            </p>
+            {membershipVerificationFailed ? (
+              <button onClick={handleLogout} className="mt-5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700">
+                Se reconnecter
               </button>
-              <button onClick={() => setShowJoinChantierModal(true)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">
-                {t('dashboard.enterAnotherCode')}
-              </button>
-            </div>
+            ) : (
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">
+                  {t('dashboard.requestJoin')}
+                </button>
+                <button onClick={() => setShowJoinChantierModal(true)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">
+                  {t('dashboard.enterAnotherCode')}
+                </button>
+              </div>
+            )}
             {myApprovedChantiers.length > 0 && (
               <div className="mt-6 pt-5 border-t border-slate-100">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-3">{t('dashboard.accessibleProjects')}</p>
@@ -7885,5 +8064,13 @@ const handleSaveSerialModal = async (e) => {
         </div>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <AppContent />
+    </AppErrorBoundary>
   );
 }
