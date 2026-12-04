@@ -198,7 +198,6 @@ export default function App() {
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [notificationsExpanded, setNotificationsExpanded] = useState(false);
   const [loadingUser, setLoadingUser] = useState(true);
   
   // État pour la cloche de notifications
@@ -1645,6 +1644,24 @@ const isAdmin = useMemo(() => {
       nextAppointment: upcomingAppointments[0] || null
     };
   }, [projectActiveReclamations, today]);
+  const upcomingAppointmentDetails = reclamationRdvSummary.nextAppointment
+    ? [
+        reclamationRdvSummary.nextAppointment.rdvDate.split('-').reverse().join('/'),
+        reclamationRdvSummary.nextAppointment.rdvTime,
+        reclamationRdvSummary.nextAppointment.building
+          ? `${t('dashboard.buildingShort')} ${reclamationRdvSummary.nextAppointment.building}`
+          : '',
+        reclamationRdvSummary.nextAppointment.apartment
+          ? `${t('dashboard.unit')} ${reclamationRdvSummary.nextAppointment.apartment}`
+          : '',
+      ].filter(Boolean).join(' · ')
+    : '';
+  const upcomingAppointmentReminder = reclamationRdvSummary.nextAppointment
+    ? t('dashboard.appointmentReminder', {
+        count: reclamationRdvSummary.upcomingCount,
+        details: upcomingAppointmentDetails,
+      })
+    : t('dashboard.noUpcomingAppointments');
   const reclamationAppointments = useMemo(() => {
     const query = reclamationSearch.toLowerCase().trim();
     return projectActiveReclamations
@@ -3215,6 +3232,8 @@ const handleSaveSerialModal = async (e) => {
           <div className="relative">
             <button 
               onClick={() => setShowNotifPanel(!showNotifPanel)}
+              aria-expanded={showNotifPanel}
+              aria-controls="notification-popover"
               className="relative p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors flex items-center justify-center border border-slate-200 shadow-xs"
               title={t('nav.notifications')}
             >
@@ -3228,7 +3247,10 @@ const handleSaveSerialModal = async (e) => {
 
             {/* Panneau déroulant de la cloche */}
             {showNotifPanel && (
-              <div className="fixed left-3 right-3 sm:left-auto sm:right-0 mt-3 sm:w-96 bg-white border border-slate-200 rounded-3xl shadow-2xl z-50 overflow-hidden dark:bg-white animate-fadeIn">
+              <div
+                id="notification-popover"
+                className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:bg-white animate-fadeIn sm:w-96"
+              >
                 <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
                   <div className="flex items-center gap-2">
                     <Bell className="w-4 h-4 text-blue-400" />
@@ -3242,6 +3264,36 @@ const handleSaveSerialModal = async (e) => {
                       {t('notifications.markAllRead')}
                     </button>
                   )}
+                </div>
+
+                <div className="space-y-2 border-b border-slate-100 bg-white p-3">
+                  <p className="text-[10px] leading-4 text-slate-500">
+                    {restModeEnabled
+                      ? t('notifications.restModeEnabledDescription')
+                      : t('notifications.restModeDisabledDescription')}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <BoutonNotifications
+                      userId={currentUser?.firestoreId || currentUser?.uid || null}
+                      restModeEnabled={restModeEnabled}
+                      isWithinWorkingHours={isWithinWorkingHours}
+                      notifTabs={currentUser?.notifTabs}
+                    />
+                    <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors hover:bg-slate-100">
+                      <input
+                        type="checkbox"
+                        checked={restModeEnabled}
+                        onChange={event => handleToggleRestMode(event.target.checked)}
+                        className="h-4 w-4 cursor-pointer rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800">
+                        {t('notifications.restMode')}
+                        <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${restModeEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'}`}>
+                          {restModeEnabled ? t('notifications.on') : t('notifications.off')}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
                 </div>
 
                 <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
@@ -3483,68 +3535,6 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
-            {/* Widget Mode Repos sauvegardé dans Firebase */}
-            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm dark:bg-white dark:border-slate-200 md:rounded-3xl md:p-5">
-              <button
-                type="button"
-                onClick={() => setNotificationsExpanded(expanded => !expanded)}
-                aria-expanded={notificationsExpanded}
-                aria-controls="notification-preferences"
-                className="flex w-full items-center gap-2.5 p-3 text-left md:hidden"
-              >
-                <span className={`rounded-xl p-2 ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
-                  {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                </span>
-                <span className="flex-1 text-xs font-bold text-slate-900">{t('notifications.title')}</span>
-                <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${restModeEnabled ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'}`}>
-                  {t('notifications.restMode')} {restModeEnabled ? t('notifications.on') : t('notifications.off')}
-                </span>
-                <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${notificationsExpanded ? 'rotate-180' : ''}`} />
-              </button>
-
-              <div
-                id="notification-preferences"
-                className={`${notificationsExpanded ? 'flex' : 'hidden'} flex-col gap-3 p-3 md:flex md:flex-row md:items-center md:justify-between md:gap-4 md:p-0`}
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className={`hidden rounded-xl p-2 md:block ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
-                    {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="hidden text-sm font-bold text-slate-900 md:block">{t('notifications.title')}</h3>
-                    <p className="text-[10px] leading-4 text-slate-500 md:text-xs md:leading-5">
-                      {restModeEnabled
-                        ? t('notifications.restModeEnabledDescription')
-                        : t('notifications.restModeDisabledDescription')}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:justify-end">
-                <BoutonNotifications
-                  userId={currentUser?.firestoreId || currentUser?.uid || null}
-                  restModeEnabled={restModeEnabled}
-                  isWithinWorkingHours={isWithinWorkingHours}
-                  notifTabs={currentUser?.notifTabs}
-                />
-                <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors hover:bg-slate-100">
-                  <input
-                    type="checkbox" 
-                    checked={restModeEnabled} 
-                    onChange={e => handleToggleRestMode(e.target.checked)} 
-                    className="h-4 w-4 cursor-pointer rounded text-blue-600 focus:ring-blue-500"
-                  />
-                  <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 md:text-xs">
-                    {t('notifications.restMode')}
-                    <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${restModeEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'}`}>
-                      {restModeEnabled ? t('notifications.on') : t('notifications.off')}
-                    </span>
-                  </span>
-                </label>
-                </div>
-              </div>
-            </div>
-
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
@@ -3683,6 +3673,12 @@ const handleSaveSerialModal = async (e) => {
                       <span className="text-[10px] font-bold text-rose-800">{t('dashboard.activeComplaints')}</span>
                       <span className="text-lg font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
                     </span>
+                    <span
+                      className="mt-0.5 line-clamp-2 text-[9px] leading-3 text-slate-600"
+                      title={upcomingAppointmentReminder}
+                    >
+                      {upcomingAppointmentReminder}
+                    </span>
                     <span className="text-[10px] text-slate-600">{t('dashboard.viewComplaints')} →</span>
                   </button>
                 )}
@@ -3756,18 +3752,9 @@ const handleSaveSerialModal = async (e) => {
                     </div>
                     <h3 className="text-base font-bold text-slate-900 group-hover:text-red-600">{t('nav.complaints')}</h3>
                     <p className="text-xs text-slate-500 mt-1">{t('dashboard.complaintsDescription')}</p>
-                    {reclamationRdvSummary.nextAppointment && (
-                      <p
-                        className="text-[11px] text-slate-600 mt-2 truncate"
-                        title={`Prochain RDV : ${reclamationRdvSummary.nextAppointment.building ? `Bâtiment ${reclamationRdvSummary.nextAppointment.building}, ` : ''}Logement ${reclamationRdvSummary.nextAppointment.apartment}`}
-                      >
-                        {t('dashboard.nextAppointment')} : {formatDateFr(reclamationRdvSummary.nextAppointment.rdvDate)}
-                        {reclamationRdvSummary.nextAppointment.rdvTime && ` à ${reclamationRdvSummary.nextAppointment.rdvTime}`}
-                        {' · '}
-                        {reclamationRdvSummary.nextAppointment.building && `${t('dashboard.buildingShort')} ${reclamationRdvSummary.nextAppointment.building}, `}
-                        {t('dashboard.unit')} {reclamationRdvSummary.nextAppointment.apartment}
-                      </p>
-                    )}
+                    <p className="mt-2 line-clamp-2 text-[11px] text-slate-600" title={upcomingAppointmentReminder}>
+                      {upcomingAppointmentReminder}
+                    </p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-red-600">
                     <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
