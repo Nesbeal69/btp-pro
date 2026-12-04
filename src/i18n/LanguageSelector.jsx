@@ -2,6 +2,13 @@ import { Languages } from 'lucide-react';
 import { languageNames, supportedLanguages } from './translations';
 import { useTranslation } from './useTranslation';
 
+const languageFlags = {
+  fr: '🇫🇷',
+  en: '🇬🇧',
+  pt: '🇵🇹',
+  ro: '🇷🇴',
+};
+
 export default function LanguageSelector({ className = '' }) {
   const { language, setLanguage, t } = useTranslation();
 
@@ -16,7 +23,9 @@ export default function LanguageSelector({ className = '' }) {
         className="min-w-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
       >
         {supportedLanguages.map(code => (
-          <option key={code} value={code}>{languageNames[code]}</option>
+          <option key={code} value={code}>
+            {languageFlags[code]} {languageNames[code]} ({code})
+          </option>
         ))}
       </select>
     </label>
