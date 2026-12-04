@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { activerNotifications, ecouterNotificationsPremierPlan } from "../utils/notifications";
+import {
+  activerNotifications,
+  desactiverNotifications,
+  ecouterNotificationsPremierPlan,
+} from "../utils/notifications";
 
 const VAPID_KEY = "BObEpIaa54lTV4WW9t0AUAZvf7Q4a4EAfmPZHNkx8In76ZF8I5_goElSEEQoCwJqThnOmLLoa8SSg9FrEJ3H09A";
 
@@ -7,6 +11,7 @@ export default function BoutonNotifications({
   userId = null,
   restModeEnabled = true,
   isWithinWorkingHours = () => true,
+  notifTabs = {},
 }) {
   const [statut, setStatut] = useState(
     typeof window !== "undefined" && "Notification" in window
@@ -15,35 +20,88 @@ export default function BoutonNotifications({
   );
   const [chargement, setChargement] = useState(false);
   const [alerteLive, setAlerteLive] = useState(null);
+  const [pushState, setPushState] = useState(() => ({
+    userId,
+    enabled: typeof window !== "undefined"
+      && Boolean(userId)
+      && "Notification" in window
+      && Notification.permission === "granted"
+      && window.localStorage.getItem(`btp:fcm-enabled:${userId}`) === "true",
+  }));
+  const notificationsActives = pushState.userId === userId
+    ? pushState.enabled
+    : typeof window !== "undefined"
+      && Boolean(userId)
+      && "Notification" in window
+      && Notification.permission === "granted"
+      && window.localStorage.getItem(`btp:fcm-enabled:${userId}`) === "true";
 
   useEffect(() => {
+    if (!notificationsActives || !userId) return;
+
+    activerNotifications({ vapidKey: VAPID_KEY, userId })
+      .then(result => {
+        if (!result.ok) {
+          console.error("Erreur de synchronisation du token push :", result.message);
+        }
+      })
+      .catch(error => {
+        console.error("Erreur de synchronisation du token push :", error);
+      });
+  }, [notificationsActives, userId]);
+
+  useEffect(() => {
+    let active = true;
     let unsubscribe = () => {};
     ecouterNotificationsPremierPlan((payload) => {
       if (restModeEnabled && !isWithinWorkingHours()) {
         return;
       }
+      const tabName = payload?.data?.tabName;
+      if (tabName && notifTabs[tabName] === false) return;
 
       setAlerteLive({
-        title: payload?.notification?.title || "BÂTIR+ PRO",
-        body: payload?.notification?.body || "Nouvelle notification reçue."
+        title: payload?.notification?.title || payload?.data?.title || "BÂTIR+ PRO",
+        body: payload?.notification?.body || payload?.data?.body || "Nouvelle notification reçue."
       });
     }).then((unsub) => {
-      unsubscribe = unsub;
+      if (active) {
+        unsubscribe = unsub;
+      } else {
+        unsub();
+      }
+    }).catch(error => {
+      console.error("Erreur d'écoute des notifications au premier plan :", error);
     });
 
-    return () => unsubscribe();
-  }, [restModeEnabled, isWithinWorkingHours]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [restModeEnabled, isWithinWorkingHours, notifTabs]);
 
   const handleClick = async () => {
     setChargement(true);
-    const res = await activerNotifications({ vapidKey: VAPID_KEY, userId });
-    setChargement(false);
+    try {
+      const res = notificationsActives
+        ? await desactiverNotifications({ vapidKey: VAPID_KEY, userId })
+        : await activerNotifications({ vapidKey: VAPID_KEY, userId });
 
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setStatut(Notification.permission);
+      if (res.ok) {
+        const enabled = !notificationsActives;
+        setPushState({ userId, enabled });
+        window.localStorage.setItem(`btp:fcm-enabled:${userId}`, String(enabled));
+      }
+      alert(res.message);
+    } catch (error) {
+      console.error("Erreur de configuration des notifications push :", error);
+      alert("Impossible de modifier l'inscription aux notifications. Réessayez plus tard.");
+    } finally {
+      setChargement(false);
+      if (typeof window !== "undefined" && "Notification" in window) {
+        setStatut(Notification.permission);
+      }
     }
-
-    alert(res.message);
   };
 
   return (
@@ -55,10 +113,12 @@ export default function BoutonNotifications({
         className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
       >
         {chargement
-          ? "Activation..."
+          ? "Mise à jour..."
+          : notificationsActives
+          ? "Désactiver les notifications"
           : statut === "granted"
-          ? "Notifications activées"
-          : "Activer les notifications"}
+            ? "Activer sur cet appareil"
+            : "Activer les notifications"}
       </button>
 
       {alerteLive && (

@@ -14,3 +14,18 @@ The React Compiler is not enabled on this template because of its impact on dev 
 ## Expanding the Oxlint configuration
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+
+## Notifications push (Firebase Cloud Messaging)
+
+Les notifications persistées dans Firestore sont envoyées aux navigateurs inscrits par la Cloud Function `sendNotificationPush`. Le service worker `public/firebase-messaging-sw.js` affiche les notifications quand l'application est en arrière-plan et ouvre le chantier/onglet concerné au clic.
+
+Avant le déploiement :
+
+1. Dans Firebase Console, active Firebase Cloud Messaging et vérifie que la clé Web Push VAPID configurée dans `src/components/BoutonNotifications.jsx` appartient au projet `batirplus`.
+2. Active la facturation Firebase (plan Blaze) pour déployer Cloud Functions. Le runtime Functions est Node.js 22.
+3. Installe les dépendances serveur : `npm install --prefix functions`.
+4. Déploie les règles et la fonction : `firebase deploy --only firestore:rules,functions:sendNotificationPush`.
+5. Redéploie le build Vite sur l'hébergeur web du projet. Le fichier `/firebase-messaging-sw.js` doit rester accessible à la racine du domaine.
+6. Chaque utilisateur doit autoriser les notifications et activer les push sur chaque appareil/navigateur. Le site doit être servi en HTTPS; sur iOS, utiliser une app web ajoutée à l'écran d'accueil sur une version compatible.
+
+La fonction ne cible que les adhésions canoniques approuvées, respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit les horaires de l'application (heure de Paris : lundi-jeudi 8h-17h, vendredi 8h-13h).

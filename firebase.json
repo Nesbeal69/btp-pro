@@ -1,8 +1,11 @@
 {
+  "functions": {
+    "source": "functions",
+    "codebase": "default"
+  },
   "firestore": {
     "database": "(default)",
     "location": "europe-west9",
-    "rules": "firestore.rules",
-    "indexes": "N"
+    "rules": "firestore.rules"
   }
 }

@@ -565,6 +565,39 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /fcmTokens/{tokenId} {
+      allow get, list: if false;
+
+      allow create: if accountApproved(request.auth.uid)
+        && request.resource.data.keys().hasOnly([
+          'token', 'userId', 'userAgent', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'token', 'userId', 'userAgent', 'updatedAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.token == tokenId
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 0
+        && request.resource.data.token.size() <= 1500
+        && request.resource.data.userAgent is string
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if accountApproved(request.auth.uid)
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.token == tokenId
+        && request.resource.data.token.size() > 0
+        && request.resource.data.token.size() <= 1500
+        && request.resource.data.userAgent is string
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'token', 'userAgent', 'updatedAt'
+        ]);
+
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+
     match /archivedUsers/{documentId} {
       // App.jsx currently subscribes for all approved members; gate that listener to admins.
       allow get, list: if resource.data.projectCode is string

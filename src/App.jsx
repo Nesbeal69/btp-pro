@@ -165,6 +165,7 @@ const getEffectiveMembership = memberships => {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
+  const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
   const [showVitrine, setShowVitrine] = useState(SHOW_LANDING_PAGE);
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -175,6 +176,7 @@ export default function App() {
   const [showNotifPanel, setShowNotifPanel] = useState(false);
 
   const [activeToast, setActiveToast] = useState(null);
+  const pushRouteHandlingRef = useRef(false);
   
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -658,6 +660,92 @@ const isAdmin = useMemo(() => {
   };
   const canViewWorkers = hasAccess('workers');
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || pushRouteHandlingRef.current) return;
+
+    const url = new URL(window.location.href);
+    const requestedTab = url.searchParams.get('pushTab');
+    const requestedProjectCode = normalizeProjectCode(url.searchParams.get('projectCode'));
+    if (!requestedTab) return;
+    if (!authenticatedUserId || !currentUser || !membershipsLoaded) return;
+
+    const removePushContext = () => {
+      url.searchParams.delete('pushTab');
+      url.searchParams.delete('projectCode');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    };
+    const tabPermissionFields = {
+      planning: 'canViewPlanning',
+      requests: 'canViewRequests',
+      reclamations: 'canViewReclamations',
+      workers: 'canViewWorkers',
+      tools: 'canViewTools',
+      pointage: 'canViewPointage'
+    };
+    const permissionField = tabPermissionFields[requestedTab];
+    if (!requestedProjectCode || !permissionField
+      || String(currentUser.status || '').trim().toLowerCase() !== 'approved') {
+      removePushContext();
+      return;
+    }
+
+    const requestedMembership = getEffectiveMembership(myMemberships.filter(membership =>
+      normalizeProjectCode(membership.projectCode) === requestedProjectCode
+      && String(membership.userUid || '').trim() === authenticatedUserId
+    ));
+    if (requestedMembership?.firestoreId !== canonicalMembershipId(authenticatedUserId, requestedProjectCode)
+      || String(requestedMembership?.status || '').trim().toLowerCase() !== 'approved') {
+      removePushContext();
+      return;
+    }
+
+    const isRequestedProjectAdmin =
+      String(requestedMembership.chantierRole || '').trim().toLowerCase() === 'admin';
+    const permissionValue = currentUser[permissionField];
+    if (!isRequestedProjectAdmin
+      && permissionValue !== undefined
+      && permissionValue !== true) {
+      removePushContext();
+      return;
+    }
+
+    pushRouteHandlingRef.current = true;
+    const openNotificationContext = async () => {
+      try {
+        if (normalizeProjectCode(myProjectCode) !== requestedProjectCode) {
+          await updateDoc(doc(db, 'users', authenticatedUserId), {
+            activeChantierCode: requestedProjectCode,
+            projectCode: requestedProjectCode
+          });
+          setCurrentUser(previous => ({
+            ...previous,
+            activeChantierCode: requestedProjectCode,
+            projectCode: requestedProjectCode
+          }));
+        }
+        setActiveTab(requestedTab);
+        setShowVitrine(false);
+      } catch (error) {
+        console.error('Erreur ouverture du contexte de notification :', error);
+      } finally {
+        removePushContext();
+        pushRouteHandlingRef.current = false;
+      }
+    };
+
+    void openNotificationContext();
+  }, [
+    authenticatedUserId,
+    currentUser,
+    membershipsLoaded,
+    myMemberships,
+    myProjectCode
+  ]);
+
   const formatPhoneFr = (phoneStr) => {
     if (!phoneStr) return 'Non renseigné';
     const cleaned = phoneStr.replace(/\s+/g, '');
@@ -744,8 +832,6 @@ const isAdmin = useMemo(() => {
 
     return () => unsubscribeAuth();
   }, []);
-
-  const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
 
   useEffect(() => {
     setProjectUserProfiles([]);
@@ -3225,6 +3311,7 @@ const handleSaveSerialModal = async (e) => {
               userId={currentUser?.firestoreId || currentUser?.uid || null}
               restModeEnabled={restModeEnabled}
               isWithinWorkingHours={isWithinWorkingHours}
+              notifTabs={currentUser?.notifTabs}
               />                
               <label className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 transition-colors hover:bg-slate-100 sm:w-auto">
                   <input 
