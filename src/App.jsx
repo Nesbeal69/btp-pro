@@ -53,7 +53,7 @@ import {
   Check,
   Crown,
   Layers,
-  MoreVertical
+  Menu
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -181,6 +181,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [notificationsExpanded, setNotificationsExpanded] = useState(false);
   const [loadingUser, setLoadingUser] = useState(true);
   
   // État pour la cloche de notifications
@@ -1544,11 +1545,17 @@ const isAdmin = useMemo(() => {
         return Array.isArray(plan.targetUserIds)
           && plan.targetUserIds.some(targetId => targetId === 'all' || String(targetId) === userId);
       })
-      .flatMap(plan => (
-        Array.isArray(plan.tasksList) && plan.tasksList.length > 0
+      .flatMap(plan => {
+        const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
           ? plan.tasksList
-          : [{ title: plan.title, description: plan.description }]
-      ));
+          : [{
+            slotType: plan.slotType || 'Journée complète',
+            timeLabel: plan.timeLabel || '08h00 - 17h00',
+            title: plan.title,
+            description: plan.description
+          }];
+        return tasks.map(task => ({ ...task, plan }));
+      });
   }, [projectPlans, currentUser, isAdmin, today]);
 
   const pendingRequestCount = useMemo(() => {
@@ -3013,6 +3020,59 @@ const handleSaveSerialModal = async (e) => {
           <span className={`font-black text-base text-slate-900 tracking-tight ${activeTab === 'dashboard' ? 'max-[379px]:hidden' : ''}`}>BÂTIR+ <span className="text-blue-600 font-light">PRO</span></span>
         </div>
 
+        <div className="relative mr-auto lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(open => !open)}
+            aria-label="Ouvrir le menu des modules"
+            aria-expanded={mobileNavOpen}
+            aria-controls="mobile-module-menu"
+            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+              mobileNavOpen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          {mobileNavOpen && (
+            <div
+              id="mobile-module-menu"
+              role="menu"
+              className="absolute left-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+            >
+              {[
+                { tab: 'dashboard', label: 'Accueil', Icon: Home },
+                { tab: 'reclamations', label: 'Réclamations', access: 'reclamations', Icon: AlertTriangle },
+                { tab: 'planning', label: 'Planning', access: 'planning', Icon: CalendarIcon },
+                { tab: 'requests', label: 'Matériel', access: 'requests', Icon: ClipboardList },
+                { tab: 'workers', label: 'Effectifs', access: 'workers', Icon: Users },
+                { tab: 'tools', label: 'Outillage', access: 'tools', Icon: Wrench },
+                { tab: 'pointage', label: 'Pointage', access: 'pointage', Icon: Clock },
+                { tab: 'accounts', label: 'Comptes', admin: true, Icon: Shield },
+              ]
+                .filter(item => item.tab === 'dashboard' || (item.admin ? isAdmin : hasAccess(item.access)))
+                .map(({ tab, label, Icon }) => {
+                  const isActive = activeTab === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="menuitem"
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleMobileNavigation(tab)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
+                        isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
+                      <span className="flex-1">{label}</span>
+                      {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">Actif</span>}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+
         <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/60 dark:bg-slate-100">
           <button onClick={() => setActiveTab('dashboard')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Accueil</button>
           
@@ -3061,59 +3121,6 @@ const handleSaveSerialModal = async (e) => {
               <span className={activeTab === 'dashboard' ? 'hidden sm:inline' : ''}>Demande tél ({myIncomingPhoneRequests.length})</span>
             </button>
           )}
-
-          <div className="relative lg:hidden">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(open => !open)}
-              aria-label="Ouvrir le menu des modules"
-              aria-expanded={mobileNavOpen}
-              aria-controls="mobile-module-menu"
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-                mobileNavOpen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <MoreVertical className="h-5 w-5" aria-hidden="true" />
-            </button>
-            {mobileNavOpen && (
-              <div
-                id="mobile-module-menu"
-                role="menu"
-                className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
-              >
-                {[
-                  { tab: 'dashboard', label: 'Accueil', Icon: Home },
-                  { tab: 'reclamations', label: 'Réclamations', access: 'reclamations', Icon: AlertTriangle },
-                  { tab: 'planning', label: 'Planning', access: 'planning', Icon: CalendarIcon },
-                  { tab: 'requests', label: 'Matériel', access: 'requests', Icon: ClipboardList },
-                  { tab: 'workers', label: 'Effectifs', access: 'workers', Icon: Users },
-                  { tab: 'tools', label: 'Outillage', access: 'tools', Icon: Wrench },
-                  { tab: 'pointage', label: 'Pointage', access: 'pointage', Icon: Clock },
-                  { tab: 'accounts', label: 'Comptes', admin: true, Icon: Shield },
-                ]
-                  .filter(item => item.tab === 'dashboard' || (item.admin ? isAdmin : hasAccess(item.access)))
-                  .map(({ tab, label, Icon }) => {
-                    const isActive = activeTab === tab;
-                    return (
-                      <button
-                        key={tab}
-                        type="button"
-                        role="menuitem"
-                        aria-current={isActive ? 'page' : undefined}
-                        onClick={() => handleMobileNavigation(tab)}
-                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
-                          isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
-                        <span className="flex-1">{label}</span>
-                        {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">Actif</span>}
-                      </button>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
 
           {/* CLOCHE DE NOTIFICATIONS (LU / NON LU) */}
           <div className="relative">
@@ -3346,33 +3353,33 @@ const handleSaveSerialModal = async (e) => {
               )}
             </div>
 
-            <div className="relative flex min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-slate-200 bg-white px-4 py-4 text-slate-900 shadow-sm md:flex-row md:items-center md:rounded-3xl md:border-blue-800/50 md:bg-gradient-to-r md:from-blue-900 md:via-indigo-900 md:to-slate-900 md:px-8 md:py-6 md:text-white md:shadow-xl">
+            <div className="relative flex min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-blue-800/50 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 px-4 py-4 text-white shadow-xl md:flex-row md:items-center md:rounded-3xl md:px-8 md:py-6">
               <div className="pointer-events-none absolute right-0 top-0 hidden h-48 w-48 translate-x-8 -translate-y-8 rounded-full bg-blue-500/10 blur-2xl md:block"></div>
               
               <div className="relative z-10 min-w-0 space-y-1">
-                <div className="mb-1 inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 md:rounded-2xl md:border md:border-blue-400/30 md:bg-blue-500/20 md:text-[11px] md:text-blue-300">
+                <div className="mb-1 inline-flex items-center gap-2 rounded-2xl border border-blue-400/30 bg-blue-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-300 md:text-[11px]">
                   ✨ Tableau de bord • Actif
                 </div>
                 <h1 className="break-words text-lg font-black tracking-tight sm:text-xl md:text-2xl">
-                  Bienvenue sur votre espace, <span className="text-amber-700 md:text-blue-400">{currentUser?.firstName} {currentUser?.name}</span>.
+                  Bienvenue sur votre espace, <span className="text-blue-400">{currentUser?.firstName} {currentUser?.name}</span>.
                 </h1>
-                <p className="text-xs leading-5 text-slate-600 md:text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
+                <p className="text-xs leading-5 text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
               </div>
 
-              <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 md:gap-3 md:rounded-2xl md:border-white/20 md:bg-black/40 md:px-4 md:backdrop-blur-md md:shadow-inner">
-                <Key className="h-4 w-4 shrink-0 text-amber-700 md:text-blue-400" />
+              <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
+                <Key className="h-4 w-4 shrink-0 text-blue-400" />
                 <div className="min-w-0 text-xs">
-                  <span className="md:hidden text-[10px] font-bold text-slate-600">Code projet</span>
-                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-500 md:block md:text-slate-400">Code Projet</span>
+                  <span className="text-[10px] font-bold text-slate-300 md:hidden">Code projet</span>
+                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 md:block">Code Projet</span>
                   <strong
-                    className={`hidden break-all font-mono tracking-widest transition-all duration-300 select-none md:block md:break-normal md:text-white ${
+                    className={`hidden break-all font-mono tracking-widest text-white transition-all duration-300 select-none md:block md:break-normal ${
                       showProjectCode ? 'blur-none' : 'blur-sm'
                     }`}
                   >
                     {myProjectCode}
                   </strong>
                   {showProjectCode && (
-                    <strong className="block max-w-[11rem] break-all font-mono text-[10px] tracking-wide text-slate-800 md:hidden">
+                    <strong className="block max-w-[11rem] break-all font-mono text-[10px] tracking-wide text-white md:hidden">
                       {myProjectCode}
                     </strong>
                   )}
@@ -3383,7 +3390,7 @@ const handleSaveSerialModal = async (e) => {
                   title={showProjectCode ? 'Masquer le code' : 'Afficher le code pendant 5 secondes'}
                   aria-label={showProjectCode ? 'Masquer le code projet' : 'Afficher le code projet pendant 5 secondes'}
                   aria-expanded={showProjectCode}
-                  className="rounded-lg bg-white px-2.5 py-2 text-slate-700 transition hover:bg-slate-100 md:bg-white/10 md:p-1.5 md:text-slate-200 md:hover:bg-white/20 md:hover:text-white"
+                  className="rounded-lg bg-white/10 px-2.5 py-2 text-slate-200 transition hover:bg-white/20 hover:text-white md:p-1.5"
                 >
                   {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -3391,22 +3398,43 @@ const handleSaveSerialModal = async (e) => {
             </div>
 
             {/* Widget Mode Repos sauvegardé dans Firebase */}
-            <div className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-slate-200/80 bg-white p-3 shadow-sm dark:bg-white dark:border-slate-200 md:flex-row md:items-center md:justify-between md:gap-4 md:rounded-3xl md:p-5">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className={`rounded-xl p-2 ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
+            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm dark:bg-white dark:border-slate-200 md:rounded-3xl md:p-5">
+              <button
+                type="button"
+                onClick={() => setNotificationsExpanded(expanded => !expanded)}
+                aria-expanded={notificationsExpanded}
+                aria-controls="notification-preferences"
+                className="flex w-full items-center gap-2.5 p-3 text-left md:hidden"
+              >
+                <span className={`rounded-xl p-2 ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
                   {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-xs font-bold text-slate-900 md:text-sm">Notifications</h3>
-                  <p className="text-[10px] leading-4 text-slate-500 md:text-xs md:leading-5">
-                    {restModeEnabled
-                      ? 'Mode repos activé · suspendues hors horaires'
-                      : 'Mode repos désactivé · notifications en continu'}
-                  </p>
-                </div>
-              </div>
+                </span>
+                <span className="flex-1 text-xs font-bold text-slate-900">Notifications</span>
+                <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${restModeEnabled ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'}`}>
+                  Repos {restModeEnabled ? 'activé' : 'désactivé'}
+                </span>
+                <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${notificationsExpanded ? 'rotate-180' : ''}`} />
+              </button>
 
-              <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:justify-end">
+              <div
+                id="notification-preferences"
+                className={`${notificationsExpanded ? 'flex' : 'hidden'} flex-col gap-3 p-3 md:flex md:flex-row md:items-center md:justify-between md:gap-4 md:p-0`}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className={`hidden rounded-xl p-2 md:block ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
+                    {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="hidden text-sm font-bold text-slate-900 md:block">Notifications</h3>
+                    <p className="text-[10px] leading-4 text-slate-500 md:text-xs md:leading-5">
+                      {restModeEnabled
+                        ? 'Mode repos activé · suspendues hors horaires'
+                        : 'Mode repos désactivé · notifications en continu'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:justify-end">
                 <BoutonNotifications
                   userId={currentUser?.firestoreId || currentUser?.uid || null}
                   restModeEnabled={restModeEnabled}
@@ -3427,6 +3455,7 @@ const handleSaveSerialModal = async (e) => {
                     </span>
                   </span>
                 </label>
+                </div>
               </div>
             </div>
 
@@ -3438,57 +3467,103 @@ const handleSaveSerialModal = async (e) => {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {hasAccess('reclamations') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReclamationView('cards');
-                      setReclamationStatusFilter('À faire');
-                      setReclamationSearch('');
-                      setActiveTab('reclamations');
-                    }}
-                    className="col-span-2 min-h-16 rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-rose-50"
-                  >
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-rose-800">Réclamations actives</span>
-                      <span className="text-lg font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
-                    </span>
-                    <span className="text-[10px] text-slate-600">Accéder aux interventions en cours →</span>
-                  </button>
-                )}
                 {hasAccess('planning') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      goToTodayPlanning();
-                      setActiveTab('planning');
-                    }}
-                    className="min-h-28 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-blue-50"
-                  >
-                    <span className="block text-[10px] font-bold text-blue-800">Planning du jour</span>
-                    {todayPlanTasks.length > 0 ? (
-                      <>
-                        <span className="mt-1 block line-clamp-2 text-xs font-black text-slate-950">
-                          {todayPlanTasks.find(task => task.title || task.description)?.title
-                            || todayPlanTasks.find(task => task.description)?.description
-                            || 'Détail de la tâche à renseigner'}
-                        </span>
-                        {todayPlanTasks.find(task => task.title && task.description)?.description && (
-                          <span className="mt-1 block line-clamp-2 text-[10px] text-slate-600">
-                            {todayPlanTasks.find(task => task.title && task.description).description}
+                  (() => {
+                    const task = todayPlanTasks[0];
+                    const plan = task?.plan;
+                    const planFiles = Array.isArray(plan?.files) ? plan.files.filter(file => file?.data) : [];
+                    const badgeColor = task?.slotType === 'Matin'
+                      ? 'bg-amber-100 text-amber-800 border-amber-200'
+                      : task?.slotType === 'Après-midi'
+                        ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                        : task?.slotType === 'Journée complète'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          : 'bg-blue-100 text-blue-800 border-blue-200';
+
+                    return (
+                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-base font-black tracking-tight text-slate-950">Planning du jour</h3>
+                          <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
+                            <CalendarIcon className="h-3.5 w-3.5" /> AUJOURD&apos;HUI
                           </span>
+                        </div>
+
+                        {task ? (
+                          <div className="mt-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
+                                👥 Pour : <strong className="text-slate-900">{plan?.targetName || 'Équipe'}</strong>
+                              </span>
+                              <span className={`rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${badgeColor}`}>
+                                {task.slotType || 'Journée complète'} · {task.timeLabel || '08h00 - 17h00'}
+                              </span>
+                            </div>
+
+                            <div className="space-y-1 rounded-xl border border-slate-200/80 bg-white/80 p-3">
+                              <h4 className="flex items-start gap-2 text-sm font-black text-slate-900">
+                                <Home className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600" />
+                                <span>{task.title || 'Intitulé de tâche non renseigné'}</span>
+                              </h4>
+                              {task.description && (
+                                <p className="whitespace-pre-line pl-6 text-xs leading-relaxed text-slate-600">
+                                  {task.description}
+                                </p>
+                              )}
+                            </div>
+                            {todayPlanTasks.length > 1 && (
+                              <p className="text-[10px] font-semibold text-cyan-800">
+                                {todayPlanTasks.length} tâches prévues aujourd’hui
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-3 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs font-semibold text-slate-700">
+                            Aucune tâche prévue aujourd’hui.
+                          </p>
                         )}
-                        {todayPlanTasks.length > 1 && (
-                          <span className="mt-1 block text-[10px] font-semibold text-blue-800">
-                            + {todayPlanTasks.length - 1} autre{todayPlanTasks.length > 2 ? 's' : ''} tâche{todayPlanTasks.length > 2 ? 's' : ''}
+
+                        <div className="mt-3 space-y-2 rounded-xl border border-slate-200/70 bg-slate-50 p-3">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Feuille de route technique
                           </span>
-                        )}
-                      </>
-                    ) : (
-                      <span className="mt-1 block text-xs font-semibold text-slate-700">Aucune tâche prévue aujourd’hui.</span>
-                    )}
-                    <span className="mt-2 block text-[10px] font-bold text-blue-800">Ouvrir le planning →</span>
-                  </button>
+                          {planFiles.length > 0 ? (
+                            planFiles.slice(0, 2).map((file, index) => (
+                              <div key={`${file.name || 'document'}-${index}`} className="flex items-center justify-between gap-2">
+                                <span className="flex min-w-0 items-center gap-2 truncate text-xs font-bold text-slate-800">
+                                  <FileText className="h-4 w-4 shrink-0 text-red-600" />
+                                  <span className="truncate">{file.name || 'Document.pdf'}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadSinglePdf(file)}
+                                  className="shrink-0 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-cyan-500"
+                                >
+                                  <Download className="mr-1 inline h-3 w-3" /> Ouvrir
+                                </button>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="text-[10px] italic text-slate-500">Aucun document joint.</p>
+                          )}
+                          {planFiles.length > 2 && (
+                            <p className="text-[10px] text-slate-500">+ {planFiles.length - 2} autres documents dans le planning</p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            goToTodayPlanning();
+                            setActiveTab('planning');
+                          }}
+                          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-cyan-500"
+                        >
+                          Accéder au planning <ArrowUpRight className="h-4 w-4" />
+                        </button>
+                      </article>
+                    );
+                  })()
                 )}
                 {hasAccess('requests') && (
                   <button
@@ -3499,12 +3574,30 @@ const handleSaveSerialModal = async (e) => {
                       setRequestWorkerFilter('all');
                       setActiveTab('requests');
                     }}
-                    className="min-h-28 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-amber-50"
+                    className="min-h-20 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-amber-50"
                   >
                     <span className="block text-[10px] font-bold text-amber-800">Matériel · En attente</span>
                     <span className="mt-1 block text-xl font-black text-slate-950">{pendingRequestCount}</span>
                     <span className="text-[10px] text-slate-600">demande{pendingRequestCount === 1 ? '' : 's'} à traiter</span>
                     <span className="mt-2 block text-[10px] font-bold text-amber-800">Filtrer les demandes →</span>
+                  </button>
+                )}
+                {hasAccess('reclamations') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReclamationView('cards');
+                      setReclamationStatusFilter('À faire');
+                      setReclamationSearch('');
+                      setActiveTab('reclamations');
+                    }}
+                    className="min-h-20 rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-rose-50"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-rose-800">Réclamations actives</span>
+                      <span className="text-lg font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
+                    </span>
+                    <span className="text-[10px] text-slate-600">Accéder aux interventions →</span>
                   </button>
                 )}
               </div>
