@@ -19,6 +19,12 @@ If you are developing a production application, we recommend using TypeScript wi
 
 Les notifications persistées dans Firestore sont envoyées aux navigateurs inscrits par la Cloud Function `sendNotificationPush`. Le service worker `public/firebase-messaging-sw.js` affiche les notifications quand l'application est en arrière-plan et ouvre le chantier/onglet concerné au clic.
 
+## Langues de l’interface
+
+L’interface propose le français (`fr`, langue par défaut et de repli), l’anglais (`en`), le portugais (`pt`) et le roumain (`ro`). Le choix est enregistré dans `localStorage` sous `btp:language`.
+
+Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/translations.js`, puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, complétez `supportedLanguages`, `languageNames`, `dateLocales` et `translations`. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
+
 Avant le déploiement :
 
 1. Dans Firebase Console, active Firebase Cloud Messaging et vérifie que la clé Web Push VAPID configurée dans `src/components/BoutonNotifications.jsx` appartient au projet `batirplus`.

@@ -4,6 +4,7 @@ import {
   desactiverNotifications,
   ecouterNotificationsPremierPlan,
 } from "../utils/notifications";
+import { useTranslation } from "../i18n/useTranslation";
 
 const VAPID_KEY = "BObEpIaa54lTV4WW9t0AUAZvf7Q4a4EAfmPZHNkx8In76ZF8I5_goElSEEQoCwJqThnOmLLoa8SSg9FrEJ3H09A";
 
@@ -13,6 +14,7 @@ export default function BoutonNotifications({
   isWithinWorkingHours = () => true,
   notifTabs = {},
 }) {
+  const { t } = useTranslation();
   const [statut, setStatut] = useState(
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
@@ -62,7 +64,7 @@ export default function BoutonNotifications({
 
       setAlerteLive({
         title: payload?.notification?.title || payload?.data?.title || "BÂTIR+ PRO",
-        body: payload?.notification?.body || payload?.data?.body || "Nouvelle notification reçue."
+        body: payload?.notification?.body || payload?.data?.body || t('notifications.received')
       });
     }).then((unsub) => {
       if (active) {
@@ -78,7 +80,7 @@ export default function BoutonNotifications({
       active = false;
       unsubscribe();
     };
-  }, [restModeEnabled, isWithinWorkingHours, notifTabs]);
+  }, [restModeEnabled, isWithinWorkingHours, notifTabs, t]);
 
   const handleClick = async () => {
     setChargement(true);
@@ -95,7 +97,7 @@ export default function BoutonNotifications({
       alert(res.message);
     } catch (error) {
       console.error("Erreur de configuration des notifications push :", error);
-      alert("Impossible de modifier l'inscription aux notifications. Réessayez plus tard.");
+      alert(t('notifications.unavailable'));
     } finally {
       setChargement(false);
       if (typeof window !== "undefined" && "Notification" in window) {
@@ -113,12 +115,12 @@ export default function BoutonNotifications({
         className="w-fit rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
       >
         {chargement
-          ? "Mise à jour..."
+          ? t('notifications.updating')
           : notificationsActives
-          ? "Désactiver les notifications"
+          ? t('notifications.deactivate')
           : statut === "granted"
-            ? "Activer sur cet appareil"
-            : "Activer les notifications"}
+            ? t('notifications.activateDevice')
+            : t('notifications.activate')}
       </button>
 
       {alerteLive && (

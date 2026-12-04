@@ -14,6 +14,8 @@ import {
 import PrivacyFooter from './components/PrivacyFooter';
 import BoutonNotifications from "./components/BoutonNotifications";
 import Vitrine from './vitrine/Vitrine';
+import { useTranslation } from './i18n/useTranslation';
+import LanguageSelector from './i18n/LanguageSelector';
 
 import { 
   Users, 
@@ -59,6 +61,7 @@ import {
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Passe à true quand tu voudras réactiver la page vitrine
 const SHOW_LANDING_PAGE = true;
+const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
 
 function getWeekNumber(date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -101,7 +104,7 @@ function getMonthOffset(baseDateString, targetDateString) {
   return (targetYear - baseYear) * 12 + targetMonth - baseMonth;
 }
 
-function buildRdvMonthCalendar(todayString, monthOffset) {
+function buildRdvMonthCalendar(todayString, monthOffset, locale) {
   const [year, month] = todayString.split('-').map(Number);
   const firstDay = new Date(year, month - 1 + monthOffset, 1);
   const daysInMonth = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0).getDate();
@@ -117,7 +120,7 @@ function buildRdvMonthCalendar(todayString, monthOffset) {
   });
 
   return {
-    label: firstDay.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }),
+    label: firstDay.toLocaleDateString(locale, { month: 'long', year: 'numeric' }),
     cells
   };
 }
@@ -188,6 +191,7 @@ const getEffectiveMembership = memberships => {
 };
 
 export default function App() {
+  const { t, dateLocale } = useTranslation();
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
   const [showVitrine, setShowVitrine] = useState(SHOW_LANDING_PAGE);
@@ -798,6 +802,54 @@ const isAdmin = useMemo(() => {
     return match ? match.join(' ') : phoneStr;
   };
 
+  const translateToolStatus = (status) => {
+    switch (status || 'Disponible') {
+      case 'Attribué': return t('tools.statusAssigned');
+      case 'En service': return t('tools.statusService');
+      case 'En révision': return t('tools.statusRevision');
+      default: return t('tools.statusAvailable');
+    }
+  };
+
+  const translateRequestStatus = (status) => {
+    switch (status) {
+      case 'En attente': return t('requests.pending');
+      case 'Validé / Commandé':
+      case 'Reçu au dépôt': return t('requests.validated');
+      case 'Refusé': return t('requests.rejected');
+      default: return status || t('requests.pending');
+    }
+  };
+
+  const translateUrgency = (urgency) => {
+    switch (urgency) {
+      case 'Critique': return t('requests.critical');
+      case 'Urgent': return t('requests.urgent');
+      default: return t('requests.normal');
+    }
+  };
+
+  const translatePlanSlot = (slotType) => {
+    switch (slotType) {
+      case 'Matin': return t('planning.morning');
+      case 'Après-midi': return t('planning.afternoon');
+      case 'Journée complète': return t('planning.fullDay');
+      default: return slotType;
+    }
+  };
+
+  const translateAttendanceStatus = (status) => {
+    if (status === 'Présent') return t('attendance.present');
+    if (status === 'Absent') return t('attendance.absent');
+    return status;
+  };
+
+  const translateReclamationStatus = (status) => {
+    if (status === 'À faire') return t('complaints.inProgress');
+    if (status === 'Fait') return t('complaints.resolved');
+    return status;
+  };
+
   const formatDateFr = (dateString) => {
     if (!dateString) return '';
     try {
@@ -807,7 +859,7 @@ const isAdmin = useMemo(() => {
         const month = parseInt(parts[1], 10) - 1;
         const day = parseInt(parts[2], 10);
         const d = new Date(year, month, day);
-        return d.toLocaleDateString('fr-FR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase();
+        return d.toLocaleDateString(dateLocale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase();
       }
     } catch (e) {
       console.error(e);
@@ -1414,7 +1466,6 @@ const isAdmin = useMemo(() => {
     }
 
     const days = [];
-    const dayNames = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
     for (let i = 0; i < 7; i++) {
       const nextDate = new Date(ISOweekStart);
       nextDate.setDate(ISOweekStart.getDate() + i);
@@ -1423,15 +1474,15 @@ const isAdmin = useMemo(() => {
       const isFriday = i === 4;
       days.push({
         dayIndex: i + 1,
-        name: dayNames[i],
+        name: nextDate.toLocaleDateString(dateLocale, { weekday: 'long' }),
         dateStr,
         isWeekend,
         isFriday,
-        formattedShort: nextDate.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
+        formattedShort: nextDate.toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' })
       });
     }
     return days;
-  }, [selectedWeek, selectedYear]);
+  }, [selectedWeek, selectedYear, dateLocale]);
 
   const handleQuickPointDay = async (day, status, hours, reason = '', startTime = '08:00', endTime = day.isFriday ? '13:00' : '17:00') => {
     if (!currentUser || !myProjectCode) return;
@@ -1616,8 +1667,8 @@ const isAdmin = useMemo(() => {
     [reclamationAppointments, today]
   );
   const reclamationCalendarMonth = useMemo(
-    () => buildRdvMonthCalendar(today, rdvCalendarOffset),
-    [today, rdvCalendarOffset]
+    () => buildRdvMonthCalendar(today, rdvCalendarOffset, dateLocale),
+    [today, rdvCalendarOffset, dateLocale]
   );
   const agendaSelectedDate = selectedRdvDate || today;
   const appointmentsForSelectedDay = reclamationAppointments.filter(appointment => appointment.rdvDate === agendaSelectedDate);
@@ -2852,6 +2903,9 @@ const handleSaveSerialModal = async (e) => {
 
     return (
       <div className="min-h-screen text-slate-100 flex flex-col relative overflow-hidden bg-white dark:bg-black">
+        <div className="absolute right-4 top-4 z-20">
+          <LanguageSelector />
+        </div>
         <div 
           className="absolute inset-0 bg-cover bg-center z-0 filter brightness-[0.35] scale-105"
           style={{ backgroundImage: `url('https://images.unsplash.com/photo-1581094288338-2314dddb7ece?q=80&w=2000&auto=format&fit=crop')` }}
@@ -2865,41 +2919,41 @@ const handleSaveSerialModal = async (e) => {
                 <img src="/logo-off.png" alt="Logo Bâtir+ Pro" className="w-24 h-24 object-contain" />
               </div>
               <h1 className="text-2xl font-black text-white tracking-wider">BÂTIR+ <span className="text-blue-400 font-light">PRO</span></h1>
-              <p className="text-xs text-slate-300 mt-1 font-medium tracking-wide">La plateforme opérationnelle dédiée à l'organisation de vos équipes sur chantiers.</p>
+              <p className="text-xs text-slate-300 mt-1 font-medium tracking-wide">{t('auth.tagline')}</p>
             </div>
 
             {authMode === 'pending' ? (
               <div className="text-center py-6 space-y-4">
                 <Clock className="w-12 h-12 text-amber-400 mx-auto animate-pulse" />
-                <h2 className="text-lg font-semibold text-white">Compte en Attente de Validation</h2>
-                <p className="text-xs text-slate-300">Votre inscription a bien été enregistrée. Votre administrateur doit valider votre accès avec votre code de chantier.</p>
-                <button onClick={() => { setAuthMode('login'); setAuthError(''); }} className="w-full py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs rounded-xl font-medium transition-colors border border-white/10">Retour à la connexion</button>
+                <h2 className="text-lg font-semibold text-white">{t('auth.pendingTitle')}</h2>
+                <p className="text-xs text-slate-300">{t('auth.pendingText')}</p>
+                <button onClick={() => { setAuthMode('login'); setAuthError(''); }} className="w-full py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs rounded-xl font-medium transition-colors border border-white/10">{t('auth.backToLogin')}</button>
               </div>
             ) : (
               <>
                 <div className="flex rounded-xl bg-black/30 p-1 mb-6 border border-white/10">
-                  <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); setResetSent(false); }} className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${authMode === 'login' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>Connexion</button>
-                  <button type="button" onClick={() => { setAuthMode('register'); setAuthError(''); }} className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${authMode === 'register' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>Inscription</button>
+                  <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); setResetSent(false); }} className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${authMode === 'login' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>{t('auth.login')}</button>
+                  <button type="button" onClick={() => { setAuthMode('register'); setAuthError(''); }} className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${authMode === 'register' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>{t('auth.register')}</button>
                 </div>
 
                 {authError && <div className="mb-4 p-3 bg-red-500/20 border border-red-500/30 rounded-xl text-xs text-red-200 font-medium">{authError}</div>}
-                {resetSent && <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-xs text-emerald-200 font-medium">✅ Un email avec un lien de réinitialisation sécurisé vient d'être envoyé à votre adresse.</div>}
+                {resetSent && <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-xs text-emerald-200 font-medium">✅ {t('auth.resetSent')}</div>}
 
                 {authMode === 'login' ? (
                   <form onSubmit={handleLogin} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Email</label>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.email')}</label>
                       <input type="email" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="votre@email.fr" className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50" />
                     </div>
                     <div>
                       <div className="flex justify-between items-center mb-1">
-                        <label className="block text-xs font-medium text-slate-300">Mot de passe</label>
+                        <label className="block text-xs font-medium text-slate-300">{t('auth.password')}</label>
                         <button 
                           type="button" 
                           onClick={handleForgotPassword}
                           className="text-[11px] text-blue-400 hover:underline focus:outline-none font-medium"
                         >
-                          Mot de passe oublié ?
+                          {t('auth.forgotPassword')}
                         </button>
                       </div>
                       <div className="relative">
@@ -2920,31 +2974,31 @@ const handleSaveSerialModal = async (e) => {
                         </button>
                       </div>
                     </div>
-                    <button type="submit" className="w-full py-3 bg-blue-600 hover:bg-blue-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-blue-600/30">Se Connecter</button>
+                    <button type="submit" className="w-full py-3 bg-blue-600 hover:bg-blue-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-blue-600/30">{t('auth.signIn')}</button>
                   </form>
                 ) : (
                   <form onSubmit={handleRegister} className="space-y-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Nom</label>
-                      <input type="text" required value={regName} onChange={e => setRegName(e.target.value)} placeholder="Nom" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
+                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.lastName')}</label>
+                      <input type="text" required value={regName} onChange={e => setRegName(e.target.value)} placeholder={t('auth.lastName')} className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Prénom</label>
-                      <input type="text" required value={regFirstName} onChange={e => setRegFirstName(e.target.value)} placeholder="Prénom" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
+                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.firstName')}</label>
+                      <input type="text" required value={regFirstName} onChange={e => setRegFirstName(e.target.value)} placeholder={t('auth.firstName')} className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Email</label>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.email')}</label>
                       <input type="email" required value={regEmail} onChange={e => setRegEmail(e.target.value)} placeholder="email@batirpluspro.com" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Numéro de téléphone</label>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.phone')}</label>
                       <input type="tel" required value={regPhone} onChange={e => setRegPhone(e.target.value)} placeholder="06 12 34 56 78" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
                     </div>
 
                     <div className="bg-black/30 p-3 rounded-xl border border-white/10 flex items-center justify-between">
                       <div>
-                        <span className="text-xs font-bold text-white block">Partager mon numéro</span>
-                        <span className="text-[10px] text-slate-400">Si le numéro est masqué, une demande d'accès est requise.</span>
+                        <span className="text-xs font-bold text-white block">{t('auth.sharePhone')}</span>
+                        <span className="text-[10px] text-slate-400">{t('auth.sharePhoneHint')}</span>
                       </div>
                       <input 
                         type="checkbox" 
@@ -2955,7 +3009,7 @@ const handleSaveSerialModal = async (e) => {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Mot de passe</label>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.password')}</label>
                       <div className="relative">
                         <input 
                           type={showRegPassword ? "text" : "password"} 
@@ -2976,7 +3030,7 @@ const handleSaveSerialModal = async (e) => {
                     </div>
 
                     <div className="pt-2 border-t border-white/10 space-y-3">
-                      <label className="block text-xs font-medium text-slate-300">Que souhaitez-vous faire ?</label>
+                      <label className="block text-xs font-medium text-slate-300">{t('auth.chooseAction')}</label>
                       
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -2988,8 +3042,8 @@ const handleSaveSerialModal = async (e) => {
                               : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
                           }`}
                         >
-                          <span className="text-xs font-bold block mb-1">👷‍♂️ Je rejoins un chantier</span>
-                          <span className="text-[10px] opacity-80">Saisir le code de votre administrateur</span>
+                          <span className="text-xs font-bold block mb-1">👷‍♂️ {t('auth.joinProject')}</span>
+                          <span className="text-[10px] opacity-80">{t('auth.enterProjectCode')}</span>
                         </button>
 
                         <button
@@ -3001,14 +3055,14 @@ const handleSaveSerialModal = async (e) => {
                               : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
                           }`}
                         >
-                          <span className="text-xs font-bold block mb-1">🚀 Je crée un chantier</span>
-                          <span className="text-[10px] opacity-80">Créer mon compte Admin</span>
+                          <span className="text-xs font-bold block mb-1">🚀 {t('auth.createProject')}</span>
+                          <span className="text-[10px] opacity-80">{t('auth.createAdminAccount')}</span>
                         </button>
                       </div>
 
                       {registrationType === 'join' && (
                         <div className="animate-fadeIn pt-1">
-                          <label className="block text-xs font-medium text-slate-300 mb-1">Code du chantier</label>
+                          <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.projectCode')}</label>
                           <input 
                             type="text" 
                             required={registrationType === 'join'} 
@@ -3021,7 +3075,7 @@ const handleSaveSerialModal = async (e) => {
                       )}
                     </div>
 
-                    <button type="submit" className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2">S'inscrire</button>
+                    <button type="submit" className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2">{t('auth.registerButton')}</button>
                   </form>
                 )}
               </>
@@ -3032,7 +3086,7 @@ const handleSaveSerialModal = async (e) => {
         <div className="relative z-10">
           <div className="pb-3 text-center">
             <button type="button" onClick={() => setShowVitrine(true)} className="text-xs font-medium text-slate-400 underline underline-offset-4 transition hover:text-white">
-              Voir la page vitrine
+              {t('auth.landingPage')}
             </button>
           </div>
           <PrivacyFooter />
@@ -3055,7 +3109,7 @@ const handleSaveSerialModal = async (e) => {
           <button
             type="button"
             onClick={() => setMobileNavOpen(open => !open)}
-            aria-label="Ouvrir le menu des modules"
+            aria-label={t('nav.menu')}
             aria-expanded={mobileNavOpen}
             aria-controls="mobile-module-menu"
             className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
@@ -3071,14 +3125,14 @@ const handleSaveSerialModal = async (e) => {
               className="absolute left-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
             >
               {[
-                { tab: 'dashboard', label: 'Accueil', Icon: Home },
-                { tab: 'reclamations', label: 'Réclamations', access: 'reclamations', Icon: AlertTriangle },
-                { tab: 'planning', label: 'Planning', access: 'planning', Icon: CalendarIcon },
-                { tab: 'requests', label: 'Matériel', access: 'requests', Icon: ClipboardList },
-                { tab: 'workers', label: 'Effectifs', access: 'workers', Icon: Users },
-                { tab: 'tools', label: 'Outillage', access: 'tools', Icon: Wrench },
-                { tab: 'pointage', label: 'Pointage', access: 'pointage', Icon: Clock },
-                { tab: 'accounts', label: 'Comptes', admin: true, Icon: Shield },
+                { tab: 'dashboard', label: t('nav.home'), Icon: Home },
+                { tab: 'reclamations', label: t('nav.complaints'), access: 'reclamations', Icon: AlertTriangle },
+                { tab: 'planning', label: t('nav.planning'), access: 'planning', Icon: CalendarIcon },
+                { tab: 'requests', label: t('nav.material'), access: 'requests', Icon: ClipboardList },
+                { tab: 'workers', label: t('nav.workers'), access: 'workers', Icon: Users },
+                { tab: 'tools', label: t('nav.tools'), access: 'tools', Icon: Wrench },
+                { tab: 'pointage', label: t('nav.attendance'), access: 'pointage', Icon: Clock },
+                { tab: 'accounts', label: t('nav.accounts'), admin: true, Icon: Shield },
               ]
                 .filter(item => item.tab === 'dashboard' || (item.admin ? isAdmin : hasAccess(item.access)))
                 .map(({ tab, label, Icon }) => {
@@ -3096,16 +3150,19 @@ const handleSaveSerialModal = async (e) => {
                     >
                       <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
                       <span className="flex-1">{label}</span>
-                      {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">Actif</span>}
+                      {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">{t('common.active')}</span>}
                     </button>
                   );
                 })}
+              <div className="mt-1 border-t border-slate-100 px-2 py-2">
+                <LanguageSelector className="w-full justify-between" />
+              </div>
             </div>
           )}
         </div>
 
         <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/60 dark:bg-slate-100">
-          <button onClick={() => setActiveTab('dashboard')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Accueil</button>
+          <button onClick={() => setActiveTab('dashboard')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.home')}</button>
           
 
           {hasAccess('planning') && (
@@ -3118,30 +3175,31 @@ const handleSaveSerialModal = async (e) => {
               })();
               setSelectedDayOfWeek(todayIndex); 
               setActiveTab('planning'); 
-            }} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'planning' ? 'bg-white text-cyan-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Planning</button>
+            }} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'planning' ? 'bg-white text-cyan-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.planning')}</button>
           )}
           {hasAccess('requests') && (
-            <button onClick={() => setActiveTab('requests')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'requests' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Matériel</button>
+            <button onClick={() => setActiveTab('requests')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'requests' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.material')}</button>
           )}
           {hasAccess('reclamations') && (
-            <button onClick={() => {setReclamationView('cards'); setActiveTab('reclamations'); }} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'reclamations' ? 'bg-white text-red-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Réclamations</button>
+            <button onClick={() => {setReclamationView('cards'); setActiveTab('reclamations'); }} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'reclamations' ? 'bg-white text-red-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.complaints')}</button>
           )}
           {hasAccess('workers') && (
-            <button onClick={() => setActiveTab('workers')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'workers' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Effectifs</button>
+            <button onClick={() => setActiveTab('workers')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'workers' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.workers')}</button>
           )}
           {hasAccess('tools') && (
-            <button onClick={() => setActiveTab('tools')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'tools' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Outillage</button>
+            <button onClick={() => setActiveTab('tools')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'tools' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.tools')}</button>
           )}
           {hasAccess('pointage') && (
-            <button onClick={() => setActiveTab('pointage')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'pointage' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Pointage</button>
+            <button onClick={() => setActiveTab('pointage')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'pointage' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.attendance')}</button>
           )}
 
           {isAdmin && (
-            <button onClick={() => setActiveTab('accounts')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'accounts' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Validation Comptes</button>
+            <button onClick={() => setActiveTab('accounts')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'accounts' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.accounts')}</button>
           )}
         </nav>
 
         <div className={`flex min-w-0 items-center ${activeTab === 'dashboard' ? 'gap-1.5 sm:gap-3' : 'gap-3'}`}>
+          <LanguageSelector className="hidden lg:inline-flex" />
           {myIncomingPhoneRequests.length > 0 && (
             <button 
               onClick={() => setShowPhoneRequestModal(true)}
@@ -3158,7 +3216,7 @@ const handleSaveSerialModal = async (e) => {
             <button 
               onClick={() => setShowNotifPanel(!showNotifPanel)}
               className="relative p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors flex items-center justify-center border border-slate-200 shadow-xs"
-              title="Historique des notifications"
+              title={t('nav.notifications')}
             >
               <Bell className="w-4 h-4 text-slate-600" />
               {unreadNotifCount > 0 && (
@@ -3174,14 +3232,14 @@ const handleSaveSerialModal = async (e) => {
                 <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
                   <div className="flex items-center gap-2">
                     <Bell className="w-4 h-4 text-blue-400" />
-                    <span className="text-xs font-bold uppercase tracking-wider">Centre de Notifications</span>
+                    <span className="text-xs font-bold uppercase tracking-wider">{t('notifications.title')}</span>
                   </div>
                   {unreadNotifCount > 0 && (
                     <button 
                       onClick={markAllNotificationsAsRead}
                       className="text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded-lg font-bold transition-colors"
                     >
-                      Tout marquer comme lu
+                      {t('notifications.markAllRead')}
                     </button>
                   )}
                 </div>
@@ -3203,7 +3261,7 @@ const handleSaveSerialModal = async (e) => {
                         <div className="flex justify-between items-start">
                           <span className="font-bold text-slate-900">{n.title}</span>
                           <span className="text-[10px] text-slate-400 font-mono">
-                            {n.createdAt ? new Date(n.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''}
+                            {n.createdAt ? new Date(n.createdAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
                         </div>
                         <p className="text-[11px] leading-relaxed">{n.message}</p>
@@ -3212,7 +3270,7 @@ const handleSaveSerialModal = async (e) => {
                   ) : (
                     <div className="py-12 text-center text-xs text-slate-400 space-y-2">
                       <BellOff className="w-8 h-8 mx-auto text-slate-300" />
-                      <p>Aucune notification pour le moment.</p>
+                      <p>{t('notifications.none')}</p>
                     </div>
                   )}
                 </div>
@@ -3222,7 +3280,7 @@ const handleSaveSerialModal = async (e) => {
                     onClick={() => setShowNotifPanel(false)}
                     className="text-xs text-slate-600 font-bold hover:text-slate-900"
                   >
-                    Fermer le panneau
+                    {t('common.close')}
                   </button>
                 </div>
               </div>
@@ -3239,14 +3297,14 @@ const handleSaveSerialModal = async (e) => {
             )}
             <div className="hidden sm:block text-right text-xs">
               <span className="font-bold text-slate-900 block">{currentUser?.firstName} {currentUser?.name}</span>
-              <span className="text-[10px] text-blue-600 font-semibold">{isAdmin ? 'CHEF / ADMIN' : currentUser?.role?.toUpperCase()}</span>
+              <span className="text-[10px] text-blue-600 font-semibold">{isAdmin ? t('accounts.adminRole') : currentUser?.role?.toUpperCase()}</span>
             </div>
           </div>
           
           <button onClick={() => handleOpenUserModal(currentUser)} className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium border border-slate-200 flex items-center gap-1.5 transition-colors">
-            <Settings className="w-4 h-4 text-slate-500" /> <span className="hidden md:inline">Profil</span>
+            <Settings className="w-4 h-4 text-slate-500" /> <span className="hidden md:inline">{t('nav.profile')}</span>
           </button>
-          <button onClick={handleLogout} title="Se déconnecter" className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors"><LogOut className="w-4 h-4" /></button>
+          <button onClick={handleLogout} title={t('common.logout')} aria-label={t('common.logout')} className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors"><LogOut className="w-4 h-4" /></button>
         </div>
       </header>
 
@@ -3261,22 +3319,19 @@ const handleSaveSerialModal = async (e) => {
         {currentUser && membershipsLoaded && !hasProjectAccess && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-2xl">🔒</div>
-            <h2 className="mt-4 text-lg font-black text-slate-900">Accès à ce chantier indisponible</h2>
-            <p className="mt-2 text-sm text-slate-600">
-              Votre accès est en attente ou a été retiré. Votre compte et vos accès aux autres chantiers restent actifs.
-              Vous pouvez redemander l'accès avec le code du chantier.
-            </p>
+            <h2 className="mt-4 text-lg font-black text-slate-900">{t('dashboard.accessUnavailable')}</h2>
+            <p className="mt-2 text-sm text-slate-600">{t('dashboard.accessPendingOrRevoked')}</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">
-                Demander à rejoindre ce chantier
+                {t('dashboard.requestJoin')}
               </button>
               <button onClick={() => setShowJoinChantierModal(true)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">
-                Saisir un autre code
+                {t('dashboard.enterAnotherCode')}
               </button>
             </div>
             {myApprovedChantiers.length > 0 && (
               <div className="mt-6 pt-5 border-t border-slate-100">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-3">Chantiers auxquels vous avez accès</p>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-3">{t('dashboard.accessibleProjects')}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {myApprovedChantiers.map(chantier => (
                     <button key={chantier.code || chantier.firestoreId} onClick={() => handleSwitchChantier(chantier.code || chantier.firestoreId)} className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold rounded-xl">
@@ -3305,7 +3360,7 @@ const handleSaveSerialModal = async (e) => {
                 )}
                 <span className="min-w-0 flex-1 truncate md:flex-none">{activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
                 <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  Actif
+                  {t('common.active')}
                 </span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
@@ -3319,7 +3374,7 @@ const handleSaveSerialModal = async (e) => {
                   {myApprovedChantiers.length > 0 && (
                     <div className="mb-1">
                       <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Mes chantiers
+                        {t('dashboard.myProjects')}
                       </p>
                       {myApprovedChantiers.map((c) => {
                         const isCurrent = c.code === (activeChantierObj?.code || myProjectCode);
@@ -3342,7 +3397,7 @@ const handleSaveSerialModal = async (e) => {
                             </span>
                             {isCurrent && (
                               <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                Actif
+                                {t('common.active')}
                               </span>
                             )}
                           </button>
@@ -3365,7 +3420,7 @@ const handleSaveSerialModal = async (e) => {
                       className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-900 hover:bg-slate-50 transition"
                     >
                       <Plus className="h-3.5 w-3.5 text-slate-700" />
-                      Créer un nouveau chantier
+                      {t('dashboard.createProject')}
                     </button>
 
                     <button
@@ -3377,7 +3432,7 @@ const handleSaveSerialModal = async (e) => {
                       className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
                     >
                       <Key className="h-3.5 w-3.5 text-slate-500" />
-                      Rejoindre un chantier
+                      {t('dashboard.joinProject')}
                     </button>
                   </div>
                 </div>
@@ -3389,19 +3444,19 @@ const handleSaveSerialModal = async (e) => {
               
               <div className="relative z-10 min-w-0 space-y-1">
                 <div className="mb-1 inline-flex items-center gap-2 rounded-2xl border border-blue-400/30 bg-blue-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-300 md:text-[11px]">
-                  ✨ Tableau de bord • Actif
+                  ✨ {t('dashboard.dashboardTitle')} • {t('common.active')}
                 </div>
                 <h1 className="break-words text-lg font-black tracking-tight sm:text-xl md:text-2xl">
-                  Bienvenue sur votre espace, <span className="text-blue-400">{currentUser?.firstName} {currentUser?.name}</span>.
+                  {t('dashboard.welcome', { name: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim() })}
                 </h1>
-                <p className="text-xs leading-5 text-slate-300">Retrouvez ici vos feuilles de route et le suivi de votre chantier.</p>
+                <p className="text-xs leading-5 text-slate-300">{t('dashboard.intro')}</p>
               </div>
 
               <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
                 <Key className="h-4 w-4 shrink-0 text-blue-400" />
                 <div className="min-w-0 text-xs">
-                  <span className="text-[10px] font-bold text-slate-300 md:hidden">Code projet</span>
-                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 md:block">Code Projet</span>
+                  <span className="text-[10px] font-bold text-slate-300 md:hidden">{t('dashboard.projectCode')}</span>
+                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 md:block">{t('dashboard.projectCode')}</span>
                   <strong
                     className={`hidden break-all font-mono tracking-widest text-white transition-all duration-300 select-none md:block md:break-normal ${
                       showProjectCode ? 'blur-none' : 'blur-sm'
@@ -3418,8 +3473,8 @@ const handleSaveSerialModal = async (e) => {
                 <button
                   type="button"
                   onClick={() => setShowProjectCode((prev) => !prev)}
-                  title={showProjectCode ? 'Masquer le code' : 'Afficher le code pendant 5 secondes'}
-                  aria-label={showProjectCode ? 'Masquer le code projet' : 'Afficher le code projet pendant 5 secondes'}
+                  title={showProjectCode ? t('dashboard.hideCode') : t('dashboard.showCode')}
+                  aria-label={showProjectCode ? t('dashboard.hideCode') : t('dashboard.showCode')}
                   aria-expanded={showProjectCode}
                   className="rounded-lg bg-white/10 px-2.5 py-2 text-slate-200 transition hover:bg-white/20 hover:text-white md:p-1.5"
                 >
@@ -3440,9 +3495,9 @@ const handleSaveSerialModal = async (e) => {
                 <span className={`rounded-xl p-2 ${restModeEnabled ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
                   {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
                 </span>
-                <span className="flex-1 text-xs font-bold text-slate-900">Notifications</span>
+                <span className="flex-1 text-xs font-bold text-slate-900">{t('notifications.title')}</span>
                 <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${restModeEnabled ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'}`}>
-                  Repos {restModeEnabled ? 'activé' : 'désactivé'}
+                  {t('notifications.restMode')} {restModeEnabled ? t('notifications.on') : t('notifications.off')}
                 </span>
                 <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${notificationsExpanded ? 'rotate-180' : ''}`} />
               </button>
@@ -3456,11 +3511,11 @@ const handleSaveSerialModal = async (e) => {
                     {restModeEnabled ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="hidden text-sm font-bold text-slate-900 md:block">Notifications</h3>
+                    <h3 className="hidden text-sm font-bold text-slate-900 md:block">{t('notifications.title')}</h3>
                     <p className="text-[10px] leading-4 text-slate-500 md:text-xs md:leading-5">
                       {restModeEnabled
-                        ? 'Mode repos activé · suspendues hors horaires'
-                        : 'Mode repos désactivé · notifications en continu'}
+                        ? t('notifications.restModeEnabledDescription')
+                        : t('notifications.restModeDisabledDescription')}
                     </p>
                   </div>
                 </div>
@@ -3480,9 +3535,9 @@ const handleSaveSerialModal = async (e) => {
                     className="h-4 w-4 cursor-pointer rounded text-blue-600 focus:ring-blue-500"
                   />
                   <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 md:text-xs">
-                    Mode repos
+                    {t('notifications.restMode')}
                     <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${restModeEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'}`}>
-                      {restModeEnabled ? 'Activé' : 'Désactivé'}
+                      {restModeEnabled ? t('notifications.on') : t('notifications.off')}
                     </span>
                   </span>
                 </label>
@@ -3492,9 +3547,9 @@ const handleSaveSerialModal = async (e) => {
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
               <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-sm font-black text-slate-900">Résumé du jour</h2>
+                <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
                 <span className="shrink-0 text-[10px] font-semibold text-slate-500">
-                  {new Date(`${today}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
+                  {new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -3514,7 +3569,7 @@ const handleSaveSerialModal = async (e) => {
                     return (
                       <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-base font-black tracking-tight text-slate-950">Planning du jour</h3>
+                          <h3 className="text-base font-black tracking-tight text-slate-950">{t('dashboard.todayPlanning')}</h3>
                           <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
                             <CalendarIcon className="h-3.5 w-3.5" /> AUJOURD&apos;HUI
                           </span>
@@ -3524,17 +3579,17 @@ const handleSaveSerialModal = async (e) => {
                           <div className="mt-3 space-y-2.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
-                                👥 Pour : <strong className="text-slate-900">{plan?.targetName || 'Équipe'}</strong>
+                                👥 {t('planning.for')} <strong className="text-slate-900">{plan?.targetName || t('planning.team')}</strong>
                               </span>
                               <span className={`rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${badgeColor}`}>
-                                {task.slotType || 'Journée complète'} · {task.timeLabel || '08h00 - 17h00'}
+                                {translatePlanSlot(task.slotType || 'Journée complète')} · {task.timeLabel || '08h00 - 17h00'}
                               </span>
                             </div>
 
                             <div className="space-y-1 rounded-xl border border-slate-200/80 bg-white/80 p-3">
                               <h4 className="flex items-start gap-2 text-sm font-black text-slate-900">
                                 <Home className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600" />
-                                <span>{task.title || 'Intitulé de tâche non renseigné'}</span>
+                                <span>{task.title || t('planning.untitled')}</span>
                               </h4>
                               {task.description && (
                                 <p className="whitespace-pre-line pl-6 text-xs leading-relaxed text-slate-600">
@@ -3544,41 +3599,41 @@ const handleSaveSerialModal = async (e) => {
                             </div>
                             {todayPlanTasks.length > 1 && (
                               <p className="text-[10px] font-semibold text-cyan-800">
-                                {todayPlanTasks.length} tâches prévues aujourd’hui
+                                {t('planning.tasksToday', { count: todayPlanTasks.length })}
                               </p>
                             )}
                           </div>
                         ) : (
                           <p className="mt-3 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs font-semibold text-slate-700">
-                            Aucune tâche prévue aujourd’hui.
+                            {t('dashboard.noTask')}
                           </p>
                         )}
 
                         <div className="mt-3 space-y-2 rounded-xl border border-slate-200/70 bg-slate-50 p-3">
                           <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            Feuille de route technique
+                            {t('planning.technicalRoute')}
                           </span>
                           {planFiles.length > 0 ? (
                             planFiles.slice(0, 2).map((file, index) => (
                               <div key={`${file.name || 'document'}-${index}`} className="flex items-center justify-between gap-2">
                                 <span className="flex min-w-0 items-center gap-2 truncate text-xs font-bold text-slate-800">
                                   <FileText className="h-4 w-4 shrink-0 text-red-600" />
-                                  <span className="truncate">{file.name || 'Document.pdf'}</span>
+                                  <span className="truncate">{file.name || t('planning.pdfDocument')}</span>
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadSinglePdf(file)}
                                   className="shrink-0 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-cyan-500"
                                 >
-                                  <Download className="mr-1 inline h-3 w-3" /> Ouvrir
+                                  <Download className="mr-1 inline h-3 w-3" /> {t('common.open')}
                                 </button>
                               </div>
                             ))
                           ) : (
-                            <p className="text-[10px] italic text-slate-500">Aucun document joint.</p>
+                            <p className="text-[10px] italic text-slate-500">{t('planning.noDocument')}</p>
                           )}
                           {planFiles.length > 2 && (
-                            <p className="text-[10px] text-slate-500">+ {planFiles.length - 2} autres documents dans le planning</p>
+                            <p className="text-[10px] text-slate-500">{t('planning.moreDocuments', { count: planFiles.length - 2 })}</p>
                           )}
                         </div>
 
@@ -3590,7 +3645,7 @@ const handleSaveSerialModal = async (e) => {
                           }}
                           className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-cyan-500"
                         >
-                          Accéder au planning <ArrowUpRight className="h-4 w-4" />
+                          {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" />
                         </button>
                       </article>
                     );
@@ -3607,10 +3662,10 @@ const handleSaveSerialModal = async (e) => {
                     }}
                     className="min-h-20 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-amber-50"
                   >
-                    <span className="block text-[10px] font-bold text-amber-800">Matériel · En attente</span>
+                    <span className="block text-[10px] font-bold text-amber-800">{t('dashboard.pendingMaterial')}</span>
                     <span className="mt-1 block text-xl font-black text-slate-950">{pendingRequestCount}</span>
-                    <span className="text-[10px] text-slate-600">demande{pendingRequestCount === 1 ? '' : 's'} à traiter</span>
-                    <span className="mt-2 block text-[10px] font-bold text-amber-800">Filtrer les demandes →</span>
+                    <span className="text-[10px] text-slate-600">{t('dashboard.requestsToProcess', { count: pendingRequestCount })}</span>
+                    <span className="mt-2 block text-[10px] font-bold text-amber-800">{t('dashboard.filterRequests')} →</span>
                   </button>
                 )}
                 {hasAccess('reclamations') && (
@@ -3625,18 +3680,18 @@ const handleSaveSerialModal = async (e) => {
                     className="min-h-20 rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-left transition active:scale-[0.98] hover:bg-rose-50"
                   >
                     <span className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold text-rose-800">Réclamations actives</span>
+                      <span className="text-[10px] font-bold text-rose-800">{t('dashboard.activeComplaints')}</span>
                       <span className="text-lg font-black text-slate-950">{projectActiveReclamations.filter(item => item.status !== 'Fait').length}</span>
                     </span>
-                    <span className="text-[10px] text-slate-600">Accéder aux interventions →</span>
+                    <span className="text-[10px] text-slate-600">{t('dashboard.viewComplaints')} →</span>
                   </button>
                 )}
               </div>
             </section>
 
             <div className="md:hidden">
-              <h2 className="text-xl font-black tracking-tight text-slate-950">Tous les modules</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-500">Touchez une carte pour ouvrir un espace.</p>
+              <h2 className="text-xl font-black tracking-tight text-slate-950">{t('dashboard.allModules')}</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-500">{t('dashboard.tapCard')}</p>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
               {hasAccess('planning') && (
@@ -3653,13 +3708,13 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-cyan-50 text-cyan-600 rounded-2xl"><CalendarIcon className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-cyan-50 text-cyan-700 text-xs font-bold rounded-full">{projectPlans.length} dispo</span>
+                      <span className="px-2.5 py-1 bg-cyan-50 text-cyan-700 text-xs font-bold rounded-full">{projectPlans.length} {t('dashboard.available')}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-cyan-600">Planning</h3>
-                    <p className="text-xs text-slate-500 mt-1">Retrouvez vos tâches programmées par semaine</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-cyan-600">{t('nav.planning')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.scheduleDescription')}</p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-cyan-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3669,13 +3724,13 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-amber-50 text-amber-600 rounded-2xl"><ClipboardList className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-full">{projectRequests.length} demandes</span>
+                      <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-full">{t('common.request', { count: projectRequests.length })}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-amber-600">Demandes Matériel & Fournitures</h3>
-                    <p className="text-xs text-slate-500 mt-1">Transmettez tous vos besoins EPI, outillage, fournitures.</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-amber-600">{t('requests.title')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.materialDescription')}</p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3687,35 +3742,35 @@ const handleSaveSerialModal = async (e) => {
                       <div className="p-3.5 bg-red-50 text-red-600 rounded-2xl"><AlertTriangle className="w-6 h-6" /></div>
                       <div className="flex flex-col items-end gap-1">
                         <span className="px-2.5 py-1 bg-red-50 text-red-700 text-xs font-bold rounded-full">
-                          {projectActiveReclamations.filter(r => r.status !== 'Fait').length} en cours
+                          {projectActiveReclamations.filter(r => r.status !== 'Fait').length} {t('dashboard.inProgress')}
                         </span>
                         <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded-full">
-                          📅 {reclamationRdvSummary.upcomingCount} RDV à venir
+                          📅 {reclamationRdvSummary.upcomingCount} {t('dashboard.upcomingAppointments')}
                         </span>
                         {reclamationRdvSummary.overdueCount > 0 && (
                           <span className="px-2.5 py-1 bg-rose-100 text-rose-800 text-[10px] font-bold rounded-full">
-                            ⚠️ {reclamationRdvSummary.overdueCount} en retard
+                            ⚠️ {reclamationRdvSummary.overdueCount} {t('dashboard.overdue')}
                           </span>
                         )}
                       </div>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-red-600">Réclamations</h3>
-                    <p className="text-xs text-slate-500 mt-1">Suivi par logement, appartement et étage.</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-red-600">{t('nav.complaints')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.complaintsDescription')}</p>
                     {reclamationRdvSummary.nextAppointment && (
                       <p
                         className="text-[11px] text-slate-600 mt-2 truncate"
                         title={`Prochain RDV : ${reclamationRdvSummary.nextAppointment.building ? `Bâtiment ${reclamationRdvSummary.nextAppointment.building}, ` : ''}Logement ${reclamationRdvSummary.nextAppointment.apartment}`}
                       >
-                        Prochain RDV : {formatDateFr(reclamationRdvSummary.nextAppointment.rdvDate)}
+                        {t('dashboard.nextAppointment')} : {formatDateFr(reclamationRdvSummary.nextAppointment.rdvDate)}
                         {reclamationRdvSummary.nextAppointment.rdvTime && ` à ${reclamationRdvSummary.nextAppointment.rdvTime}`}
                         {' · '}
-                        {reclamationRdvSummary.nextAppointment.building && `Bât. ${reclamationRdvSummary.nextAppointment.building}, `}
-                        Logement {reclamationRdvSummary.nextAppointment.apartment}
+                        {reclamationRdvSummary.nextAppointment.building && `${t('dashboard.buildingShort')} ${reclamationRdvSummary.nextAppointment.building}, `}
+                        {t('dashboard.unit')} {reclamationRdvSummary.nextAppointment.apartment}
                       </p>
                     )}
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-red-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3725,13 +3780,13 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-2xl"><Users className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full">{approvedUsers.length} actifs</span>
+                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full">{t('dashboard.activeCount', { count: approvedUsers.length })}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-600">Effectifs</h3>
-                    <p className="text-xs text-slate-500 mt-1">Annuaire de votre équipe et numéros.</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-600">{t('nav.workers')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.workersDescription')}</p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-emerald-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3741,13 +3796,13 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-indigo-50 text-indigo-600 rounded-2xl"><Wrench className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full">{projectEquipment.length} machines</span>
+                      <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full">{t('dashboard.equipmentCount', { count: projectEquipment.length })}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-600">Parc Outillage</h3>
-                    <p className="text-xs text-slate-500 mt-1">Suivi du parc et des maintenances.</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-600">{t('nav.tools')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.equipmentDescription')}</p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-indigo-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3757,13 +3812,13 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-blue-50 text-blue-600 rounded-2xl"><Clock className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-xs font-bold rounded-full">Heures</span>
+                      <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-xs font-bold rounded-full">{t('nav.attendance')}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600">Pointage & Absences</h3>
-                    <p className="text-xs text-slate-500 mt-1">Validez vos heures de la semaine en 1 clic.</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600">{t('attendance.title')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.attendanceDescription')}</p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-blue-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3773,13 +3828,13 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-purple-50 text-purple-600 rounded-2xl"><UserCheck className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-purple-50 text-purple-700 text-xs font-bold rounded-full">{pendingUsers.length} en attente</span>
+                      <span className="px-2.5 py-1 bg-purple-50 text-purple-700 text-xs font-bold rounded-full">{t('dashboard.pendingCount', { count: pendingUsers.length })}</span>
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-purple-600">Validation des Comptes</h3>
-                    <p className="text-xs text-slate-500 mt-1">Validez les comptes qui ont utilisé votre code.</p>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-purple-600">{t('accounts.title')}</h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.accountsDescription')}</p>
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-600">
-                    <span>Accéder</span> <ArrowUpRight className="w-4 h-4" />
+                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
                   </div>
                 </div>
               )}
@@ -3795,8 +3850,8 @@ const handleSaveSerialModal = async (e) => {
                   <Clock className="w-7 h-7 text-blue-400" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Pointage & Suivi des Heures</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">Semaine type de 37h (Lun-Jeu : 8h / Ven : 5h). Validation rapide ou gestion admin.</p>
+                  <h2 className="text-xl font-black tracking-wide">{t('attendance.title')}</h2>
+                  <p className="text-xs text-slate-300 mt-0.5">{t('attendance.description')}</p>
                 </div>
               </div>
 
@@ -3807,7 +3862,7 @@ const handleSaveSerialModal = async (e) => {
                     onChange={e => setPointageUserFilter(e.target.value)}
                     className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
                   >
-                    <option value="all" className="bg-slate-900">👥 Tous les compagnons</option>
+                    <option value="all" className="bg-slate-900">👥 {t('attendance.allWorkers')}</option>
                     {approvedUsers.map(u => (
                       <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
                         👷‍♂️ {u.firstName} {u.name}
@@ -3827,11 +3882,11 @@ const handleSaveSerialModal = async (e) => {
                   }}
                   className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
                 >
-                  <ChevronLeft className="w-4 h-4" /> Semaine préc.
+                  <ChevronLeft className="w-4 h-4" /> {t('common.previousWeek')}
                 </button>
 
                 <div className="px-4 py-2 bg-blue-50 text-blue-800 border border-blue-200 rounded-2xl text-xs font-black uppercase tracking-wider">
-                  📅 Semaine {selectedWeek} ({selectedYear})
+                  📅 {t('common.week')} {selectedWeek} ({selectedYear})
                 </div>
 
                 <button
@@ -3841,12 +3896,12 @@ const handleSaveSerialModal = async (e) => {
                   }}
                   className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
                 >
-                  Semaine suiv. <ChevronRight className="w-4 h-4" />
+                  {t('common.nextWeek')} <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="text-xs font-bold text-slate-500">
-                Total heures semaine : <span className="text-blue-600 font-black text-sm">
+                {t('attendance.totalHours')} <span className="text-blue-600 font-black text-sm">
                   {(() => {
                     const targetId = isAdmin && pointageUserFilter !== 'all' ? Number(pointageUserFilter) : (currentUser?.userIdNum || currentUser?.id);
                     const weekDates = currentWeekDays.map(d => d.dateStr);
@@ -3881,12 +3936,12 @@ const handleSaveSerialModal = async (e) => {
                         <div className="text-xs text-slate-600 font-semibold pt-1">
                           {record ? (
                             <span className={record.status === 'Présent' ? 'text-emerald-600 font-bold' : 'text-amber-600 font-bold'}>
-                              {record.status === 'Présent' ? `✅ Travaillé : ${record.hours}h (${record.startTime} - ${record.endTime})` : `⚠️ ${record.status} (${record.absenceReason || 'Absence'})`}
-                              {isLocked && <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-[10px]">🔒 Verrouillé (Validé)</span>}
-                              {isPendingChange && <span className="ml-2 px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[10px]">⏳ Demande de modif envoyée</span>}
+                              {record.status === 'Présent' ? `✅ ${t('attendance.worked', { hours: record.hours })} (${record.startTime} - ${record.endTime})` : `⚠️ ${translateAttendanceStatus(record.status)} (${record.absenceReason || t('attendance.absence')})`}
+                              {isLocked && <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-[10px]">🔒 {t('attendance.locked')}</span>}
+                              {isPendingChange && <span className="ml-2 px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[10px]">⏳ {t('attendance.changeRequested')}</span>}
                             </span>
                           ) : (
-                            <span className="text-slate-400 italic">Non pointé (Standard : {defaultHours}h)</span>
+                            <span className="text-slate-400 italic">{t('attendance.notEntered', { hours: defaultHours })}</span>
                           )}
                         </div>
                       </div>
@@ -3895,14 +3950,14 @@ const handleSaveSerialModal = async (e) => {
                         {isLocked ? (
                           <button
                             onClick={() => {
-                              const motif = prompt("Expliquez l'erreur à corriger pour le chef d'équipe :");
+                              const motif = prompt(t('attendance.correctionPrompt'));
                               if (motif) {
                                 handleQuickPointDay(day, 'DemandeModification', record.hours, motif, record.startTime, record.endTime);
                               }
                             }}
                             className="px-4 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
                           >
-                            ⚠️ Demander une modification
+                            ⚠️ {t('attendance.requestChange')}
                           </button>
                         ) : (
                           <>
@@ -3910,33 +3965,33 @@ const handleSaveSerialModal = async (e) => {
                               onClick={() => handleQuickPointDay(day, 'Présent', defaultHours, '', '08:00', day.isFriday ? '13:00' : '17:00')}
                               className="flex-1 sm:flex-none px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
                             >
-                              <CheckCircle className="w-3.5 h-3.5" /> Soumettre le pointage ({defaultHours}h)
+                              <CheckCircle className="w-3.5 h-3.5" /> {t('attendance.submit', { hours: defaultHours })}
                             </button>
 
                             <button
                               onClick={() => {
-                                const customH = prompt("Nombre d'heures travaillées ce jour ?", defaultHours);
+                                const customH = prompt(t('attendance.hoursPrompt'), defaultHours);
                                 if (customH !== null) {
                                   handleQuickPointDay(day, 'Présent', Number(customH), '', '08:00', '17:00');
                                 }
                               }}
                               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
-                              title="Modifier les heures avant validation"
+                              title={t('attendance.editHoursTitle')}
                             >
-                              ⏱️ Heures sup
+                              ⏱️ {t('attendance.extraHours')}
                             </button>
 
                             <button
                               onClick={() => {
-                                const reason = prompt("Motif de l'absence (Congés, Maladie, Intempéries) :", "Congés");
+                                const reason = prompt(t('attendance.absencePrompt'), t('attendance.leave'));
                                 if (reason !== null) {
                                   handleQuickPointDay(day, 'Absent', 0, reason, '00:00', '00:00');
                                 }
                               }}
                               className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors"
-                              title="Signaler une absence"
+                              title={t('attendance.reportAbsence')}
                             >
-                              🚫 Absent
+                              🚫 {t('attendance.absent')}
                             </button>
                           </>
                         )}
@@ -3948,21 +4003,21 @@ const handleSaveSerialModal = async (e) => {
             ) : (
               <div className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
                 <div className="p-4 bg-slate-50 border-b border-slate-200/80 flex justify-between items-center text-xs font-bold text-slate-700">
-                  <span>Tableau de contrôle des heures de l'équipe</span>
-                  <span>Semaine {selectedWeek}</span>
+                  <span>{t('attendance.teamTable')}</span>
+                  <span>{t('common.week')} {selectedWeek}</span>
                 </div>
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-100/80 text-slate-600 border-b border-slate-200">
-                        <th className="p-3.5 font-bold">Compagnon</th>
+                        <th className="p-3.5 font-bold">{t('common.worker')}</th>
                         {currentWeekDays.filter(d => !d.isWeekend).map(d => (
                           <th key={d.dateStr} className="p-3.5 font-bold text-center">
                             {d.name.substring(0, 3)}<br/><span className="text-[9px] text-slate-400 font-normal">{d.formattedShort}</span>
                           </th>
                         ))}
-                        <th className="p-3.5 font-bold text-center">Total Semaine</th>
+                        <th className="p-3.5 font-bold text-center">{t('attendance.totalWeek')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -4033,16 +4088,16 @@ const handleSaveSerialModal = async (e) => {
                   <ClipboardList className="w-7 h-7 text-amber-400" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Demandes de Matériel</h2>
+                  <h2 className="text-xl font-black tracking-wide">{t('requests.title')}</h2>
                   <p className="text-xs text-slate-300 mt-0.5">
-                    {isAdmin ? "Gestion centralisée des besoins de l'équipe et suivi des approvisionnements." : "Suivi de vos commandes et transmission de vos besoins chantier."}
+                    {isAdmin ? t('requests.adminDescription') : t('requests.userDescription')}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-3">
                 <button onClick={() => setShowAddRequestModal(true)} className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-amber-500/20 transition-all">
-                  <Plus className="w-4 h-4" /> Nouvelle Demande
+                  <Plus className="w-4 h-4" /> {t('requests.newRequest')}
                 </button>
               </div>
             </div>
@@ -4054,7 +4109,7 @@ const handleSaveSerialModal = async (e) => {
                   type="text"
                   value={requestSearch}
                   onChange={e => setRequestSearch(e.target.value)}
-                  placeholder="Rechercher par matériel, demandeur..."
+                  placeholder={t('requests.searchPlaceholder')}
                   className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none font-medium"
                 />
               </div>
@@ -4064,11 +4119,11 @@ const handleSaveSerialModal = async (e) => {
                 onChange={e => setRequestStatusFilter(e.target.value)}
                 className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
               >
-                <option value="all">🔍 Tous les statuts</option>
-                <option value="En attente">⏳ En attente</option>
-                <option value="Validé / Commandé">✅ Validé</option>
-                <option value="received">📦 Réception effectuée</option>
-                <option value="Refusé">❌ Refusé</option>
+                <option value="all">🔍 {t('requests.allStatuses')}</option>
+                <option value="En attente">⏳ {t('requests.pending')}</option>
+                <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
+                <option value="received">📦 {t('requests.received')}</option>
+                <option value="Refusé">❌ {t('requests.rejected')}</option>
               </select>
 
               {isAdmin && (
@@ -4077,7 +4132,7 @@ const handleSaveSerialModal = async (e) => {
                   onChange={e => setRequestWorkerFilter(e.target.value)}
                   className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
                 >
-                  <option value="all">👷‍♂️ Tous les compagnons</option>
+                  <option value="all">👷‍♂️ {t('common.allWorkers')}</option>
                   {approvedUsers.map(u => (
                     <option key={u.firestoreId} value={String(u.userIdNum || u.id)}>👷‍♂️ {u.firstName} {u.name}</option>
                   ))}
@@ -4085,7 +4140,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               <span className="text-xs font-semibold text-slate-500">
-                {filteredRequests.length} demande{filteredRequests.length === 1 ? '' : 's'}
+                {t('common.request', { count: filteredRequests.length })}
               </span>
               {(requestSearch || requestStatusFilter !== 'all' || (isAdmin && requestWorkerFilter !== 'all')) && (
                 <button
@@ -4097,7 +4152,7 @@ const handleSaveSerialModal = async (e) => {
                   }}
                   className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
                 >
-                  Effacer les filtres
+                  {t('requests.clearFilters')}
                 </button>
               )}
               {isAdmin && (
@@ -4109,7 +4164,7 @@ const handleSaveSerialModal = async (e) => {
                   }}
                   className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition"
                 >
-                  SMS en attente
+                  {t('requests.waitingSms')}
                 </button>
               )}
             </div>
@@ -4119,13 +4174,13 @@ const handleSaveSerialModal = async (e) => {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 text-slate-500 border-b border-slate-200 uppercase tracking-wider text-[10px] font-black">
-                      <th className="p-4">Date</th>
-                      <th className="p-4">Demandeur</th>
-                      <th className="p-4">Matériel / Fourniture</th>
-                      <th className="p-4 text-center">Quantité</th>
-                      <th className="p-4 text-center">Urgence</th>
-                      <th className="p-4">Statut & Action</th>
-                      {isAdmin && <th className="p-4 text-right">Actions</th>}
+                      <th className="p-4">{t('common.date')}</th>
+                      <th className="p-4">{t('requests.requester')}</th>
+                      <th className="p-4">{t('requests.material')}</th>
+                      <th className="p-4 text-center">{t('requests.quantity')}</th>
+                      <th className="p-4 text-center">{t('requests.urgency')}</th>
+                      <th className="p-4">{t('requests.statusAction')}</th>
+                      {isAdmin && <th className="p-4 text-right">{t('requests.actions')}</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
@@ -4136,7 +4191,7 @@ const handleSaveSerialModal = async (e) => {
                       return (
                         <tr key={req.firestoreId} className="hover:bg-slate-50/80 transition-colors">
                           <td className="p-4 text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString('fr-FR') : '-'}
+                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : '-'}
                           </td>
                           <td className="p-4 font-bold text-slate-900 flex items-center gap-1.5 pt-5">
                             👷‍♂️ {requesterName}
@@ -4151,7 +4206,7 @@ const handleSaveSerialModal = async (e) => {
                                 rel="noreferrer"
                                 className="text-cyan-700 hover:text-cyan-900 text-[11px] font-bold inline-block mt-1"
                               >
-                                📎 {req.attachmentName || 'Ouvrir la pièce jointe'}
+                                📎 {req.attachmentName || t('requests.attachment')}
                               </a>
                             )}
                           </td>
@@ -4166,7 +4221,7 @@ const handleSaveSerialModal = async (e) => {
                               req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
                               'bg-slate-100 text-slate-600'
                             }`}>
-                              {req.urgency || 'Normal'}
+                              {translateUrgency(req.urgency)}
                             </span>
                           </td>
                           <td className="p-4">
@@ -4181,13 +4236,13 @@ const handleSaveSerialModal = async (e) => {
                                     'bg-amber-50 text-amber-800 border-amber-300'
                                   }`}
                                 >
-                                  <option value="En attente">⏳ En attente</option>
-                                  <option value="Validé / Commandé">✅ Validé / Commandé</option>
-                                  <option value="Refusé">❌ Refusé</option>
+                                  <option value="En attente">⏳ {t('requests.pending')}</option>
+                                  <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
+                                  <option value="Refusé">❌ {t('requests.rejected')}</option>
                                 </select>
                                 {received && (
                                   <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 Reçu {req.receivedDate ? `le ${formatDateFr(req.receivedDate)}` : 'au dépôt'}
+                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
                                   </span>
                                 )}
                               </div>
@@ -4198,11 +4253,11 @@ const handleSaveSerialModal = async (e) => {
                                 status === 'Refusé' ? 'bg-red-100 text-red-800' :
                                 'bg-amber-100 text-amber-800'
                               }`}>
-                                  {status}
+                                  {translateRequestStatus(status)}
                                 </span>
                                 {received && (
                                   <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 Reçu {req.receivedDate ? `le ${formatDateFr(req.receivedDate)}` : 'au dépôt'}
+                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
                                   </span>
                                 )}
                               </div>
@@ -4218,14 +4273,14 @@ const handleSaveSerialModal = async (e) => {
                                     onClick={() => handleMarkRequestReceived(req)}
                                     className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-[10px] font-bold whitespace-nowrap"
                                   >
-                                    {markingRequestReceivedId === req.firestoreId ? 'Enregistrement...' : '📦 Marquer reçu'}
+                                    {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteRequest(req.firestoreId)}
                                   className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors font-bold"
-                                  title="Supprimer la demande"
+                                  title={t('requests.deleteRequest')}
                                 >
                                   🗑️
                                 </button>
@@ -4244,8 +4299,8 @@ const handleSaveSerialModal = async (e) => {
                   <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
                     <ClipboardList className="w-6 h-6" />
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucune demande trouvée</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Aucun matériel ou fourniture ne correspond à vos filtres actuels.</p>
+                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
+                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('requests.emptyDescription')}</p>
                 </div>
               )}
             </div>
@@ -4261,7 +4316,7 @@ const handleSaveSerialModal = async (e) => {
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="text-[11px] text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString('fr-FR') : 'Date inconnue'}
+                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : t('common.unknownDate')}
                           </p>
                           <p className="text-xs text-slate-800 font-bold mt-1">👷‍♂️ {requesterName}</p>
                         </div>
@@ -4270,13 +4325,13 @@ const handleSaveSerialModal = async (e) => {
                           req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
                           'bg-slate-100 text-slate-600'
                         }`}>
-                          {req.urgency || 'Normal'}
+                          {translateUrgency(req.urgency)}
                         </span>
                       </div>
 
                       <div>
                         <p className="text-sm text-slate-900 font-black uppercase">{req.items}</p>
-                        <p className="text-xs text-amber-800 font-bold mt-1">Quantité : {req.quantity}</p>
+                        <p className="text-xs text-amber-800 font-bold mt-1">{t('requests.quantity')}: {req.quantity}</p>
                         {req.description && <p className="text-xs text-slate-600 mt-2 whitespace-pre-wrap">{req.description}</p>}
                         {req.attachmentData && (
                           <a
@@ -4285,7 +4340,7 @@ const handleSaveSerialModal = async (e) => {
                             rel="noreferrer"
                             className="text-cyan-700 hover:text-cyan-900 text-xs font-bold inline-block mt-2"
                           >
-                            📎 {req.attachmentName || 'Ouvrir la pièce jointe'}
+                            📎 {req.attachmentName || t('requests.attachment')}
                           </a>
                         )}
                       </div>
@@ -4301,9 +4356,9 @@ const handleSaveSerialModal = async (e) => {
                               'bg-amber-50 text-amber-800 border-amber-300'
                             }`}
                           >
-                            <option value="En attente">⏳ En attente</option>
-                            <option value="Validé / Commandé">✅ Validé / Commandé</option>
-                            <option value="Refusé">❌ Refusé</option>
+                            <option value="En attente">⏳ {t('requests.pending')}</option>
+                            <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
+                            <option value="Refusé">❌ {t('requests.rejected')}</option>
                           </select>
                         ) : (
                           <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${
@@ -4311,13 +4366,13 @@ const handleSaveSerialModal = async (e) => {
                             status === 'Refusé' ? 'bg-red-100 text-red-800' :
                             'bg-amber-100 text-amber-800'
                           }`}>
-                            {status}
+                            {translateRequestStatus(status)}
                           </span>
                         )}
                       </div>
                       {received && (
                         <p className="text-[11px] text-blue-700 font-bold">
-                          📦 Reçu {req.receivedDate ? `le ${formatDateFr(req.receivedDate)}` : 'au dépôt'}
+                          📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
                         </p>
                       )}
                       {isAdmin && (
@@ -4329,16 +4384,16 @@ const handleSaveSerialModal = async (e) => {
                               onClick={() => handleMarkRequestReceived(req)}
                               className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-xs font-bold"
                             >
-                              {markingRequestReceivedId === req.firestoreId ? 'Enregistrement...' : '📦 Marquer reçu'}
+                              {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => handleDeleteRequest(req.firestoreId)}
                             className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
-                            title="Supprimer la demande"
+                            title={t('requests.deleteRequest')}
                           >
-                            🗑️ Supprimer
+                            🗑️ {t('common.delete')}
                           </button>
                         </div>
                       )}
@@ -4352,8 +4407,8 @@ const handleSaveSerialModal = async (e) => {
                   <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
                     <ClipboardList className="w-6 h-6" />
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucune demande trouvée</h4>
-                  <p className="text-xs text-slate-400">Modifiez les filtres ou créez une nouvelle demande.</p>
+                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
+                  <p className="text-xs text-slate-400">{t('requests.emptyMobileDescription')}</p>
                 </div>
               )}
             </div>
@@ -4368,8 +4423,8 @@ const handleSaveSerialModal = async (e) => {
                   <AlertTriangle className="w-7 h-7 text-red-400" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Réclamations Chantier</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">Suivi des interventions par logement, appartement et étage avec historique.</p>
+                  <h2 className="text-xl font-black tracking-wide">{t('complaints.title')}</h2>
+                  <p className="text-xs text-slate-300 mt-0.5">{t('complaints.description')}</p>
                 </div>
               </div>
 
@@ -4380,7 +4435,7 @@ const handleSaveSerialModal = async (e) => {
                     type="text"
                     value={reclamationSearch}
                     onChange={e => setReclamationSearch(e.target.value)}
-                    placeholder="Appartement, nom..."
+                    placeholder={t('complaints.searchPlaceholder')}
                     className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none"
                   />
                 </div>
@@ -4391,9 +4446,9 @@ const handleSaveSerialModal = async (e) => {
                     onChange={e => setReclamationStatusFilter(e.target.value)}
                     className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
                   >
-                    <option value="all" className="bg-slate-900">🔍 Tous les statuts</option>
-                    <option value="À faire" className="bg-slate-900">⚠️ Réclamations en cours</option>
-                    <option value="Fait" className="bg-slate-900">✅ Toutes résolues</option>
+                    <option value="all" className="bg-slate-900">🔍 {t('complaints.allStatuses')}</option>
+                    <option value="À faire" className="bg-slate-900">⚠️ {t('complaints.inProgress')}</option>
+                    <option value="Fait" className="bg-slate-900">✅ {t('complaints.resolved')}</option>
                   </select>
                 )}
 
@@ -4403,14 +4458,14 @@ const handleSaveSerialModal = async (e) => {
                     onClick={() => setReclamationView('cards')}
                     className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
                   >
-                    Signalements
+                    {t('complaints.reports')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setReclamationView('agenda')}
                     className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'agenda' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
                   >
-                    📅 Agenda ({reclamationAppointments.length})
+                    📅 {t('complaints.agenda')} ({reclamationAppointments.length})
                   </button>
                   <button
                     type="button"
@@ -4418,7 +4473,7 @@ const handleSaveSerialModal = async (e) => {
                     className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'archives' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
                   >
                     <Archive className="w-3.5 h-3.5 inline mr-1" />
-                    Archives ({projectArchivedReclamations.length})
+                    {t('complaints.archives')} ({projectArchivedReclamations.length})
                   </button>
                 </div>
 
@@ -4427,7 +4482,7 @@ const handleSaveSerialModal = async (e) => {
                     onClick={() => setShowAddReclamationModal(true)} 
                     className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
                   >
-                    <Plus className="w-4 h-4" /> Ajouter Réclamation
+                    <Plus className="w-4 h-4" /> {t('complaints.add')}
                   </button>
                 )}
               </div>
@@ -4438,15 +4493,15 @@ const handleSaveSerialModal = async (e) => {
                 <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm dark:bg-white dark:border-slate-200">
                   <div className="flex items-center justify-between gap-3 mb-5">
                     <div>
-                      <h3 className="text-sm font-black text-slate-900">Agenda des rendez-vous</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">{reclamationAppointments.length} rendez-vous actifs</p>
+                      <h3 className="text-sm font-black text-slate-900">{t('complaints.appointments')}</h3>
+                      <p className="text-[11px] text-slate-500 mt-1">{t('complaints.activeAppointments', { count: reclamationAppointments.length })}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setRdvCalendarOffset(offset => offset - 1)}
                         className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label="Mois précédent"
+                        aria-label={t('complaints.previousMonth')}
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -4457,7 +4512,7 @@ const handleSaveSerialModal = async (e) => {
                         type="button"
                         onClick={() => setRdvCalendarOffset(offset => offset + 1)}
                         className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label="Mois suivant"
+                        aria-label={t('complaints.nextMonth')}
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -4465,9 +4520,12 @@ const handleSaveSerialModal = async (e) => {
                   </div>
 
                   <div className="grid grid-cols-7 gap-1.5 mb-2">
-                    {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(day => (
-                      <span key={day} className="text-center text-[10px] font-bold text-slate-400 py-1">{day}</span>
-                    ))}
+                    {CALENDAR_WEEKDAY_DATES.map(date => {
+                      const weekday = date.toLocaleDateString(dateLocale, { weekday: 'short' });
+                      return (
+                        <span key={weekday} className="text-center text-[10px] font-bold text-slate-400 py-1">{weekday}</span>
+                      );
+                    })}
                   </div>
                   <div className="grid grid-cols-7 gap-1.5">
                     {reclamationCalendarMonth.cells.map((cell, index) => {
@@ -4481,7 +4539,7 @@ const handleSaveSerialModal = async (e) => {
                           key={cell.dateString}
                           type="button"
                           onClick={() => setSelectedRdvDate(cell.dateString)}
-                          title={count ? `${count} rendez-vous` : `Aucun rendez-vous`}
+                          title={count ? t('complaints.appointmentCount', { count }) : t('complaints.noAppointments')}
                           className={`min-h-14 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-colors ${
                             isSelected ? 'bg-red-600 border-red-600 text-white' :
                             isToday ? 'bg-red-50 border-red-300 text-red-800' :
@@ -4491,7 +4549,7 @@ const handleSaveSerialModal = async (e) => {
                           <span className="text-xs font-bold">{cell.day}</span>
                           {count > 0 && (
                             <span className={`text-[9px] font-black ${isSelected ? 'text-red-100' : hasOverdue ? 'text-rose-600' : 'text-blue-600'}`}>
-                              {count} RDV
+                              {t('complaints.appointmentAbbreviation', { count })}
                             </span>
                           )}
                         </button>
@@ -4500,8 +4558,8 @@ const handleSaveSerialModal = async (e) => {
                   </div>
 
                   <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-500">
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />Rendez-vous à venir</span>
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5" />Date dépassée</span>
+                    <span><i className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />{t('complaints.upcoming')}</span>
+                    <span><i className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5" />{t('complaints.overdue')}</span>
                   </div>
                 </section>
 
@@ -4510,7 +4568,7 @@ const handleSaveSerialModal = async (e) => {
                     <div>
                       <h3 className="text-sm font-black text-slate-900">{formatDateFr(agendaSelectedDate)}</h3>
                       <p className="text-[11px] text-slate-500 mt-1">
-                        {appointmentsForSelectedDay.length} rendez-vous ce jour
+                        {t('complaints.appointmentsToday', { count: appointmentsForSelectedDay.length })}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -4522,7 +4580,7 @@ const handleSaveSerialModal = async (e) => {
                         }}
                         className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold"
                       >
-                        Aujourd'hui
+                        {t('common.today')}
                       </button>
                       {overdueAppointments.length > 0 && (
                         <button
@@ -4534,7 +4592,7 @@ const handleSaveSerialModal = async (e) => {
                           }}
                           className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-[10px] font-bold"
                         >
-                          Voir les retards ({overdueAppointments.length})
+                          {t('complaints.viewDelays', { count: overdueAppointments.length })}
                         </button>
                       )}
                     </div>
@@ -4574,7 +4632,7 @@ const handleSaveSerialModal = async (e) => {
                                 </span>
                                 {isOverdue && (
                                   <span className="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[9px] font-black">
-                                    En retard
+                                    {t('complaints.overdue')}
                                   </span>
                                 )}
                               </div>
@@ -4594,7 +4652,7 @@ const handleSaveSerialModal = async (e) => {
                                   onClick={() => { setEditingSignalement(appointment); setEditSignalementText(appointment.observation); }}
                                   className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-bold"
                                 >
-                                  Modifier le RDV
+                                  {t('complaints.editAppointment')}
                                 </button>
                               )}
                               <button
@@ -4612,7 +4670,7 @@ const handleSaveSerialModal = async (e) => {
                   ) : (
                     <div className="py-12 text-center bg-slate-50 border border-slate-200 rounded-2xl">
                       <CalendarIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-slate-700">Aucun rendez-vous actif ce jour</p>
+                      <p className="text-xs font-bold text-slate-700">{t('complaints.noAppointmentsToday')}</p>
                       <p className="text-[11px] text-slate-500 mt-1">Choisissez une date avec un indicateur dans le calendrier.</p>
                     </div>
                   )}
@@ -4663,7 +4721,7 @@ const handleSaveSerialModal = async (e) => {
 
                         <div className="mt-3 space-y-3">
                           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                            {reclamationView === 'archives' ? 'Réclamations archivées' : `${group.displayItems.filter(i => i.status !== 'Fait').length ? 'Réclamations actives' : 'Derniers signalements résolus'}`}
+                            {reclamationView === 'archives' ? t('complaints.archivedClaims') : group.displayItems.filter(i => i.status !== 'Fait').length ? t('dashboard.activeComplaints') : t('complaints.recentResolved')}
                           </span>
                           
                           {group.displayItems.map((sig, sIdx) => {
@@ -4684,7 +4742,7 @@ const handleSaveSerialModal = async (e) => {
                                     {reclamationView === 'cards' && sig.status !== 'Fait' && sig.hasRdv && sig.rdvDate && (() => {
                                       const isOverdue = sig.rdvDate < today;
                                       const isRdvToday = sig.rdvDate === today;
-                                      const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString('fr-FR', {
+                                      const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString(dateLocale, {
                                         day: '2-digit',
                                         month: 'short',
                                         year: 'numeric'
@@ -4693,8 +4751,8 @@ const handleSaveSerialModal = async (e) => {
                                         <div className={`inline-flex flex-wrap items-center gap-x-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
                                           isOverdue ? 'bg-red-100 text-red-800 border-red-200' : 'bg-blue-50 text-blue-800 border-blue-200'
                                         }`}>
-                                          <span>{isOverdue ? 'RDV en retard :' : isRdvToday ? "RDV aujourd'hui :" : 'RDV à venir :'}</span>
-                                          <span>{isRdvToday ? "Aujourd'hui" : formattedRdvDate}</span>
+                                          <span>{isOverdue ? `${t('complaints.overdue')}:` : isRdvToday ? `${t('common.today')}:` : `${t('complaints.upcoming')}:`}</span>
+                                          <span>{isRdvToday ? t('common.today') : formattedRdvDate}</span>
                                           {sig.rdvTime && <span className="font-mono">à {sig.rdvTime}</span>}
                                         </div>
                                       );
@@ -4707,12 +4765,12 @@ const handleSaveSerialModal = async (e) => {
                                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                                     sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
                                   }`}>
-                                    {sig.status || 'À faire'}
+                                    {translateReclamationStatus(sig.status || 'À faire')}
                                   </span>
                                 </div>
 
                                 <div className="flex flex-wrap justify-between items-center text-[11px] text-slate-500 pt-2 border-t border-slate-200/60 gap-2">
-                                  <span>Par : <strong>{sig.createdBy}</strong> ({new Date(sig.createdAt).toLocaleDateString('fr-FR')})</span>
+                                  <span>{t('complaints.createdBy')}: <strong>{sig.createdBy}</strong> ({new Date(sig.createdAt).toLocaleDateString(dateLocale)})</span>
                                   
                                   <div className="flex flex-wrap items-center justify-end gap-1.5">
                                     {reclamationView === 'cards' ? (
@@ -4798,12 +4856,12 @@ const handleSaveSerialModal = async (e) => {
                     {reclamationView === 'archives' ? <Archive className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
                   </div>
                   <h4 className="text-sm font-bold text-slate-800">
-                    {reclamationView === 'archives' ? 'Aucune réclamation archivée' : 'Aucune réclamation trouvée'}
+                    {reclamationView === 'archives' ? t('complaints.noArchived') : t('complaints.noFound')}
                   </h4>
                   <p className="text-xs text-slate-400 max-w-xs mx-auto">
                     {reclamationView === 'archives'
-                      ? 'Les réclamations archivées apparaîtront ici et pourront être restaurées par un administrateur.'
-                      : "Modifiez les filtres ou créez une réclamation pour ce chantier."}
+                      ? t('complaints.noArchivedDescription')
+                      : t('complaints.noFoundDescription')}
                   </p>
                 </div>
               )}
@@ -4820,8 +4878,8 @@ const handleSaveSerialModal = async (e) => {
                   <CalendarIcon className="w-7 h-7 text-cyan-400" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Planning & Feuilles de Route</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">Navigation par semaine et sélection par jour.</p>
+                  <h2 className="text-xl font-black tracking-wide">{t('planning.title')}</h2>
+                  <p className="text-xs text-slate-300 mt-0.5">{t('planning.description')}</p>
                 </div>
               </div>
 
@@ -4831,7 +4889,7 @@ const handleSaveSerialModal = async (e) => {
                   onChange={e => setSelectedWorkerFilter(e.target.value)}
                   className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
                 >
-                  <option value="all" className="bg-slate-900">👥 Tout le planning</option>
+                  <option value="all" className="bg-slate-900">👥 {t('planning.allPlanning')}</option>
                   {approvedUsers.map(u => (
                     <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
                       👷‍♂️ {u.firstName} {u.name}
@@ -4841,7 +4899,7 @@ const handleSaveSerialModal = async (e) => {
 
                 {isAdmin && (
                   <button onClick={() => setShowAddPlanModal(true)} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
-                    <Plus className="w-4 h-4" /> Assigner une Journée 
+                    <Plus className="w-4 h-4" /> {t('planning.assignDay')}
                   </button>
                 )}
               </div>
@@ -4857,11 +4915,11 @@ const handleSaveSerialModal = async (e) => {
                   }}
                   className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
                 >
-                  <ChevronLeft className="w-4 h-4" /> Semaine préc.
+                  <ChevronLeft className="w-4 h-4" /> {t('common.previousWeek')}
                 </button>
 
                 <div className="px-4 py-2 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-2xl text-xs font-black uppercase tracking-wider">
-                  📅 Semaine {selectedWeek} ({selectedYear})
+                  📅 {t('common.week')} {selectedWeek} ({selectedYear})
                 </div>
 
                 <button
@@ -4872,7 +4930,7 @@ const handleSaveSerialModal = async (e) => {
                   }}
                   className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
                 >
-                  Semaine suiv. <ChevronRight className="w-4 h-4" />
+                  {t('common.nextWeek')} <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
 
@@ -4883,7 +4941,7 @@ const handleSaveSerialModal = async (e) => {
                     selectedDayOfWeek === null ? 'bg-cyan-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  Vue Semaine
+                  {t('planning.weekView')}
                 </button>
 
                 {currentWeekDays.map(day => {
@@ -4949,8 +5007,8 @@ const handleSaveSerialModal = async (e) => {
                       <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-2xl mx-auto flex items-center justify-center">
                         <FolderOpen className="w-6 h-6" />
                       </div>
-                      <h4 className="text-sm font-bold text-slate-800">Aucune tâche assignée pour cette période</h4>
-                      <p className="text-xs text-slate-400 max-w-xs mx-auto">Il n'y a actuellement aucun planning ou feuille de route pour la Semaine {selectedWeek}{selectedDayOfWeek ? ` (Jour ${selectedDayOfWeek})` : ''}.</p>
+                      <h4 className="text-sm font-bold text-slate-800">{t('planning.noTask')}</h4>
+                      <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
                     </div>
                   );
                 }
@@ -4969,11 +5027,11 @@ const handleSaveSerialModal = async (e) => {
                           <span className={`px-3 py-1 rounded-xl font-mono font-bold text-xs flex items-center gap-1.5 ${
                             isToday ? 'bg-cyan-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 border border-slate-200'
                           }`}>
-                            <CalendarIcon className="w-3.5 h-3.5" /> {isToday ? "AUJOURD'HUI" : (plan.formattedDate || formatDateFr(plan.date))}
+                            <CalendarIcon className="w-3.5 h-3.5" /> {isToday ? t('planning.today') : formatDateFr(plan.date)}
                           </span>
 
                           <span className="px-3 py-1 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 flex items-center gap-1">
-                            👥 Pour : <strong className="text-slate-900">{plan.targetName || 'Équipe'}</strong>
+                            👥 {t('planning.for')} <strong className="text-slate-900">{plan.targetName || t('planning.team')}</strong>
                           </span>
                         </div>
 
@@ -4989,7 +5047,7 @@ const handleSaveSerialModal = async (e) => {
                               <div key={tIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
-                                    {t.slotType?.toUpperCase()} ({t.timeLabel})
+                                    {translatePlanSlot(t.slotType)?.toUpperCase()} ({t.timeLabel})
                                   </span>
                                 </div>
                                 <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
@@ -5007,7 +5065,7 @@ const handleSaveSerialModal = async (e) => {
                       </div>
 
                       <div className="w-full md:w-72 shrink-0 space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Feuille de route technique</span>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t('planning.technicalRoute')}</span>
                         
                         {plan.files && plan.files.length > 0 ? (
                           plan.files.map((fileObj, fIdx) => (
@@ -5016,18 +5074,18 @@ const handleSaveSerialModal = async (e) => {
                                 <div className="p-2 bg-red-100 text-red-600 rounded-xl shrink-0">
                                   <FileText className="w-4 h-4" />
                                 </div>
-                                <span className="text-xs text-slate-800 font-bold truncate">{fileObj.name || 'Document.pdf'}</span>
+                                <span className="text-xs text-slate-800 font-bold truncate">{fileObj.name || t('planning.pdfDocument')}</span>
                               </div>
                               <button 
                                 onClick={() => handleDownloadSinglePdf(fileObj)} 
                                 className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
                               >
-                                <Download className="w-3.5 h-3.5" /> Ouvrir PDF
+                                <Download className="w-3.5 h-3.5" /> {t('planning.openPdf')}
                               </button>
                             </div>
                           ))
                         ) : (
-                          <p className="text-xs text-slate-400 italic">Aucun document joint.</p>
+                          <p className="text-xs text-slate-400 italic">{t('planning.noDocument')}</p>
                         )}
 
                         {isAdmin && (
@@ -5035,17 +5093,17 @@ const handleSaveSerialModal = async (e) => {
                             <button 
                               onClick={() => handleOpenEditPlan(plan)} 
                               className="text-[10px] bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
-                              title="Modifier cette feuille de route"
+                              title={t('planning.editRoute')}
                             >
-                              ✏️ Modifier
+                              ✏️ {t('common.edit')}
                             </button>
 
                             <button 
                               onClick={() => handleDeletePlan(plan.firestoreId)} 
                               className="text-[10px] bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
-                              title="Supprimer cette carte planning"
+                              title={t('planning.deleteCard')}
                             >
-                              <Trash2 className="w-3 h-3" /> Supprimer
+                              <Trash2 className="w-3 h-3" /> {t('common.delete')}
                             </button>
                           </div>
                         )}
@@ -5066,26 +5124,26 @@ const handleSaveSerialModal = async (e) => {
                   <Users className="w-7 h-7 text-emerald-400" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black tracking-wide">Annuaire & Gestion des Effectifs</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">Liste des collaborateurs rattachés à votre chantier.</p>
+                  <h2 className="text-xl font-black tracking-wide">{t('workers.title')}</h2>
+                  <p className="text-xs text-slate-300 mt-0.5">{t('workers.description')}</p>
                 </div>
               </div>
               <div className="relative w-full sm:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder="Rechercher prénom ou nom..." className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
+                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
               </div>
             </div>
 
             <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <p className="text-xs font-semibold text-slate-600" aria-live="polite">
-                <span className="text-slate-900 font-black">{approvedUsers.length}</span> membre{approvedUsers.length === 1 ? '' : 's'} actif{approvedUsers.length === 1 ? '' : 's'}
+                {t('workers.activeMembers', { count: approvedUsers.length })}
                 <span className="mx-2 text-slate-300">•</span>
-                <span className="text-emerald-700 font-black">{filteredWorkers.length}</span> résultat{filteredWorkers.length === 1 ? '' : 's'} affiché{filteredWorkers.length === 1 ? '' : 's'}
+                {t('workers.results', { count: filteredWorkers.length })}
               </p>
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                <span>Filtrer par rôle</span>
+                <span>{t('workers.filterRole')}</span>
                 <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                  <option value="all">Tous les rôles</option>
+                  <option value="all">{t('workers.allRoles')}</option>
                   {workerRoles.map(role => <option key={role} value={role}>{role}</option>)}
                 </select>
               </label>
@@ -5106,13 +5164,13 @@ const handleSaveSerialModal = async (e) => {
                         <a 
                           href={`tel:${user.phone ? user.phone.replace(/\s+/g, '') : ''}`}
                           className="mt-4 flex items-center gap-3 text-xs text-slate-700 bg-emerald-50/50 hover:bg-emerald-100/80 p-3 rounded-2xl border border-emerald-200/60 transition-colors group cursor-pointer"
-                          title="Cliquer pour appeler"
+                          title={t('workers.phoneDirect')}
                         >
                           <div className="p-2 bg-emerald-600 text-white rounded-xl shadow-sm group-hover:scale-110 transition-transform">
                             <Phone className="w-4 h-4" />
                           </div>
                           <div>
-                            <span className="block text-[10px] text-emerald-700 font-bold uppercase tracking-wider">Téléphone (Appel direct)</span>
+                            <span className="block text-[10px] text-emerald-700 font-bold uppercase tracking-wider">{t('workers.phoneDirect')}</span>
                             <span className="font-mono font-bold text-slate-900 text-sm">{formatPhoneFr(user.phone)}</span>
                           </div>
                         </a>
@@ -5120,29 +5178,29 @@ const handleSaveSerialModal = async (e) => {
                         <div 
                           onClick={() => handleRequestPhoneNumber(user)}
                           className="mt-4 flex items-center justify-between text-xs text-slate-700 bg-amber-50/70 hover:bg-amber-100 p-3 rounded-2xl border border-amber-200 transition-colors cursor-pointer group"
-                          title="Numéro masqué - Cliquer pour demander l'accès"
+                          title={t('workers.requestPhone')}
                         >
                           <div className="flex items-center gap-3">
                             <div className="p-2 bg-amber-500 text-white rounded-xl shadow-sm">
                               <EyeOff className="w-4 h-4" />
                             </div>
                             <div>
-                              <span className="block text-[10px] text-amber-700 font-bold uppercase tracking-wider">Numéro masqué</span>
+                              <span className="block text-[10px] text-amber-700 font-bold uppercase tracking-wider">{t('workers.hiddenNumber')}</span>
                               <span className="font-mono font-bold text-slate-500 filter blur-xs select-none">06 •• •• •• ••</span>
                             </div>
                           </div>
-                          <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-1 rounded-lg group-hover:bg-amber-300">Demander</span>
+                          <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-1 rounded-lg group-hover:bg-amber-300">{t('workers.requestPhone')}</span>
                         </div>
                       )}
 
-                      <div className="mt-3 text-[11px] text-slate-400 font-medium">Inscrit le : {user.joinedAt || 'Date inconnue'}</div>
+                      <div className="mt-3 text-[11px] text-slate-400 font-medium">{t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}</div>
                     </div>
 
                     {(isAdmin || user.email === currentUser.email) && (
                       <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
-                        <button onClick={() => handleOpenUserModal(user)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors">Modifier</button>
+                        <button onClick={() => handleOpenUserModal(user)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors">{t('common.edit')}</button>
                         {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
-                          <button onClick={() => handleDeleteUser(user)} className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-xs rounded-xl transition-colors font-bold" title="Révoquer uniquement l'accès à ce chantier">Retirer du chantier</button>
+                          <button onClick={() => handleDeleteUser(user)} className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-xs rounded-xl transition-colors font-bold" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
                         )}
                       </div>
                     )}
@@ -5155,8 +5213,8 @@ const handleSaveSerialModal = async (e) => {
                   <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center">
                     <Users className="w-6 h-6" />
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucun collaborateur trouvé</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Aucun membre ne correspond à votre recherche ou l'équipe est vide.</p>
+                  <h4 className="text-sm font-bold text-slate-800">{t('workers.noWorkers')}</h4>
+                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('workers.noWorkersDescription')}</p>
                 </div>
               )}
             </div>
@@ -5165,7 +5223,7 @@ const handleSaveSerialModal = async (e) => {
               <div className="mt-12 space-y-4 pt-8 border-t border-slate-200">
                 <div className="flex items-center gap-2 text-slate-700">
                   <Archive className="w-5 h-5 text-slate-500" />
-                  <h3 className="text-base font-bold">Historique des accès à ce chantier</h3>
+                  <h3 className="text-base font-bold">{t('workers.accessHistory')}</h3>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
                   <div className="divide-y divide-slate-100">
@@ -5202,9 +5260,9 @@ const handleSaveSerialModal = async (e) => {
           <Wrench className="w-7 h-7 text-indigo-400" />
         </div>
         <div>
-          <h2 className="text-lg font-black tracking-wide md:text-xl">Parc Outillage & Équipements</h2>
+          <h2 className="text-lg font-black tracking-wide md:text-xl">{t('tools.title')}</h2>
           <p className="text-xs text-slate-300 mt-0.5">
-            Disponibilité, affectations et historique des équipements du chantier.
+            {t('tools.description')}
           </p>
         </div>
       </div>
@@ -5215,18 +5273,18 @@ const handleSaveSerialModal = async (e) => {
           onClick={() => setShowAddToolModal(true)}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-400 sm:w-auto"
         >
-          <Plus className="w-4 h-4" /> Ajouter une machine
+          <Plus className="w-4 h-4" /> {t('tools.addTool')}
         </button>
       )}
     </div>
 
-    <section aria-label="État du parc outillage" className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-5 sm:overflow-visible">
+    <section aria-label={t('tools.inventoryStatus')} className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-5 sm:overflow-visible">
       {[
-        { label: 'Total unités', value: equipmentStatusCounts.total, Icon: Wrench, color: 'bg-indigo-50 text-indigo-700' },
-        { label: 'Disponibles', value: equipmentStatusCounts.available, Icon: CheckCircle2, color: 'bg-emerald-50 text-emerald-700' },
-        { label: 'Attribuées', value: equipmentStatusCounts.assigned, Icon: UserCheck, color: 'bg-blue-50 text-blue-700' },
-        { label: 'En service', value: equipmentStatusCounts.inService, Icon: Clock, color: 'bg-amber-50 text-amber-700' },
-        { label: 'En révision', value: equipmentStatusCounts.maintenance, Icon: AlertTriangle, color: 'bg-red-50 text-red-700' },
+        { label: t('tools.total'), value: equipmentStatusCounts.total, Icon: Wrench, color: 'bg-indigo-50 text-indigo-700' },
+        { label: t('tools.available'), value: equipmentStatusCounts.available, Icon: CheckCircle2, color: 'bg-emerald-50 text-emerald-700' },
+        { label: t('tools.assigned'), value: equipmentStatusCounts.assigned, Icon: UserCheck, color: 'bg-blue-50 text-blue-700' },
+        { label: t('tools.service'), value: equipmentStatusCounts.inService, Icon: Clock, color: 'bg-amber-50 text-amber-700' },
+        { label: t('tools.revision'), value: equipmentStatusCounts.maintenance, Icon: AlertTriangle, color: 'bg-red-50 text-red-700' },
       ].map(({ label, value, Icon, color }) => (
         <div key={label} className="flex min-w-[8.5rem] flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:min-w-0 md:p-4">
           <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${color}`}>
@@ -5248,7 +5306,7 @@ const handleSaveSerialModal = async (e) => {
             type="text"
             value={toolSearch}
             onChange={e => setToolSearch(e.target.value)}
-            placeholder="Rechercher un outil, un numéro, un compagnon..."
+            placeholder={t('tools.searchPlaceholder')}
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-9 text-xs font-medium text-slate-800 outline-none transition focus:border-indigo-300 focus:bg-white"
           />
           {toolSearch && (
@@ -5263,17 +5321,17 @@ const handleSaveSerialModal = async (e) => {
           )}
         </div>
         <span className="shrink-0 text-[11px] font-semibold text-slate-500">
-          {filteredEquipmentUnitCount} résultat{filteredEquipmentUnitCount === 1 ? '' : 's'}
+          {t('common.result', { count: filteredEquipmentUnitCount })}
         </span>
       </div>
 
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Filtrer par état">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label={t('tools.allStatuses')}>
         {[
-          { value: 'all', label: 'Tous' },
-          { value: 'Disponible', label: 'Disponible' },
-          { value: 'Attribué', label: 'Attribué' },
-          { value: 'En service', label: 'En service' },
-          { value: 'En révision', label: 'En révision' },
+          { value: 'all', label: t('common.all') },
+          { value: 'Disponible', label: t('tools.statusAvailable') },
+          { value: 'Attribué', label: t('tools.statusAssigned') },
+          { value: 'En service', label: t('tools.statusService') },
+          { value: 'En révision', label: t('tools.statusRevision') },
         ].map(option => (
           <button
             key={option.value}
@@ -5298,7 +5356,7 @@ const handleSaveSerialModal = async (e) => {
         className="flex items-center gap-2 text-xs font-bold text-indigo-700 md:hidden"
       >
         <ChevronDown className={`h-4 w-4 transition-transform ${toolFiltersOpen ? 'rotate-180' : ''}`} />
-        Filtres compagnon et dépôt
+        {t('tools.assignmentFilters')}
       </button>
 
       <div className={`${toolFiltersOpen ? 'flex' : 'hidden'} flex-col gap-2 sm:flex-row sm:flex-wrap md:flex`}>
@@ -5308,11 +5366,11 @@ const handleSaveSerialModal = async (e) => {
             setToolWorkerFilter(e.target.value);
             if (e.target.value !== 'all') setToolUnassignedFilter(false);
           }}
-          aria-label="Filtrer par affectation"
+          aria-label={t('tools.allAssignments')}
           className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:bg-white sm:flex-1 md:flex-none"
         >
-          <option value="all">Tous les compagnons</option>
-          <option value="Dépôt Central">Dépôt Central</option>
+          <option value="all">{t('common.allWorkers')}</option>
+          <option value="Dépôt Central">{t('tools.centralDepot')}</option>
           {approvedUsers.map(u => {
             const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
             return (
@@ -5339,7 +5397,7 @@ const handleSaveSerialModal = async (e) => {
             }}
             className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
           />
-          Non affectées / dépôt
+          {t('tools.unassigned')}
         </label>
 
         {(toolSearch || toolStatusFilter !== 'all' || toolWorkerFilter !== 'all' || toolUnassignedFilter) && (
@@ -5353,7 +5411,7 @@ const handleSaveSerialModal = async (e) => {
             }}
             className="rounded-xl px-3 py-2 text-xs font-bold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
           >
-            Réinitialiser les filtres
+            {t('tools.clearFilters')}
           </button>
         )}
       </div>
@@ -5380,7 +5438,7 @@ const handleSaveSerialModal = async (e) => {
                     alt={group.name}
                     onClick={() => setSelectedToolImage(group.imageURL)}
                     className="h-12 w-12 shrink-0 cursor-pointer rounded-2xl border border-slate-200 object-cover"
-                    title="Agrandir la photo"
+                    title={t('tools.enlargePhoto')}
                   />
                 ) : (
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50 text-base font-black text-indigo-600">
@@ -5397,20 +5455,20 @@ const handleSaveSerialModal = async (e) => {
 
               <div className="shrink-0 text-right">
                 <span className="inline-block rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-800">
-                  {totalCount} {totalCount > 1 ? 'unités' : 'unité'}
+                  {t('tools.unitCount', { count: totalCount })}
                 </span>
               </div>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-bold text-emerald-800">{availableCount} disponible{availableCount === 1 ? '' : 's'}</span>
-              <span className="rounded-full bg-blue-50 px-2 py-1 text-[9px] font-bold text-blue-800">{assignedCount} attribué{assignedCount === 1 ? '' : 's'}</span>
-              <span className="rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-800">{inServiceCount} en service</span>
-              <span className="rounded-full bg-red-50 px-2 py-1 text-[9px] font-bold text-red-700">{issueCount} en révision</span>
+              <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-bold text-emerald-800">{t('tools.statusCountAvailable', { count: availableCount })}</span>
+              <span className="rounded-full bg-blue-50 px-2 py-1 text-[9px] font-bold text-blue-800">{t('tools.statusCountAssigned', { count: assignedCount })}</span>
+              <span className="rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-800">{t('tools.statusCountService', { count: inServiceCount })}</span>
+              <span className="rounded-full bg-red-50 px-2 py-1 text-[9px] font-bold text-red-700">{t('tools.statusCountRevision', { count: issueCount })}</span>
             </div>
 
             <div className="space-y-2">
-              <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Équipements individuels</h4>
+              <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('tools.individualEquipment')}</h4>
               {group.units.map(unit => (
                 <div
                   key={unit.firestoreId}
@@ -5422,23 +5480,23 @@ const handleSaveSerialModal = async (e) => {
                         type="button"
                         onClick={() => handleOpenSerialModal(unit)}
                         className="rounded-lg bg-indigo-600 px-2.5 py-1.5 font-mono text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-500"
-                        title="Ouvrir la fiche et l'historique de cet équipement"
-                        aria-label={`Ouvrir la fiche de ${unit.name || 'l’équipement'}, numéro ${unit.id || 'sans numéro de série'}`}
+                        title={t('tools.openEquipmentRecord')}
+                        aria-label={t('tools.openEquipmentAria', { name: unit.name || t('tools.equipment'), id: unit.id || t('tools.noSerial') })}
                       >
                         {unit.id || 'Sans N°'}
                       </button>
                       <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${getToolStatusStyles(unit.status)}`}>
-                        {unit.status || 'Disponible'}
+                        {translateToolStatus(unit.status)}
                       </span>
                     </div>
 
                     <div className="flex min-w-0 items-center justify-between gap-2 sm:flex-1 sm:justify-end">
                       <span className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold text-slate-700">
                         <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <span className="truncate">{unit.assignedTo || 'Dépôt Central'}</span>
+                        <span className="truncate">{unit.assignedTo || t('tools.centralDepot')}</span>
                       </span>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-500" title="Notes et mouvements">
+                        <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-500" title={t('tools.notesAndMovements')}>
                           <History className="h-3.5 w-3.5" /> {unit.notes?.length || 0}
                         </span>
                         {isAdmin && (
@@ -5446,8 +5504,8 @@ const handleSaveSerialModal = async (e) => {
                             type="button"
                             onClick={() => handleDeleteTool(unit.firestoreId)}
                             className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50"
-                            title="Supprimer cette machine"
-                            aria-label={`Supprimer ${unit.name || 'l’équipement'} ${unit.id || ''}`}
+                            title={t('tools.deleteMachine')}
+                            aria-label={t('tools.deleteEquipmentAria', { name: unit.name || t('tools.equipment'), id: unit.id || '' })}
                           >
                             🗑️
                           </button>
@@ -5467,9 +5525,9 @@ const handleSaveSerialModal = async (e) => {
           <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center">
             <Wrench className="w-6 h-6" />
           </div>
-          <h4 className="text-sm font-bold text-slate-800">Aucun outil trouvé</h4>
+          <h4 className="text-sm font-bold text-slate-800">{t('tools.noMatchTitle')}</h4>
           <p className="text-xs text-slate-400 max-w-xs mx-auto">
-            Aucune machine ne correspond à votre recherche ou à vos filtres.
+            {t('tools.noMatch')}
           </p>
         </div>
       )}
@@ -5484,8 +5542,8 @@ const handleSaveSerialModal = async (e) => {
                 <UserCheck className="w-7 h-7 text-purple-400" />
               </div>
               <div>
-                <h2 className="text-xl font-black tracking-wide">Validation des Collaborateurs</h2>
-                <p className="text-xs text-slate-300 mt-0.5">Gérez les demandes d'accès des utilisateurs : <strong className="font-mono text-white">{myProjectCode}</strong></p>
+                <h2 className="text-xl font-black tracking-wide">{t('accounts.title')}</h2>
+                <p className="text-xs text-slate-300 mt-0.5">{t('accounts.description')} <strong className="font-mono text-white">{myProjectCode}</strong></p>
               </div>
             </div>
 
@@ -5497,11 +5555,11 @@ const handleSaveSerialModal = async (e) => {
                     <div>
                       <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name} <span className="text-xs font-normal text-slate-500">({user.email})</span></h3>
                       <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-emerald-600" /> <span className="font-mono">{formatPhoneFr(user.phone)}</span></p>
-                      {linkedMembership && <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">Compte et accès à ce chantier en attente</p>}
+                      {linkedMembership && <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.pendingAccount')}</p>}
                     </div>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">Approuver & Assigner un rôle</button>
-                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">Refuser</button>
+                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('accounts.approveAssign')}</button>
+                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
                     </div>
                   </div>
                 );
@@ -5510,12 +5568,12 @@ const handleSaveSerialModal = async (e) => {
               {standalonePendingMemberships.map(membership => (
                 <div key={membership.firestoreId} className="bg-white border border-amber-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white">
                   <div>
-                    <h3 className="text-base font-bold text-slate-900">{membership.userName || 'Membre'} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">Demande d'accès au chantier</span></h3>
-                    <p className="text-xs text-slate-500 mt-1">Demandé le : {(membership.requestedAt || '').slice(0, 10) || 'Date inconnue'}</p>
+                    <h3 className="text-base font-bold text-slate-900">{membership.userName || t('common.worker')} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.projectAccessRequest')}</span></h3>
+                    <p className="text-xs text-slate-500 mt-1">{t('accounts.requestedOn')} {(membership.requestedAt || '').slice(0, 10) || t('common.unknownDate')}</p>
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button onClick={() => handleApproveMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">Approuver l'accès</button>
-                    <button onClick={() => handleRejectMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">Refuser</button>
+                    <button onClick={() => handleApproveMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('accounts.approveAccess')}</button>
+                    <button onClick={() => handleRejectMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
                   </div>
                 </div>
               ))}
@@ -5525,8 +5583,8 @@ const handleSaveSerialModal = async (e) => {
                   <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl mx-auto flex items-center justify-center">
                     <UserCheck className="w-6 h-6" />
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800">Aucun compte en attente</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">Tous les utilisateurs ayant demandé l'accès avec votre code de chantier ont été validés.</p>
+                  <h4 className="text-sm font-bold text-slate-800">{t('accounts.noPending')}</h4>
+                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('accounts.noPendingDescription')}</p>
                 </div>
               )}
             </div>
@@ -5541,7 +5599,7 @@ const handleSaveSerialModal = async (e) => {
           <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
             <div className="px-6 py-4 bg-amber-500 text-slate-950 flex justify-between items-center">
               <h3 className="text-base font-bold flex items-center gap-2">
-                <Phone className="w-4 h-4" /> Demandes d'accès à votre numéro
+                <Phone className="w-4 h-4" /> {t('accounts.phoneRequestTitle')}
               </h3>
               <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="w-8 h-8 rounded-full bg-black/10 hover:bg-black/20 flex items-center justify-center text-xs font-bold">✕</button>
             </div>
@@ -5551,30 +5609,30 @@ const handleSaveSerialModal = async (e) => {
                 myIncomingPhoneRequests.map(req => (
                   <div key={req.firestoreId} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                     <p className="text-xs text-slate-800">
-                      <strong>{req.requesterName}</strong> souhaite consulter votre numéro de téléphone masqué.
+                      {t('accounts.phoneRequestMessage', { name: req.requesterName })}
                     </p>
                     <div className="flex gap-2 justify-end">
                       <button 
                         onClick={() => handleAnswerPhoneRequest(req.firestoreId, false)}
                         className="px-3 py-1.5 bg-red-100 text-red-700 text-xs font-bold rounded-xl hover:bg-red-200"
                       >
-                        Refuser
+                        {t('common.reject')}
                       </button>
                       <button 
                         onClick={() => handleAnswerPhoneRequest(req.firestoreId, true)}
                         className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-500"
                       >
-                        Accepter
+                        {t('accounts.acceptPhoneRequest')}
                       </button>
                     </div>
                   </div>
                 ))
               ) : (
-                <p className="text-xs text-slate-500 text-center py-6">Aucune demande en attente.</p>
+                <p className="text-xs text-slate-500 text-center py-6">{t('accounts.noPhoneRequests')}</p>
               )}
 
               <div className="flex justify-end pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">Fermer</button>
+                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">{t('common.close')}</button>
               </div>
             </div>
           </div>
@@ -6369,9 +6427,9 @@ const handleSaveSerialModal = async (e) => {
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Statut :</label>
               <select value={editToolForm.status} onChange={e => setEditToolForm({...editToolForm, status: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold">
-                <option value="Disponible">🟢 Disponible</option>
-                <option value="En service">⚡ En service</option>
-                <option value="En révision">🛠️ En révision</option>
+                <option value="Disponible">🟢 {t('tools.statusAvailable')}</option>
+                <option value="En service">⚡ {t('tools.statusService')}</option>
+                <option value="En révision">🛠️ {t('tools.statusRevision')}</option>
               </select>
             </div>
 
@@ -6580,7 +6638,7 @@ const handleSaveSerialModal = async (e) => {
                         <div className="flex justify-between items-center font-bold text-slate-800">
                           <span className="text-blue-700">{pass.status}</span>
                           <span className="text-[10px] text-slate-400">
-                            {pass.date ? new Date(pass.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}
+                            {pass.date ? new Date(pass.date).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : ''}
                           </span>
                         </div>
                         <p className="text-slate-700 font-medium">{pass.details}</p>
@@ -7185,10 +7243,10 @@ const handleSaveSerialModal = async (e) => {
                 onChange={e => setToolModalForm({ ...toolModalForm, status: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
               >
-                <option value="Disponible">🟢 Disponible</option>
-                <option value="Attribué">📌 Attribué</option>
-                <option value="En service">⚡ En service</option>
-                <option value="En révision">🛠️ En révision</option>
+                <option value="Disponible">🟢 {t('tools.statusAvailable')}</option>
+                <option value="Attribué">📌 {t('tools.statusAssigned')}</option>
+                <option value="En service">⚡ {t('tools.statusService')}</option>
+                <option value="En révision">🛠️ {t('tools.statusRevision')}</option>
               </select>
             </div>
 

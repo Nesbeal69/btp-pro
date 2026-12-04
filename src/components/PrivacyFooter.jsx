@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale } from 'lucide-react';
+import { useTranslation } from '../i18n/useTranslation';
 
 export default function PrivacyFooter({ showLogo = false }) {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('privacy');
 
@@ -13,15 +15,15 @@ export default function PrivacyFooter({ showLogo = false }) {
   const brandName = showLogo ? 'BÂTIR+ PRO' : 'Bâtir+ Pro';
   const tabMeta = {
     mentions: {
-      title: `Mentions Légales — ${brandName}`,
+      title: t('footer.legalTitle', { brand: brandName }),
       icon: FileText,
     },
     privacy: {
-      title: `Politique de Confidentialité & RGPD — ${brandName}`,
+      title: t('footer.privacyTitle', { brand: brandName }),
       icon: ShieldCheck,
     },
     cgu: {
-      title: `Conditions Générales d’Utilisation — ${brandName}`,
+      title: t('footer.termsTitle', { brand: brandName }),
       icon: Scale,
     },
   };
@@ -40,7 +42,7 @@ export default function PrivacyFooter({ showLogo = false }) {
               <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
             )}
             <span>
-              <strong>BÂTIR+ PRO</strong> — Plateforme sécurisée de coordination de chantier
+              <strong>BÂTIR+ PRO</strong> — {t('footer.tagline')}
             </span>
           </div>
 
@@ -50,21 +52,21 @@ export default function PrivacyFooter({ showLogo = false }) {
               onClick={() => openModalWithTab('mentions')}
               className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
             >
-              Mentions légales
+              {t('footer.legal')}
             </button>
             <button
               type="button"
               onClick={() => openModalWithTab('privacy')}
               className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
             >
-              Confidentialité &amp; RGPD
+              {t('footer.privacy')}
             </button>
             <button
               type="button"
               onClick={() => openModalWithTab('cgu')}
               className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
             >
-              CGU
+              {t('footer.terms')}
             </button>
           </div>
         </div>
@@ -89,14 +91,14 @@ export default function PrivacyFooter({ showLogo = false }) {
                   <h2 className="text-base sm:text-lg font-bold text-slate-900">
                     {tabMeta[activeTab].title}
                   </h2>
-                  <p className="text-xs text-slate-500">Version en vigueur : Novembre 2026</p>
+                  <p className="text-xs text-slate-500">{t('footer.version')}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
-                aria-label="Fermer"
+                aria-label={t('footer.close')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -113,7 +115,7 @@ export default function PrivacyFooter({ showLogo = false }) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Mentions légales
+                {t('footer.legal')}
               </button>
               <button
                 type="button"
@@ -124,7 +126,7 @@ export default function PrivacyFooter({ showLogo = false }) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Confidentialité &amp; RGPD
+                {t('footer.privacy')}
               </button>
               <button
                 type="button"
@@ -135,7 +137,7 @@ export default function PrivacyFooter({ showLogo = false }) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                CGU
+                {t('footer.terms')}
               </button>
             </div>
 
