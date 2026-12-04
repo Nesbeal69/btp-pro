@@ -16,6 +16,16 @@ import BoutonNotifications from "./components/BoutonNotifications";
 import Vitrine from './vitrine/Vitrine';
 import { useTranslation } from './i18n/useTranslation';
 import LanguageSelector from './i18n/LanguageSelector';
+import {
+  buildProjectMembershipFields,
+  canManageProjectScope,
+  getCompanyRole,
+  getProjectSpecialty,
+  getTerrainRole,
+  hasProjectTabPermission,
+  normalizeProjectMembership,
+  normalizeProjectScope,
+} from './utils/projectScope';
 
 import { 
   Users, 
@@ -239,6 +249,8 @@ export default function App() {
   const [showRegPassword, setShowRegPassword] = useState(false);
   
   const [registrationType, setRegistrationType] = useState('join');
+  const [newSpaceType, setNewSpaceType] = useState('individual');
+  const [regCompanyName, setRegCompanyName] = useState('');
   const [regProjectCode, setRegProjectCode] = useState('');
   const [authError, setAuthError] = useState('');
 
@@ -420,6 +432,7 @@ const [toolModalForm, setToolModalForm] = useState({
 
   const [workerSearch, setWorkerSearch] = useState('');
   const [workerRoleFilter, setWorkerRoleFilter] = useState('all');
+  const [projectSpecialtyFilter, setProjectSpecialtyFilter] = useState('all');
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
   const [chantiers, setChantiers] = useState([]);
@@ -440,6 +453,8 @@ const [toolModalForm, setToolModalForm] = useState({
     currentUser?.role === 'admin'
   );
 
+  const companyRole = getCompanyRole(currentUser);
+  const isCompanyAdmin = companyRole === 'company_admin';
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
     : null;
@@ -489,9 +504,16 @@ const [toolModalForm, setToolModalForm] = useState({
     if (!currentUser || !myProjectCode || !membershipsLoaded) return false;
     if (String(currentUser.status || '').trim().toLowerCase() !== 'approved') return false;
     const activeMembership = getEffectiveMembership(activeProjectMemberships);
-    return String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
+    const membershipApproved = String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
       && activeMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
-  }, [currentUser, myProjectCode, membershipsLoaded, activeProjectMemberships]);
+    if (!membershipApproved) return false;
+
+    const projectCompanyId = normalizeProjectScope(activeChantierObj || {}).companyId;
+    if (companyRole === 'conducteur_travaux' || (companyRole === 'company_admin' && projectCompanyId)) {
+      return canManageProjectScope(activeChantierObj, currentUser, activeMembership);
+    }
+    return true;
+  }, [currentUser, myProjectCode, membershipsLoaded, activeProjectMemberships, activeChantierObj, companyRole]);
 
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
@@ -525,15 +547,63 @@ const myApprovedChantiers = useMemo(() => {
       if (!listedCodes.has(code)) list.push({ code, name: code });
     });
 
+    if (companyRole === 'conducteur_travaux') {
+      return list.filter(chantier => {
+        const code = String(chantier.code || chantier.firestoreId || '').trim().toUpperCase();
+        const membership = getEffectiveMembership(myMemberships.filter(record =>
+          String(record.projectCode || '').trim().toUpperCase() === code
+        ));
+        return canManageProjectScope(chantier, currentUser, membership);
+      });
+    }
+
+    if (companyRole === 'company_admin') {
+      return list.filter(chantier => {
+        const projectScope = normalizeProjectScope(chantier);
+        if (!projectScope.companyId) return true;
+        if (!currentUser?.companyId || projectScope.companyId !== currentUser.companyId) return false;
+        const code = String(chantier.code || chantier.firestoreId || '').trim().toUpperCase();
+        const membership = getEffectiveMembership(myMemberships.filter(record =>
+          String(record.projectCode || '').trim().toUpperCase() === code
+        ));
+        return canManageProjectScope(projectScope, currentUser, membership);
+      });
+    }
+
     return list;
-  }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser]);
+  }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser, companyRole]);
+
+  const activeMembership = getEffectiveMembership(activeProjectMemberships);
+  const activeTerrainRole = getTerrainRole(activeMembership, currentUser);
+  const canManageActiveProject = canManageProjectScope(activeChantierObj, currentUser, activeMembership);
+  const activeRoleKey = companyRole || activeTerrainRole;
+  const activeRoleLabel = {
+    company_admin: t('scope.roles.companyAdmin'),
+    conducteur_travaux: t('scope.roles.conductor'),
+    chef_equipe: t('scope.roles.teamLead'),
+    compagnon: t('scope.roles.companion'),
+    intervenant: t('scope.roles.intervenant'),
+  }[activeRoleKey] || currentUser?.role || t('common.worker');
+  const companyVisibleChantiers = useMemo(() => {
+    const companyId = String(currentUser?.companyId || '').trim();
+    if (!isCompanyAdmin || !companyId) return [];
+
+    return myApprovedChantiers.filter(chantier => {
+      const projectScope = normalizeProjectScope(chantier);
+      if (projectScope.companyId !== companyId) return false;
+      const membership = myMemberships.find(record =>
+        String(record.projectCode || '').trim().toUpperCase()
+          === String(chantier.code || chantier.firestoreId || '').trim().toUpperCase()
+      );
+      return canManageProjectScope(projectScope, currentUser, membership);
+    });
+  }, [currentUser, isCompanyAdmin, myApprovedChantiers, myMemberships]);
 
 const isAdmin = useMemo(() => {
     if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
-    const activeMembership = getEffectiveMembership(activeProjectMemberships);
     return String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
       && String(activeMembership?.chantierRole || '').trim().toLowerCase() === 'admin';
-  }, [currentUser, myProjectCode, hasProjectAccess, activeProjectMemberships]);
+  }, [currentUser, myProjectCode, hasProjectAccess, activeMembership]);
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
@@ -557,6 +627,14 @@ const isAdmin = useMemo(() => {
     const targetAllowed = String(effectiveTargetMembership?.status || '').trim().toLowerCase() === 'approved'
       && effectiveTargetMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, targetNorm);
     if (!targetAllowed) return;
+    const targetProject = chantiers.find(project =>
+      String(project.code || project.firestoreId || '').trim().toUpperCase() === targetNorm
+    );
+    const targetCompanyId = normalizeProjectScope(targetProject || {}).companyId;
+    if (
+      (companyRole === 'conducteur_travaux' || (companyRole === 'company_admin' && targetCompanyId))
+      && !canManageProjectScope(targetProject, currentUser, effectiveTargetMembership)
+    ) return;
     try {
       await updateDoc(doc(db, "users", currentUser.firestoreId), {
         activeChantierCode: targetCode,
@@ -567,6 +645,7 @@ const isAdmin = useMemo(() => {
         activeChantierCode: targetCode,
         projectCode: targetCode
       }));
+      setProjectSpecialtyFilter('all');
       setActiveTab('dashboard');
     } catch (e) {
       console.error("Erreur changement chantier :", e);
@@ -602,7 +681,9 @@ const isAdmin = useMemo(() => {
         collection(db, "chantier_members"),
         where("userUid", "==", uid)
       ));
-      const userMembershipRecords = membershipSnapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id }));
+      const userMembershipRecords = membershipSnapshot.docs.map(d =>
+        normalizeProjectMembership({ ...d.data(), firestoreId: d.id })
+      );
       setMyMembershipRecords(userMembershipRecords);
       const existingMemberships = userMembershipRecords
         .filter(membership => normalizeProjectCode(membership.projectCode) === normalizeProjectCode(code));
@@ -649,6 +730,11 @@ const isAdmin = useMemo(() => {
         firstName: currentUser.firstName || '',
         name: currentUser.name || '',
         projectCode: code,
+        chantierRole: 'member',
+        ...buildProjectMembershipFields({
+          terrainRole: getTerrainRole({}, currentUser) || 'compagnon',
+          specialty: currentUser.specialty || 'intervenant',
+        }),
         status: 'pending',
         requestedAt: new Date().toISOString(),
         requestedBy: uid
@@ -698,13 +784,7 @@ const isAdmin = useMemo(() => {
     if (isAdmin) return true;
     if (!currentUser) return false;
     if (tabName === 'dashboard') return true;
-    if (tabName === 'planning') return currentUser.canViewPlanning ?? true;
-    if (tabName === 'requests') return currentUser.canViewRequests ?? true;
-    if (tabName === 'reclamations') return currentUser.canViewReclamations ?? true;
-    if (tabName === 'workers') return currentUser.canViewWorkers ?? true;
-    if (tabName === 'tools') return currentUser.canViewTools ?? true;
-    if (tabName === 'pointage') return currentUser.canViewPointage ?? true;
-    return true;
+    return hasProjectTabPermission(currentUser, tabName);
   };
   const canViewWorkers = hasAccess('workers');
 
@@ -950,7 +1030,7 @@ const isAdmin = useMemo(() => {
       where("userUid", "==", authenticatedUserId)
     );
     return onSnapshot(membershipsQuery, (snapshot) => {
-      setMyMembershipRecords(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+      setMyMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
       setMembershipsLoaded(true);
     }, (error) => {
       console.error("Erreur d'écoute des adhésions personnelles :", error);
@@ -975,7 +1055,7 @@ const isAdmin = useMemo(() => {
         where("status", "==", "approved")
       );
     return onSnapshot(projectMembershipsQuery, (snapshot) => {
-      setProjectMembershipRecords(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+      setProjectMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
       setProjectMembershipsLoaded(true);
     }, (error) => {
       console.error("Erreur d'écoute des adhésions du chantier actif :", error);
@@ -1070,7 +1150,10 @@ const isAdmin = useMemo(() => {
     const unsubscribers = chantierCodeKey.split('\n').map(code =>
       onSnapshot(doc(db, "chantiers", code), (chantierSnapshot) => {
         if (chantierSnapshot.exists()) {
-          chantiersByCode.set(code, { ...chantierSnapshot.data(), firestoreId: chantierSnapshot.id });
+          chantiersByCode.set(
+            code,
+            normalizeProjectScope({ ...chantierSnapshot.data(), firestoreId: chantierSnapshot.id })
+          );
         } else {
           chantiersByCode.delete(code);
         }
@@ -1419,6 +1502,43 @@ const isAdmin = useMemo(() => {
     }
     return true;
   }), [projectUsers, memberships, myProjectCode]);
+  const projectRoster = useMemo(() => {
+    const profilesByUid = new Map();
+    approvedUsers.forEach(user => {
+      const uid = String(user.uid || user.firestoreId || '').trim();
+      if (uid) profilesByUid.set(uid, user);
+    });
+    const currentUid = String(currentUser?.uid || currentUser?.firestoreId || '').trim();
+    if (currentUid && !profilesByUid.has(currentUid)) profilesByUid.set(currentUid, currentUser);
+
+    const activeCode = String(myProjectCode || '').trim().toUpperCase();
+    return [...profilesByUid.values()].map(user => {
+      const uid = String(user.uid || user.firestoreId || '').trim();
+      const membership = getEffectiveMembership(memberships.filter(record =>
+        String(record.userUid || '').trim() === uid
+        && String(record.projectCode || '').trim().toUpperCase() === activeCode
+      ));
+      return {
+        ...user,
+        terrainRole: getTerrainRole(membership, user),
+        specialty: getProjectSpecialty(membership, user),
+      };
+    });
+  }, [approvedUsers, currentUser, memberships, myProjectCode]);
+  const projectSpecialties = useMemo(() => [...new Set(
+    projectRoster.map(user => user.specialty).filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b, 'fr')), [projectRoster]);
+  const getProjectRoleLabel = user => {
+    const role = getCompanyRole(user) || getTerrainRole({}, user);
+    const roleLabels = {
+      company_admin: 'scope.roles.companyAdmin',
+      conducteur_travaux: 'scope.roles.conductor',
+      chef_equipe: 'scope.roles.teamLead',
+      compagnon: 'scope.roles.companion',
+      intervenant: 'scope.roles.intervenant',
+    };
+    return roleLabels[role] ? t(roleLabels[role]) : user.role || t('common.worker');
+  };
   const pendingUsers = useMemo(() => projectUsers.filter(u => u.status === 'pending' && u.role !== 'admin'), [projectUsers]);
   const pendingMemberships = useMemo(() => {
     const activeCode = String(myProjectCode || '').trim().toUpperCase();
@@ -2162,13 +2282,14 @@ const handleSaveSerialModal = async (e) => {
   }, [projectRequests, currentUser, isAdmin, requestStatusFilter, requestWorkerFilter, requestSearch]);
 
   const filteredWorkers = useMemo(() => {
-    return approvedUsers.filter(user => {
+    return projectRoster.filter(user => {
       const fullName = `${user.firstName || ''} ${user.name || ''}`.trim().toLocaleLowerCase('fr-FR');
       const matchesSearch = fullName.includes(workerSearch.trim().toLocaleLowerCase('fr-FR'));
       const matchesRole = workerRoleFilter === 'all' || user.role === workerRoleFilter;
-      return matchesSearch && matchesRole;
+      const matchesSpecialty = projectSpecialtyFilter === 'all' || user.specialty === projectSpecialtyFilter;
+      return matchesSearch && matchesRole && matchesSpecialty;
     });
-  }, [approvedUsers, workerSearch, workerRoleFilter]);
+  }, [projectRoster, workerSearch, workerRoleFilter, projectSpecialtyFilter]);
 
   const workerRoles = useMemo(() => (
     [...new Set(approvedUsers.map(user => user.role).filter(Boolean))]
@@ -2672,13 +2793,28 @@ const handleSaveSerialModal = async (e) => {
   const visiblePlans = useMemo(() => {
     if (!currentUser) return [];
     const myId = currentUser.userIdNum || currentUser.id;
+    const planTargets = plan => Array.isArray(plan.targetUserIds)
+      ? plan.targetUserIds
+      : plan.targetUserId == null ? [] : [plan.targetUserId];
+    const isAssignedTo = (plan, userId) => planTargets(plan).some(target =>
+      target === 'all' || String(target) === String(userId)
+    );
     
     let list = projectPlans;
-    if (currentUser.role !== 'admin') {
-      list = projectPlans.filter(p => p.targetUserId === 'all' || p.targetUserId === myId || (p.targetUserIds && (p.targetUserIds.includes(myId) || p.targetUserIds.includes('all'))));
+    if (!isAdmin) {
+      list = projectPlans.filter(plan => isAssignedTo(plan, myId));
     } else if (selectedWorkerFilter !== 'all') {
-      const wId = Number(selectedWorkerFilter);
-      list = projectPlans.filter(p => p.targetUserId === 'all' || p.targetUserId === wId || (p.targetUserIds && (p.targetUserIds.includes('all') || p.targetUserIds.includes(wId))));
+      list = projectPlans.filter(plan => isAssignedTo(plan, selectedWorkerFilter));
+    }
+
+    if (projectSpecialtyFilter !== 'all') {
+      const specialtyUserIds = new Set(projectRoster
+        .filter(user => user.specialty === projectSpecialtyFilter)
+        .map(user => String(user.userIdNum || user.id || ''))
+        .filter(Boolean));
+      list = list.filter(plan => {
+        return planTargets(plan).some(target => target === 'all' || specialtyUserIds.has(String(target)));
+      });
     }
 
     list = list.filter(p => {
@@ -2699,7 +2835,7 @@ const handleSaveSerialModal = async (e) => {
     }
 
     return list;
-  }, [projectPlans, currentUser, selectedWorkerFilter, selectedWeek, selectedYear, selectedDayOfWeek]);
+  }, [projectPlans, currentUser, isAdmin, selectedWorkerFilter, projectSpecialtyFilter, projectRoster, selectedWeek, selectedYear, selectedDayOfWeek]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -2768,13 +2904,14 @@ const handleSaveSerialModal = async (e) => {
   const handleRegister = async (e) => {
     e.preventDefault();
     setAuthError('');
-    if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
-      setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
+
+    if (registrationType === 'create') {
+      setAuthError('La création de votre espace sera bientôt disponible.');
       return;
     }
 
-    if (registrationType === 'create') {
-      setAuthError("La création d'un compte administrateur doit être effectuée par le service sécurisé. Inscrivez-vous comme collaborateur avec un code chantier.");
+    if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
+      setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
       return;
     }
 
@@ -2844,6 +2981,7 @@ const handleSaveSerialModal = async (e) => {
         name: cleanLastName,
         projectCode: assignedProjectCode,
         chantierRole: 'member',
+        ...buildProjectMembershipFields(),
         status: 'pending',
         requestedAt: registeredAt,
         requestedBy: authUser.uid
@@ -2995,6 +3133,99 @@ const handleSaveSerialModal = async (e) => {
                   </form>
                 ) : (
                   <form onSubmit={handleRegister} className="space-y-3">
+                    <div className="space-y-3">
+                      <label className="block text-xs font-medium text-slate-300">{t('auth.chooseAction')}</label>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={registrationType === 'join'}
+                          onClick={() => { setRegistrationType('join'); setAuthError(''); }}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            registrationType === 'join'
+                              ? 'bg-blue-600/30 border-blue-500 text-white shadow-md'
+                              : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <span className="text-xs font-bold block mb-1">Je rejoins un chantier</span>
+                          <span className="text-[10px] opacity-80">{t('auth.enterProjectCode')}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-pressed={registrationType === 'create'}
+                          onClick={() => { setRegistrationType('create'); setAuthError(''); }}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            registrationType === 'create'
+                              ? 'bg-emerald-600/30 border-emerald-500 text-white shadow-md'
+                              : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <span className="text-xs font-bold block mb-1">Je crée mon espace</span>
+                          <span className="text-[10px] font-semibold text-amber-300">Bientôt disponible</span>
+                        </button>
+                      </div>
+
+                      {registrationType === 'join' ? (
+                        <div>
+                          <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.projectCode')}</label>
+                          <input
+                            type="text"
+                            required
+                            value={regProjectCode}
+                            onChange={e => setRegProjectCode(e.target.value)}
+                            placeholder="ex: CHANTIER-****"
+                            className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 uppercase font-mono tracking-wider focus:outline-none"
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              aria-pressed={newSpaceType === 'individual'}
+                              onClick={() => setNewSpaceType('individual')}
+                              className={`p-3 rounded-xl border text-left transition-all ${
+                                newSpaceType === 'individual'
+                                  ? 'bg-blue-600/30 border-blue-500 text-white shadow-md'
+                                  : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <span className="text-xs font-bold block mb-1">Espace Conducteur</span>
+                              <span className="text-[10px] opacity-80">Vos chantiers et équipes, sans espace entreprise.</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-pressed={newSpaceType === 'company'}
+                              onClick={() => setNewSpaceType('company')}
+                              className={`p-3 rounded-xl border text-left transition-all ${
+                                newSpaceType === 'company'
+                                  ? 'bg-emerald-600/30 border-emerald-500 text-white shadow-md'
+                                  : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <span className="text-xs font-bold block mb-1">Espace Entreprise</span>
+                              <span className="text-[10px] opacity-80">Un espace partagé avec des chantiers cloisonnés par conducteur.</span>
+                            </button>
+                          </div>
+
+                          {newSpaceType === 'company' && (
+                            <div>
+                              <label className="block text-xs font-medium text-slate-300 mb-1">Nom de l'entreprise</label>
+                              <input
+                                type="text"
+                                value={regCompanyName}
+                                onChange={e => setRegCompanyName(e.target.value)}
+                                placeholder="Ex. Bâtir Plus"
+                                className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none"
+                              />
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
                     <div>
                       <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.lastName')}</label>
                       <input type="text" required value={regName} onChange={e => setRegName(e.target.value)} placeholder={t('auth.lastName')} className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
@@ -3046,53 +3277,9 @@ const handleSaveSerialModal = async (e) => {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-white/10 space-y-3">
-                      <label className="block text-xs font-medium text-slate-300">{t('auth.chooseAction')}</label>
-                      
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setRegistrationType('join')}
-                          className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                            registrationType === 'join'
-                              ? 'bg-blue-600/30 border-blue-500 text-white shadow-md'
-                              : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          <span className="text-xs font-bold block mb-1">👷‍♂️ {t('auth.joinProject')}</span>
-                          <span className="text-[10px] opacity-80">{t('auth.enterProjectCode')}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setRegistrationType('create')}
-                          className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                            registrationType === 'create'
-                              ? 'bg-emerald-600/30 border-emerald-500 text-white shadow-md'
-                              : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          <span className="text-xs font-bold block mb-1">🚀 {t('auth.createProject')}</span>
-                          <span className="text-[10px] opacity-80">{t('auth.createAdminAccount')}</span>
-                        </button>
-                      </div>
-
-                      {registrationType === 'join' && (
-                        <div className="animate-fadeIn pt-1">
-                          <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.projectCode')}</label>
-                          <input 
-                            type="text" 
-                            required={registrationType === 'join'} 
-                            value={regProjectCode} 
-                            onChange={e => setRegProjectCode(e.target.value)} 
-                            placeholder="ex: CHANTIER-****" 
-                            className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 uppercase font-mono tracking-wider focus:outline-none" 
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <button type="submit" className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2">{t('auth.registerButton')}</button>
+                    {registrationType === 'join' && (
+                      <button type="submit" className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2">{t('auth.registerButton')}</button>
+                    )}
                   </form>
                 )}
               </>
@@ -3396,6 +3583,41 @@ const handleSaveSerialModal = async (e) => {
           </section>
         )}
 
+        {activeTab === 'dashboard' && isCompanyAdmin && (
+          <section className="rounded-2xl border border-violet-200 bg-white p-4 shadow-sm md:rounded-3xl md:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-sm font-black text-slate-900">{t('scope.companyWorkspace')}</h2>
+                <p className="mt-1 truncate text-xs text-slate-500">
+                  {currentUser.companyName || t('scope.accessibleCompanyProjects')}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-bold text-violet-700">
+                {t('scope.accessibleCompanyProjects')} · {companyVisibleChantiers.length}
+              </span>
+            </div>
+            {companyVisibleChantiers.length > 0 ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {companyVisibleChantiers.map(chantier => (
+                  <button
+                    key={chantier.code || chantier.firestoreId}
+                    type="button"
+                    onClick={() => handleSwitchChantier(chantier.code || chantier.firestoreId)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
+                  >
+                    {chantier.name || chantier.code}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-slate-500">{t('scope.noAccessibleCompanyProjects')}</p>
+            )}
+            <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-500">
+              {t('scope.conductorAssignmentsPending')}
+            </p>
+          </section>
+        )}
+
         {activeTab === 'dashboard' && hasProjectAccess && (
           <div className="min-w-0 space-y-4 md:space-y-6">
             {/* --- BOUTON CHANTIER ACTIF & MENU DÉROULANT --- */}
@@ -3502,6 +3724,16 @@ const handleSaveSerialModal = async (e) => {
                   {t('dashboard.welcome', { name: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim() })}
                 </h1>
                 <p className="text-xs leading-5 text-slate-300">{t('dashboard.intro')}</p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-bold capitalize text-slate-100">
+                    {activeRoleLabel}
+                  </span>
+                  {canManageActiveProject && (
+                    <span className="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
+                      {t('scope.projectManager')}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
@@ -4911,6 +5143,22 @@ const handleSaveSerialModal = async (e) => {
                   ))}
                 </select>
 
+                {projectSpecialties.length > 0 && (
+                  <select
+                    value={projectSpecialtyFilter}
+                    onChange={e => setProjectSpecialtyFilter(e.target.value)}
+                    aria-label={t('scope.specialtyFilter')}
+                    className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
+                  >
+                    <option value="all" className="bg-slate-900">{t('scope.allSpecialties')}</option>
+                    {projectSpecialties.map(specialty => (
+                      <option key={specialty} value={specialty} className="bg-slate-900">
+                        {specialty}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
                 {isAdmin && (
                   <button onClick={() => setShowAddPlanModal(true)} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
                     <Plus className="w-4 h-4" /> {t('planning.assignDay')}
@@ -5150,17 +5398,28 @@ const handleSaveSerialModal = async (e) => {
 
             <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <p className="text-xs font-semibold text-slate-600" aria-live="polite">
-                {t('workers.activeMembers', { count: approvedUsers.length })}
+                {t('workers.activeMembers', { count: projectRoster.length })}
                 <span className="mx-2 text-slate-300">•</span>
                 {t('workers.results', { count: filteredWorkers.length })}
               </p>
-              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                <span>{t('workers.filterRole')}</span>
-                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                  <option value="all">{t('workers.allRoles')}</option>
-                  {workerRoles.map(role => <option key={role} value={role}>{role}</option>)}
-                </select>
-              </label>
+              <div className="flex flex-wrap gap-2">
+                {projectSpecialties.length > 0 && (
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                    <span>{t('scope.specialtyFilter')}</span>
+                    <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-w-40 max-w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
+                      <option value="all">{t('scope.allSpecialties')}</option>
+                      {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                  <span>{t('workers.filterRole')}</span>
+                  <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
+                    <option value="all">{t('workers.allRoles')}</option>
+                    {workerRoles.map(role => <option key={role} value={role}>{role}</option>)}
+                  </select>
+                </label>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -5171,8 +5430,9 @@ const handleSaveSerialModal = async (e) => {
                     <div>
                       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
                         <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
-                        <span className="self-start px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-xl border border-emerald-200">{user.role}</span>
+                        <span className="self-start px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-xl border border-emerald-200">{getProjectRoleLabel(user)}</span>
                       </div>
+                      <p className="mt-1 text-[11px] font-semibold capitalize text-slate-500">{user.specialty}</p>
 
                       {canSeePhone ? (
                         <a 

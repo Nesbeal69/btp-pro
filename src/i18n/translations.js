@@ -27,6 +27,17 @@ export const translations = {
       request: '{{count}} demande(s)', enabled: 'Activé', disabled: 'Désactivé', active: 'Actif',
       saving: 'Enregistrement...', logout: 'Se déconnecter', profile: 'Profil',
     },
+    scope: {
+      specialtyFilter: 'Corps d’état / équipe', allSpecialties: 'Toutes les équipes',
+      companyWorkspace: 'Espace Entreprise', accessibleCompanyProjects: 'Chantiers accessibles',
+      noAccessibleCompanyProjects: 'Aucun chantier de cet espace accessible avec votre adhésion.',
+      conductorAssignmentsPending: 'La nomination des conducteurs sera disponible après activation du service sécurisé.',
+      projectManager: 'Responsable du périmètre',
+      roles: {
+        companyAdmin: 'Administrateur d’entreprise', conductor: 'Conducteur de travaux',
+        teamLead: 'Chef d’équipe', companion: 'Compagnon', intervenant: 'Intervenant',
+      },
+    },
     auth: {
       tagline: "La plateforme opérationnelle dédiée à l'organisation de vos équipes sur chantiers.",
       pendingTitle: 'Compte en attente de validation',
@@ -315,6 +326,17 @@ export const translations = {
       download: 'Download', allWorkers: 'All team members', allRoles: 'All roles',
       result: '{{count}} result(s)', request: '{{count}} request(s)', enabled: 'On', disabled: 'Off', active: 'Active',
       saving: 'Saving...', logout: 'Sign out', profile: 'Profile',
+    },
+    scope: {
+      specialtyFilter: 'Trade / team', allSpecialties: 'All teams',
+      companyWorkspace: 'Company workspace', accessibleCompanyProjects: 'Accessible sites',
+      noAccessibleCompanyProjects: 'No sites in this workspace are accessible through your memberships.',
+      conductorAssignmentsPending: 'Assigning site managers will be available when the secure service is enabled.',
+      projectManager: 'Scope manager',
+      roles: {
+        companyAdmin: 'Company administrator', conductor: 'Site manager',
+        teamLead: 'Team leader', companion: 'Tradesperson', intervenant: 'Contractor',
+      },
     },
     auth: {
       tagline: 'The operations platform for organising your site teams.',
@@ -605,6 +627,17 @@ export const translations = {
       allRoles: 'Todas as funções', result: '{{count}} resultado(s)',
       request: '{{count}} pedido(s)', enabled: 'Ativado', disabled: 'Desativado', active: 'Ativo',
       saving: 'A guardar...', logout: 'Terminar sessão', profile: 'Perfil',
+    },
+    scope: {
+      specialtyFilter: 'Especialidade / equipa', allSpecialties: 'Todas as equipas',
+      companyWorkspace: 'Espaço Empresa', accessibleCompanyProjects: 'Obras acessíveis',
+      noAccessibleCompanyProjects: 'Não tem acesso a obras deste espaço através das suas adesões.',
+      conductorAssignmentsPending: 'A nomeação de responsáveis ficará disponível após a ativação do serviço seguro.',
+      projectManager: 'Responsável pelo âmbito',
+      roles: {
+        companyAdmin: 'Administrador da empresa', conductor: 'Encarregado de obras',
+        teamLead: 'Chefe de equipa', companion: 'Profissional', intervenant: 'Prestador',
+      },
     },
     auth: {
       tagline: 'A plataforma operacional dedicada à organização das suas equipas em obra.',
@@ -900,6 +933,17 @@ export const translations = {
       allRoles: 'Toate rolurile', result: '{{count}} rezultat(e)',
       request: '{{count}} solicitare(i)', enabled: 'Activat', disabled: 'Dezactivat', active: 'Activ',
       saving: 'Se salvează...', logout: 'Deconectare', profile: 'Profil',
+    },
+    scope: {
+      specialtyFilter: 'Specialitate / echipă', allSpecialties: 'Toate echipele',
+      companyWorkspace: 'Spațiu Companie', accessibleCompanyProjects: 'Șantiere accesibile',
+      noAccessibleCompanyProjects: 'Nu aveți acces la șantiere din acest spațiu prin apartenențele dvs.',
+      conductorAssignmentsPending: 'Nominalizarea responsabililor va fi disponibilă după activarea serviciului securizat.',
+      projectManager: 'Responsabil de perimetru',
+      roles: {
+        companyAdmin: 'Administrator de companie', conductor: 'Conducător de șantier',
+        teamLead: 'Șef de echipă', companion: 'Muncitor', intervenant: 'Prestator',
+      },
     },
     auth: {
       tagline: 'Platforma operațională dedicată organizării echipelor de pe șantier.',
