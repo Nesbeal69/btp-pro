@@ -1814,14 +1814,11 @@ const canCreateChantiers = Boolean(
     ].filter(([, tabName]) => hasAccess(tabName)) : [];
     const profileUserIdNum = currentUser.userIdNum;
     const notificationUserId = (
-      (Number.isSafeInteger(profileUserIdNum) && profileUserIdNum > 0)
+      (Number.isInteger(profileUserIdNum) && profileUserIdNum > 0)
       || (typeof profileUserIdNum === 'string' && profileUserIdNum !== '')
     )
       ? profileUserIdNum
       : currentUser.id ?? null;
-    const listNotificationRecipients = notificationUserId == null
-      ? ["all"]
-      : [notificationUserId, "all"];
     const scalarNotificationRecipients = notificationUserId == null
       ? ["all"]
       : [notificationUserId, "all"];
@@ -1830,46 +1827,29 @@ const canCreateChantiers = Boolean(
       const baseConstraints = [
         where("tabName", "==", tabName),
         where("scopeType", "==", scopeType),
+        ...(scopeType === 'user' ? [where("teamId", "==", null)] : []),
         ...extraConstraints,
       ];
-      return [
-        {
-          label: `${tabName}, destinataire en liste (${scopeType || 'legacy'})`,
-          firestoreQuery: projectQuery(
-            "notifications",
-            ...baseConstraints,
-            where("targetUserId", "array-contains-any", recipients)
-          )
-        },
-        {
-          label: `${tabName}, destinataire scalaire (${scopeType || 'legacy'})`,
-          firestoreQuery: projectQuery(
-            "notifications",
-            ...baseConstraints,
-            where("targetUserId", "in", recipients)
-          )
-        }
-      ];
+      return [{
+        label: `${tabName}, destinataire scalaire (${scopeType || 'legacy'})`,
+        firestoreQuery: projectQuery(
+          "notifications",
+          ...baseConstraints,
+          where("targetUserId", "in", recipients)
+        )
+      }];
     };
     const notificationQueries = notificationTabs.flatMap(([, tabName]) => {
       if (isAdmin) {
         return [
-          {
-            label: `${tabName}, destinataire en liste`,
-            firestoreQuery: projectQuery(
-              "notifications",
-              where("tabName", "==", tabName),
-              where("targetUserId", "array-contains-any", listNotificationRecipients)
-            )
-          },
-          {
-            label: `${tabName}, destinataire scalaire`,
-            firestoreQuery: projectQuery(
-              "notifications",
-              where("tabName", "==", tabName),
-              where("targetUserId", "in", scalarNotificationRecipients)
-            )
-          }
+          ...buildNotificationQueries(
+            tabName,
+            'user',
+            notificationUserId == null ? [] : [notificationUserId]
+          ),
+          ...['team', 'project', null].flatMap(scopeType =>
+            buildNotificationQueries(tabName, scopeType, scalarNotificationRecipients)
+          ),
         ];
       }
 

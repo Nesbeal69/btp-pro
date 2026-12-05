@@ -351,6 +351,21 @@ service cloud.firestore {
         || (targetUserId is list && targetUserId.hasAny(recipientIds));
     }
 
+    function notificationIsPersonalToCurrentUser(data) {
+      let userIdNum = currentNumericUserId();
+      let targetUserId = data.get('targetUserId', null);
+      return data.get('teamId', null) == null
+        && userIdNum != null
+        && (
+          targetUserId == userIdNum
+          || (
+            targetUserId is list
+            && targetUserId.hasAny([userIdNum])
+            && !targetUserId.hasAny(['all'])
+          )
+        );
+    }
+
     function requestBelongsToCurrentUser(data) {
       return data.get('requesterUid', null) == request.auth.uid
         || ownsNumericUserId(data.requesterId);
@@ -460,6 +475,10 @@ service cloud.firestore {
         && canReadNotificationTab(data)
         && notificationIsForCurrentUser(data)
         && (
+          scopeType != 'user'
+          || notificationIsPersonalToCurrentUser(data)
+        )
+        && (
           isProjectAdmin(data.projectCode)
           || (
             scopeType == 'team'
@@ -484,7 +503,7 @@ service cloud.firestore {
           )
           || (
             scopeType == 'user'
-            && !isProjectTeamLead(data.projectCode)
+            && notificationIsPersonalToCurrentUser(data)
           )
           || (
             scopeType == null

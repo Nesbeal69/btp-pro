@@ -239,6 +239,51 @@ test.beforeEach(async () => {
       tabName: 'reclamations',
       read: false,
     });
+    await setDoc(doc(db, 'notifications', 'notification-user-lead-a'), {
+      projectCode,
+      teamId: null,
+      scopeType: 'user',
+      createdByUid: 'admin-a',
+      targetUserId: 201,
+      tabName: 'planning',
+      read: false,
+    });
+    await setDoc(doc(db, 'notifications', 'notification-user-admin'), {
+      projectCode,
+      teamId: null,
+      scopeType: 'user',
+      createdByUid: 'admin-a',
+      targetUserId: 100,
+      tabName: 'planning',
+      read: false,
+    });
+    await setDoc(doc(db, 'notifications', 'notification-user-other'), {
+      projectCode,
+      teamId: null,
+      scopeType: 'user',
+      createdByUid: 'admin-a',
+      targetUserId: 202,
+      tabName: 'planning',
+      read: false,
+    });
+    await setDoc(doc(db, 'notifications', 'notification-user-all'), {
+      projectCode,
+      teamId: null,
+      scopeType: 'user',
+      createdByUid: 'admin-a',
+      targetUserId: 'all',
+      tabName: 'planning',
+      read: false,
+    });
+    await setDoc(doc(db, 'notifications', 'notification-user-team'), {
+      projectCode,
+      teamId: 'team-a',
+      scopeType: 'user',
+      createdByUid: 'admin-a',
+      targetUserId: 201,
+      tabName: 'planning',
+      read: false,
+    });
 
     await setDoc(doc(db, 'plans', 'plan-a-targeted'), {
       projectCode,
@@ -490,6 +535,37 @@ test('a team lead can read only their team records and explicit project broadcas
   const workerCDb = testEnv.authenticatedContext('worker-c').firestore();
   await assertSucceeds(getDoc(doc(workerCDb, 'equipment', 'tool-assigned-legacy')));
   await assertFails(getDoc(doc(workerBDb, 'equipment', 'tool-assigned-legacy')));
+});
+
+test('user-scoped notifications are private, unassigned to teams, and never global', async () => {
+  const leadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const personalNotifications = query(
+    collection(leadDb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'planning'),
+    where('scopeType', '==', 'user'),
+    where('teamId', '==', null),
+    where('targetUserId', '==', 201)
+  );
+  const result = await assertSucceeds(getDocs(personalNotifications));
+  assert.deepEqual(result.docs.map(snapshot => snapshot.id), ['notification-user-lead-a']);
+  await assertFails(getDoc(doc(leadDb, 'notifications', 'notification-user-other')));
+  await assertFails(getDoc(doc(leadDb, 'notifications', 'notification-user-all')));
+  await assertFails(getDoc(doc(leadDb, 'notifications', 'notification-user-team')));
+
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const adminPersonalNotifications = query(
+    collection(adminDb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'planning'),
+    where('scopeType', '==', 'user'),
+    where('teamId', '==', null),
+    where('targetUserId', '==', 100)
+  );
+  const adminResult = await assertSucceeds(getDocs(adminPersonalNotifications));
+  assert.deepEqual(adminResult.docs.map(snapshot => snapshot.id), ['notification-user-admin']);
+  await assertFails(getDoc(doc(adminDb, 'notifications', 'notification-user-all')));
+  await assertFails(getDoc(doc(adminDb, 'notifications', 'notification-user-team')));
 });
 
 test('pending and rejected chantier members cannot read or write protected project data', async () => {
