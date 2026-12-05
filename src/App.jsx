@@ -3956,16 +3956,6 @@ const handleSaveSerialModal = async (e) => {
       });
     }
 
-    if (projectSpecialtyFilter !== 'all') {
-      const specialtyUserIds = new Set(projectRoster
-        .filter(user => user.specialty === projectSpecialtyFilter)
-        .map(user => String(user.userIdNum || user.id || ''))
-        .filter(Boolean));
-      list = list.filter(plan => {
-        return planTargets(plan).some(target => target === 'all' || specialtyUserIds.has(String(target)));
-      });
-    }
-
     list = list.filter(p => {
       if (!p.date) return false;
       const d = new Date(p.date);
@@ -3994,8 +3984,6 @@ const handleSaveSerialModal = async (e) => {
     planningTeamFilter,
     approvedProjectMembers,
     myProjectCode,
-    projectSpecialtyFilter,
-    projectRoster,
     selectedWeek,
     selectedYear,
     selectedDayOfWeek
@@ -6390,22 +6378,6 @@ const handleSaveSerialModal = async (e) => {
                     {activeProjectTeams.map(team => (
                       <option key={team.firestoreId} value={team.firestoreId} className="bg-slate-900">
                         {team.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {projectSpecialties.length > 0 && (
-                  <select
-                    value={projectSpecialtyFilter}
-                    onChange={e => setProjectSpecialtyFilter(e.target.value)}
-                    aria-label={t('planning.specialtyFilter')}
-                    className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                  >
-                    <option value="all" className="bg-slate-900">{t('planning.allSpecialties')}</option>
-                    {projectSpecialties.map(specialty => (
-                      <option key={specialty} value={specialty} className="bg-slate-900">
-                        {specialty}
                       </option>
                     ))}
                   </select>
