@@ -76,7 +76,8 @@ import {
   Check,
   Crown,
   Layers,
-  Menu
+  Menu,
+  MessageCircle
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -311,6 +312,7 @@ function AppContent() {
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [loadingUser, setLoadingUser] = useState(true);
   const [firebaseReady, setFirebaseReady] = useState(false);
   const [firebaseError, setFirebaseError] = useState('');
@@ -2174,6 +2176,10 @@ const canCreateChantiers = Boolean(
     String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
     && String(team.status || 'active').trim().toLowerCase() === 'active'
   ), [projectTeams, myProjectCode]);
+  const selectedChatTeam = activeProjectTeams.find(team => team.firestoreId === activeChatChannelId);
+  const selectedChatChannelLabel = activeChatChannelId === 'general'
+    ? t('chat.general')
+    : selectedChatTeam?.name || selectedChatTeam?.teamName || selectedChatTeam?.specialty || t('chat.teamFallback');
   const reclamationTargetTeamOptions = activeProjectTeams.filter(team =>
     isAdmin || allowedReclamationTeamIds.includes(team.firestoreId)
   );
@@ -4525,6 +4531,29 @@ const handleSaveSerialModal = async (e) => {
               <div className="mt-1 border-t border-slate-100 px-2 py-2">
                 <LanguageSelector className="w-full justify-between" />
               </div>
+              <div className="space-y-1 border-t border-slate-100 p-1 pt-2">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    handleOpenUserModal(currentUser);
+                    setMobileNavOpen(false);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100"
+                >
+                  <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                  <span>{t('nav.profile')}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-red-600 transition-colors hover:bg-red-50"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  <span>{t('common.logout')}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -4576,6 +4605,23 @@ const handleSaveSerialModal = async (e) => {
             >
               <Phone className="w-4 h-4" />
               <span className={activeTab === 'dashboard' ? 'hidden sm:inline' : ''}>Demande tél ({myIncomingPhoneRequests.length})</span>
+            </button>
+          )}
+          {hasProjectAccess && (
+            <button
+              type="button"
+              onClick={() => handleMobileNavigation('chat')}
+              aria-label={t('nav.chat')}
+              title={t('nav.chat')}
+              aria-current={activeTab === 'chat' ? 'page' : undefined}
+              className={`flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition-colors sm:px-3 ${
+                activeTab === 'chat'
+                  ? 'border-blue-700 bg-blue-700 text-white'
+                  : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+              }`}
+            >
+              <MessageCircle className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('nav.chat')}</span>
             </button>
           )}
 
@@ -4694,7 +4740,7 @@ const handleSaveSerialModal = async (e) => {
             )}
           </div>
 
-          <div className="flex items-center gap-3 pl-2 border-l border-slate-200">
+          <div className="hidden items-center gap-3 pl-2 border-l border-slate-200 lg:flex">
             {currentUser?.photoURL ? (
               <img src={currentUser.photoURL} alt={currentUser?.name} className="w-9 h-9 rounded-full object-cover border-2 border-blue-600/30 shadow-xs" />
             ) : (
@@ -4708,14 +4754,65 @@ const handleSaveSerialModal = async (e) => {
             </div>
           </div>
           
-          <button onClick={() => handleOpenUserModal(currentUser)} className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium border border-slate-200 flex items-center gap-1.5 transition-colors">
+          <button onClick={() => handleOpenUserModal(currentUser)} className="hidden lg:flex p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium border border-slate-200 items-center gap-1.5 transition-colors">
             <Settings className="w-4 h-4 text-slate-500" /> <span className="hidden md:inline">{t('nav.profile')}</span>
           </button>
-          <button onClick={handleLogout} title={t('common.logout')} aria-label={t('common.logout')} className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors"><LogOut className="w-4 h-4" /></button>
+          <button onClick={handleLogout} title={t('common.logout')} aria-label={t('common.logout')} className="hidden lg:flex p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors"><LogOut className="w-4 h-4" /></button>
         </div>
       </header>
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+        {activeTab === 'chat' && hasProjectAccess && (
+          <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
+              <div className="rounded-xl bg-blue-500/20 p-2 text-blue-300">
+                <MessageCircle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h1 className="text-base font-black">{t('chat.title')}</h1>
+                <p className="text-xs text-slate-300">{t('chat.description')}</p>
+              </div>
+            </div>
+            <div className="grid min-h-[420px] md:grid-cols-[260px_minmax(0,1fr)]">
+              <nav aria-label={t('chat.channels')} className="border-b border-slate-200 p-3 md:border-b-0 md:border-r">
+                <p className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-wider text-slate-400">{t('chat.channels')}</p>
+                <button
+                  type="button"
+                  onClick={() => setActiveChatChannelId('general')}
+                  aria-current={activeChatChannelId === 'general' ? 'page' : undefined}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-bold ${
+                    activeChatChannelId === 'general' ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  {t('chat.general')}
+                </button>
+                {activeProjectTeams.map(team => (
+                  <button
+                    key={team.firestoreId}
+                    type="button"
+                    onClick={() => setActiveChatChannelId(team.firestoreId)}
+                    aria-current={activeChatChannelId === team.firestoreId ? 'page' : undefined}
+                    className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
+                      activeChatChannelId === team.firestoreId ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{team.name || team.teamName || team.specialty || t('chat.teamFallback')}</span>
+                  </button>
+                ))}
+              </nav>
+              <div className="flex min-h-[300px] flex-col items-center justify-center p-6 text-center">
+                <div className="mb-3 rounded-2xl bg-slate-100 p-4 text-slate-500">
+                  <MessageCircle className="h-7 w-7" aria-hidden="true" />
+                </div>
+                <p className="mb-1 text-[10px] font-black uppercase tracking-wider text-blue-600">{selectedChatChannelLabel}</p>
+                <h2 className="font-bold text-slate-800">{t('chat.comingSoon')}</h2>
+                <p className="mt-1 max-w-md text-sm text-slate-500">{t('chat.comingSoonDescription')}</p>
+              </div>
+            </div>
+          </section>
+        )}
         {currentUser?.createdProjectCode && (
           <section role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
             <div>

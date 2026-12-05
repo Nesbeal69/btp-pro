@@ -13,7 +13,13 @@ export const translations = {
     nav: {
       home: 'Accueil', planning: 'Planning', material: 'Matériel', complaints: 'Réclamations',
       workers: 'Effectifs', tools: 'Outillage', attendance: 'Pointage', accounts: 'Comptes',
-      notifications: 'Notifications', profile: 'Mon profil', menu: 'Ouvrir le menu',
+      notifications: 'Notifications', profile: 'Mon profil', menu: 'Ouvrir le menu', chat: 'Tchat',
+    },
+    chat: {
+      title: 'Tchat du chantier', description: 'Canal général et espaces par équipe.',
+      channels: 'Canaux', general: 'Général', teamFallback: 'Équipe',
+      comingSoon: 'Le Tchat arrive bientôt',
+      comingSoonDescription: 'Les messages et leur historique seront disponibles ici lorsque le service de messagerie sera activé.',
     },
     common: {
       cancel: 'Annuler', close: 'Fermer', save: 'Enregistrer', delete: 'Supprimer',
@@ -323,7 +329,13 @@ export const translations = {
     nav: {
       home: 'Home', planning: 'Schedule', material: 'Materials', complaints: 'Snagging',
       workers: 'Workforce', tools: 'Equipment', attendance: 'Time tracking', accounts: 'Accounts',
-      notifications: 'Notifications', profile: 'My profile', menu: 'Open menu',
+      notifications: 'Notifications', profile: 'My profile', menu: 'Open menu', chat: 'Chat',
+    },
+    chat: {
+      title: 'Project chat', description: 'General channel and team spaces.',
+      channels: 'Channels', general: 'General', teamFallback: 'Team',
+      comingSoon: 'Chat is coming soon',
+      comingSoonDescription: 'Messages and their history will be available here once the messaging service is enabled.',
     },
     common: {
       cancel: 'Cancel', close: 'Close', save: 'Save', delete: 'Delete', edit: 'Edit',
@@ -631,7 +643,13 @@ export const translations = {
     nav: {
       home: 'Início', planning: 'Planeamento', material: 'Materiais', complaints: 'Reclamações',
       workers: 'Equipas', tools: 'Ferramentas', attendance: 'Horas', accounts: 'Contas',
-      notifications: 'Notificações', profile: 'O meu perfil', menu: 'Abrir menu',
+      notifications: 'Notificações', profile: 'O meu perfil', menu: 'Abrir menu', chat: 'Chat',
+    },
+    chat: {
+      title: 'Chat da obra', description: 'Canal geral e espaços por equipa.',
+      channels: 'Canais', general: 'Geral', teamFallback: 'Equipa',
+      comingSoon: 'O chat chega em breve',
+      comingSoonDescription: 'As mensagens e o respetivo histórico estarão disponíveis aqui quando o serviço de mensagens for ativado.',
     },
     common: {
       cancel: 'Cancelar', close: 'Fechar', save: 'Guardar', delete: 'Eliminar', edit: 'Editar',
@@ -946,7 +964,13 @@ export const translations = {
     nav: {
       home: 'Acasă', planning: 'Planificare', material: 'Materiale', complaints: 'Reclamații',
       workers: 'Echipă', tools: 'Unelte', attendance: 'Pontaj', accounts: 'Conturi',
-      notifications: 'Notificări', profile: 'Profilul meu', menu: 'Deschide meniul',
+      notifications: 'Notificări', profile: 'Profilul meu', menu: 'Deschide meniul', chat: 'Chat',
+    },
+    chat: {
+      title: 'Chatul șantierului', description: 'Canal general și spații pentru echipe.',
+      channels: 'Canale', general: 'General', teamFallback: 'Echipă',
+      comingSoon: 'Chatul va fi disponibil în curând',
+      comingSoonDescription: 'Mesajele și istoricul lor vor fi disponibile aici după activarea serviciului de mesagerie.',
     },
     common: {
       cancel: 'Anulează', close: 'Închide', save: 'Salvează', delete: 'Șterge', edit: 'Editează',
