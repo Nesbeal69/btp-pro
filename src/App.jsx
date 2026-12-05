@@ -44,7 +44,10 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
-import { filterSecurityTalks } from './utils/securityTalks';
+import {
+  buildSecurityTalkQueryScopes,
+  filterSecurityTalks,
+} from './utils/securityTalks';
 
 import { 
   Users, 
@@ -2297,19 +2300,15 @@ const canCreateChantiers = Boolean(
 
     let active = true;
     const talksCollection = collection(db, 'chantiers', myProjectCode, 'securityTalks');
-    const queries = [
-      query(
-        talksCollection,
-        where('projectCode', '==', myProjectCode),
-        where('shareScope', '==', 'all')
-      ),
-      ...securityTalkTeamOptions.map(team => query(
-        talksCollection,
-        where('projectCode', '==', myProjectCode),
-        where('shareScope', '==', 'team'),
-        where('teamId', '==', team.firestoreId)
-      )),
-    ];
+    const queries = buildSecurityTalkQueryScopes(
+      myProjectCode,
+      securityTalkTeamOptions.map(team => team.firestoreId)
+    ).map(({ projectCode, shareScope, teamId }) => query(
+      talksCollection,
+      where('projectCode', '==', projectCode),
+      where('shareScope', '==', shareScope),
+      where('teamId', '==', teamId)
+    ));
     const snapshots = Array(queries.length).fill(null);
     const publishTalks = () => {
       const talksById = new Map();

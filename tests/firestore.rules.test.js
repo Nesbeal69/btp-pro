@@ -192,6 +192,7 @@ test.beforeEach(async () => {
         authorUid: 'worker-a',
         authorName: 'Worker A',
         createdAt: new Date('2026-01-15T10:00:00.000Z'),
+        ...(talkId === 'security-all' ? { legacyMetadata: 'preserve-on-read' } : {}),
       });
     }
 
@@ -1080,7 +1081,8 @@ test('security talks enforce approved project and team visibility and immutable 
   const siteWideQuery = db => query(
     talksRef(db),
     where('projectCode', '==', projectCode),
-    where('shareScope', '==', 'all')
+    where('shareScope', '==', 'all'),
+    where('teamId', '==', null)
   );
   const teamQuery = (db, teamId) => query(
     talksRef(db),
@@ -1100,10 +1102,27 @@ test('security talks enforce approved project and team visibility and immutable 
     ['security-all']
   );
   assert.deepEqual(
+    (await assertSucceeds(getDocs(siteWideQuery(teamLeadDb)))).docs.map(snapshot => snapshot.id),
+    ['security-all']
+  );
+  assert.deepEqual(
+    (await assertSucceeds(getDocs(siteWideQuery(adminDb)))).docs.map(snapshot => snapshot.id),
+    ['security-all']
+  );
+  assert.deepEqual(
     (await assertSucceeds(getDocs(teamQuery(workerADb, 'team-a')))).docs.map(snapshot => snapshot.id),
     ['security-team-a']
   );
+  assert.deepEqual(
+    (await assertSucceeds(getDocs(teamQuery(adminDb, 'team-b')))).docs.map(snapshot => snapshot.id),
+    ['security-team-b']
+  );
   await assertFails(getDocs(teamQuery(workerADb, 'team-b')));
+  await assertFails(getDocs(query(
+    talksRef(workerADb),
+    where('projectCode', '==', projectCode),
+    where('shareScope', '==', 'team')
+  )));
   await assertFails(getDoc(talkRef(workerBDb, 'security-team-a')));
   await assertSucceeds(getDoc(talkRef(teamLeadDb, 'security-team-a')));
   await assertFails(getDoc(talkRef(teamLeadDb, 'security-team-b')));

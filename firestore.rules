@@ -1179,8 +1179,7 @@ service cloud.firestore {
             );
         }
 
-        allow get, list: if validSecurityTalk(resource.data)
-          && canReadSecurityTalk(resource.data);
+        allow get, list: if canReadSecurityTalk(resource.data);
         allow create: if validSecurityTalk(request.resource.data)
           && hasProjectAccess(projectCode)
           && request.resource.data.authorUid == request.auth.uid
