@@ -19,7 +19,7 @@ export async function activerNotifications({ vapidKey, userId }) {
   if (typeof window === "undefined" || !("Notification" in window)) {
     return { ok: false, message: "Notifications non supportées sur cet appareil." };
   }
-  if (!userId || auth.currentUser?.uid !== userId) {
+  if (!userId || auth?.currentUser?.uid !== userId) {
     return { ok: false, message: "Connectez-vous pour activer les notifications." };
   }
   if (!("serviceWorker" in navigator)) {
@@ -63,7 +63,7 @@ export async function activerNotifications({ vapidKey, userId }) {
 }
 
 export async function desactiverNotifications({ vapidKey, userId }) {
-  if (!userId || auth.currentUser?.uid !== userId) {
+  if (!userId || auth?.currentUser?.uid !== userId) {
     return { ok: false, message: "Connectez-vous pour désactiver les notifications." };
   }
 

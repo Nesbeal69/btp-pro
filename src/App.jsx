@@ -43,6 +43,7 @@ import {
   getLatestChatMessageTimestamp,
   parseChatReadMarker,
 } from './utils/chatUnread';
+import { getAuthCurrentUser } from './utils/authSession';
 
 import { 
   Users, 
@@ -313,6 +314,8 @@ class AppErrorBoundary extends React.Component {
 
 function AppContent() {
   const { t, dateLocale } = useTranslation();
+  const authUser = getAuthCurrentUser(auth);
+  const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
   const [showVitrine, setShowVitrine] = useState(SHOW_LANDING_PAGE);
@@ -786,7 +789,7 @@ const myApprovedChantiers = useMemo(() => {
   const notificationAccessReady = Boolean(
     firebaseReady
     && authenticatedUserId
-    && auth?.currentUser?.uid === authenticatedUserId
+    && authUserUid === authenticatedUserId
     && String(currentUser?.status || '').trim().toLowerCase() === 'approved'
     && membershipsLoadedForUserId === authenticatedUserId
     && String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
@@ -942,7 +945,7 @@ const canCreateChantiers = Boolean(
   let chantierCreated = false;
   let createdProjectCode = '';
   try {
-    const uid = String(auth.currentUser?.uid || '').trim();
+    const uid = String(authUserUid).trim();
     if (!uid || uid !== String(currentUser.uid || currentUser.firestoreId || '').trim()) {
       throw new Error("La session Firebase ne correspond pas au compte connecté.");
     }
@@ -1099,7 +1102,7 @@ const canCreateChantiers = Boolean(
       return false;
     }
 
-    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    const createdByUid = String(authUserUid).trim();
     const requestedTeamId = String(options.teamId || '').trim();
     const forceProjectBroadcast = isAdmin && options.isGlobalAdminBroadcast === true;
     const forceUserScope = options.forceUserScope === true;
@@ -2227,7 +2230,7 @@ const canCreateChantiers = Boolean(
     : 'general';
   const chatChannelKey = `${myProjectCode || ''}:${currentChatChannelId}`;
   const chatMessages = chatHistory.channelKey === chatChannelKey ? chatHistory.messages : [];
-  const chatUserUid = auth.currentUser?.uid || authenticatedUserId;
+  const chatUserUid = authUserUid || authenticatedUserId;
   const chatChannels = useMemo(() => [
     { channelId: 'general', channelType: 'general', teamId: null },
     ...chatVisibleTeams.map(team => ({
@@ -2423,7 +2426,7 @@ const canCreateChantiers = Boolean(
   const handleSendChatMessage = async event => {
     event.preventDefault();
     const text = chatDraft.trim();
-    const authorUid = auth.currentUser?.uid;
+    const authorUid = authUserUid;
     if (!text || chatSending) return;
     if (!hasProjectAccess || !myProjectCode || !authorUid) {
       setChatError(t('chat.sendError'));
@@ -2608,7 +2611,7 @@ const canCreateChantiers = Boolean(
     if (!currentUser || !myProjectCode) return;
     if (isTeamLead && !activeTeamId) return;
     const myId = currentUser.userIdNum || currentUser.id;
-    const userUid = String(auth.currentUser?.uid || '').trim();
+    const userUid = String(authUserUid).trim();
     if (!userUid) return;
     const docId = `${myProjectCode}_${myId}_${day.dateStr}`;
     const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
@@ -2656,7 +2659,7 @@ const canCreateChantiers = Boolean(
       && String(membership.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
       && String(membership.status || '').trim().toLowerCase() === 'approved'
     );
-    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    const createdByUid = String(authUserUid).trim();
     try {
       const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
       const pointageData = {
@@ -2859,7 +2862,7 @@ const canCreateChantiers = Boolean(
   if (isTeamLead && !activeTeamId) return;
   try {
     const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    const createdByUid = String(authUserUid).trim();
     if (!createdByUid) return;
     const selectableTeamIds = new Set(reclamationTargetTeamOptions.map(team => team.firestoreId));
     const requestedTeamIds = [...new Set(newReclamationTargetTeamIds)]
@@ -3280,7 +3283,7 @@ const handleSaveSerialModal = async (e) => {
       const assignedTo = assignedMember
         ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
         : teamName || 'Dépôt Central';
-      const createdByUid = String(auth.currentUser?.uid || '').trim();
+      const createdByUid = String(authUserUid).trim();
       if (!createdByUid) return;
       const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
       const initialNote = {
@@ -3398,7 +3401,7 @@ const handleSaveSerialModal = async (e) => {
 
     try {
       const requesterFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-      const requesterUid = String(auth.currentUser?.uid || '').trim();
+      const requesterUid = String(authUserUid).trim();
       if (!requesterUid) return;
       await addDoc(collection(db, "requests"), {
         ...newRequestData,
@@ -3588,9 +3591,9 @@ const handleSaveSerialModal = async (e) => {
 
       await updateDoc(doc(db, "users", userModalData.firestoreId), updatePayload);
       const newPwd = (userModalData.password || '').trim();
-      if (newPwd && userModalData.firestoreId === currentUser.firestoreId && auth.currentUser) {
+      if (newPwd && userModalData.firestoreId === currentUser.firestoreId && authUser) {
         try {
-          await updatePassword(auth.currentUser, newPwd);
+          await updatePassword(authUser, newPwd);
         } catch (pwdErr) {
           if (pwdErr.code === 'auth/requires-recent-login') {
             alert("Pour des raisons de sécurité, veuillez vous reconnecter avant de changer votre mot de passe.");
@@ -3674,7 +3677,7 @@ const handleSaveSerialModal = async (e) => {
     const name = newProjectTeamName.trim();
     const specialty = newProjectTeamSpecialty.trim();
     const zone = newProjectTeamZone.trim();
-    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    const createdByUid = String(authUserUid).trim();
     if (!isAdmin || !myProjectCode || !name || !createdByUid || isCreatingProjectTeam) return;
 
     const selectedMembershipIds = [...new Set([
@@ -5100,7 +5103,7 @@ const handleSaveSerialModal = async (e) => {
                     <p className="py-8 text-center text-sm text-slate-500">{t('chat.empty')}</p>
                   )}
                   {chatMessages.map(message => {
-                    const isOwnMessage = message.authorUid === auth.currentUser?.uid;
+                    const isOwnMessage = message.authorUid === authUserUid;
                     return (
                       <div key={message.firestoreId} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
                         <article className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 ${
@@ -9031,7 +9034,7 @@ const handleSaveSerialModal = async (e) => {
               ? newPlanData.targetUserIds
               : ['all'];
             const selectedTeamId = String(newPlanData.teamId || '').trim();
-            const creatorUid = String(auth.currentUser?.uid || '').trim();
+            const creatorUid = String(authUserUid).trim();
             if (!creatorUid) return;
             const selectedTeam = selectedTeamId
               ? activeProjectTeams.find(team => team.firestoreId === selectedTeamId)
