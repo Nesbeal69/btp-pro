@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, query, where } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, query, where, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -37,6 +37,12 @@ import {
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
+import {
+  countUnreadChatMessages,
+  getChatReadMarkerKey,
+  getLatestChatMessageTimestamp,
+  parseChatReadMarker,
+} from './utils/chatUnread';
 
 import { 
   Users, 
@@ -77,7 +83,8 @@ import {
   Crown,
   Layers,
   Menu,
-  MessageCircle
+  MessageCircle,
+  Send
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -313,6 +320,12 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
+  const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
+  const [chatUnreadCounts, setChatUnreadCounts] = useState({});
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState('');
   const [loadingUser, setLoadingUser] = useState(true);
   const [firebaseReady, setFirebaseReady] = useState(false);
   const [firebaseError, setFirebaseError] = useState('');
@@ -344,8 +357,22 @@ function AppContent() {
       setReclamationStatusFilter('À faire');
       setReclamationSearch('');
     }
+    if (tab === 'chat') {
+      markChatChannelRead(currentChatChannelId);
+      setChatDraft('');
+      setChatLoading(true);
+      setChatError('');
+    }
     setActiveTab(tab);
     setMobileNavOpen(false);
+  };
+
+  const handleChatChannelSelect = channelId => {
+    markChatChannelRead(channelId);
+    setActiveChatChannelId(channelId);
+    setChatDraft('');
+    setChatLoading(true);
+    setChatError('');
   };
   
   const [loginEmail, setLoginEmail] = useState('');
@@ -728,6 +755,13 @@ const myApprovedChantiers = useMemo(() => {
   const activeTeamId = activeMembershipIsCanonical
     ? getProjectTeamId(activeMembership)
     : null;
+  const canManageAllChatTeams = Boolean(
+    activeMembershipIsCanonical
+    && (
+      activeMembership.chantierRole === 'conducteur_travaux'
+      || ['direction_chantier', 'bureau_coordination'].includes(activeTerrainRole)
+    )
+  );
   const canDispatchReclamations = Boolean(
     activeMembershipIsCanonical
     && activeMembership.canDispatchReclamations === true
@@ -1458,7 +1492,7 @@ const canCreateChantiers = Boolean(
       return undefined;
     }
 
-    if (isAdmin || hasEquipmentManagementCapability || hasAccess('tools')) {
+    if (isAdmin || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools')) {
       const teamsQuery = query(
         collection(db, PROJECT_TEAM_COLLECTION),
         where("projectCode", "==", myProjectCode)
@@ -1470,11 +1504,15 @@ const canCreateChantiers = Boolean(
       }, (error) => reportFirebaseError("Impossible de charger les équipes du chantier", error));
     }
 
-    if (!canDispatchReclamations || allowedReclamationTeamIds.length === 0) return undefined;
+    const visibleTeamIds = [...new Set([
+      activeTeamId,
+      ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
+    ].filter(Boolean))];
+    if (visibleTeamIds.length === 0) return undefined;
 
     const teamsById = new Map();
     const publishTeams = () => setProjectTeams([...teamsById.values()]);
-    const unsubscribers = allowedReclamationTeamIds.map(teamId =>
+    const unsubscribers = visibleTeamIds.map(teamId =>
       subscribeToSnapshot(doc(db, PROJECT_TEAM_COLLECTION, teamId), (teamSnapshot) => {
         if (teamSnapshot.exists()
           && String(teamSnapshot.data().projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()) {
@@ -1488,12 +1526,14 @@ const canCreateChantiers = Boolean(
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [
     isAdmin,
+    canManageAllChatTeams,
     hasEquipmentManagementCapability,
     currentUser,
     hasAccess,
     hasProjectAccess,
     canDispatchReclamations,
     allowedReclamationTeamIds,
+    activeTeamId,
     authenticatedUserId,
     myProjectCode,
     membershipsLoaded,
@@ -2176,10 +2216,242 @@ const canCreateChantiers = Boolean(
     String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
     && String(team.status || 'active').trim().toLowerCase() === 'active'
   ), [projectTeams, myProjectCode]);
-  const selectedChatTeam = activeProjectTeams.find(team => team.firestoreId === activeChatChannelId);
-  const selectedChatChannelLabel = activeChatChannelId === 'general'
+  const chatVisibleTeams = useMemo(() => activeProjectTeams.filter(team =>
+    isAdmin
+    || canManageAllChatTeams
+    || String(team.firestoreId || '') === String(activeTeamId || '')
+  ), [activeProjectTeams, isAdmin, canManageAllChatTeams, activeTeamId]);
+  const selectedChatTeam = chatVisibleTeams.find(team => team.firestoreId === activeChatChannelId);
+  const currentChatChannelId = activeChatChannelId === 'general' || selectedChatTeam
+    ? activeChatChannelId
+    : 'general';
+  const chatChannelKey = `${myProjectCode || ''}:${currentChatChannelId}`;
+  const chatMessages = chatHistory.channelKey === chatChannelKey ? chatHistory.messages : [];
+  const chatUserUid = auth.currentUser?.uid || authenticatedUserId;
+  const chatChannels = useMemo(() => [
+    { channelId: 'general', channelType: 'general', teamId: null },
+    ...chatVisibleTeams.map(team => ({
+      channelId: team.firestoreId,
+      channelType: 'team',
+      teamId: team.firestoreId,
+    })),
+  ], [chatVisibleTeams]);
+  const chatUnreadCount = chatChannels.reduce((total, channel) => {
+    const key = getChatReadMarkerKey(chatUserUid, myProjectCode, channel.channelId);
+    return total + (chatUnreadCounts[key] || 0);
+  }, 0);
+  const selectedChatChannelLabel = currentChatChannelId === 'general'
     ? t('chat.general')
     : selectedChatTeam?.name || selectedChatTeam?.teamName || selectedChatTeam?.specialty || t('chat.teamFallback');
+
+  const markChatChannelRead = useCallback((channelId, messages) => {
+    if (!chatUserUid || !myProjectCode || !channelId) return;
+    const markerKey = getChatReadMarkerKey(chatUserUid, myProjectCode, channelId);
+    if (Array.isArray(messages)) {
+      writeLocalStorage(markerKey, String(getLatestChatMessageTimestamp(messages)));
+    }
+    setChatUnreadCounts(counts => ({ ...counts, [markerKey]: 0 }));
+  }, [chatUserUid, myProjectCode]);
+
+  useEffect(() => {
+    if (!hasProjectAccess || !myProjectCode || !chatUserUid) {
+      return undefined;
+    }
+
+    let active = true;
+    const unsubscribers = [];
+
+    const startUnreadListener = async channel => {
+      const markerKey = getChatReadMarkerKey(chatUserUid, myProjectCode, channel.channelId);
+      let readAt = parseChatReadMarker(readLocalStorage(markerKey));
+      if (readAt === null) {
+        readAt = Date.now();
+        writeLocalStorage(markerKey, String(readAt));
+      }
+
+      const channelRef = doc(db, 'chantiers', myProjectCode, 'chatChannels', channel.channelId);
+      try {
+        const channelSnapshot = await getDoc(channelRef);
+        if (!active) return;
+        if (!channelSnapshot.exists()) {
+          await setDoc(channelRef, {
+            projectCode: myProjectCode,
+            channelId: channel.channelId,
+            channelType: channel.channelType,
+            teamId: channel.teamId,
+          });
+        }
+        if (!active) return;
+
+        const latestMessageSnapshot = await getDocs(query(
+          collection(channelRef, 'messages'),
+          orderBy('createdAt', 'desc'),
+          limit(1)
+        ));
+        if (!active) return;
+        const latestMessageTimestamp = getLatestChatMessageTimestamp(
+          latestMessageSnapshot.docs.map(message => message.data())
+        );
+        if (readAt === null || readAt > latestMessageTimestamp) {
+          readAt = latestMessageTimestamp;
+          writeLocalStorage(markerKey, String(readAt));
+        }
+
+        if (activeTab === 'chat' && currentChatChannelId === channel.channelId) {
+          setChatUnreadCounts(counts => ({ ...counts, [markerKey]: 0 }));
+          return;
+        }
+
+        const unreadMessagesQuery = query(
+          collection(channelRef, 'messages'),
+          where('createdAt', '>', Timestamp.fromMillis(readAt))
+        );
+        const unsubscribe = onSnapshot(unreadMessagesQuery, snapshot => {
+          if (!active) return;
+          const count = countUnreadChatMessages(
+            snapshot.docs.map(message => message.data()),
+            chatUserUid,
+            readAt
+          );
+          setChatUnreadCounts(counts => ({ ...counts, [markerKey]: count }));
+        }, error => {
+          if (!active) return;
+          reportFirebaseError('Impossible de compter les messages non lus du Tchat', error);
+        });
+        unsubscribers.push(unsubscribe);
+      } catch (error) {
+        if (!active) return;
+        reportFirebaseError('Impossible de préparer le comptage des messages non lus du Tchat', error);
+      }
+    };
+
+    chatChannels.forEach(channel => {
+      void startUnreadListener(channel);
+    });
+
+    return () => {
+      active = false;
+      unsubscribers.forEach(unsubscribe => unsubscribe());
+    };
+  }, [
+    hasProjectAccess,
+    myProjectCode,
+    chatUserUid,
+    chatChannels,
+    activeTab,
+    currentChatChannelId,
+    reportFirebaseError,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'chat' || !hasProjectAccess || !myProjectCode || !authenticatedUserId) {
+      return undefined;
+    }
+
+    let active = true;
+    let unsubscribe = () => {};
+    const channelType = currentChatChannelId === 'general' ? 'general' : 'team';
+    const teamId = channelType === 'team' ? currentChatChannelId : null;
+    const channelRef = doc(db, 'chantiers', myProjectCode, 'chatChannels', currentChatChannelId);
+
+    const openChatChannel = async () => {
+      const channelSnapshot = await getDoc(channelRef);
+      if (!active) return;
+      if (!channelSnapshot.exists()) {
+        await setDoc(channelRef, {
+          projectCode: myProjectCode,
+          channelId: currentChatChannelId,
+          channelType,
+          teamId,
+        });
+      }
+
+      if (!active) return;
+
+      const messagesQuery = query(
+        collection(channelRef, 'messages'),
+        orderBy('createdAt', 'desc'),
+        limit(100)
+      );
+      unsubscribe = onSnapshot(messagesQuery, snapshot => {
+        if (!active) return;
+        const messages = snapshot.docs.map(messageDocument => {
+          const message = messageDocument.data();
+          return {
+            ...message,
+            firestoreId: messageDocument.id,
+            createdAt: message.createdAt?.toDate?.() || null,
+          };
+        });
+        setChatHistory({
+          channelKey: chatChannelKey,
+          messages: messages.reverse(),
+        });
+        markChatChannelRead(currentChatChannelId, messages);
+        setChatError('');
+        setChatLoading(false);
+      }, error => {
+        console.error('Impossible de charger l’historique du Tchat :', error);
+        if (!active) return;
+        setChatError(t('chat.loadError'));
+        setChatLoading(false);
+      });
+    };
+
+    openChatChannel().catch(error => {
+      console.error('Impossible d’ouvrir le canal du Tchat :', error);
+      if (!active) return;
+      setChatError(t('chat.loadError'));
+      setChatLoading(false);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [
+    activeTab,
+    currentChatChannelId,
+    chatChannelKey,
+    markChatChannelRead,
+    hasProjectAccess,
+    myProjectCode,
+    authenticatedUserId,
+    t,
+  ]);
+
+  const handleSendChatMessage = async event => {
+    event.preventDefault();
+    const text = chatDraft.trim();
+    const authorUid = auth.currentUser?.uid;
+    if (!text || chatSending) return;
+    if (!hasProjectAccess || !myProjectCode || !authorUid) {
+      setChatError(t('chat.sendError'));
+      return;
+    }
+
+    setChatSending(true);
+    setChatError('');
+    try {
+      const authorName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim()
+        || currentUser.email
+        || authorUid;
+      const channelRef = doc(db, 'chantiers', myProjectCode, 'chatChannels', currentChatChannelId);
+      await addDoc(collection(channelRef, 'messages'), {
+        text,
+        authorUid,
+        authorName: authorName.slice(0, 80),
+        createdAt: serverTimestamp(),
+      });
+      setChatDraft('');
+    } catch (error) {
+      console.error('Impossible d’envoyer le message du Tchat :', error);
+      setChatError(t('chat.sendError'));
+    } finally {
+      setChatSending(false);
+    }
+  };
+
   const reclamationTargetTeamOptions = activeProjectTeams.filter(team =>
     isAdmin || allowedReclamationTeamIds.includes(team.firestoreId)
   );
@@ -4611,8 +4883,12 @@ const handleSaveSerialModal = async (e) => {
             <button
               type="button"
               onClick={() => handleMobileNavigation('chat')}
-              aria-label={t('nav.chat')}
-              title={t('nav.chat')}
+              aria-label={chatUnreadCount > 0
+                ? `${t('nav.chat')}, ${t('chat.unreadMessages', { count: chatUnreadCount })}`
+                : t('nav.chat')}
+              title={chatUnreadCount > 0
+                ? `${t('nav.chat')} · ${t('chat.unreadMessages', { count: chatUnreadCount })}`
+                : t('nav.chat')}
               aria-current={activeTab === 'chat' ? 'page' : undefined}
               className={`flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition-colors sm:px-3 ${
                 activeTab === 'chat'
@@ -4620,7 +4896,17 @@ const handleSaveSerialModal = async (e) => {
                   : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
               }`}
             >
-              <MessageCircle className="h-4 w-4" aria-hidden="true" />
+              <span className="relative flex h-4 w-4 items-center justify-center">
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                {chatUnreadCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-black leading-none text-white shadow-sm"
+                  >
+                    {chatUnreadCount}
+                  </span>
+                )}
+              </span>
               <span className="hidden sm:inline">{t('nav.chat')}</span>
             </button>
           )}
@@ -4778,23 +5064,23 @@ const handleSaveSerialModal = async (e) => {
                 <p className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-wider text-slate-400">{t('chat.channels')}</p>
                 <button
                   type="button"
-                  onClick={() => setActiveChatChannelId('general')}
-                  aria-current={activeChatChannelId === 'general' ? 'page' : undefined}
+                  onClick={() => handleChatChannelSelect('general')}
+                  aria-current={currentChatChannelId === 'general' ? 'page' : undefined}
                   className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-bold ${
-                    activeChatChannelId === 'general' ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                    currentChatChannelId === 'general' ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
                   {t('chat.general')}
                 </button>
-                {activeProjectTeams.map(team => (
+                {chatVisibleTeams.map(team => (
                   <button
                     key={team.firestoreId}
                     type="button"
-                    onClick={() => setActiveChatChannelId(team.firestoreId)}
-                    aria-current={activeChatChannelId === team.firestoreId ? 'page' : undefined}
+                    onClick={() => handleChatChannelSelect(team.firestoreId)}
+                    aria-current={currentChatChannelId === team.firestoreId ? 'page' : undefined}
                     className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
-                      activeChatChannelId === team.firestoreId ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                      currentChatChannelId === team.firestoreId ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -4802,13 +5088,70 @@ const handleSaveSerialModal = async (e) => {
                   </button>
                 ))}
               </nav>
-              <div className="flex min-h-[300px] flex-col items-center justify-center p-6 text-center">
-                <div className="mb-3 rounded-2xl bg-slate-100 p-4 text-slate-500">
-                  <MessageCircle className="h-7 w-7" aria-hidden="true" />
+              <div className="flex min-h-[420px] min-w-0 flex-col">
+                <div className="border-b border-slate-100 px-4 py-3">
+                  <p className="text-sm font-bold text-slate-800">{selectedChatChannelLabel}</p>
                 </div>
-                <p className="mb-1 text-[10px] font-black uppercase tracking-wider text-blue-600">{selectedChatChannelLabel}</p>
-                <h2 className="font-bold text-slate-800">{t('chat.comingSoon')}</h2>
-                <p className="mt-1 max-w-md text-sm text-slate-500">{t('chat.comingSoonDescription')}</p>
+                <div role="log" aria-live="polite" className="flex-1 space-y-3 overflow-y-auto p-4">
+                  {chatLoading && (
+                    <p className="py-8 text-center text-sm text-slate-500">{t('chat.loading')}</p>
+                  )}
+                  {!chatLoading && !chatError && chatMessages.length === 0 && (
+                    <p className="py-8 text-center text-sm text-slate-500">{t('chat.empty')}</p>
+                  )}
+                  {chatMessages.map(message => {
+                    const isOwnMessage = message.authorUid === auth.currentUser?.uid;
+                    return (
+                      <div key={message.firestoreId} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
+                        <article className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 ${
+                          isOwnMessage ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'
+                        }`}>
+                          <div className="mb-1 flex items-center gap-3">
+                            <p className={`text-[10px] font-bold ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
+                              {message.authorName}
+                            </p>
+                            {message.createdAt && (
+                              <time className={`text-[9px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-400'}`}>
+                                {message.createdAt.toLocaleString(dateLocale, {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </time>
+                            )}
+                          </div>
+                          <p className="whitespace-pre-wrap break-words text-sm">{message.text}</p>
+                        </article>
+                      </div>
+                    );
+                  })}
+                </div>
+                {chatError && (
+                  <p role="alert" className="mx-4 mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {chatError}
+                  </p>
+                )}
+                <form onSubmit={handleSendChatMessage} className="flex gap-2 border-t border-slate-200 p-3">
+                  <label htmlFor="chat-message-input" className="sr-only">{t('chat.messagePlaceholder')}</label>
+                  <input
+                    id="chat-message-input"
+                    type="text"
+                    value={chatDraft}
+                    onChange={event => setChatDraft(event.target.value)}
+                    maxLength={2000}
+                    placeholder={t('chat.messagePlaceholder')}
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={chatLoading || chatSending || !chatDraft.trim()}
+                    className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">{chatSending ? t('chat.sending') : t('chat.send')}</span>
+                  </button>
+                </form>
               </div>
             </div>
           </section>

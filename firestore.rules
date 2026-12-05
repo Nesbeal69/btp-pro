@@ -14,6 +14,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/chantiers/$(projectCode);
     }
 
+    function chatChannelPath(projectCode, channelId) {
+      return /databases/$(database)/documents/chantiers/$(projectCode)/chatChannels/$(channelId);
+    }
+
     // This draft expects one canonical membership document per user and project.
     function membershipPath(uid, projectCode) {
       return /databases/$(database)/documents/chantier_members/$(uid + "_" + projectCode);
@@ -123,6 +127,74 @@ service cloud.firestore {
         && exists(teamPath(teamId))
         && get(teamPath(teamId)).data.projectCode == projectCode
         && get(teamPath(teamId)).data.status == 'active';
+    }
+
+    function isProjectChatManager(projectCode) {
+      return hasProjectAccess(projectCode)
+        && (
+          get(membershipPath(request.auth.uid, projectCode)).data.get(
+            'chantierRole',
+            ''
+          ) == 'conducteur_travaux'
+          || get(membershipPath(request.auth.uid, projectCode)).data.get(
+            'terrainRole',
+            ''
+          ) in ['direction_chantier', 'bureau_coordination']
+        );
+    }
+
+    function canAccessChatChannelPath(projectCode, channelId) {
+      return hasProjectAccess(projectCode)
+        && (
+          channelId == 'general'
+          || (
+            channelId is string
+            && channelId != 'general'
+            && validProjectTeamId(projectCode, channelId)
+            && (
+              currentProjectTeamId(projectCode) == channelId
+              || isProjectAdmin(projectCode)
+              || isProjectChatManager(projectCode)
+            )
+          )
+        );
+    }
+
+    function canReadChatTeam(projectCode, teamId) {
+      return hasProjectAccess(projectCode)
+        && teamId is string
+        && (
+          currentProjectTeamId(projectCode) == teamId
+          || isProjectAdmin(projectCode)
+          || isProjectChatManager(projectCode)
+        );
+    }
+
+    function canAccessChatChannel(projectCode, channelId, channel) {
+      let channelType = channel.get('channelType', '');
+      let teamId = channel.get('teamId', null);
+      return hasProjectAccess(projectCode)
+        && channel.get('projectCode', '') == projectCode
+        && channel.get('channelId', '') == channelId
+        && (
+          (
+            channelType == 'general'
+            && channelId == 'general'
+            && teamId == null
+          )
+          || (
+            channelType == 'team'
+            && teamId is string
+            && teamId != 'general'
+            && teamId == channelId
+            && validProjectTeamId(projectCode, teamId)
+            && (
+              currentProjectTeamId(projectCode) == teamId
+              || isProjectAdmin(projectCode)
+              || isProjectChatManager(projectCode)
+            )
+          )
+        );
     }
 
     function isProjectTeamLead(projectCode) {
@@ -905,6 +977,10 @@ service cloud.firestore {
               false
             ) == true
           )
+          || (
+            resource.data.status == 'active'
+            && canReadChatTeam(resource.data.projectCode, teamId)
+          )
           || canReadTab(resource.data.projectCode, 'canViewTools')
           || canDispatchReclamationToTeam(resource.data.projectCode, teamId)
         );
@@ -984,6 +1060,65 @@ service cloud.firestore {
           )
         );
       allow update, delete: if false;
+
+      match /chatChannels/{channelId} {
+        function validChannelDocument(data) {
+          return data.keys().hasAll([
+              'projectCode', 'channelId', 'channelType', 'teamId'
+            ])
+            && data.keys().hasOnly([
+              'projectCode', 'channelId', 'channelType', 'teamId'
+            ])
+            && data.projectCode == projectCode
+            && data.channelId == channelId;
+        }
+
+        allow get: if (
+            !exists(chatChannelPath(projectCode, channelId))
+            && canAccessChatChannelPath(projectCode, channelId)
+          )
+          || (
+            validChannelDocument(resource.data)
+            && canAccessChatChannel(projectCode, channelId, resource.data)
+          );
+        allow list: if validChannelDocument(resource.data)
+          && canAccessChatChannel(projectCode, channelId, resource.data);
+        allow create: if validChannelDocument(request.resource.data)
+          && canAccessChatChannel(projectCode, channelId, request.resource.data);
+        allow update: if validChannelDocument(resource.data)
+          && canAccessChatChannel(projectCode, channelId, resource.data)
+          && request.resource.data == resource.data;
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          function parentChannelIsReadable() {
+            return exists(chatChannelPath(projectCode, channelId))
+              && canAccessChatChannel(
+                projectCode,
+                channelId,
+                get(chatChannelPath(projectCode, channelId)).data
+              );
+          }
+
+          allow get, list: if parentChannelIsReadable();
+          allow create: if parentChannelIsReadable()
+            && request.resource.data.keys().hasAll([
+              'text', 'authorUid', 'authorName', 'createdAt'
+            ])
+            && request.resource.data.keys().hasOnly([
+              'text', 'authorUid', 'authorName', 'createdAt'
+            ])
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 2000
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.authorName is string
+            && request.resource.data.authorName.size() > 0
+            && request.resource.data.authorName.size() <= 80
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
     }
 
     match /equipment/{documentId} {

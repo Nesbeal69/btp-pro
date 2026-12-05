@@ -7,11 +7,16 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -68,6 +73,8 @@ test.beforeEach(async () => {
       ['dispatcher-a', 304, 'compagnon'],
       ['equipment-manager', 305, 'compagnon'],
       ['worker-c', 306, 'compagnon'],
+      ['chat-member', 408, 'compagnon'],
+      ['direction-office', 409, 'bureau_coordination'],
       ['company-admin', 401, 'compagnon'],
       ['company-admin-other', 404, 'compagnon'],
       ['conductor-a', 402, 'compagnon'],
@@ -93,7 +100,7 @@ test.beforeEach(async () => {
         canViewRequests: true,
         canViewReclamations: true,
         canViewWorkers: true,
-        canViewTools: true,
+        canViewTools: !['chat-member', 'direction-office'].includes(uid),
         canViewPointage: true,
         ...(uid === 'dispatcher-a' ? { canAddReclamation: true } : {}),
       });
@@ -105,6 +112,7 @@ test.beforeEach(async () => {
         teamId: uid === 'lead-a' || uid === 'worker-a'
           || uid === 'dispatcher-a'
           || uid === 'equipment-manager'
+          || uid === 'chat-member'
           ? 'team-a'
           : uid === 'lead-b' || uid === 'worker-b'
             ? 'team-b'
@@ -167,6 +175,34 @@ test.beforeEach(async () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
+
+    for (const [channelId, channelType, teamId] of [
+      ['general', 'general', null],
+      ['team-a', 'team', 'team-a'],
+      ['team-b', 'team', 'team-b'],
+      ['team-c', 'team', 'team-c'],
+    ]) {
+      await setDoc(doc(db, 'chantiers', projectCode, 'chatChannels', channelId), {
+        projectCode,
+        channelId,
+        channelType,
+        teamId,
+      });
+      await setDoc(doc(
+        db,
+        'chantiers',
+        projectCode,
+        'chatChannels',
+        channelId,
+        'messages',
+        `${channelId}-message`
+      ), {
+        text: `Message ${channelId}`,
+        authorUid: 'worker-a',
+        authorName: 'Worker A',
+        createdAt: new Date('2026-01-01T10:00:00.000Z'),
+      });
+    }
 
     const scopedRecords = [
       ['requests', 'request-a', 'team-a', 'team'],
@@ -917,5 +953,92 @@ test('only project managers can modify equipment, including legacy unscoped tool
   }));
   await assertFails(updateDoc(doc(workerDb, 'equipment', 'tool-a'), {
     assignedTo: 'Worker B',
+  }));
+});
+
+test('chat messages are realtime-readable and writable only within approved channel scope', async () => {
+  const channelRef = (db, channelId) =>
+    doc(db, 'chantiers', projectCode, 'chatChannels', channelId);
+  const messagesRef = (db, channelId) =>
+    collection(db, 'chantiers', projectCode, 'chatChannels', channelId, 'messages');
+  const messageData = (authorUid, text = 'Message envoyé') => ({
+    text,
+    authorUid,
+    authorName: 'Membre du chantier',
+    createdAt: serverTimestamp(),
+  });
+
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const teamLeadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const chatMemberDb = testEnv.authenticatedContext('chat-member').firestore();
+  const directionDb = testEnv.authenticatedContext('direction-office').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+
+  await assertSucceeds(getDoc(channelRef(workerADb, 'general')));
+  const generalHistory = await assertSucceeds(getDocs(query(
+    messagesRef(workerADb, 'general'),
+    orderBy('createdAt', 'desc'),
+    limit(100)
+  )));
+  assert.deepEqual(generalHistory.docs.map(snapshot => snapshot.id), ['general-message']);
+  await assertSucceeds(addDoc(messagesRef(workerADb, 'general'), messageData('worker-a')));
+  await assertFails(addDoc(messagesRef(workerADb, 'general'), messageData('worker-b')));
+
+  await assertSucceeds(getDoc(channelRef(workerBDb, 'team-b')));
+  await assertFails(getDoc(channelRef(workerBDb, 'team-a')));
+  await assertFails(getDocs(messagesRef(workerBDb, 'team-a')));
+  await assertFails(addDoc(messagesRef(workerBDb, 'team-a'), messageData('worker-b')));
+
+  await assertSucceeds(getDoc(channelRef(teamLeadDb, 'team-a')));
+  await assertSucceeds(getDocs(messagesRef(teamLeadDb, 'team-a')));
+  await assertFails(getDoc(channelRef(teamLeadDb, 'team-b')));
+  await assertFails(getDocs(messagesRef(teamLeadDb, 'team-b')));
+  await assertFails(addDoc(messagesRef(teamLeadDb, 'team-b'), messageData('lead-a')));
+
+  await assertSucceeds(getDoc(channelRef(chatMemberDb, 'team-a')));
+  await assertSucceeds(getDoc(doc(chatMemberDb, 'chantier_teams', 'team-a')));
+  await assertSucceeds(addDoc(messagesRef(chatMemberDb, 'team-a'), messageData('chat-member')));
+  await assertFails(getDoc(channelRef(chatMemberDb, 'team-b')));
+  await assertFails(getDoc(doc(chatMemberDb, 'chantier_teams', 'team-b')));
+  await assertFails(addDoc(messagesRef(chatMemberDb, 'team-b'), messageData('chat-member')));
+
+  await assertSucceeds(getDoc(channelRef(directionDb, 'team-b')));
+  await assertSucceeds(getDocs(messagesRef(directionDb, 'team-b')));
+  await assertSucceeds(getDoc(channelRef(adminDb, 'team-c')));
+  await assertSucceeds(addDoc(messagesRef(adminDb, 'team-c'), messageData('admin-a')));
+
+  for (const uid of ['pending-member', 'rejected-member']) {
+    const unapprovedDb = testEnv.authenticatedContext(uid).firestore();
+    await assertFails(getDoc(channelRef(unapprovedDb, 'general')));
+    await assertFails(getDocs(messagesRef(unapprovedDb, 'general')));
+    await assertFails(addDoc(messagesRef(unapprovedDb, 'general'), messageData(uid)));
+  }
+
+  await assertFails(addDoc(messagesRef(workerADb, 'general'), {
+    ...messageData('worker-a'),
+    text: 'x'.repeat(2001),
+  }));
+  await assertFails(updateDoc(doc(messagesRef(workerADb, 'general'), 'general-message'), {
+    text: 'Message modifié',
+  }));
+  await assertFails(deleteDoc(doc(messagesRef(workerADb, 'general'), 'general-message')));
+  await assertFails(setDoc(channelRef(workerADb, 'general'), {
+    projectCode,
+    channelId: 'general',
+    channelType: 'team',
+    teamId: 'team-a',
+  }));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await deleteDoc(doc(context.firestore(), 'chantiers', projectCode, 'chatChannels', 'team-a'));
+  });
+  assert.equal((await assertSucceeds(getDoc(channelRef(chatMemberDb, 'team-a')))).exists(), false);
+  await assertFails(getDoc(channelRef(workerBDb, 'team-a')));
+  await assertSucceeds(setDoc(channelRef(chatMemberDb, 'team-a'), {
+    projectCode,
+    channelId: 'team-a',
+    channelType: 'team',
+    teamId: 'team-a',
   }));
 });

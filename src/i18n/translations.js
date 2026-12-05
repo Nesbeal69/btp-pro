@@ -18,8 +18,11 @@ export const translations = {
     chat: {
       title: 'Tchat du chantier', description: 'Canal général et espaces par équipe.',
       channels: 'Canaux', general: 'Général', teamFallback: 'Équipe',
-      comingSoon: 'Le Tchat arrive bientôt',
-      comingSoonDescription: 'Les messages et leur historique seront disponibles ici lorsque le service de messagerie sera activé.',
+      unreadMessages: '{{count}} message(s) non lu(s)',
+      loading: 'Chargement des messages…', empty: 'Aucun message pour le moment.',
+      loadError: 'Impossible de charger l’historique de ce canal.',
+      sendError: 'Impossible d’envoyer le message. Vérifiez votre connexion et vos accès.',
+      messagePlaceholder: 'Écrire un message…', send: 'Envoyer', sending: 'Envoi…',
     },
     common: {
       cancel: 'Annuler', close: 'Fermer', save: 'Enregistrer', delete: 'Supprimer',
@@ -334,8 +337,11 @@ export const translations = {
     chat: {
       title: 'Project chat', description: 'General channel and team spaces.',
       channels: 'Channels', general: 'General', teamFallback: 'Team',
-      comingSoon: 'Chat is coming soon',
-      comingSoonDescription: 'Messages and their history will be available here once the messaging service is enabled.',
+      unreadMessages: '{{count}} unread message(s)',
+      loading: 'Loading messages…', empty: 'No messages yet.',
+      loadError: 'Unable to load this channel history.',
+      sendError: 'Unable to send the message. Check your connection and access.',
+      messagePlaceholder: 'Write a message…', send: 'Send', sending: 'Sending…',
     },
     common: {
       cancel: 'Cancel', close: 'Close', save: 'Save', delete: 'Delete', edit: 'Edit',
@@ -648,8 +654,11 @@ export const translations = {
     chat: {
       title: 'Chat da obra', description: 'Canal geral e espaços por equipa.',
       channels: 'Canais', general: 'Geral', teamFallback: 'Equipa',
-      comingSoon: 'O chat chega em breve',
-      comingSoonDescription: 'As mensagens e o respetivo histórico estarão disponíveis aqui quando o serviço de mensagens for ativado.',
+      unreadMessages: '{{count}} mensagem(ns) não lida(s)',
+      loading: 'A carregar mensagens…', empty: 'Ainda não há mensagens.',
+      loadError: 'Não foi possível carregar o histórico deste canal.',
+      sendError: 'Não foi possível enviar a mensagem. Verifique a ligação e o acesso.',
+      messagePlaceholder: 'Escrever uma mensagem…', send: 'Enviar', sending: 'A enviar…',
     },
     common: {
       cancel: 'Cancelar', close: 'Fechar', save: 'Guardar', delete: 'Eliminar', edit: 'Editar',
@@ -969,8 +978,11 @@ export const translations = {
     chat: {
       title: 'Chatul șantierului', description: 'Canal general și spații pentru echipe.',
       channels: 'Canale', general: 'General', teamFallback: 'Echipă',
-      comingSoon: 'Chatul va fi disponibil în curând',
-      comingSoonDescription: 'Mesajele și istoricul lor vor fi disponibile aici după activarea serviciului de mesagerie.',
+      unreadMessages: '{{count}} mesaj(e) necitit(e)',
+      loading: 'Se încarcă mesajele…', empty: 'Nu există încă mesaje.',
+      loadError: 'Nu s-a putut încărca istoricul acestui canal.',
+      sendError: 'Mesajul nu a putut fi trimis. Verificați conexiunea și accesul.',
+      messagePlaceholder: 'Scrieți un mesaj…', send: 'Trimite', sending: 'Se trimite…',
     },
     common: {
       cancel: 'Anulează', close: 'Închide', save: 'Salvează', delete: 'Șterge', edit: 'Editează',
