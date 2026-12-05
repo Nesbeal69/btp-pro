@@ -11,6 +11,7 @@ import {
   filterProjectReclamationsForTeams,
   filterProjectTeamRecords,
   filterProjectTeamRecordsIncludingOwn,
+  filterProjectPlansForTeam,
   filterProjectPlansForTeamLead,
   getEquipmentAssignedUid,
   getEquipmentTeamId,
@@ -368,4 +369,23 @@ test('filters team-lead plans to their team, own assignments, and explicit globa
     teamId: 'team-a',
     userId: 201,
   }).map(plan => plan.id), ['team-a', 'own', 'own-legacy', 'global']);
+});
+
+test('filters plans by team and resolves legacy individual plans through approved team recipients', () => {
+  const plans = [
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-a', targetUserId: 'all', id: 'team-a' },
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-b', targetUserId: 'all', id: 'team-b' },
+    { projectCode: 'SITE-1', scopeType: 'user', teamId: null, targetUserIds: [301], id: 'legacy-user-a' },
+    { projectCode: 'SITE-1', teamId: null, targetUserId: 302, id: 'legacy-unscoped-b' },
+    { projectCode: 'SITE-1', scopeType: 'user', teamId: 'team-b', targetUserId: 301, id: 'mis-scoped' },
+    { projectCode: 'SITE-1', scopeType: 'project', isGlobalAdminBroadcast: true, teamId: null, targetUserId: 'all', id: 'global' },
+    { projectCode: 'SITE-1', scopeType: 'project', teamId: null, targetUserId: 'all', id: 'unmarked-global' },
+    { projectCode: 'SITE-2', scopeType: 'team', teamId: 'team-a', targetUserId: 'all', id: 'other-project' },
+  ];
+
+  assert.deepEqual(filterProjectPlansForTeam(plans, {
+    projectCode: 'SITE-1',
+    teamId: 'team-a',
+    memberUserIds: [301],
+  }).map(plan => plan.id), ['team-a', 'legacy-user-a', 'global']);
 });

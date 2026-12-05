@@ -268,6 +268,42 @@ export function filterProjectPlansForTeamLead(records, {
   });
 }
 
+export function filterProjectPlansForTeam(records, {
+  projectCode,
+  teamId,
+  memberUserIds = [],
+} = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedTeamId = cleanId(teamId);
+  const normalizedMemberUserIds = new Set(
+    (Array.isArray(memberUserIds) ? memberUserIds : [])
+      .map(value => String(value ?? '').trim())
+      .filter(Boolean)
+  );
+  if (!normalizedProjectCode || !normalizedTeamId) return [];
+
+  return (Array.isArray(records) ? records : []).filter(record => {
+    const value = asObject(record);
+    if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+
+    const isGlobalAdminBroadcast = value.scopeType === 'project'
+      && value.isGlobalAdminBroadcast === true
+      && value.teamId == null;
+    if (isGlobalAdminBroadcast) return true;
+
+    const recordTeamId = cleanId(value.teamId);
+    if (recordTeamId) return recordTeamId === normalizedTeamId;
+    if (value.scopeType !== 'user' && value.scopeType != null) return false;
+
+    const targets = [
+      ...(value.targetUserId == null ? [] : [value.targetUserId]),
+      ...(Array.isArray(value.targetUserIds) ? value.targetUserIds : []),
+    ];
+    return !targets.includes('all')
+      && targets.some(target => normalizedMemberUserIds.has(String(target)));
+  });
+}
+
 /**
  * Project documents use mode/ownerId/companyId/conductorIds.
  * Legacy records infer their mode from companyId and ownerId from createdByUid.

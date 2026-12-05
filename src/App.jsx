@@ -20,6 +20,7 @@ import {
   buildProjectMembershipFields,
   canManageProjectScope,
   filterProjectReclamationsForTeams,
+  filterProjectPlansForTeam,
   filterProjectPlansForTeamLead,
   filterProjectTeamRecords,
   filterProjectTeamRecordsIncludingOwn,
@@ -554,6 +555,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [workerSearch, setWorkerSearch] = useState('');
   const [workerRoleFilter, setWorkerRoleFilter] = useState('all');
   const [projectSpecialtyFilter, setProjectSpecialtyFilter] = useState('all');
+  const [planningTeamFilter, setPlanningTeamFilter] = useState('all');
   const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
@@ -880,6 +882,7 @@ const canCreateChantiers = Boolean(
         projectCode: targetCode
       }));
       setProjectSpecialtyFilter('all');
+      setPlanningTeamFilter('all');
       setActiveTab('dashboard');
     } catch (e) {
       console.error("Erreur changement chantier :", e);
@@ -955,6 +958,7 @@ const canCreateChantiers = Boolean(
       projectCode,
     }));
     setProjectSpecialtyFilter('all');
+    setPlanningTeamFilter('all');
     setActiveTab('dashboard');
 
     alert(`Chantier "${trimmedName}" créé (code : ${projectCode}).`);
@@ -1062,6 +1066,7 @@ const canCreateChantiers = Boolean(
     const createdByUid = String(auth.currentUser?.uid || '').trim();
     const requestedTeamId = String(options.teamId || '').trim();
     const forceProjectBroadcast = isAdmin && options.isGlobalAdminBroadcast === true;
+    const forceUserScope = options.forceUserScope === true;
     const recipientMembership = isAdmin && targetUserId !== 'all'
       ? memberships.find(membership =>
         String(membership.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
@@ -1069,8 +1074,11 @@ const canCreateChantiers = Boolean(
         && String(membership.userIdNum || '') === String(targetUserId)
       )
       : null;
-    const teamId = requestedTeamId
-      || (forceProjectBroadcast ? '' : isAdmin ? getProjectTeamId(recipientMembership) || '' : activeTeamId || '');
+    const teamId = requestedTeamId || (
+      forceProjectBroadcast || forceUserScope
+        ? ''
+        : isAdmin ? getProjectTeamId(recipientMembership) || '' : activeTeamId || ''
+    );
     if (!createdByUid || (targetUserId === 'all' && !teamId && !isAdmin)) return false;
     if (requestedTeamId && !projectTeams.some(team =>
       team.firestoreId === requestedTeamId
@@ -2201,15 +2209,26 @@ const canCreateChantiers = Boolean(
       activeProjectTeams.find(team => team.firestoreId === teamId)?.name || `Équipe ${teamId}`
     );
   };
-  const approvedProjectTeamCandidates = useMemo(() => {
+  const approvedProjectMembers = useMemo(() => {
     const projectCode = String(myProjectCode || '').trim().toUpperCase();
     return projectRoster.filter(member =>
       member.membershipStatus === 'approved'
       && member.membershipId
-      && member.chantierRole !== 'admin'
       && member.membershipId === canonicalMembershipId(member.uid || member.firestoreId, projectCode)
     );
   }, [projectRoster, myProjectCode]);
+  const approvedProjectTeamCandidates = useMemo(
+    () => approvedProjectMembers.filter(member => member.chantierRole !== 'admin'),
+    [approvedProjectMembers]
+  );
+  const planningAssigneeCandidates = useMemo(() => {
+    const selectedTeamId = String(newPlanData.teamId || '').trim();
+    return approvedProjectMembers.filter(member =>
+      (!selectedTeamId || member.teamId === selectedTeamId)
+      && Number.isSafeInteger(Number(member.userIdNum || member.id))
+      && Number(member.userIdNum || member.id) > 0
+    );
+  }, [approvedProjectMembers, newPlanData.teamId]);
   const approvedEquipmentAssignees = useMemo(() => projectRoster.filter(member =>
     member.membershipStatus === 'approved'
     && member.membershipId === canonicalMembershipId(member.uid || member.firestoreId, myProjectCode)
@@ -3925,6 +3944,18 @@ const handleSaveSerialModal = async (e) => {
       list = projectPlans.filter(plan => isAssignedTo(plan, selectedWorkerFilter));
     }
 
+    if (isAdmin && planningTeamFilter !== 'all') {
+      const teamMemberIds = approvedProjectMembers
+        .filter(member => member.teamId === planningTeamFilter)
+        .map(member => member.userIdNum || member.id)
+        .filter(userId => userId != null);
+      list = filterProjectPlansForTeam(list, {
+        projectCode: myProjectCode,
+        teamId: planningTeamFilter,
+        memberUserIds: teamMemberIds,
+      });
+    }
+
     if (projectSpecialtyFilter !== 'all') {
       const specialtyUserIds = new Set(projectRoster
         .filter(user => user.specialty === projectSpecialtyFilter)
@@ -3953,7 +3984,22 @@ const handleSaveSerialModal = async (e) => {
     }
 
     return list;
-  }, [projectPlans, currentUser, isAdmin, isTeamLead, activeTeamId, selectedWorkerFilter, projectSpecialtyFilter, projectRoster, selectedWeek, selectedYear, selectedDayOfWeek]);
+  }, [
+    projectPlans,
+    currentUser,
+    isAdmin,
+    isTeamLead,
+    activeTeamId,
+    selectedWorkerFilter,
+    planningTeamFilter,
+    approvedProjectMembers,
+    myProjectCode,
+    projectSpecialtyFilter,
+    projectRoster,
+    selectedWeek,
+    selectedYear,
+    selectedDayOfWeek
+  ]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -6326,21 +6372,37 @@ const handleSaveSerialModal = async (e) => {
                   className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
                 >
                   <option value="all" className="bg-slate-900">👥 {t('planning.allPlanning')}</option>
-                  {approvedUsers.map(u => (
+                  {approvedProjectMembers.map(u => (
                     <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
                       👷‍♂️ {u.firstName} {u.name}
                     </option>
                   ))}
                 </select>
 
+                {isAdmin && activeProjectTeams.length > 0 && (
+                  <select
+                    value={planningTeamFilter}
+                    onChange={e => setPlanningTeamFilter(e.target.value)}
+                    aria-label={t('planning.teamFilter')}
+                    className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
+                  >
+                    <option value="all" className="bg-slate-900">{t('planning.allTeams')}</option>
+                    {activeProjectTeams.map(team => (
+                      <option key={team.firestoreId} value={team.firestoreId} className="bg-slate-900">
+                        {team.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
                 {projectSpecialties.length > 0 && (
                   <select
                     value={projectSpecialtyFilter}
                     onChange={e => setProjectSpecialtyFilter(e.target.value)}
-                    aria-label={t('scope.specialtyFilter')}
+                    aria-label={t('planning.specialtyFilter')}
                     className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
                   >
-                    <option value="all" className="bg-slate-900">{t('scope.allSpecialties')}</option>
+                    <option value="all" className="bg-slate-900">{t('planning.allSpecialties')}</option>
                     {projectSpecialties.map(specialty => (
                       <option key={specialty} value={specialty} className="bg-slate-900">
                         {specialty}
@@ -8553,46 +8615,100 @@ const handleSaveSerialModal = async (e) => {
             e.preventDefault();
             if (!myProjectCode) return;
 
-            const selectedIds = newPlanData.targetUserIds || ['all'];
+            const selectedIds = Array.isArray(newPlanData.targetUserIds)
+              ? newPlanData.targetUserIds
+              : ['all'];
+            const selectedTeamId = String(newPlanData.teamId || '').trim();
             const creatorUid = String(auth.currentUser?.uid || '').trim();
             if (!creatorUid) return;
-            let targetNameStr = "Toute l'équipe";
-            let targetNotificationId = 'all';
-            
-            if (!selectedIds.includes('all')) {
-              const names = selectedIds.map(id => {
-                const found = approvedUsers.find(u => (u.userIdNum || u.id) === Number(id));
-                return found ? `${found.firstName || ''} ${found.name}` : '';
-              }).filter(Boolean);
-              targetNameStr = names.join(', ');
-              // Si une seule personne est visée, on cible son ID exact pour sa cloche
-              if (selectedIds.length === 1) {
-                targetNotificationId = Number(selectedIds[0]);
+            const selectedTeam = selectedTeamId
+              ? activeProjectTeams.find(team => team.firestoreId === selectedTeamId)
+              : null;
+            if (selectedTeamId && !selectedTeam) {
+              alert(t('planning.teamUnavailable'));
+              return;
+            }
+
+            const isAllRecipients = selectedIds.includes('all');
+            if (selectedIds.length === 0) {
+              alert(t('planning.selectRecipient'));
+              return;
+            }
+            const recipientMembers = isAllRecipients
+              ? []
+              : selectedIds.map(id => approvedProjectMembers.find(member =>
+                String(member.userIdNum || member.id || '') === String(id)
+                && member.membershipStatus === 'approved'
+                && member.membershipId === canonicalMembershipId(
+                  member.uid || member.firestoreId,
+                  myProjectCode
+                )
+              ));
+            if (!isAllRecipients && recipientMembers.some(member => !member)) {
+              alert(t('planning.assigneeUnavailable'));
+              return;
+            }
+            if (selectedTeamId && recipientMembers.some(member => member.teamId !== selectedTeamId)) {
+              alert(t('planning.assigneeOutsideTeam'));
+              return;
+            }
+
+            const numericRecipientIds = recipientMembers.map(member =>
+              Number(member.userIdNum || member.id)
+            );
+            if (numericRecipientIds.some(userId => !Number.isSafeInteger(userId) || userId <= 0)) {
+              alert(t('planning.assigneeUnavailable'));
+              return;
+            }
+            if (!isAllRecipients) {
+              let membershipSnapshots;
+              try {
+                membershipSnapshots = await Promise.all(recipientMembers.map(member =>
+                  getDoc(doc(db, 'chantier_members', member.membershipId))
+                ));
+              } catch (error) {
+                console.error('Erreur de vérification des adhésions avant assignation :', error);
+                alert(t('planning.assigneeVerificationFailed'));
+                return;
+              }
+
+              const normalizedProjectCode = String(myProjectCode).trim().toUpperCase();
+              const currentMemberships = membershipSnapshots.map((snapshot, index) => {
+                if (!snapshot.exists()) return null;
+                const membership = snapshot.data();
+                const uid = String(recipientMembers[index].uid || recipientMembers[index].firestoreId || '').trim();
+                const projectCode = String(membership.projectCode || '').trim().toUpperCase();
+                const isCanonicalApproved = membership.userUid === uid
+                  && projectCode === normalizedProjectCode
+                  && String(membership.status || '').trim().toLowerCase() === 'approved'
+                  && snapshot.id === canonicalMembershipId(uid, normalizedProjectCode);
+                return isCanonicalApproved ? membership : null;
+              });
+              if (currentMemberships.some(membership => !membership)) {
+                alert(t('planning.assigneeUnavailable'));
+                return;
+              }
+              const recipientTeamIds = currentMemberships.map(membership => getProjectTeamId(membership) || '');
+              if (selectedTeamId && recipientTeamIds.some(teamId => teamId !== selectedTeamId)) {
+                alert(t('planning.assigneeOutsideTeam'));
+                return;
               }
             }
 
-            if (selectedIds.length === 0) return;
-            const recipientMemberships = selectedIds.includes('all')
-              ? []
-              : selectedIds.map(id => memberships.find(record =>
-                String(record.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-                && String(record.status || '').trim().toLowerCase() === 'approved'
-                && String(record.userIdNum || '') === String(id)
-              ));
-            const recipientTeamIds = selectedIds.includes('all')
-              ? [String(newPlanData.teamId || '').trim()].filter(Boolean)
-              : recipientMemberships.map(getProjectTeamId);
-            const uniqueRecipientTeamIds = [...new Set(recipientTeamIds.filter(Boolean))];
-            const oneTeamHasAllRecipients = selectedIds.includes('all')
-              || (recipientMemberships.length > 0
-                && recipientMemberships.every(Boolean)
-                && recipientTeamIds.every(Boolean)
-                && uniqueRecipientTeamIds.length === 1);
-            const teamId = oneTeamHasAllRecipients ? uniqueRecipientTeamIds[0] || '' : '';
+            const targetNameStr = isAllRecipients
+              ? t(selectedTeamId ? 'planning.allTeam' : 'planning.allProject')
+              : recipientMembers
+                .map(member => `${member.firstName || ''} ${member.name || ''}`.trim())
+                .filter(Boolean)
+                .join(', ');
+            const teamId = selectedTeamId;
             if (teamId && !projectTeams.some(team =>
               team.firestoreId === teamId
               && String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-            )) return;
+            )) {
+              alert(t('planning.teamUnavailable'));
+              return;
+            }
 
             await addDoc(collection(db, "plans"), {
               tasksList: newPlanData.tasksList,
@@ -8601,20 +8717,32 @@ const handleSaveSerialModal = async (e) => {
               files: newPlanData.files,
               projectCode: myProjectCode,
               teamId: teamId || null,
-              scopeType: teamId ? 'team' : selectedIds.includes('all') ? 'project' : 'user',
-              isGlobalAdminBroadcast: Boolean(isAdmin && selectedIds.includes('all') && !teamId),
+              scopeType: teamId ? 'team' : isAllRecipients ? 'project' : 'user',
+              isGlobalAdminBroadcast: Boolean(isAdmin && isAllRecipients && !teamId),
               createdByUid: creatorUid,
-              targetUserId: selectedIds.includes('all') ? 'all' : Number(selectedIds[0]),
-              targetUserIds: selectedIds.includes('all') ? ['all'] : selectedIds.map(Number),
+              targetUserId: isAllRecipients ? 'all' : numericRecipientIds[0],
+              targetUserIds: isAllRecipients ? ['all'] : numericRecipientIds,
               targetName: targetNameStr
             });
 
-            // Déclenchement de la notification avec le ciblage exact (toute l'équipe ou ID précis)
-            if (selectedIds.includes('all')) {
-              await triggerNotification('planning', '📅 Nouvelle Feuille de Route', `Planning mis à jour pour le ${formatDateFr(newPlanData.date)} (Toute l'équipe)`, 'all', { teamId });
+            if (isAllRecipients) {
+              const broadcastTarget = selectedTeam?.name || t('planning.allProject');
+              await triggerNotification(
+                'planning',
+                '📅 Nouvelle Feuille de Route',
+                `Planning mis à jour pour le ${formatDateFr(newPlanData.date)} (${broadcastTarget})`,
+                'all',
+                { teamId }
+              );
             } else {
-              for (const uid of selectedIds) {
-                await triggerNotification('planning', '📅 Nouvelle Feuille de Route', `Une tâche vous a été assignée pour le ${formatDateFr(newPlanData.date)}.`, Number(uid), { teamId });
+              for (const uid of numericRecipientIds) {
+                await triggerNotification(
+                  'planning',
+                  '📅 Nouvelle Feuille de Route',
+                  `Une tâche vous a été assignée pour le ${formatDateFr(newPlanData.date)}.`,
+                  uid,
+                  { teamId, forceUserScope: !teamId }
+                );
               }
             }
 
@@ -8651,14 +8779,14 @@ const handleSaveSerialModal = async (e) => {
 
             {isAdmin && (
               <label className="block text-xs font-semibold text-slate-700">
-                Diffusion de l'équipe
+                {t('planning.broadcastLabel')}
                 <select
                   value={newPlanData.teamId || ''}
                   onChange={e => setNewPlanData({ ...newPlanData, teamId: e.target.value, targetUserIds: ['all'] })}
                   className="mt-1 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
                 >
-                  <option value="">Diffusion globale au chantier</option>
-                  {projectTeams.map(team => (
+                  <option value="">{t('planning.allProject')}</option>
+                  {activeProjectTeams.map(team => (
                     <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
                   ))}
                 </select>
@@ -8681,12 +8809,12 @@ const handleSaveSerialModal = async (e) => {
                     }}
                     className="rounded text-cyan-600 w-4 h-4"
                   />
-                  <span>🌐 Toute l'équipe</span>
+                  <span>🌐 {t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
                 </label>
                 
-                {approvedUsers.map(u => {
-                  const uid = u.userIdNum || u.id;
-                  const isChecked = newPlanData.targetUserIds?.includes(uid);
+                {planningAssigneeCandidates.map(u => {
+                  const uid = Number(u.userIdNum || u.id);
+                  const isChecked = newPlanData.targetUserIds?.some(id => String(id) === String(uid));
                   return (
                     <label key={u.firestoreId} className="flex items-center gap-2 cursor-pointer text-slate-700 py-1">
                       <input 
