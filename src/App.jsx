@@ -16,14 +16,25 @@ import Vitrine from './vitrine/Vitrine';
 import { useTranslation } from './i18n/useTranslation';
 import LanguageSelector from './i18n/LanguageSelector';
 import {
+  buildProjectTeamFields,
   buildProjectMembershipFields,
   canManageProjectScope,
+  filterProjectReclamationsForTeams,
+  filterProjectPlansForTeamLead,
+  filterProjectTeamRecords,
+  filterProjectTeamRecordsIncludingOwn,
+  getEquipmentAssignedUid,
+  getEquipmentTeamId,
   getCompanyRole,
+  getProjectTeamId,
   getProjectSpecialty,
   getTerrainRole,
   hasProjectTabPermission,
   normalizeProjectMembership,
   normalizeProjectScope,
+  normalizeProjectTeam,
+  TERRAIN_ROLES,
+  PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
 
 import { 
@@ -152,6 +163,12 @@ function isWithinWorkingHours() {
 }
 
 const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
+const getProjectMembershipRoleKey = user => {
+  if (String(user?.projectMembership?.chantierRole || user?.chantierRole || '').trim().toLowerCase() === 'admin') {
+    return 'admin';
+  }
+  return getTerrainRole(user?.projectMembership, user);
+};
 const canonicalMembershipId = (userUid, projectCode) =>
   `${String(userUid || '').trim()}_${normalizeProjectCode(projectCode)}`;
 
@@ -342,8 +359,6 @@ function AppContent() {
   const [showRegPassword, setShowRegPassword] = useState(false);
   
   const [registrationType, setRegistrationType] = useState('join');
-  const [newSpaceType, setNewSpaceType] = useState('individual');
-  const [regCompanyName, setRegCompanyName] = useState('');
   const [regProjectCode, setRegProjectCode] = useState('');
   const [authError, setAuthError] = useState('');
 
@@ -353,6 +368,7 @@ function AppContent() {
   const [showUserModal, setShowUserModal] = useState(false);
   const [userModalData, setUserModalData] = useState({ 
     firestoreId: '', 
+    membershipFirestoreId: '',
     name: '', 
     firstName: '',
     phone: '', 
@@ -369,6 +385,9 @@ function AppContent() {
     canViewTools: true,
     canViewPointage: true,
     canAddReclamation: false,
+    canManageEquipment: false,
+    canDispatchReclamations: false,
+    allowedTeamIds: [],
     notifTabs: {
       planning: true,
       requests: true,
@@ -421,6 +440,9 @@ function AppContent() {
     canViewTools: true,
     canViewPointage: true,
     canAddReclamation: false,
+    canManageEquipment: false,
+    canDispatchReclamations: false,
+    allowedTeamIds: [],
     notifTabs: {
       planning: true,
       requests: true,
@@ -453,6 +475,8 @@ const [activeToolDetail, setActiveToolDetail] = useState(null);
 const [toolModalForm, setToolModalForm] = useState({
   serialNumber: '',
   assignedTo: 'Dépôt Central',
+  teamId: '',
+  assignedUid: '',
   status: 'Disponible',
   brand: '',
   name: '',
@@ -483,6 +507,8 @@ const [toolModalForm, setToolModalForm] = useState({
     brand: 'REMS', 
     status: 'Disponible',
     assignedTo: 'Dépôt Central',
+    teamId: '',
+    assignedUid: '',
     imageURL: ''
   });
 
@@ -493,6 +519,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [newPlanData, setNewPlanData] = useState({
     targetUserId: 'all',
     targetUserIds: ['all'],
+    teamId: '',
     date: new Date().toISOString().split('T')[0],
     tasksList: [
       { slotType: 'Journée complète', timeLabel: '08h00 - 17h00', title: '', description: '' }
@@ -510,6 +537,7 @@ const [toolModalForm, setToolModalForm] = useState({
 
   const [showAddReclamationModal, setShowAddReclamationModal] = useState(false);
   const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
+  const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
   const [reclamationSearch, setReclamationSearch] = useState('');
   const [reclamationView, setReclamationView] = useState('cards');
@@ -526,12 +554,25 @@ const [toolModalForm, setToolModalForm] = useState({
   const [workerSearch, setWorkerSearch] = useState('');
   const [workerRoleFilter, setWorkerRoleFilter] = useState('all');
   const [projectSpecialtyFilter, setProjectSpecialtyFilter] = useState('all');
+  const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
   const [chantiers, setChantiers] = useState([]);
   const [myMembershipRecords, setMyMembershipRecords] = useState([]);
   const [projectMembershipRecords, setProjectMembershipRecords] = useState([]);
+  const [projectTeams, setProjectTeams] = useState([]);
+  const [showCreateProjectTeamModal, setShowCreateProjectTeamModal] = useState(false);
+  const [newProjectTeamName, setNewProjectTeamName] = useState('');
+  const [newProjectTeamSpecialty, setNewProjectTeamSpecialty] = useState('');
+  const [newProjectTeamZone, setNewProjectTeamZone] = useState('');
+  const [newProjectTeamLeadId, setNewProjectTeamLeadId] = useState('');
+  const [newProjectTeamMemberIds, setNewProjectTeamMemberIds] = useState([]);
+  const [projectTeamMemberSearch, setProjectTeamMemberSearch] = useState('');
+  const [isCreatingProjectTeam, setIsCreatingProjectTeam] = useState(false);
+  const [renamingProjectTeamId, setRenamingProjectTeamId] = useState(null);
+  const [renamingProjectTeamName, setRenamingProjectTeamName] = useState('');
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
+  const [membershipsLoadedForUserId, setMembershipsLoadedForUserId] = useState(null);
   const [projectMembershipsLoaded, setProjectMembershipsLoaded] = useState(false);
   const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
   const [newChantierName, setNewChantierName] = useState('');
@@ -540,11 +581,15 @@ const [toolModalForm, setToolModalForm] = useState({
   const [joinChantierCodeInput, setJoinChantierCodeInput] = useState('');
   const [showCreatorUpgradeModal, setShowCreatorUpgradeModal] = useState(false);
 
-  const canCreateChantiers = Boolean(
-    currentUser?.canCreateChantiers ||
-    currentUser?.accountTier === 'creator' ||
-    currentUser?.role === 'admin'
-  );
+const isCreator = Boolean(
+  currentUser && (
+    currentUser.accountTier === 'creator'
+    || currentUser.accountTier === 'enterprise'
+    || currentUser.canCreateChantiers === true
+  )
+);
+
+
 
   const companyRole = getCompanyRole(currentUser);
   const isCompanyAdmin = companyRole === 'company_admin';
@@ -594,7 +639,8 @@ const [toolModalForm, setToolModalForm] = useState({
   }, [myMemberships, myProjectCode]);
 
   const hasProjectAccess = useMemo(() => {
-    if (!currentUser || !myProjectCode || !membershipsLoaded) return false;
+    if (!currentUser || !myProjectCode || !membershipsLoaded
+      || membershipsLoadedForUserId !== authenticatedUserId) return false;
     if (String(currentUser.status || '').trim().toLowerCase() !== 'approved') return false;
     const activeMembership = getEffectiveMembership(activeProjectMemberships);
     const membershipApproved = String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
@@ -606,7 +652,7 @@ const [toolModalForm, setToolModalForm] = useState({
       return canManageProjectScope(activeChantierObj, currentUser, activeMembership);
     }
     return true;
-  }, [currentUser, myProjectCode, membershipsLoaded, activeProjectMemberships, activeChantierObj, companyRole]);
+  }, [currentUser, authenticatedUserId, myProjectCode, membershipsLoaded, membershipsLoadedForUserId, activeProjectMemberships, activeChantierObj, companyRole]);
 
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
@@ -668,14 +714,88 @@ const myApprovedChantiers = useMemo(() => {
 
   const activeMembership = getEffectiveMembership(activeProjectMemberships);
   const activeTerrainRole = getTerrainRole(activeMembership, currentUser);
+  const activeMembershipIsCanonical = Boolean(
+    authenticatedUserId
+    && String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
+    && activeMembership.firestoreId === canonicalMembershipId(authenticatedUserId, myProjectCode)
+  );
   const canManageActiveProject = canManageProjectScope(activeChantierObj, currentUser, activeMembership);
-  const activeRoleKey = companyRole || activeTerrainRole;
+  const isAdmin = Boolean(activeMembershipIsCanonical && hasProjectAccess && canManageActiveProject);
+  const activeTeamId = activeMembershipIsCanonical
+    ? getProjectTeamId(activeMembership)
+    : null;
+  const canDispatchReclamations = Boolean(
+    activeMembershipIsCanonical
+    && activeMembership.canDispatchReclamations === true
+  );
+  const allowedReclamationTeamIds = useMemo(() => (
+    canDispatchReclamations && Array.isArray(activeMembership?.allowedTeamIds)
+      ? [...new Set(activeMembership.allowedTeamIds
+        .filter(teamId => typeof teamId === 'string')
+        .map(teamId => teamId.trim())
+        .filter(Boolean))]
+      : []
+  ), [canDispatchReclamations, activeMembership?.allowedTeamIds]);
+  const hasEquipmentManagementCapability = Boolean(
+    activeMembershipIsCanonical
+    && activeMembership.canManageEquipment === true
+  );
+  const isTeamLead = Boolean(
+    activeMembershipIsCanonical
+    && !isAdmin
+    && activeTerrainRole === 'chef_equipe'
+  );
+  const notificationAccessReady = Boolean(
+    firebaseReady
+    && authenticatedUserId
+    && auth?.currentUser?.uid === authenticatedUserId
+    && String(currentUser?.status || '').trim().toLowerCase() === 'approved'
+    && membershipsLoadedForUserId === authenticatedUserId
+    && String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
+    && activeMembership.firestoreId === canonicalMembershipId(authenticatedUserId, myProjectCode)
+    && (!isTeamLead || activeTeamId)
+    && hasProjectAccess
+  );
+  const canManageEquipment = tool => Boolean(
+    (isAdmin || hasEquipmentManagementCapability)
+    && tool
+    && String(tool.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+  );
+  const canUpdateReclamation = item => {
+    if (!item || !currentUser || !hasProjectAccess) return false;
+    if (String(item.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase()) {
+      return false;
+    }
+    if (isAdmin) return true;
+    if (!hasProjectTabPermission(currentUser, 'reclamations')) return false;
+
+    const uid = String(authenticatedUserId || currentUser.uid || currentUser.firestoreId || '').trim();
+    if (uid && String(item.createdByUid || '').trim() === uid) return true;
+
+    const targetTeamIds = Array.isArray(item.targetTeamIds)
+      ? item.targetTeamIds
+      : item.teamId ? [item.teamId] : [];
+    const sameTeam = Boolean(activeTeamId && targetTeamIds.includes(activeTeamId));
+    const permittedDispatch = canDispatchReclamations
+      && item.scopeType === 'team'
+      && targetTeamIds.length > 0
+      && targetTeamIds.every(teamId => allowedReclamationTeamIds.includes(String(teamId || '').trim()));
+    return permittedDispatch || (sameTeam && (
+      isTeamLead
+      || currentUser.canAddReclamation === true
+    ));
+  };
+  const activeRoleKey = companyRole || (isAdmin ? 'admin' : activeTerrainRole);
   const activeRoleLabel = {
+    admin: t('accounts.adminRole'),
     company_admin: t('scope.roles.companyAdmin'),
     conducteur_travaux: t('scope.roles.conductor'),
     chef_equipe: t('scope.roles.teamLead'),
     compagnon: t('scope.roles.companion'),
+    compagnon_interimaire: t('scope.roles.interimCompanion'),
     intervenant: t('scope.roles.intervenant'),
+    direction_chantier: t('scope.roles.siteDirection'),
+    bureau_coordination: t('scope.roles.officeCoordination'),
   }[activeRoleKey] || currentUser?.role || t('common.worker');
   const companyVisibleChantiers = useMemo(() => {
     const companyId = String(currentUser?.companyId || '').trim();
@@ -692,11 +812,6 @@ const myApprovedChantiers = useMemo(() => {
     });
   }, [currentUser, isCompanyAdmin, myApprovedChantiers, myMemberships]);
 
-const isAdmin = useMemo(() => {
-    if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
-    return String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
-      && String(activeMembership?.chantierRole || '').trim().toLowerCase() === 'admin';
-  }, [currentUser, myProjectCode, hasProjectAccess, activeMembership]);
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
@@ -710,6 +825,32 @@ const isAdmin = useMemo(() => {
       console.error("Erreur mise à jour mode repos :", e);
     }
   };
+
+    const filterProjectRecordsForActiveScope = useCallback((records, {
+      includeGlobalAdminBroadcast = false,
+    } = {}) => {
+      if (isTeamLead) {
+        return filterProjectTeamRecords(records, {
+          projectCode: myProjectCode,
+          teamId: activeTeamId,
+          includeGlobalAdminBroadcast,
+        });
+      }
+      if (isAdmin) {
+        return filterProjectTeamRecords(records, {
+          projectCode: myProjectCode,
+          isProjectAdmin: true,
+        });
+      }
+      const projectCode = String(myProjectCode || '').trim().toUpperCase();
+      return (Array.isArray(records) ? records : []).filter(record =>
+        String(record.projectCode || '').trim().toUpperCase() === projectCode
+      );
+    }, [isTeamLead, activeTeamId, myProjectCode, isAdmin]);
+
+const canCreateChantiers = Boolean(
+  currentUser && (isCreator || isAdmin || currentUser.role === 'admin' || currentUser.canCreateChantiers)
+);
 
   // --- BLOC 2A : FONCTIONS MULTI-CHANTIERS ---
   const handleSwitchChantier = async (targetCode) => {
@@ -746,18 +887,84 @@ const isAdmin = useMemo(() => {
   };
 
   const handleCreateNewChantier = async (e) => {
-    e.preventDefault();
-    if (!currentUser || !membershipsLoaded) return;
+  e.preventDefault();
+  if (!currentUser || !membershipsLoaded) return;
 
-    if (!canCreateChantiers) {
-      setShowCreateChantierModal(false);
-      setShowCreatorUpgradeModal(true);
-      return;
-    }
-
+  if (!canCreateChantiers) {
     setShowCreateChantierModal(false);
-    alert("La création d'un chantier et l'attribution du rôle administrateur doivent être effectuées par le service sécurisé. Contactez un administrateur pour activer cette fonction.");
-  };
+    setShowCreatorUpgradeModal(true);
+    return;
+  }
+
+  const trimmedName = newChantierName.trim();
+  const trimmedDetail = newChantierDetail.trim();
+  if (!trimmedName) return;
+
+  let chantierCreated = false;
+  let createdProjectCode = '';
+  try {
+    const uid = String(auth.currentUser?.uid || '').trim();
+    if (!uid || uid !== String(currentUser.uid || currentUser.firestoreId || '').trim()) {
+      throw new Error("La session Firebase ne correspond pas au compte connecté.");
+    }
+    const randomPart = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const projectCode = `CHT-${randomPart}`;
+    createdProjectCode = projectCode;
+    const nowIso = new Date().toISOString();
+    const membershipId = canonicalMembershipId(uid, projectCode);
+    const membershipData = {
+      userUid: uid,
+      userIdNum: currentUser.userIdNum || currentUser.id || '',
+      userName: currentUser.fullName || currentUser.name || currentUser.displayName || '',
+      firstName: currentUser.firstName || '',
+      name: currentUser.name || '',
+      projectCode,
+      chantierRole: 'admin',
+      ...buildProjectMembershipFields({
+        terrainRole: getTerrainRole({}, currentUser) || 'chef_equipe',
+        specialty: currentUser.specialty || '',
+      }),
+      status: 'approved',
+      approvedAt: nowIso,
+      joinedAt: nowIso,
+    };
+    const creationBatch = writeBatch(db);
+    creationBatch.set(doc(db, 'chantiers', projectCode), {
+      code: projectCode,
+      name: trimmedName,
+      detail: trimmedDetail,
+      createdBy: uid,
+      createdByUid: uid,
+      createdAt: nowIso,
+      status: 'active',
+    });
+    creationBatch.set(doc(db, 'chantier_members', membershipId), membershipData);
+    await creationBatch.commit();
+    chantierCreated = true;
+
+    setNewChantierName('');
+    setNewChantierDetail('');
+    setShowCreateChantierModal(false);
+    await updateDoc(doc(db, 'users', uid), {
+      activeChantierCode: projectCode,
+      projectCode,
+    });
+    setCurrentUser(prev => ({
+      ...prev,
+      activeChantierCode: projectCode,
+      projectCode,
+    }));
+    setProjectSpecialtyFilter('all');
+    setActiveTab('dashboard');
+
+    alert(`Chantier "${trimmedName}" créé (code : ${projectCode}).`);
+  } catch (err) {
+    console.error(chantierCreated ? 'Erreur activation du chantier créé :' : 'Erreur création chantier :', err);
+    alert(chantierCreated
+      ? `Le chantier a été créé (code : ${createdProjectCode}), mais sa sélection automatique a échoué.`
+      : "Impossible de créer le chantier. Vérifiez les règles Firestore ou vos droits.");
+  }
+};
 
   const handleJoinAdditionalChantier = async (e) => {
     e.preventDefault();
@@ -824,10 +1031,7 @@ const isAdmin = useMemo(() => {
         name: currentUser.name || '',
         projectCode: code,
         chantierRole: 'member',
-        ...buildProjectMembershipFields({
-          terrainRole: getTerrainRole({}, currentUser) || 'compagnon',
-          specialty: currentUser.specialty || 'intervenant',
-        }),
+        specialty: String(currentUser.specialty || 'intervenant').trim().toLowerCase(),
         status: 'pending',
         requestedAt: new Date().toISOString(),
         requestedBy: uid
@@ -848,20 +1052,42 @@ const isAdmin = useMemo(() => {
   };
 
   // Fonction centrale pour déclencher et stocker une notification avec ciblage strict
-  const triggerNotification = async (tabName, title, message, targetUserId = 'all') => {
+  const triggerNotification = async (tabName, title, message, targetUserId = 'all', options = {}) => {
     if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
 
     if (!hasAccess(tabName) || (!isAdmin && currentUser.notifTabs?.[tabName] === false)) {
       return false;
     }
 
+    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    const requestedTeamId = String(options.teamId || '').trim();
+    const forceProjectBroadcast = isAdmin && options.isGlobalAdminBroadcast === true;
+    const recipientMembership = isAdmin && targetUserId !== 'all'
+      ? memberships.find(membership =>
+        String(membership.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
+        && String(membership.status || '').trim().toLowerCase() === 'approved'
+        && String(membership.userIdNum || '') === String(targetUserId)
+      )
+      : null;
+    const teamId = requestedTeamId
+      || (forceProjectBroadcast ? '' : isAdmin ? getProjectTeamId(recipientMembership) || '' : activeTeamId || '');
+    if (!createdByUid || (targetUserId === 'all' && !teamId && !isAdmin)) return false;
+    if (requestedTeamId && !projectTeams.some(team =>
+      team.firestoreId === requestedTeamId
+      && String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
+    )) return false;
+
     try {
       await addDoc(collection(db, "notifications"), {
         projectCode: myProjectCode,
-        targetUserId: targetUserId, // 'all', un ID précis, ou tableau/chaîne selon le besoin
+        targetUserId,
         tabName,
         title,
         message,
+        teamId: teamId || null,
+        scopeType: teamId ? 'team' : targetUserId === 'all' ? 'project' : 'user',
+        isGlobalAdminBroadcast: Boolean(isAdmin && targetUserId === 'all' && !teamId),
+        createdByUid,
         createdAt: new Date().toISOString(),
         read: false
       });
@@ -872,13 +1098,21 @@ const isAdmin = useMemo(() => {
     }
   };
 
-  const hasAccess = (tabName) => {
+  const hasAccess = useCallback((tabName) => {
     if (!hasProjectAccess) return false;
     if (isAdmin) return true;
     if (!currentUser) return false;
     if (tabName === 'dashboard') return true;
-    return hasProjectTabPermission(currentUser, tabName);
-  };
+    return hasProjectTabPermission(currentUser, tabName)
+      || (tabName === 'tools' && hasEquipmentManagementCapability)
+      || (tabName === 'reclamations' && canDispatchReclamations);
+  }, [
+    hasProjectAccess,
+    isAdmin,
+    currentUser,
+    hasEquipmentManagementCapability,
+    canDispatchReclamations,
+  ]);
   const canViewWorkers = hasAccess('workers');
 
   useEffect(() => {
@@ -1147,6 +1381,7 @@ const isAdmin = useMemo(() => {
     setMyMembershipRecords([]);
     setProjectMembershipRecords([]);
     setMembershipsLoaded(false);
+    setMembershipsLoadedForUserId(null);
     setProjectMembershipsLoaded(false);
     setMembershipVerificationFailed(false);
   }, [authenticatedUserId]);
@@ -1154,6 +1389,7 @@ const isAdmin = useMemo(() => {
   useEffect(() => {
     setMyMembershipRecords([]);
     setMembershipsLoaded(false);
+    setMembershipsLoadedForUserId(null);
     setMembershipVerificationFailed(false);
     if (!authenticatedUserId) return undefined;
 
@@ -1163,9 +1399,11 @@ const isAdmin = useMemo(() => {
     );
     return subscribeToSnapshot(membershipsQuery, (snapshot) => {
       setMyMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
+      setMembershipsLoadedForUserId(authenticatedUserId);
       setMembershipsLoaded(true);
       setMembershipVerificationFailed(false);
     }, (error) => {
+      setMembershipsLoadedForUserId(authenticatedUserId);
       setMembershipsLoaded(true);
       setMembershipVerificationFailed(true);
       reportFirebaseError("Impossible de vérifier les adhésions personnelles", error);
@@ -1179,6 +1417,11 @@ const isAdmin = useMemo(() => {
       return undefined;
     }
 
+    if (isTeamLead && !activeTeamId) {
+      setProjectMembershipsLoaded(true);
+      return undefined;
+    }
+
     const projectMembershipsQuery = isAdmin
       ? query(
         collection(db, "chantier_members"),
@@ -1187,7 +1430,8 @@ const isAdmin = useMemo(() => {
       : query(
         collection(db, "chantier_members"),
         where("projectCode", "==", myProjectCode),
-        where("status", "==", "approved")
+        where("status", "==", "approved"),
+        ...(isTeamLead ? [where("teamId", "==", activeTeamId)] : [])
       );
     return subscribeToSnapshot(projectMembershipsQuery, (snapshot) => {
       setProjectMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
@@ -1196,7 +1440,55 @@ const isAdmin = useMemo(() => {
       setProjectMembershipsLoaded(true);
       reportFirebaseError("Impossible de charger les adhésions du chantier", error);
     });
-  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, reportFirebaseError]);
+  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, isTeamLead, activeTeamId, reportFirebaseError]);
+
+  useEffect(() => {
+    setProjectTeams([]);
+    if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
+      return undefined;
+    }
+
+    if (isAdmin || hasEquipmentManagementCapability || hasAccess('tools')) {
+      const teamsQuery = query(
+        collection(db, PROJECT_TEAM_COLLECTION),
+        where("projectCode", "==", myProjectCode)
+      );
+      return subscribeToSnapshot(teamsQuery, (snapshot) => {
+        setProjectTeams(snapshot.docs.map(document =>
+          normalizeProjectTeam({ ...document.data(), firestoreId: document.id }, document.id)
+        ));
+      }, (error) => reportFirebaseError("Impossible de charger les équipes du chantier", error));
+    }
+
+    if (!canDispatchReclamations || allowedReclamationTeamIds.length === 0) return undefined;
+
+    const teamsById = new Map();
+    const publishTeams = () => setProjectTeams([...teamsById.values()]);
+    const unsubscribers = allowedReclamationTeamIds.map(teamId =>
+      subscribeToSnapshot(doc(db, PROJECT_TEAM_COLLECTION, teamId), (teamSnapshot) => {
+        if (teamSnapshot.exists()
+          && String(teamSnapshot.data().projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()) {
+          teamsById.set(teamId, normalizeProjectTeam({ ...teamSnapshot.data(), firestoreId: teamId }, teamId));
+        } else {
+          teamsById.delete(teamId);
+        }
+        publishTeams();
+      }, (error) => reportFirebaseError("Impossible de charger une équipe autorisée", error))
+    );
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [
+    isAdmin,
+    hasEquipmentManagementCapability,
+    currentUser,
+    hasAccess,
+    hasProjectAccess,
+    canDispatchReclamations,
+    allowedReclamationTeamIds,
+    authenticatedUserId,
+    myProjectCode,
+    membershipsLoaded,
+    reportFirebaseError
+  ]);
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     projectMembershipRecords
@@ -1234,7 +1526,7 @@ const isAdmin = useMemo(() => {
   useEffect(() => {
     setProjectUserProfiles([]);
     setArchivedUsers([]);
-    if (!authenticatedUserId || !myProjectCode || !hasProjectAccess || !canViewWorkers) return undefined;
+    if (!authenticatedUserId || !myProjectCode || !hasProjectAccess || !canViewWorkers || isTeamLead) return undefined;
 
     const profilesByField = new Map();
     const publishProfiles = () => {
@@ -1274,17 +1566,27 @@ const isAdmin = useMemo(() => {
     }
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin, reportFirebaseError]);
+  }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin, isTeamLead, reportFirebaseError]);
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
-  useEffect(() => {
-    setChantiers([]);
-    if (!authenticatedUserId || !membershipsLoaded || !chantierCodeKey) return undefined;
+ useEffect(() => {
+  setChantiers([]);
+  if (
+    !authenticatedUserId ||
+    !currentUser ||
+    currentUser.status !== 'approved' ||
+    !membershipsLoaded ||
+    !chantierCodeKey
+  ) {
+    return undefined;
+  }
 
-    const chantiersByCode = new Map();
-    const publishChantiers = () => setChantiers([...chantiersByCode.values()]);
-    const unsubscribers = chantierCodeKey.split('\n').map(code =>
-      subscribeToSnapshot(doc(db, "chantiers", code), (chantierSnapshot) => {
+  const chantiersByCode = new Map();
+  const publishChantiers = () => setChantiers([...chantiersByCode.values()]);
+  const unsubscribers = chantierCodeKey.split('\n').map(code =>
+    subscribeToSnapshot(
+      doc(db, "chantiers", code),
+      (chantierSnapshot) => {
         if (chantierSnapshot.exists()) {
           chantiersByCode.set(
             code,
@@ -1294,14 +1596,18 @@ const isAdmin = useMemo(() => {
           chantiersByCode.delete(code);
         }
         publishChantiers();
-      }, (error) => {
+      },
+      (error) => {
+        if (error?.code === 'permission-denied' && (!auth?.currentUser || currentUser?.status !== 'approved')) {
+          return;
+        }
         reportFirebaseError("Impossible de charger un chantier", error);
-      })
-    );
+      }
+    )
+  );
 
-    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
-
+  return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+}, [authenticatedUserId, currentUser, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
   useEffect(() => {
     if (!authenticatedUserId) {
       setEquipment([]);
@@ -1382,41 +1688,108 @@ const isAdmin = useMemo(() => {
     };
 
     if (hasAccess('tools')) {
-      unsubscribers.push(subscribeToSnapshot(projectQuery("equipment"), (snapshot) => {
-        setEquipment(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-      }, (error) => reportFirebaseError("Impossible de charger le matériel", error)));
+      const equipmentQueries = isAdmin
+        ? [projectQuery("equipment")]
+        : [
+          ...(activeTeamId ? [
+            projectQuery("equipment", where("teamId", "==", activeTeamId)),
+            projectQuery("equipment", where("assignedTeamId", "==", activeTeamId)),
+          ] : []),
+          ...(authenticatedUserId ? [
+            projectQuery("equipment", where("assignedUid", "==", authenticatedUserId)),
+            projectQuery("equipment", where("assignedUserId", "==", authenticatedUserId)),
+          ] : []),
+        ];
+      subscribeMergedQueries(equipmentQueries, setEquipment, "matériel");
     }
 
     if (hasAccess('requests')) {
       const requestQueries = isAdmin
         ? [projectQuery("requests")]
+        : isTeamLead
+          ? [
+            ...(activeTeamId ? [projectQuery("requests", where("teamId", "==", activeTeamId))] : []),
+            ...(myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))]),
+            ...(authenticatedUserId ? [projectQuery("requests", where("requesterUid", "==", authenticatedUserId))] : []),
+          ]
         : myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))];
       subscribeMergedQueries(requestQueries, setRequests, "requests");
     }
 
     if (hasAccess('planning')) {
+      const buildPlanQueries = (scopeType, targetIds, extraConstraints = []) => {
+        if (targetIds.length === 0) return [];
+        return [
+          projectQuery(
+            "plans",
+            where("scopeType", "==", scopeType),
+            ...extraConstraints,
+            where("targetUserId", "in", targetIds)
+          ),
+          ...targetIds.map(targetId => projectQuery(
+            "plans",
+            where("scopeType", "==", scopeType),
+            ...extraConstraints,
+            where("targetUserIds", "array-contains", targetId)
+          ))
+        ];
+      };
+      const globalPlanConstraints = [
+        where("isGlobalAdminBroadcast", "==", true),
+        where("teamId", "==", null),
+      ];
+      const globalPlanQueries = buildPlanQueries('project', ['all'], globalPlanConstraints);
+      const personalPlanConstraints = isTeamLead ? [where("teamId", "==", null)] : [];
+      const teamPlanQueries = activeTeamId
+        ? isTeamLead
+          ? [projectQuery(
+            "plans",
+            where("scopeType", "==", "team"),
+            where("teamId", "==", activeTeamId)
+          )]
+          : buildPlanQueries('team', myId == null ? ['all'] : [myId, 'all'], [
+            where("teamId", "==", activeTeamId),
+          ])
+        : [];
       const planQueries = isAdmin
         ? [projectQuery("plans")]
         : [
-          projectQuery("plans", where("targetUserId", "==", "all")),
-          projectQuery("plans", where("targetUserIds", "array-contains", "all")),
-          ...(myId == null ? [] : [
-            projectQuery("plans", where("targetUserId", "==", myId)),
-            projectQuery("plans", where("targetUserIds", "array-contains", myId))
-          ])
+          ...buildPlanQueries('user', myId == null ? [] : [myId], personalPlanConstraints),
+          ...teamPlanQueries,
+          ...globalPlanQueries,
+          ...buildPlanQueries(null, myId == null ? [] : isTeamLead ? [myId] : [myId, 'all'], personalPlanConstraints),
         ];
       subscribeMergedQueries(planQueries, setPlans, "plans");
     }
 
     if (hasAccess('reclamations')) {
-      unsubscribers.push(subscribeToSnapshot(projectQuery("reclamations"), (snapshot) => {
-        setReclamations(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-      }, (error) => reportFirebaseError("Impossible de charger les réclamations", error)));
+      const reclamationTeamIds = [...new Set([
+        ...(activeTeamId ? [activeTeamId] : []),
+        ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
+      ])];
+      const reclamationQueries = isAdmin
+        ? [projectQuery("reclamations")]
+        : [
+          ...reclamationTeamIds.flatMap(teamId => [
+            projectQuery("reclamations", where("teamId", "==", teamId)),
+            projectQuery("reclamations", where("targetTeamIds", "array-contains", teamId)),
+          ]),
+          ...(authenticatedUserId
+            ? [projectQuery("reclamations", where("createdByUid", "==", authenticatedUserId))]
+            : []),
+        ];
+      subscribeMergedQueries(reclamationQueries, setReclamations, "réclamations");
     }
 
     if (hasAccess('pointage')) {
       const pointageQueries = isAdmin
         ? [projectQuery("pointages")]
+        : isTeamLead
+          ? [
+            ...(activeTeamId ? [projectQuery("pointages", where("teamId", "==", activeTeamId))] : []),
+            ...(myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))]),
+            ...(authenticatedUserId ? [projectQuery("pointages", where("userUid", "==", authenticatedUserId))] : []),
+          ]
         : myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))];
       subscribeMergedQueries(pointageQueries, setPointages, "pointages");
     }
@@ -1431,42 +1804,108 @@ const isAdmin = useMemo(() => {
       subscribeMergedQueries(phoneRequestQueries, setPhoneRequests, "phoneRequests");
     }
 
-    const notificationTabs = [
+    const notificationTabs = notificationAccessReady ? [
       ['planning', 'planning'],
       ['requests', 'requests'],
       ['reclamations', 'reclamations'],
       ['workers', 'workers'],
       ['tools', 'tools'],
       ['pointage', 'pointage']
-    ].filter(([, tabName]) => hasAccess(tabName));
-    const notificationUserId = currentUser.userIdNum || currentUser.id;
-    const listRecipientUserId = currentUser.userIdNum;
-    const hasValidListRecipientUserId = Number.isSafeInteger(listRecipientUserId)
-      && listRecipientUserId > 0;
-    const listNotificationRecipients = hasValidListRecipientUserId
-      ? [listRecipientUserId, "all"]
-      : [];
+    ].filter(([, tabName]) => hasAccess(tabName)) : [];
+    const profileUserIdNum = currentUser.userIdNum;
+    const notificationUserId = (
+      (Number.isSafeInteger(profileUserIdNum) && profileUserIdNum > 0)
+      || (typeof profileUserIdNum === 'string' && profileUserIdNum !== '')
+    )
+      ? profileUserIdNum
+      : currentUser.id ?? null;
+    const listNotificationRecipients = notificationUserId == null
+      ? ["all"]
+      : [notificationUserId, "all"];
     const scalarNotificationRecipients = notificationUserId == null
       ? ["all"]
       : [notificationUserId, "all"];
-    const notificationQueries = notificationTabs.flatMap(([, tabName]) => [
-      ...(hasValidListRecipientUserId ? [{
-        label: `${tabName}, destinataire en liste`,
-        firestoreQuery: projectQuery(
-          "notifications",
-          where("tabName", "==", tabName),
-          where("targetUserId", "array-contains-any", listNotificationRecipients)
-        )
-      }] : []),
-      {
-        label: `${tabName}, destinataire scalaire`,
-        firestoreQuery: projectQuery(
-          "notifications",
-          where("tabName", "==", tabName),
-          where("targetUserId", "in", scalarNotificationRecipients)
-        )
+    const buildNotificationQueries = (tabName, scopeType, recipients, extraConstraints = []) => {
+      if (recipients.length === 0) return [];
+      const baseConstraints = [
+        where("tabName", "==", tabName),
+        where("scopeType", "==", scopeType),
+        ...extraConstraints,
+      ];
+      return [
+        {
+          label: `${tabName}, destinataire en liste (${scopeType || 'legacy'})`,
+          firestoreQuery: projectQuery(
+            "notifications",
+            ...baseConstraints,
+            where("targetUserId", "array-contains-any", recipients)
+          )
+        },
+        {
+          label: `${tabName}, destinataire scalaire (${scopeType || 'legacy'})`,
+          firestoreQuery: projectQuery(
+            "notifications",
+            ...baseConstraints,
+            where("targetUserId", "in", recipients)
+          )
+        }
+      ];
+    };
+    const notificationQueries = notificationTabs.flatMap(([, tabName]) => {
+      if (isAdmin) {
+        return [
+          {
+            label: `${tabName}, destinataire en liste`,
+            firestoreQuery: projectQuery(
+              "notifications",
+              where("tabName", "==", tabName),
+              where("targetUserId", "array-contains-any", listNotificationRecipients)
+            )
+          },
+          {
+            label: `${tabName}, destinataire scalaire`,
+            firestoreQuery: projectQuery(
+              "notifications",
+              where("tabName", "==", tabName),
+              where("targetUserId", "in", scalarNotificationRecipients)
+            )
+          }
+        ];
       }
-    ]);
+
+      const queries = [
+        ...buildNotificationQueries(tabName, 'user', notificationUserId == null ? [] : [notificationUserId]),
+        ...buildNotificationQueries(tabName, 'project', ['all'], [
+          where("isGlobalAdminBroadcast", "==", true),
+          where("teamId", "==", null),
+        ]),
+      ];
+      const teamNotificationIds = new Set(activeTeamId ? [activeTeamId] : []);
+      if (tabName === 'reclamations' && canDispatchReclamations) {
+        allowedReclamationTeamIds.forEach(teamId => teamNotificationIds.add(teamId));
+      }
+      if (tabName === 'tools' && hasEquipmentManagementCapability) {
+        projectTeams
+          .filter(team => String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase())
+          .forEach(team => teamNotificationIds.add(team.firestoreId));
+      }
+      teamNotificationIds.forEach(teamId => {
+        queries.push(...buildNotificationQueries(
+          tabName,
+          'team',
+          notificationUserId == null ? ['all'] : [notificationUserId, 'all'],
+          [where("teamId", "==", teamId)]
+        ));
+      });
+      if (!isTeamLead) {
+        queries.push(...buildNotificationQueries(
+          tabName,
+          null,
+          notificationUserId == null ? ['all'] : [notificationUserId, 'all']
+        ));
+      }
+      return queries;
+    });
 
     subscribeMergedQueries(
       notificationQueries.map(({ firestoreQuery }) => firestoreQuery),
@@ -1494,7 +1933,25 @@ const isAdmin = useMemo(() => {
       unsubscribers.forEach(unsubscribe => unsubscribe());
       clearTimeout(toastTimeout);
     };
-  }, [authenticatedUserId, currentUser, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, restModeEnabled, reportFirebaseError]);
+  }, [
+    authenticatedUserId,
+    currentUser,
+    myProjectCode,
+    membershipsLoaded,
+    membershipsLoadedForUserId,
+    hasProjectAccess,
+    notificationAccessReady,
+    isAdmin,
+    isTeamLead,
+    activeTeamId,
+    hasAccess,
+    canDispatchReclamations,
+    allowedReclamationTeamIds,
+    hasEquipmentManagementCapability,
+    projectTeams,
+    restModeEnabled,
+    reportFirebaseError,
+  ]);
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
@@ -1502,8 +1959,15 @@ const isAdmin = useMemo(() => {
     const myId = currentUser.userIdNum || currentUser.id;
     
     return notifications.filter(n => {
-      if (n.projectCode !== myProjectCode) return false;
+      if (String(n.projectCode || '').trim().toUpperCase() !== String(myProjectCode).trim().toUpperCase()) return false;
       if (isAdmin) return true;
+      const isGlobalAdminBroadcast = n.scopeType === 'project'
+        && n.isGlobalAdminBroadcast === true
+        && !n.teamId;
+      const notificationTeamId = String(n.teamId || '').trim();
+      if (notificationTeamId && notificationTeamId !== activeTeamId && !isGlobalAdminBroadcast) return false;
+      if (n.scopeType === 'team' && (!notificationTeamId || notificationTeamId !== activeTeamId)) return false;
+      if (isTeamLead && (!isGlobalAdminBroadcast && (!activeTeamId || notificationTeamId !== activeTeamId))) return false;
 
       const target = n.targetUserId;
       if (target === 'all') return true;
@@ -1512,7 +1976,7 @@ const isAdmin = useMemo(() => {
 
       return false;
     }).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [notifications, myProjectCode, currentUser, isAdmin, hasProjectAccess]);
+  }, [notifications, myProjectCode, currentUser, isAdmin, isTeamLead, activeTeamId, hasProjectAccess]);
 
   const unreadNotifCount = useMemo(() => {
     return projectNotifications.filter(n => !n.read).length;
@@ -1537,18 +2001,46 @@ const isAdmin = useMemo(() => {
   }, [equipment, myProjectCode]);
 
   const projectRequests = useMemo(() => {
-    if (!myProjectCode) return [];
-    return requests.filter(r => r.projectCode === myProjectCode);
-  }, [requests, myProjectCode]);
+    if (isTeamLead) {
+      return filterProjectTeamRecordsIncludingOwn(requests, {
+        projectCode: myProjectCode,
+        teamId: activeTeamId,
+        userUid: authenticatedUserId,
+        userId: currentUser?.userIdNum || currentUser?.id,
+      });
+    }
+    return filterProjectRecordsForActiveScope(requests);
+  }, [requests, filterProjectRecordsForActiveScope, isTeamLead, myProjectCode, activeTeamId, authenticatedUserId, currentUser]);
 
   const projectPlans = useMemo(() => {
-    if (!myProjectCode) return [];
-    return plans.filter(p => p.projectCode === myProjectCode);
-  }, [plans, myProjectCode]);
+    if (isTeamLead) {
+      return filterProjectPlansForTeamLead(plans, {
+        projectCode: myProjectCode,
+        teamId: activeTeamId,
+        userId: currentUser?.userIdNum || currentUser?.id,
+      });
+    }
+    return filterProjectRecordsForActiveScope(plans, { includeGlobalAdminBroadcast: true });
+  }, [plans, filterProjectRecordsForActiveScope, isTeamLead, myProjectCode, activeTeamId, currentUser]);
 
   const projectUsers = useMemo(() => {
     if (!myProjectCode) return [];
     const projectCode = String(myProjectCode).trim().toUpperCase();
+    if (isTeamLead) {
+      const scopedMemberUids = new Set(memberships
+        .filter(membership =>
+          String(membership.projectCode || '').trim().toUpperCase() === projectCode
+          && String(membership.status || '').trim().toLowerCase() === 'approved'
+          && getProjectTeamId(membership) === activeTeamId
+          && membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode)
+        )
+        .map(membership => String(membership.userUid || '').trim())
+        .filter(Boolean));
+      return users.filter(user =>
+        scopedMemberUids.has(String(user.uid || user.firestoreId || '').trim())
+      );
+    }
+
     return users.filter(user => {
       const uid = String(user.uid || user.firestoreId || '').trim();
       const userMemberships = memberships.filter(m =>
@@ -1563,7 +2055,7 @@ const isAdmin = useMemo(() => {
       return [user.projectCode, user.activeChantierCode, user.adminProjectCode]
         .some(code => String(code || '').trim().toUpperCase() === projectCode);
     });
-  }, [users, memberships, myProjectCode]);
+  }, [users, memberships, myProjectCode, isTeamLead, activeTeamId]);
 
   const projectArchivedUsers = useMemo(() => {
     if (!myProjectCode) return [];
@@ -1599,9 +2091,27 @@ const isAdmin = useMemo(() => {
   }, [memberships, users, archivedUsers, myProjectCode]);
 
   const projectReclamations = useMemo(() => {
-    if (!myProjectCode) return [];
-    return reclamations.filter(r => r.projectCode === myProjectCode);
-  }, [reclamations, myProjectCode]);
+    if (!isAdmin) {
+      return filterProjectReclamationsForTeams(reclamations, {
+        projectCode: myProjectCode,
+        teamIds: [...new Set([
+          ...(activeTeamId ? [activeTeamId] : []),
+          ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
+        ])],
+        creatorUid: authenticatedUserId,
+      });
+    }
+    return filterProjectRecordsForActiveScope(reclamations);
+  }, [
+    reclamations,
+    filterProjectRecordsForActiveScope,
+    isAdmin,
+    activeTeamId,
+    canDispatchReclamations,
+    allowedReclamationTeamIds,
+    myProjectCode,
+    authenticatedUserId
+  ]);
 
   const projectArchivedReclamations = useMemo(
     () => projectReclamations.filter(r => Boolean(r.archivedAt || r.isArchived)),
@@ -1613,17 +2123,23 @@ const isAdmin = useMemo(() => {
   );
 
   const projectPointages = useMemo(() => {
-    if (!myProjectCode) return [];
-    let list = pointages.filter(p => p.projectCode === myProjectCode);
+    let list = isTeamLead
+      ? filterProjectTeamRecordsIncludingOwn(pointages, {
+        projectCode: myProjectCode,
+        teamId: activeTeamId,
+        userUid: authenticatedUserId,
+        userId: currentUser?.userIdNum || currentUser?.id,
+      })
+      : filterProjectRecordsForActiveScope(pointages);
     
-    if (!isAdmin && currentUser) {
+    if (!isAdmin && !isTeamLead && currentUser) {
       const myId = currentUser.userIdNum || currentUser.id;
-      list = list.filter(p => p.userId === myId || p.userId?.toString() === myId?.toString());
+      list = list.filter(p => String(p.userId ?? '') === String(myId));
     } else if (isAdmin && pointageUserFilter !== 'all') {
       list = list.filter(p => p.userId === Number(pointageUserFilter) || p.userId?.toString() === pointageUserFilter.toString());
     }
     return list;
-  }, [pointages, myProjectCode, currentUser, isAdmin, pointageUserFilter]);
+  }, [pointages, filterProjectRecordsForActiveScope, currentUser, authenticatedUserId, myProjectCode, activeTeamId, isAdmin, isTeamLead, pointageUserFilter]);
 
   const approvedUsers = useMemo(() => projectUsers.filter(user => {
     if (user.status !== 'approved') return false;
@@ -1656,24 +2172,96 @@ const isAdmin = useMemo(() => {
       ));
       return {
         ...user,
+        teamId: getProjectTeamId(membership),
+        membershipId: membership?.firestoreId || null,
+        membershipStatus: membership?.status || null,
+        projectMembership: membership || null,
+        chantierRole: membership?.chantierRole || null,
         terrainRole: getTerrainRole(membership, user),
         specialty: getProjectSpecialty(membership, user),
       };
     });
   }, [approvedUsers, currentUser, memberships, myProjectCode]);
+  const activeProjectTeams = useMemo(() => projectTeams.filter(team =>
+    String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+    && String(team.status || 'active').trim().toLowerCase() === 'active'
+  ), [projectTeams, myProjectCode]);
+  const reclamationTargetTeamOptions = activeProjectTeams.filter(team =>
+    isAdmin || allowedReclamationTeamIds.includes(team.firestoreId)
+  );
+  const getApprovedProjectUserById = assignedUserId => {
+    const assignedId = String(assignedUserId || '').trim();
+    if (!assignedId) return null;
+    return approvedEquipmentAssignees.find(user =>
+      String(user.uid || user.firestoreId || '').trim() === assignedId
+      || String(user.userIdNum || user.id || '').trim() === assignedId
+    ) || null;
+  };
+  const getEquipmentAssignmentLabel = tool => {
+    const teamId = getEquipmentTeamId(tool);
+    const team = activeProjectTeams.find(item => item.firestoreId === teamId);
+    const assignedUid = getEquipmentAssignedUid(tool);
+    const assignedMember = getApprovedProjectUserById(assignedUid);
+    const memberName = assignedMember
+      ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
+      : assignedUid ? `UID ${assignedUid}` : '';
+    const legacyAssignee = String(tool.assignedTo || '').trim();
+    const isDepot = !legacyAssignee || ['dépôt central', 'dépôt', 'libre'].includes(legacyAssignee.toLocaleLowerCase('fr'));
+    const legacyName = !assignedUid && !isDepot && legacyAssignee !== team?.name ? legacyAssignee : '';
+    return [
+      team ? `Équipe ${team.name}` : teamId ? `Équipe ${teamId}` : '',
+      memberName || legacyName,
+    ].filter(Boolean).join(' · ') || 'Dépôt Central';
+  };
+  const getReclamationTargetTeamLabels = reclamation => {
+    const teamIds = Array.isArray(reclamation.targetTeamIds)
+      ? reclamation.targetTeamIds
+      : reclamation.teamId ? [reclamation.teamId] : [];
+    return teamIds.map(teamId =>
+      activeProjectTeams.find(team => team.firestoreId === teamId)?.name || `Équipe ${teamId}`
+    );
+  };
+  const approvedProjectTeamCandidates = useMemo(() => {
+    const projectCode = String(myProjectCode || '').trim().toUpperCase();
+    return projectRoster.filter(member =>
+      member.membershipStatus === 'approved'
+      && member.membershipId
+      && member.chantierRole !== 'admin'
+      && member.membershipId === canonicalMembershipId(member.uid || member.firestoreId, projectCode)
+    );
+  }, [projectRoster, myProjectCode]);
+  const approvedEquipmentAssignees = useMemo(() => projectRoster.filter(member =>
+    member.membershipStatus === 'approved'
+    && member.membershipId === canonicalMembershipId(member.uid || member.firestoreId, myProjectCode)
+  ), [projectRoster, myProjectCode]);
+  const filteredProjectTeamCandidates = useMemo(() => {
+    const search = projectTeamMemberSearch.trim().toLocaleLowerCase('fr');
+    if (!search) return approvedProjectTeamCandidates;
+    return approvedProjectTeamCandidates.filter(member =>
+      `${member.firstName || ''} ${member.name || ''} ${member.specialty || ''}`
+        .toLocaleLowerCase('fr')
+        .includes(search)
+    );
+  }, [approvedProjectTeamCandidates, projectTeamMemberSearch]);
+  const selectedProjectTeamCandidates = useMemo(() => {
+    const selectedIds = new Set([...newProjectTeamMemberIds, newProjectTeamLeadId].filter(Boolean));
+    return approvedProjectTeamCandidates.filter(member => selectedIds.has(member.membershipId));
+  }, [approvedProjectTeamCandidates, newProjectTeamMemberIds, newProjectTeamLeadId]);
   const projectSpecialties = useMemo(() => [...new Set(
     projectRoster.map(user => user.specialty).filter(Boolean)
   )].sort((a, b) => a.localeCompare(b, 'fr')), [projectRoster]);
-  const getProjectRoleLabel = user => {
-    const role = getCompanyRole(user) || getTerrainRole({}, user);
+  const getAssignedWorkerRoleLabel = user => {
+    const terrainRole = getProjectMembershipRoleKey(user);
     const roleLabels = {
-      company_admin: 'scope.roles.companyAdmin',
-      conducteur_travaux: 'scope.roles.conductor',
+      admin: 'accounts.adminRole',
       chef_equipe: 'scope.roles.teamLead',
       compagnon: 'scope.roles.companion',
+      compagnon_interimaire: 'scope.roles.interimCompanion',
       intervenant: 'scope.roles.intervenant',
+      direction_chantier: 'scope.roles.siteDirection',
+      bureau_coordination: 'scope.roles.officeCoordination',
     };
-    return roleLabels[role] ? t(roleLabels[role]) : user.role || t('common.worker');
+    return roleLabels[terrainRole] ? t(roleLabels[terrainRole]) : t('scope.roles.companion');
   };
   const pendingUsers = useMemo(() => projectUsers.filter(u => u.status === 'pending' && u.role !== 'admin'), [projectUsers]);
   const pendingMemberships = useMemo(() => {
@@ -1741,11 +2329,15 @@ const isAdmin = useMemo(() => {
 
   const handleQuickPointDay = async (day, status, hours, reason = '', startTime = '08:00', endTime = day.isFriday ? '13:00' : '17:00') => {
     if (!currentUser || !myProjectCode) return;
+    if (isTeamLead && !activeTeamId) return;
     const myId = currentUser.userIdNum || currentUser.id;
+    const userUid = String(auth.currentUser?.uid || '').trim();
+    if (!userUid) return;
     const docId = `${myProjectCode}_${myId}_${day.dateStr}`;
+    const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
 
     try {
-      await setDoc(doc(db, "pointages", docId), {
+      const pointageData = {
         userId: myId,
         userName: currentUser.name,
         projectCode: myProjectCode,
@@ -1757,7 +2349,14 @@ const isAdmin = useMemo(() => {
         endTime,
         isValidated: false,
         updatedAt: new Date().toISOString()
-      }, { merge: true });
+      };
+      if (!existingPointage) {
+        pointageData.userUid = userUid;
+        pointageData.teamId = activeTeamId || null;
+        pointageData.scopeType = activeTeamId ? 'team' : isAdmin ? 'project' : 'user';
+        pointageData.createdByUid = userUid;
+      }
+      await setDoc(doc(db, "pointages", docId), pointageData, { merge: true });
 
       if (status === 'DemandeModification') {
         await triggerNotification('pointage', '⚠️ Demande de modification d\'heure', `${currentUser.firstName} ${currentUser.name} demande une correction pour le ${day.dateStr}.`, 'all');
@@ -1772,8 +2371,18 @@ const isAdmin = useMemo(() => {
     if (!isAdmin || !editingPointageData || !myProjectCode) return;
 
     const docId = `${myProjectCode}_${editingPointageData.userId}_${editingPointageData.date}`;
+    const targetUser = approvedUsers.find(user =>
+      String(user.userIdNum || user.id) === String(editingPointageData.userId)
+    );
+    const targetMembership = memberships.find(membership =>
+      String(membership.userUid || '').trim() === String(targetUser?.uid || targetUser?.firestoreId || '').trim()
+      && String(membership.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
+      && String(membership.status || '').trim().toLowerCase() === 'approved'
+    );
+    const createdByUid = String(auth.currentUser?.uid || '').trim();
     try {
-      await setDoc(doc(db, "pointages", docId), {
+      const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
+      const pointageData = {
         userId: editingPointageData.userId,
         userName: editingPointageData.userName,
         projectCode: myProjectCode,
@@ -1785,7 +2394,15 @@ const isAdmin = useMemo(() => {
         endTime: editingPointageData.endTime || '17:00',
         isValidated: true,
         updatedAt: new Date().toISOString()
-      }, { merge: true });
+      };
+      if (!existingPointage) {
+        pointageData.userUid = String(targetUser?.uid || targetUser?.firestoreId || '').trim() || null;
+        const teamId = editingPointageData.teamId || getProjectTeamId(targetMembership) || '';
+        pointageData.teamId = teamId || null;
+        pointageData.scopeType = teamId ? 'team' : 'project';
+        pointageData.createdByUid = editingPointageData.createdByUid || createdByUid;
+      }
+      await setDoc(doc(db, "pointages", docId), pointageData, { merge: true });
       setShowPointageEditModal(false);
       setEditingPointageData(null);
     } catch (e) {
@@ -1861,9 +2478,18 @@ const isAdmin = useMemo(() => {
     return projectPlans
       .filter(plan => {
         if (plan.date !== today) return false;
-        if (isAdmin || plan.targetUserId === 'all' || String(plan.targetUserId) === userId) return true;
-        return Array.isArray(plan.targetUserIds)
-          && plan.targetUserIds.some(targetId => targetId === 'all' || String(targetId) === userId);
+        const isTeamPlanForLead = isTeamLead
+          && plan.scopeType === 'team'
+          && String(plan.teamId || '') === activeTeamId;
+        const isGlobalAdminBroadcast = plan.scopeType === 'project'
+          && plan.isGlobalAdminBroadcast === true
+          && plan.teamId == null;
+        if (isAdmin || isTeamPlanForLead || isGlobalAdminBroadcast) return true;
+        const targets = [
+          ...(plan.targetUserId == null ? [] : [plan.targetUserId]),
+          ...(Array.isArray(plan.targetUserIds) ? plan.targetUserIds : []),
+        ];
+        return targets.some(targetId => targetId !== 'all' && String(targetId) === userId);
       })
       .flatMap(plan => {
         const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
@@ -1876,15 +2502,19 @@ const isAdmin = useMemo(() => {
           }];
         return tasks.map(task => ({ ...task, plan }));
       });
-  }, [projectPlans, currentUser, isAdmin, today]);
+  }, [projectPlans, currentUser, isAdmin, isTeamLead, activeTeamId, today]);
 
   const pendingRequestCount = useMemo(() => {
     const userId = String(currentUser?.userIdNum || currentUser?.id || '');
     return projectRequests.filter(request =>
       request.status === 'En attente'
-      && (isAdmin || String(request.requesterId || '') === userId)
+      && (
+        isAdmin
+        || (isTeamLead && activeTeamId && request.teamId === activeTeamId)
+        || String(request.requesterId || '') === userId
+      )
     ).length;
-  }, [projectRequests, currentUser, isAdmin]);
+  }, [projectRequests, currentUser, isAdmin, isTeamLead, activeTeamId]);
 
   const reclamationRdvSummary = useMemo(() => {
     const activeAppointments = projectActiveReclamations.filter(rec =>
@@ -1949,14 +2579,33 @@ const isAdmin = useMemo(() => {
   const handleCreateReclamation = async (e) => {
   e.preventDefault();
   if (!newReclamation.apartment || !newReclamation.observation || !myProjectCode || !currentUser) return;
+  if (isTeamLead && !activeTeamId) return;
   try {
     const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
+    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    if (!createdByUid) return;
+    const selectableTeamIds = new Set(reclamationTargetTeamOptions.map(team => team.firestoreId));
+    const requestedTeamIds = [...new Set(newReclamationTargetTeamIds)]
+      .filter(teamId => selectableTeamIds.has(teamId));
+    const targetTeamIds = isAdmin || canDispatchReclamations
+      ? requestedTeamIds
+      : activeTeamId ? [activeTeamId] : [];
+    if (canDispatchReclamations && !isAdmin && targetTeamIds.length === 0) {
+      alert("Choisissez au moins une équipe autorisée pour dispatcher cette réclamation.");
+      return;
+    }
+    const teamId = targetTeamIds[0] || (isAdmin ? null : activeTeamId || null);
+    const scopeType = teamId ? 'team' : isAdmin ? 'project' : 'user';
     await addDoc(collection(db, "reclamations"), {
       ...newReclamation,
       hasRdv: !!newReclamation.hasRdv,
       rdvDate: newReclamation.hasRdv ? newReclamation.rdvDate : '',
       rdvTime: newReclamation.hasRdv ? newReclamation.rdvTime : '',
       projectCode: myProjectCode,
+      teamId,
+      targetTeamIds,
+      scopeType,
+      createdByUid,
       createdBy: creatorFullName,
       status: 'À faire',
       createdAt: new Date().toISOString(),
@@ -1967,9 +2616,37 @@ const isAdmin = useMemo(() => {
       ? ` — RDV ${newReclamation.rdvDate}${newReclamation.rdvTime ? ` à ${newReclamation.rdvTime}` : ''}`
       : '';
 
-    await triggerNotification('reclamations', '⚠️ Nouvelle Réclamation', `Logement ${newReclamation.apartment} : ${newReclamation.observation}${rdvInfo}`, 'all');
+    const notificationMessage = `Logement ${newReclamation.apartment} : ${newReclamation.observation}${rdvInfo}`;
+    if (targetTeamIds.length > 0) {
+      for (const targetTeamId of targetTeamIds) {
+        await triggerNotification(
+          'reclamations',
+          '⚠️ Nouvelle Réclamation',
+          notificationMessage,
+          'all',
+          { teamId: targetTeamId }
+        );
+      }
+    } else if (isAdmin) {
+      await triggerNotification(
+        'reclamations',
+        '⚠️ Nouvelle Réclamation',
+        notificationMessage,
+        'all',
+        { isGlobalAdminBroadcast: true }
+      );
+    } else if (activeTeamId) {
+      await triggerNotification(
+        'reclamations',
+        '⚠️ Nouvelle Réclamation',
+        notificationMessage,
+        'all',
+        { teamId: activeTeamId }
+      );
+    }
 
     setShowAddReclamationModal(false);
+    setNewReclamationTargetTeamIds([]);
     setNewReclamation({
       building: '',
       apartment: '',
@@ -1986,7 +2663,7 @@ const isAdmin = useMemo(() => {
 
   const handleConfirmResolveReclamation = async (e) => {
     e.preventDefault();
-    if (!resolvingReclamation || !currentUser) return;
+    if (!canUpdateReclamation(resolvingReclamation)) return;
     const statusEl = document.getElementById('interventionStatus');
     const newStatus = statusEl ? statusEl.value : 'Fait';
 
@@ -2012,7 +2689,7 @@ const isAdmin = useMemo(() => {
 
   const handleSaveEditSignalement = async (e) => {
     e.preventDefault();
-    if (!editingSignalement || !currentUser) return;
+    if (!canUpdateReclamation(editingSignalement)) return;
     if (editingSignalement.hasRdv && (!editingSignalement.rdvDate || !editingSignalement.rdvTime)) {
       alert("Renseignez la date et l'heure du rendez-vous.");
       return;
@@ -2054,12 +2731,27 @@ const isAdmin = useMemo(() => {
   const query = toolSearch.toLowerCase().trim();
 
   const matchingUnits = projectEquipment.filter(tool => {
+    const teamId = getEquipmentTeamId(tool);
+    const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
+    const assignedUid = getEquipmentAssignedUid(tool);
+    const assignedMember = approvedEquipmentAssignees.find(member =>
+      String(member.uid || member.firestoreId || '') === assignedUid
+      || String(member.userIdNum || member.id || '') === assignedUid
+    );
+    const assignedMemberName = assignedMember
+      ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
+      : '';
+    const assignmentSearchText = [tool.assignedTo, teamName, assignedMemberName]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase('fr');
     const matchesSearch = !query || (
       tool.name?.toLowerCase().includes(query) ||
       tool.id?.toLowerCase().includes(query) ||
       tool.brand?.toLowerCase().includes(query) ||
       tool.status?.toLowerCase().includes(query) ||
-      (tool.assignedTo && tool.assignedTo.toLowerCase().includes(query))
+      (tool.assignedTo && tool.assignedTo.toLowerCase().includes(query)) ||
+      assignmentSearchText.includes(query)
     );
 
     const matchesStatus = toolStatusFilter === 'all'
@@ -2069,7 +2761,9 @@ const isAdmin = useMemo(() => {
 
     let matchesUnassigned = true;
     if (toolUnassignedFilter) {
-      const isFree = !tool.assignedTo || ['Dépôt Central', 'Dépôt', 'Libre'].includes(tool.assignedTo);
+      const isFree = !getEquipmentTeamId(tool)
+        && !getEquipmentAssignedUid(tool)
+        && (!tool.assignedTo || ['Dépôt Central', 'Dépôt', 'Libre'].includes(tool.assignedTo));
       matchesUnassigned = isFree;
     }
 
@@ -2095,7 +2789,15 @@ const isAdmin = useMemo(() => {
   });
 
   return Object.values(groupsMap).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-}, [projectEquipment, toolSearch, toolStatusFilter, toolWorkerFilter, toolUnassignedFilter]);
+}, [
+  projectEquipment,
+  toolSearch,
+  toolStatusFilter,
+  toolWorkerFilter,
+  toolUnassignedFilter,
+  activeProjectTeams,
+  approvedEquipmentAssignees,
+]);
 
 const equipmentStatusCounts = useMemo(() => projectEquipment.reduce((counts, unit) => {
   const status = unit.status || 'Disponible';
@@ -2112,10 +2814,17 @@ const filteredEquipmentUnitCount = groupedEquipmentCards.reduce(
 );
 
 const handleOpenSerialModal = (tool) => {
+  const storedAssignedUid = getEquipmentAssignedUid(tool);
+  const assignedMember = getApprovedProjectUserById(storedAssignedUid);
+  const assignedUid = assignedMember
+    ? String(assignedMember.uid || assignedMember.firestoreId || '').trim()
+    : storedAssignedUid || '';
   setActiveToolDetail(tool);
   setToolModalForm({
     serialNumber: tool.id || '',
     assignedTo: tool.assignedTo || 'Dépôt Central',
+    teamId: getEquipmentTeamId(tool) || assignedMember?.teamId || '',
+    assignedUid,
     status: tool.status || 'Disponible',
     brand: tool.brand || '',
     name: tool.name || '',
@@ -2126,22 +2835,55 @@ const handleOpenSerialModal = (tool) => {
 
 const handleSaveSerialModal = async (e) => {
   e.preventDefault();
-  if (!activeToolDetail?.firestoreId || !currentUser) return;
+  if (!canManageEquipment(activeToolDetail) || !activeToolDetail.firestoreId || !currentUser) return;
 
   try {
-    const toolRef = doc(db, "equipment", activeToolDetail.firestoreId);
     const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
     const todayStr = new Date().toISOString().split('T')[0];
 
     const oldSerial = activeToolDetail.id || '';
     const newSerial = isAdmin ? (toolModalForm.serialNumber.trim() || oldSerial) : oldSerial;
+    const normalizedSerial = newSerial.trim().toLocaleUpperCase('en-US');
+    if (isAdmin && projectEquipment.some(tool =>
+      tool.firestoreId !== activeToolDetail.firestoreId
+      && String(tool.id || '').trim().toLocaleUpperCase('en-US') === normalizedSerial
+    )) {
+      alert("Ce numéro de série est déjà utilisé sur ce chantier.");
+      return;
+    }
+
+    const assignmentTeamId = String(toolModalForm.teamId || '').trim();
+    const assignedMember = toolModalForm.assignedUid
+      ? getApprovedProjectUserById(toolModalForm.assignedUid)
+      : null;
+    if (toolModalForm.assignedUid && !assignedMember) {
+      alert("Le membre choisi n'est plus approuvé sur ce chantier.");
+      return;
+    }
+    if (assignmentTeamId && !activeProjectTeams.some(team => team.firestoreId === assignmentTeamId)) {
+      alert("L'équipe choisie n'est plus active sur ce chantier.");
+      return;
+    }
+    if (assignedMember && String(assignedMember.teamId || '') !== assignmentTeamId) {
+      alert("Un outil attribué à un membre doit rester rattaché à son équipe actuelle.");
+      return;
+    }
+    const assignedUid = assignedMember
+      ? String(assignedMember.uid || assignedMember.firestoreId || '').trim()
+      : '';
     const oldBrand = activeToolDetail.brand || '';
     const newBrand = isAdmin ? toolModalForm.brand.trim() : oldBrand;
     const oldName = activeToolDetail.name || '';
     const newName = isAdmin ? toolModalForm.name.trim() : oldName;
 
-    const oldAssign = activeToolDetail.assignedTo || 'Dépôt Central';
+    const oldAssign = getEquipmentAssignmentLabel(activeToolDetail);
     const newAssign = toolModalForm.assignedTo || 'Dépôt Central';
+    const newAssignmentLabel = getEquipmentAssignmentLabel({
+      ...activeToolDetail,
+      teamId: assignmentTeamId || null,
+      assignedUid: assignedUid || null,
+      assignedTo: newAssign,
+    });
     const oldStatus = activeToolDetail.status || 'Disponible';
     const newStatus = toolModalForm.status || 'Disponible';
 
@@ -2165,19 +2907,14 @@ const handleSaveSerialModal = async (e) => {
       });
     }
 
-    if (oldAssign !== newAssign) {
+    const assignmentChanged = oldAssign !== newAssignmentLabel;
+    if (assignmentChanged) {
       historyEntries.push({
         id: Date.now() + Math.random() + 1,
         author: authorFullName,
         date: todayStr,
-        text: `🔄 Affectation changée : [${oldAssign}] ➔ [${newAssign}]`
+        text: `🔄 Affectation changée : [${oldAssign}] ➔ [${newAssignmentLabel}]`
       });
-      await triggerNotification(
-        'tools',
-        '🔄 Transfert d\'outillage',
-        `${newName || oldName} (${newSerial}) transféré de ${oldAssign} à ${newAssign}.`,
-        'all'
-      );
     }
 
     if (oldStatus !== newStatus) {
@@ -2198,17 +2935,32 @@ const handleSaveSerialModal = async (e) => {
       });
     }
 
-    const updatedNotes = [...historyEntries, ...(activeToolDetail.notes || [])];
-
-    await updateDoc(toolRef, {
-      id: newSerial,
-      brand: newBrand,
-      name: newName,
+    const updatePayload = {
       assignedTo: newAssign,
-      status: newStatus,
-      imageURL: toolModalForm.imageURL,
-      notes: updatedNotes
-    });
+      teamId: assignmentTeamId || null,
+      assignedUid: assignedUid || null,
+    };
+    if (isAdmin) {
+      updatePayload.id = newSerial;
+      updatePayload.brand = newBrand;
+      updatePayload.name = newName;
+      updatePayload.status = newStatus;
+      updatePayload.imageURL = toolModalForm.imageURL;
+      updatePayload.notes = [...historyEntries, ...(activeToolDetail.notes || [])];
+    }
+    await updateDoc(doc(db, "equipment", activeToolDetail.firestoreId), updatePayload);
+
+    if (assignmentChanged && (assignmentTeamId || isAdmin)) {
+      await triggerNotification(
+        'tools',
+        '🔄 Transfert d\'outillage',
+        `${newName || oldName} (${newSerial}) transféré de ${oldAssign} à ${newAssignmentLabel}.`,
+        'all',
+        assignmentTeamId
+          ? { teamId: assignmentTeamId }
+          : { isGlobalAdminBroadcast: true }
+      );
+    }
 
     setActiveToolDetail(null);
   } catch (err) {
@@ -2218,36 +2970,90 @@ const handleSaveSerialModal = async (e) => {
 
   const handleCreateTool = async (e) => {
     e.preventDefault();
-    if (!newToolData.name || !newToolData.id || !myProjectCode || !currentUser) return;
+    if (!isAdmin || !newToolData.name || !newToolData.id || !myProjectCode || !currentUser) return;
     try {
+      const serialNumber = String(newToolData.id || '').trim();
+      const normalizedSerial = serialNumber.toLocaleUpperCase('en-US');
+      if (projectEquipment.some(tool =>
+        String(tool.id || '').trim().toLocaleUpperCase('en-US') === normalizedSerial
+      )) {
+        alert("Ce numéro de série est déjà utilisé sur ce chantier.");
+        return;
+      }
+      const teamId = String(newToolData.teamId || '').trim();
+      if (teamId && !activeProjectTeams.some(team => team.firestoreId === teamId)) {
+        alert("L'équipe choisie n'est pas rattachée à ce chantier.");
+        return;
+      }
+      const assignedMember = newToolData.assignedUid
+        ? getApprovedProjectUserById(newToolData.assignedUid)
+        : null;
+      if (newToolData.assignedUid && !assignedMember) {
+        alert("Le membre choisi n'est pas approuvé sur ce chantier.");
+        return;
+      }
+      if (assignedMember && String(assignedMember.teamId || '') !== teamId) {
+        alert("Un outil attribué à un membre doit être rattaché à son équipe actuelle.");
+        return;
+      }
+      const assignedUid = assignedMember
+        ? String(assignedMember.uid || assignedMember.firestoreId || '').trim()
+        : '';
+      const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
+      const assignedTo = assignedMember
+        ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
+        : teamName || 'Dépôt Central';
+      const createdByUid = String(auth.currentUser?.uid || '').trim();
+      if (!createdByUid) return;
       const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
       const initialNote = {
         id: Date.now(),
         author: creatorFullName,
         date: new Date().toISOString().split('T')[0],
-        text: `Création de la machine et affectation initiale à : ${newToolData.assignedTo || 'Dépôt Central'}`
+        text: `Création de la machine et affectation initiale à : ${assignedTo}`
       };
       await addDoc(collection(db, "equipment"), {
         ...newToolData,
-        assignedTo: newToolData.assignedTo || 'Dépôt Central',
+        id: serialNumber,
+        teamId: teamId || null,
+        assignedUid: assignedUid || null,
+        assignedTo,
         projectCode: myProjectCode,
+        createdByUid,
         notes: [initialNote]
       });
 
-      await triggerNotification('tools', '🔧 Nouveau Matériel / Machine', `${newToolData.name} (${newToolData.brand}) ajouté au parc.`, 'all');
+      await triggerNotification(
+        'tools',
+        '🔧 Nouveau Matériel / Machine',
+        `${newToolData.name} (${newToolData.brand}) ajouté au parc.`,
+        'all',
+        { isGlobalAdminBroadcast: true }
+      );
 
       setShowAddToolModal(false);
-      setNewToolData({ id: '', name: '', brand: 'REMS', status: 'Disponible', assignedTo: 'Dépôt Central', imageURL: '' });
+      setNewToolData({
+        id: '',
+        name: '',
+        brand: 'REMS',
+        status: 'Disponible',
+        assignedTo: 'Dépôt Central',
+        teamId: '',
+        assignedUid: '',
+        imageURL: '',
+      });
     } catch (error) {
       console.error(error);
     }
   };
 
   const handleDeleteTool = async (firestoreId) => {
+    if (!isAdmin || !firestoreId) return;
     try { if (firestoreId) await deleteDoc(doc(db, "equipment", firestoreId)); } catch (e) { console.error(e); }
   };
 
   const handleOpenEditModal = (tool) => {
+    if (!canManageEquipment(tool)) return;
     setEditingTool(tool);
     setEditToolForm({ 
       assignedTo: tool.assignedTo || 'Dépôt Central', 
@@ -2258,7 +3064,7 @@ const handleSaveSerialModal = async (e) => {
 
   const handleSaveToolEdit = async (e) => {
     e.preventDefault();
-    if (!editingTool || !editingTool.firestoreId || !currentUser) return;
+    if (!canManageEquipment(editingTool) || !editingTool.firestoreId || !currentUser) return;
     try {
       const toolRef = doc(db, "equipment", editingTool.firestoreId);
       
@@ -2290,7 +3096,7 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleAddNote = async (tool) => {
-    if (!newNoteText.trim() || !tool.firestoreId || !currentUser) return;
+    if (!canManageEquipment(tool) || !newNoteText.trim() || !tool?.firestoreId || !currentUser) return;
     const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
     const noteObj = { id: Date.now(), author: authorFullName, date: new Date().toISOString().split('T')[0], text: newNoteText };
     try {
@@ -2307,6 +3113,7 @@ const handleSaveSerialModal = async (e) => {
     const items = newRequestData.items.trim();
     const quantity = Number(newRequestData.quantity);
     if (!items || !myProjectCode || !currentUser) return;
+    if (isTeamLead && !activeTeamId) return;
     if (!Number.isInteger(quantity) || quantity < 1) {
       alert("La quantité doit être un nombre entier supérieur à zéro.");
       return;
@@ -2314,11 +3121,17 @@ const handleSaveSerialModal = async (e) => {
 
     try {
       const requesterFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
+      const requesterUid = String(auth.currentUser?.uid || '').trim();
+      if (!requesterUid) return;
       await addDoc(collection(db, "requests"), {
         ...newRequestData,
         items,
         quantity,
         projectCode: myProjectCode,
+        teamId: activeTeamId || null,
+        scopeType: activeTeamId ? 'team' : isAdmin ? 'project' : 'user',
+        createdByUid: requesterUid,
+        requesterUid,
         requester: requesterFullName,
         requesterId: currentUser.userIdNum || currentUser.id,
         status: 'En attente',
@@ -2388,7 +3201,7 @@ const handleSaveSerialModal = async (e) => {
   const filteredRequests = useMemo(() => {
     if (!currentUser) return [];
     const myId = String(currentUser.userIdNum || currentUser.id || '');
-    let list = isAdmin
+    let list = isAdmin || isTeamLead
       ? projectRequests
       : projectRequests.filter(request => String(request.requesterId || '') === myId);
 
@@ -2415,22 +3228,23 @@ const handleSaveSerialModal = async (e) => {
     }
 
     return [...list].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [projectRequests, currentUser, isAdmin, requestStatusFilter, requestWorkerFilter, requestSearch]);
+  }, [projectRequests, currentUser, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
 
   const filteredWorkers = useMemo(() => {
     return projectRoster.filter(user => {
       const fullName = `${user.firstName || ''} ${user.name || ''}`.trim().toLocaleLowerCase('fr-FR');
       const matchesSearch = fullName.includes(workerSearch.trim().toLocaleLowerCase('fr-FR'));
-      const matchesRole = workerRoleFilter === 'all' || user.role === workerRoleFilter;
+      const matchesRole = workerRoleFilter === 'all'
+        || getProjectMembershipRoleKey(user) === workerRoleFilter;
       const matchesSpecialty = projectSpecialtyFilter === 'all' || user.specialty === projectSpecialtyFilter;
       return matchesSearch && matchesRole && matchesSpecialty;
     });
   }, [projectRoster, workerSearch, workerRoleFilter, projectSpecialtyFilter]);
 
   const workerRoles = useMemo(() => (
-    [...new Set(approvedUsers.map(user => user.role).filter(Boolean))]
+    [...new Set(projectRoster.map(getProjectMembershipRoleKey).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, 'fr'))
-  ), [approvedUsers]);
+  ), [projectRoster]);
 
   const handleOpenUserModal = (userToEdit) => {
     const standardRoles = ['Employé', 'Intérimaire', 'Chef d’équipe', 'Apprenti'];
@@ -2563,6 +3377,181 @@ const handleSaveSerialModal = async (e) => {
     }
   };
 
+  const resetProjectTeamDraft = () => {
+    setNewProjectTeamName('');
+    setNewProjectTeamSpecialty('');
+    setNewProjectTeamZone('');
+    setNewProjectTeamLeadId('');
+    setNewProjectTeamMemberIds([]);
+    setProjectTeamMemberSearch('');
+  };
+
+  const closeCreateProjectTeamModal = () => {
+    if (isCreatingProjectTeam) return;
+    setShowCreateProjectTeamModal(false);
+    resetProjectTeamDraft();
+  };
+
+  const handleCreateProjectTeam = async (event) => {
+    event.preventDefault();
+    const name = newProjectTeamName.trim();
+    const specialty = newProjectTeamSpecialty.trim();
+    const zone = newProjectTeamZone.trim();
+    const createdByUid = String(auth.currentUser?.uid || '').trim();
+    if (!isAdmin || !myProjectCode || !name || !createdByUid || isCreatingProjectTeam) return;
+
+    const selectedMembershipIds = [...new Set([
+      ...newProjectTeamMemberIds,
+      newProjectTeamLeadId,
+    ].filter(Boolean))];
+    const assignments = selectedMembershipIds.map(membershipId => {
+      const member = approvedProjectTeamCandidates.find(candidate => candidate.membershipId === membershipId);
+      const membership = memberships.find(record => record.firestoreId === membershipId);
+      if (!member || !membership
+        || membershipId !== canonicalMembershipId(membership.userUid, myProjectCode)
+        || String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode).trim().toUpperCase()
+        || String(membership.status || '').trim().toLowerCase() !== 'approved'
+        || String(membership.chantierRole || '').trim().toLowerCase() === 'admin') {
+        return null;
+      }
+      return { member, membership };
+    });
+
+    if (assignments.some(assignment => !assignment)) {
+      alert("La liste des membres a changé. Fermez puis rouvrez la fenêtre avant de réessayer.");
+      return;
+    }
+
+    const teamRef = doc(collection(db, PROJECT_TEAM_COLLECTION));
+    let teamWasCreated = false;
+    setIsCreatingProjectTeam(true);
+    try {
+      const timestamp = new Date().toISOString();
+      await setDoc(teamRef, {
+        ...buildProjectTeamFields({ projectCode: myProjectCode, name, createdByUid }),
+        ...(specialty ? { specialty } : {}),
+        ...(zone ? { zone } : {}),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      teamWasCreated = true;
+
+      if (assignments.length > 0) {
+        const batch = writeBatch(db);
+        assignments.forEach(({ member, membership }) => {
+          const isTeamLead = membership.firestoreId === newProjectTeamLeadId;
+          const currentTerrainRole = getTerrainRole(membership, member) || 'compagnon';
+          batch.update(doc(db, "chantier_members", membership.firestoreId), {
+            teamId: teamRef.id,
+            terrainRole: isTeamLead
+              ? 'chef_equipe'
+              : currentTerrainRole === 'chef_equipe' ? 'compagnon' : currentTerrainRole,
+          });
+        });
+        await batch.commit();
+      }
+
+      setShowCreateProjectTeamModal(false);
+      resetProjectTeamDraft();
+    } catch (error) {
+      console.error("Erreur création équipe :", error);
+      if (teamWasCreated) {
+        setShowCreateProjectTeamModal(false);
+        resetProjectTeamDraft();
+        alert("L'équipe a été créée, mais les affectations n'ont pas toutes abouti. Vérifiez les membres dans la gestion des effectifs.");
+      } else {
+        alert("Impossible de créer l'équipe. Vérifiez les informations et les règles Firestore.");
+      }
+    } finally {
+      setIsCreatingProjectTeam(false);
+    }
+  };
+
+  const handleRenameProjectTeam = async (event, team) => {
+    event.preventDefault();
+    const name = renamingProjectTeamName.trim();
+    if (!isAdmin || !team?.firestoreId || !name
+      || String(team.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase()) return;
+
+    try {
+      await updateDoc(doc(db, PROJECT_TEAM_COLLECTION, team.firestoreId), {
+        name,
+        updatedAt: new Date().toISOString(),
+      });
+      setRenamingProjectTeamId(null);
+      setRenamingProjectTeamName('');
+    } catch (error) {
+      console.error("Erreur renommage équipe :", error);
+      alert("Impossible de renommer l'équipe. Vérifiez que les règles Firestore autorisent la gestion des équipes.");
+    }
+  };
+
+  const handleUpdateMembershipTeam = async (membership, teamId, terrainRole) => {
+    const projectCode = String(myProjectCode || '').trim().toUpperCase();
+    const normalizedTeamId = String(teamId || '').trim();
+    const normalizedRole = String(terrainRole || '').trim().toLowerCase();
+    const validTeam = !normalizedTeamId || projectTeams.some(team =>
+      team.firestoreId === normalizedTeamId
+      && String(team.projectCode || '').trim().toUpperCase() === projectCode
+    );
+    if (
+      !isAdmin
+      || !membership?.firestoreId
+      || membership.firestoreId !== canonicalMembershipId(membership.userUid, projectCode)
+      || String(membership.projectCode || '').trim().toUpperCase() !== projectCode
+      || String(membership.status || '').trim().toLowerCase() !== 'approved'
+      || String(membership.chantierRole || '').trim().toLowerCase() === 'admin'
+      || !TERRAIN_ROLES.includes(normalizedRole)
+      || !validTeam
+    ) return;
+
+    try {
+      await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
+        teamId: normalizedTeamId || null,
+        terrainRole: normalizedRole,
+      });
+    } catch (error) {
+      console.error("Erreur affectation équipe / rôle :", error);
+      alert("Impossible de modifier l'équipe ou le rôle. Les règles Firestore actuelles doivent autoriser ces champs.");
+    }
+  };
+
+  const handleUpdateMembershipCapabilities = async (membership, updates) => {
+    const projectCode = String(myProjectCode || '').trim().toUpperCase();
+    const uid = String(membership?.userUid || '').trim();
+    if (
+      !isAdmin
+      || !membership?.firestoreId
+      || membership.firestoreId !== canonicalMembershipId(uid, projectCode)
+      || String(membership.projectCode || '').trim().toUpperCase() !== projectCode
+      || String(membership.status || '').trim().toLowerCase() !== 'approved'
+      || String(membership.chantierRole || '').trim().toLowerCase() === 'admin'
+    ) return;
+
+    const payload = {};
+    if (typeof updates.canManageEquipment === 'boolean') {
+      payload.canManageEquipment = updates.canManageEquipment;
+    }
+    if (typeof updates.canDispatchReclamations === 'boolean') {
+      payload.canDispatchReclamations = updates.canDispatchReclamations;
+      if (!updates.canDispatchReclamations) payload.allowedTeamIds = [];
+    }
+    if (Array.isArray(updates.allowedTeamIds)) {
+      const validTeamIds = new Set(activeProjectTeams.map(team => team.firestoreId));
+      payload.allowedTeamIds = [...new Set(updates.allowedTeamIds
+        .map(teamId => String(teamId || '').trim())
+        .filter(teamId => validTeamIds.has(teamId)))];
+    }
+    if (Object.keys(payload).length === 0) return;
+
+    try {
+      await updateDoc(doc(db, "chantier_members", membership.firestoreId), payload);
+    } catch (error) {
+      console.error("Erreur mise à jour des capacités du membre :", error);
+      alert("Impossible de modifier les capacités. Vérifiez les règles Firestore déployées.");
+    }
+  };
+
   const handleApproveMembership = async (membership) => {
     if (!isAdmin || !membership?.firestoreId ||
       String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase() ||
@@ -2575,6 +3564,11 @@ const handleSaveSerialModal = async (e) => {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
         status: 'approved',
         chantierRole: 'member',
+        teamId: null,
+        terrainRole: 'compagnon',
+        canManageEquipment: false,
+        canDispatchReclamations: false,
+        allowedTeamIds: [],
         approvedAt: new Date().toISOString(),
         approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
       });
@@ -2679,6 +3673,11 @@ const handleSaveSerialModal = async (e) => {
         approvalBatch.update(doc(db, "chantier_members", membershipToApprove.firestoreId), {
           status: 'approved',
           chantierRole: 'member',
+          teamId: null,
+          terrainRole: 'compagnon',
+          canManageEquipment: false,
+          canDispatchReclamations: false,
+          allowedTeamIds: [],
           approvedAt: new Date().toISOString(),
           approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
         });
@@ -2938,7 +3937,10 @@ const handleSaveSerialModal = async (e) => {
     
     let list = projectPlans;
     if (!isAdmin) {
-      list = projectPlans.filter(plan => isAssignedTo(plan, myId));
+      list = projectPlans.filter(plan =>
+        (isTeamLead && plan.scopeType === 'team' && String(plan.teamId || '') === activeTeamId)
+        || isAssignedTo(plan, myId)
+      );
     } else if (selectedWorkerFilter !== 'all') {
       list = projectPlans.filter(plan => isAssignedTo(plan, selectedWorkerFilter));
     }
@@ -2971,7 +3973,7 @@ const handleSaveSerialModal = async (e) => {
     }
 
     return list;
-  }, [projectPlans, currentUser, isAdmin, selectedWorkerFilter, projectSpecialtyFilter, projectRoster, selectedWeek, selectedYear, selectedDayOfWeek]);
+  }, [projectPlans, currentUser, isAdmin, isTeamLead, activeTeamId, selectedWorkerFilter, projectSpecialtyFilter, projectRoster, selectedWeek, selectedYear, selectedDayOfWeek]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -3054,17 +4056,16 @@ const handleSaveSerialModal = async (e) => {
       return;
     }
 
-    if (registrationType === 'create') {
-      setAuthError('La création de votre espace sera bientôt disponible.');
-      return;
-    }
-
+    const isCreateMode = registrationType === 'create';
     if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
       setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
       return;
     }
 
-    const assignedProjectCode = normalizeProjectCode(regProjectCode);
+    const assignedProjectCode = isCreateMode
+      ? normalizeProjectCode(`CH-${Math.random().toString(36).substring(2, 8).toUpperCase()}`)
+      : normalizeProjectCode(regProjectCode);
+
     if (!assignedProjectCode) {
       setAuthError("Saisissez un code chantier valide.");
       return;
@@ -3073,7 +4074,12 @@ const handleSaveSerialModal = async (e) => {
     let authUser = null;
     let registrationCommitted = false;
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, regEmail.trim(), regPassword);
+      removeLocalStorage('loginTimestamp');
+      const userCredential = await createUserWithEmailAndPassword(
+        auth,
+        regEmail.trim(),
+        regPassword
+      );
       authUser = userCredential.user;
       const userIdNum = Date.now();
       const cleanFirstName = regFirstName.trim();
@@ -3092,14 +4098,15 @@ const handleSaveSerialModal = async (e) => {
         email: regEmail.toLowerCase().trim(),
         phone: regPhone.trim(),
         sharePhone: regSharePhone,
-        role: 'Employé',
-        team: 'Ouvriers',
-        status: 'pending',
+        ...(isCreateMode ? { createdProjectCode: assignedProjectCode } : {}),
+        role: isCreateMode ? 'Admin' : 'Employé',
+        team: isCreateMode ? 'Direction' : 'Ouvriers',
+        status: isCreateMode ? 'approved' : 'pending',
         projectCode: assignedProjectCode,
         activeChantierCode: assignedProjectCode,
-        canCreateChantiers: false,
-        accountTier: 'member',
-        createdChantiersCount: 0,
+        canCreateChantiers: isCreateMode,
+        accountTier: isCreateMode ? 'creator' : 'member',
+        createdChantiersCount: isCreateMode ? 1 : 0,
         joinedAt: registeredAt.split('T')[0],
         restModeEnabled: true,
         canViewPlanning: true,
@@ -3108,7 +4115,7 @@ const handleSaveSerialModal = async (e) => {
         canViewWorkers: true,
         canViewTools: true,
         canViewPointage: true,
-        canAddReclamation: false,
+        canAddReclamation: isCreateMode ? true : false,
         canAddRequest: true,
         notifTabs: {
           planning: true,
@@ -3122,6 +4129,18 @@ const handleSaveSerialModal = async (e) => {
 
       const registrationBatch = writeBatch(db);
       registrationBatch.set(doc(db, "users", authUser.uid), newUser);
+
+      if (isCreateMode) {
+        registrationBatch.set(doc(db, "chantiers", assignedProjectCode), {
+          code: assignedProjectCode,
+          name: `Chantier de ${fullName}`,
+          createdBy: authUser.uid,
+          createdByUid: authUser.uid,
+          createdAt: registeredAt,
+          status: 'active'
+        });
+      }
+
       registrationBatch.set(doc(db, "chantier_members", membershipId), {
         userUid: authUser.uid,
         userIdNum,
@@ -3129,9 +4148,12 @@ const handleSaveSerialModal = async (e) => {
         firstName: cleanFirstName,
         name: cleanLastName,
         projectCode: assignedProjectCode,
-        chantierRole: 'member',
-        ...buildProjectMembershipFields(),
-        status: 'pending',
+        chantierRole: isCreateMode ? 'admin' : 'member',
+         ...(isCreateMode
+           ? buildProjectMembershipFields()
+           : { specialty: 'intervenant' }),
+        status: isCreateMode ? 'approved' : 'pending',
+        approvedAt: isCreateMode ? registeredAt : null,
         requestedAt: registeredAt,
         requestedBy: authUser.uid
       });
@@ -3139,9 +4161,17 @@ const handleSaveSerialModal = async (e) => {
       registrationCommitted = true;
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
-      await signOut(auth);
-      setCurrentUser(null);
-      setAuthMode('pending');
+      if (isCreateMode) {
+        writeLocalStorage('loginTimestamp', Date.now().toString());
+        setAuthError('');
+        setCurrentUser(newUser);
+        setActiveTab('dashboard');
+        setLoadingUser(false);
+      } else {
+        await signOut(auth);
+        setCurrentUser(null);
+        setAuthMode('pending');
+      }
     } catch (error) {
       console.error(error);
       if (authUser && !registrationCommitted) {
@@ -3163,13 +4193,17 @@ const handleSaveSerialModal = async (e) => {
         setAuthError('Cette adresse email est déjà utilisée.');
       } else if (error.code === 'auth/weak-password') {
         setAuthError('Le mot de passe doit contenir au moins 6 caractères.');
-      } else if (error.code === 'permission-denied') {
-        setAuthError("Code chantier invalide ou accès refusé. Vérifiez le code puis réessayez.");
+     } else if (error.code === 'permission-denied') {
+        setAuthError(
+          isCreateMode
+            ? "Accès refusé par les règles Firestore lors de la création de l'espace."
+            : "Code chantier invalide ou accès refusé. Vérifiez le code puis réessayez."
+        );
       } else {
         setAuthError("Erreur lors de l'inscription : " + error.message);
       }
     }
-};
+  };
 
   const handleLogout = async () => {
     removeLocalStorage('loginTimestamp');
@@ -3248,7 +4282,6 @@ const handleSaveSerialModal = async (e) => {
 
                 {authError && <div className="mb-4 p-3 bg-red-500/20 border border-red-500/30 rounded-xl text-xs text-red-200 font-medium">{authError}</div>}
                 {resetSent && <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-xs text-emerald-200 font-medium">✅ {t('auth.resetSent')}</div>}
-
                 {authMode === 'login' ? (
                   <form onSubmit={handleLogin} className="space-y-4">
                     <div>
@@ -3316,12 +4349,12 @@ const handleSaveSerialModal = async (e) => {
                               : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
                           }`}
                         >
-                          <span className="text-xs font-bold block mb-1">Je crée mon espace</span>
-                          <span className="text-[10px] font-semibold text-amber-300">Bientôt disponible</span>
+                          <span className="text-xs font-bold block mb-1">Je crée un chantier</span>
+                          <span className="text-[10px] opacity-80">Créer un nouveau chantier et en devenir administrateur.</span>
                         </button>
                       </div>
 
-                      {registrationType === 'join' ? (
+                      {registrationType === 'join' && (
                         <div>
                           <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.projectCode')}</label>
                           <input
@@ -3333,51 +4366,6 @@ const handleSaveSerialModal = async (e) => {
                             className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 uppercase font-mono tracking-wider focus:outline-none"
                           />
                         </div>
-                      ) : (
-                        <>
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              aria-pressed={newSpaceType === 'individual'}
-                              onClick={() => setNewSpaceType('individual')}
-                              className={`p-3 rounded-xl border text-left transition-all ${
-                                newSpaceType === 'individual'
-                                  ? 'bg-blue-600/30 border-blue-500 text-white shadow-md'
-                                  : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              <span className="text-xs font-bold block mb-1">Espace Conducteur</span>
-                              <span className="text-[10px] opacity-80">Vos chantiers et équipes, sans espace entreprise.</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              aria-pressed={newSpaceType === 'company'}
-                              onClick={() => setNewSpaceType('company')}
-                              className={`p-3 rounded-xl border text-left transition-all ${
-                                newSpaceType === 'company'
-                                  ? 'bg-emerald-600/30 border-emerald-500 text-white shadow-md'
-                                  : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              <span className="text-xs font-bold block mb-1">Espace Entreprise</span>
-                              <span className="text-[10px] opacity-80">Un espace partagé avec des chantiers cloisonnés par conducteur.</span>
-                            </button>
-                          </div>
-
-                          {newSpaceType === 'company' && (
-                            <div>
-                              <label className="block text-xs font-medium text-slate-300 mb-1">Nom de l'entreprise</label>
-                              <input
-                                type="text"
-                                value={regCompanyName}
-                                onChange={e => setRegCompanyName(e.target.value)}
-                                placeholder="Ex. Bâtir Plus"
-                                className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none"
-                              />
-                            </div>
-                          )}
-                        </>
                       )}
                     </div>
 
@@ -3432,9 +4420,16 @@ const handleSaveSerialModal = async (e) => {
                       </div>
                     </div>
 
-                    {registrationType === 'join' && (
-                      <button type="submit" className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2">{t('auth.registerButton')}</button>
-                    )}
+                    {(registrationType === 'join' || registrationType === 'create') && (
+  <button
+    type="submit"
+    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2"
+  >
+    {registrationType === 'create'
+      ? "Créer le chantier"
+      : t('auth.registerButton')}
+  </button>
+)}
                   </form>
                 )}
               </>
@@ -3707,6 +4702,16 @@ const handleSaveSerialModal = async (e) => {
       </header>
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+        {currentUser?.createdProjectCode && (
+          <section role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <div>
+              <p className="font-semibold">Votre chantier est créé. Code à communiquer aux membres :</p>
+              <p className="mt-1 select-all font-mono font-bold tracking-wider">
+                {currentUser.createdProjectCode}
+              </p>
+            </div>
+          </section>
+        )}
         {firebaseError && (
           <section role="alert" className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <p>{firebaseError}</p>
@@ -4330,7 +5335,13 @@ const handleSaveSerialModal = async (e) => {
                   {(() => {
                     const targetId = isAdmin && pointageUserFilter !== 'all' ? Number(pointageUserFilter) : (currentUser?.userIdNum || currentUser?.id);
                     const weekDates = currentWeekDays.map(d => d.dateStr);
-                    const records = projectPointages.filter(p => p.userId === targetId && weekDates.includes(p.date));
+                    const teamUserIds = new Set(approvedUsers.map(user => String(user.userIdNum || user.id || '')));
+                    const records = projectPointages.filter(p =>
+                      weekDates.includes(p.date)
+                      && (isTeamLead
+                        ? teamUserIds.has(String(p.userId ?? ''))
+                        : String(p.userId ?? '') === String(targetId ?? ''))
+                    );
                     const total = records.reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
                     return total;
                   })()}h / 37h
@@ -4338,11 +5349,11 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
-            {!isAdmin ? (
+            {!isAdmin && !isTeamLead ? (
               <div className="space-y-4 max-w-3xl mx-auto">
                 {currentWeekDays.filter(d => !d.isWeekend).map(day => {
                   const myId = currentUser.userIdNum || currentUser.id;
-                  const record = projectPointages.find(p => p.userId === myId && p.date === day.dateStr);
+                  const record = projectPointages.find(p => String(p.userId ?? '') === String(myId) && p.date === day.dateStr);
                   const isToday = day.dateStr === new Date().toISOString().split('T')[0];
                   const defaultHours = day.isFriday ? 5 : 8;
 
@@ -4446,10 +5457,10 @@ const handleSaveSerialModal = async (e) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {approvedUsers.filter(u => pointageUserFilter === 'all' || (u.userIdNum || u.id) === Number(pointageUserFilter)).map(worker => {
+                      {approvedUsers.filter(u => pointageUserFilter === 'all' || String(u.userIdNum || u.id) === pointageUserFilter).map(worker => {
                         const wId = worker.userIdNum || worker.id;
                         const weekDates = currentWeekDays.filter(d => !d.isWeekend).map(d => d.dateStr);
-                        const workerRecords = projectPointages.filter(p => p.userId === wId && weekDates.includes(p.date));
+                        const workerRecords = projectPointages.filter(p => String(p.userId ?? '') === String(wId) && weekDates.includes(p.date));
                         const totalW = workerRecords.reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
 
                         return (
@@ -4461,33 +5472,40 @@ const handleSaveSerialModal = async (e) => {
                               const rec = workerRecords.find(r => r.date === day.dateStr);
                               const isPresent = rec && rec.status === 'Présent';
                               const isAbsent = rec && rec.status !== 'Présent';
+                              const cellClass = `inline-flex px-2.5 py-1.5 rounded-xl font-bold text-[11px] ${
+                                isPresent ? 'bg-emerald-100 text-emerald-800' :
+                                isAbsent ? 'bg-red-100 text-red-800' :
+                                'bg-slate-100 text-slate-400'
+                              } ${isAdmin ? 'transition-all' : ''}`;
 
                               return (
                                 <td key={day.dateStr} className="p-3 text-center">
-                                  <button
-                                    onClick={() => {
-                                      setEditingPointageData({
-                                        userId: wId,
-                                        userName: `${worker.firstName || ''} ${worker.name}`,
-                                        date: day.dateStr,
-                                        status: rec ? rec.status : 'Présent',
-                                        hours: rec ? rec.hours : (day.isFriday ? 5 : 8),
-                                        reason: rec ? rec.absenceReason : '',
-                                        startTime: rec ? rec.startTime : '08:00',
-                                        endTime: rec ? rec.endTime : (day.isFriday ? '13:00' : '17:00'),
-                                        isValidated: true
-                                      });
-                                      setShowPointageEditModal(true);
-                                    }}
-                                    className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] transition-all ${
-                                      isPresent ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' :
-                                      isAbsent ? 'bg-red-100 text-red-800 hover:bg-red-200' :
-                                      'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                                    }`}
-                                    title="Cliquer pour modifier"
-                                  >
-                                    {rec ? `${rec.hours}h` : '-'}
-                                  </button>
+                                  {isAdmin ? (
+                                    <button
+                                      onClick={() => {
+                                        setEditingPointageData({
+                                          userId: wId,
+                                          userName: `${worker.firstName || ''} ${worker.name}`,
+                                          date: day.dateStr,
+                                          status: rec ? rec.status : 'Présent',
+                                          hours: rec ? rec.hours : (day.isFriday ? 5 : 8),
+                                          reason: rec ? rec.absenceReason : '',
+                                          startTime: rec ? rec.startTime : '08:00',
+                                          endTime: rec ? rec.endTime : (day.isFriday ? '13:00' : '17:00'),
+                                          isValidated: true
+                                        });
+                                        setShowPointageEditModal(true);
+                                      }}
+                                      className={`${cellClass} ${isPresent ? 'hover:bg-emerald-200' : isAbsent ? 'hover:bg-red-200' : ''}`}
+                                      title="Cliquer pour modifier"
+                                    >
+                                      {rec ? `${rec.hours}h` : '-'}
+                                    </button>
+                                  ) : (
+                                    <span className={cellClass}>
+                                      {rec ? `${rec.hours}h` : '-'}
+                                    </span>
+                                  )}
                                 </td>
                               );
                             })}
@@ -4902,7 +5920,7 @@ const handleSaveSerialModal = async (e) => {
                   </button>
                 </div>
 
-                 {(isAdmin || currentUser?.canAddReclamation) && (
+                 {(isAdmin || currentUser?.canAddReclamation || canDispatchReclamations) && (
                   <button 
                     onClick={() => setShowAddReclamationModal(true)} 
                     className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
@@ -5064,14 +6082,16 @@ const handleSaveSerialModal = async (e) => {
                             </div>
                             <p className="text-xs text-slate-700 whitespace-pre-wrap">{appointment.observation}</p>
                             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
-                              <button
-                                type="button"
-                                onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
-                                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-bold"
-                              >
-                                Mettre à jour
-                              </button>
-                              {(isAdmin || currentUser?.canAddReclamation) && (
+                              {canUpdateReclamation(appointment) && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
+                                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-bold"
+                                >
+                                  Mettre à jour
+                                </button>
+                              )}
+                              {canUpdateReclamation(appointment) && (
                                 <button
                                   type="button"
                                   onClick={() => { setEditingSignalement(appointment); setEditSignalementText(appointment.observation); }}
@@ -5164,6 +6184,15 @@ const handleSaveSerialModal = async (e) => {
                                         Urgence : {sig.urgency || 'Normal'}
                                       </span>
                                     </div>
+                                    {getReclamationTargetTeamLabels(sig).length > 0 && (
+                                      <div className="flex flex-wrap gap-1">
+                                        {getReclamationTargetTeamLabels(sig).map(teamName => (
+                                          <span key={teamName} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[9px] font-bold text-indigo-700">
+                                            {teamName}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
                                     {reclamationView === 'cards' && sig.status !== 'Fait' && sig.hasRdv && sig.rdvDate && (() => {
                                       const isOverdue = sig.rdvDate < today;
                                       const isRdvToday = sig.rdvDate === today;
@@ -5200,15 +6229,17 @@ const handleSaveSerialModal = async (e) => {
                                   <div className="flex flex-wrap items-center justify-end gap-1.5">
                                     {reclamationView === 'cards' ? (
                                       <>
-                                        <button
-                                          onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
-                                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
-                                          title="Mettre à jour le statut ou noter le passage"
-                                        >
-                                          <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
-                                        </button>
+                                        {canUpdateReclamation(sig) && (
+                                          <button
+                                            onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
+                                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
+                                            title="Mettre à jour le statut ou noter le passage"
+                                          >
+                                            <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
+                                          </button>
+                                        )}
 
-                                        {(isAdmin || currentUser?.canAddReclamation) && (
+                                        {canUpdateReclamation(sig) && (
                                           <button
                                             onClick={() => { setEditingSignalement(sig); setEditSignalementText(sig.observation); }}
                                             className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
@@ -5575,6 +6606,65 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
+            {isAdmin && (
+              <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm md:p-6">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Équipes du chantier</h3>
+                  <p className="mt-1 text-xs text-slate-500">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetProjectTeamDraft();
+                    setShowCreateProjectTeamModal(true);
+                  }}
+                  className="self-start rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  Créer une équipe
+                </button>
+
+                {projectTeams.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {projectTeams.map(team => (
+                      <div key={team.firestoreId} className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                        {renamingProjectTeamId === team.firestoreId ? (
+                          <form onSubmit={event => handleRenameProjectTeam(event, team)} className="flex min-w-0 items-center gap-2">
+                            <input
+                              value={renamingProjectTeamName}
+                              onChange={event => setRenamingProjectTeamName(event.target.value)}
+                              maxLength={80}
+                              required
+                              autoFocus
+                              className="w-32 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-900"
+                            />
+                            <button type="submit" className="text-[10px] font-bold text-emerald-700">OK</button>
+                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="text-[10px] text-slate-500">Annuler</button>
+                          </form>
+                        ) : (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="max-w-40 truncate text-xs font-semibold text-slate-700">{team.name}</span>
+                            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500">
+                              {projectRoster.filter(member => member.teamId === team.teamId).length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingProjectTeamId(team.firestoreId);
+                                setRenamingProjectTeamName(team.name);
+                              }}
+                              className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-emerald-700"
+                            >
+                              Renommer
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <p className="text-xs font-semibold text-slate-600" aria-live="polite">
                 {t('workers.activeMembers', { count: projectRoster.length })}
@@ -5595,68 +6685,217 @@ const handleSaveSerialModal = async (e) => {
                   <span>{t('workers.filterRole')}</span>
                   <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
                     <option value="all">{t('workers.allRoles')}</option>
-                    {workerRoles.map(role => <option key={role} value={role}>{role}</option>)}
+                    {workerRoles.map(role => (
+                      <option key={role} value={role}>
+                        {getAssignedWorkerRoleLabel({
+                          projectMembership: role === 'admin'
+                            ? { chantierRole: 'admin' }
+                            : { terrainRole: role },
+                        })}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
+                const membership = memberships.find(record => record.firestoreId === user.membershipId);
+                const canManageTeamAssignment = isAdmin
+                  && user.membershipStatus === 'approved'
+                  && user.membershipId
+                  && user.chantierRole !== 'admin'
+                  && user.membershipId === canonicalMembershipId(user.uid || user.firestoreId, myProjectCode)
+                  && membership;
+                const workerCardKey = `${myProjectCode}:${user.uid || user.firestoreId}`;
+                const workerDetailsId = `worker-details-${encodeURIComponent(workerCardKey)}`;
+                const isWorkerCardExpanded = expandedWorkerCards[workerCardKey] === true;
+                const assignedTeam = activeProjectTeams.find(team =>
+                  team.firestoreId === user.teamId || team.teamId === user.teamId
+                );
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
-                    <div>
-                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
-                        <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
-                        <span className="self-start px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-xl border border-emerald-200">{getProjectRoleLabel(user)}</span>
+                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl shadow-sm hover:shadow-xl transition-all flex flex-col dark:bg-white dark:border-slate-200">
+                    <div className="space-y-4">
+                      <div className="flex items-start gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                              {getAssignedWorkerRoleLabel(user)}
+                            </span>
+                            <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                              {assignedTeam?.name || 'Sans équipe'}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-expanded={isWorkerCardExpanded}
+                          aria-controls={workerDetailsId}
+                          aria-label={`${isWorkerCardExpanded ? 'Masquer' : 'Afficher'} les options de ${user.firstName} ${user.name}`}
+                          onClick={() => setExpandedWorkerCards(current => ({
+                            ...current,
+                            [workerCardKey]: !current[workerCardKey],
+                          }))}
+                          className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+                        >
+                          <ChevronDown className={`h-4 w-4 transition-transform ${isWorkerCardExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+                        </button>
                       </div>
-                      <p className="mt-1 text-[11px] font-semibold capitalize text-slate-500">{user.specialty}</p>
 
-                      {canSeePhone ? (
+                      {canSeePhone && user.phone ? (
                         <a 
-                          href={`tel:${user.phone ? user.phone.replace(/\s+/g, '') : ''}`}
-                          className="mt-4 flex items-center gap-3 text-xs text-slate-700 bg-emerald-50/50 hover:bg-emerald-100/80 p-3 rounded-2xl border border-emerald-200/60 transition-colors group cursor-pointer"
+                          href={`tel:${user.phone.replace(/\s+/g, '')}`}
+                          className="flex items-center gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-3 text-xs text-slate-700 transition-colors hover:bg-emerald-100/80"
                           title={t('workers.phoneDirect')}
                         >
-                          <div className="p-2 bg-emerald-600 text-white rounded-xl shadow-sm group-hover:scale-110 transition-transform">
-                            <Phone className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <span className="block text-[10px] text-emerald-700 font-bold uppercase tracking-wider">{t('workers.phoneDirect')}</span>
-                            <span className="font-mono font-bold text-slate-900 text-sm">{formatPhoneFr(user.phone)}</span>
-                          </div>
+                          <span className="rounded-xl bg-emerald-600 p-2 text-white shadow-sm">
+                            <Phone className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <span>
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                              {t('workers.phoneDirect')}
+                            </span>
+                            <span className="font-mono text-sm font-bold text-slate-900">
+                              {formatPhoneFr(user.phone)}
+                            </span>
+                          </span>
                         </a>
                       ) : (
-                        <div 
-                          onClick={() => handleRequestPhoneNumber(user)}
-                          className="mt-4 flex items-center justify-between text-xs text-slate-700 bg-amber-50/70 hover:bg-amber-100 p-3 rounded-2xl border border-amber-200 transition-colors cursor-pointer group"
-                          title={t('workers.requestPhone')}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="p-2 bg-amber-500 text-white rounded-xl shadow-sm">
-                              <EyeOff className="w-4 h-4" />
-                            </div>
-                            <div>
-                              <span className="block text-[10px] text-amber-700 font-bold uppercase tracking-wider">{t('workers.hiddenNumber')}</span>
-                              <span className="font-mono font-bold text-slate-500 filter blur-xs select-none">06 •• •• •• ••</span>
-                            </div>
-                          </div>
-                          <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-1 rounded-lg group-hover:bg-amber-300">{t('workers.requestPhone')}</span>
-                        </div>
+                        <span className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-slate-500">
+                          <span className="rounded-xl bg-amber-500 p-2 text-white">
+                            <Phone className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <span>{canSeePhone ? 'Téléphone non renseigné' : t('workers.hiddenNumber')}</span>
+                        </span>
                       )}
 
-                      <div className="mt-3 text-[11px] text-slate-400 font-medium">{t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}</div>
-                    </div>
+                      <div
+                        id={workerDetailsId}
+                        hidden={!isWorkerCardExpanded}
+                        className="space-y-4 border-t border-slate-100 pt-4"
+                      >
+                          {canManageTeamAssignment && (
+                            <>
+                              <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 sm:grid-cols-2">
+                                <label className="block min-w-0">
+                                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
+                                  <select
+                                    value={user.teamId || ''}
+                                    onChange={event => {
+                                      const nextTeamId = event.target.value;
+                                      const nextRole = !nextTeamId && user.terrainRole === 'chef_equipe'
+                                        ? 'compagnon'
+                                        : user.terrainRole || 'compagnon';
+                                      handleUpdateMembershipTeam(membership, nextTeamId, nextRole);
+                                    }}
+                                    className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800"
+                                  >
+                                    <option value="">Sans équipe</option>
+                                    {projectTeams.map(team => (
+                                      <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="block min-w-0">
+                                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Rôle terrain</span>
+                                  <select
+                                    value={user.terrainRole || 'compagnon'}
+                                    onChange={event => handleUpdateMembershipTeam(
+                                      membership,
+                                      user.teamId || '',
+                                      event.target.value
+                                    )}
+                                    className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800"
+                                  >
+                                    <option value="compagnon">Compagnon</option>
+                                    <option value="compagnon_interimaire">{t('scope.roles.interimCompanion')}</option>
+                                    <option value="chef_equipe" disabled={!user.teamId}>Chef d'équipe</option>
+                                    <option value="direction_chantier">{t('scope.roles.siteDirection')}</option>
+                                    <option value="bureau_coordination">{t('scope.roles.officeCoordination')}</option>
+                                    <option value="intervenant">{t('scope.roles.intervenant')}</option>
+                                  </select>
+                                </label>
+                              </div>
 
-                    {(isAdmin || user.email === currentUser.email) && (
-                      <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
-                        <button onClick={() => handleOpenUserModal(user)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors">{t('common.edit')}</button>
-                        {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
-                          <button onClick={() => handleDeleteUser(user)} className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-xs rounded-xl transition-colors font-bold" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
-                        )}
+                              <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+                                <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={membership.canManageEquipment === true}
+                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                      canManageEquipment: event.target.checked,
+                                    })}
+                                  />
+                                  Peut gérer les affectations d'outillage
+                                </label>
+                                <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={membership.canDispatchReclamations === true}
+                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                      canDispatchReclamations: event.target.checked,
+                                    })}
+                                  />
+                                  Peut dispatcher les réclamations
+                                </label>
+                                {membership.canDispatchReclamations === true && (
+                                  <fieldset className="space-y-1 border-t border-indigo-100 pt-2">
+                                    <legend className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                      Équipes autorisées
+                                    </legend>
+                                    {activeProjectTeams.map(team => {
+                                      const allowedTeamIds = Array.isArray(membership.allowedTeamIds)
+                                        ? membership.allowedTeamIds
+                                        : [];
+                                      const checked = allowedTeamIds.includes(team.firestoreId);
+                                      return (
+                                        <label key={team.firestoreId} className="flex items-center gap-2 text-[11px] text-slate-700">
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                              allowedTeamIds: event.target.checked
+                                                ? [...allowedTeamIds, team.firestoreId]
+                                                : allowedTeamIds.filter(teamId => teamId !== team.firestoreId),
+                                            })}
+                                          />
+                                          {team.name}
+                                        </label>
+                                      );
+                                    })}
+                                  </fieldset>
+                                )}
+                              </div>
+                            </>
+                          )}
+
+                          {!canSeePhone && (
+                            <button
+                              type="button"
+                              onClick={() => handleRequestPhoneNumber(user)}
+                              className="text-xs font-semibold text-amber-800 hover:underline"
+                            >
+                              {t('workers.requestPhone')}
+                            </button>
+                          )}
+
+                          <div className="text-[11px] font-medium text-slate-400">
+                            {t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}
+                          </div>
+
+                          {(isAdmin || user.email === currentUser.email) && (
+                            <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
+                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 rounded-xl bg-slate-100 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200">{t('common.edit')}</button>
+                              {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
+                                <button onClick={() => handleDeleteUser(user)} className="rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition-colors hover:bg-red-100" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
+                              )}
+                            </div>
+                          )}
                       </div>
-                    )}
+                    </div>
                   </div>
                 );
               })}
@@ -5946,7 +7185,7 @@ const handleSaveSerialModal = async (e) => {
                     <div className="flex min-w-0 items-center justify-between gap-2 sm:flex-1 sm:justify-end">
                       <span className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold text-slate-700">
                         <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <span className="truncate">{unit.assignedTo || t('tools.centralDepot')}</span>
+                        <span className="truncate">{getEquipmentAssignmentLabel(unit)}</span>
                       </span>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-500" title={t('tools.notesAndMovements')}>
@@ -6046,6 +7285,192 @@ const handleSaveSerialModal = async (e) => {
       </main>
 
       <PrivacyFooter />
+
+      {showCreateProjectTeamModal && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <form
+            onSubmit={handleCreateProjectTeam}
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-project-team-title"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
+              <div>
+                <h3 id="create-project-team-title" className="text-base font-bold text-slate-900">Créer une équipe</h3>
+                <p className="mt-1 text-xs text-slate-500">Les membres resteront enregistrés sur leurs adhésions au chantier.</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeCreateProjectTeamModal}
+                disabled={isCreatingProjectTeam}
+                aria-label="Fermer"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-5 p-5 sm:p-6">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-slate-700">Nom de l'équipe *</span>
+                <input
+                  type="text"
+                  value={newProjectTeamName}
+                  onChange={event => setNewProjectTeamName(event.target.value)}
+                  maxLength={80}
+                  required
+                  autoFocus
+                  placeholder="Ex. Équipe Plombiers"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">Spécialité / corps d'état</span>
+                  <input
+                    type="text"
+                    value={newProjectTeamSpecialty}
+                    onChange={event => setNewProjectTeamSpecialty(event.target.value)}
+                    maxLength={80}
+                    placeholder="Ex. Plomberie"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">Zone / secteur</span>
+                  <input
+                    type="text"
+                    value={newProjectTeamZone}
+                    onChange={event => setNewProjectTeamZone(event.target.value)}
+                    maxLength={100}
+                    placeholder="Ex. Bâtiment B — étage 2"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
+                  />
+                </label>
+              </div>
+
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-slate-700">Chef d'équipe (facultatif)</span>
+                <select
+                  value={newProjectTeamLeadId}
+                  onChange={event => setNewProjectTeamLeadId(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
+                >
+                  <option value="">Aucun chef d'équipe pour le moment</option>
+                  {approvedProjectTeamCandidates.map(member => (
+                    <option key={member.membershipId} value={member.membershipId}>
+                      {`${member.firstName || ''} ${member.name || ''}`.trim()}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1.5 block text-[11px] text-slate-500">
+                  Le chef sélectionné sera automatiquement affecté à cette équipe.
+                </span>
+              </label>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-slate-700">Membres à affecter (facultatif)</span>
+                  <span className="text-[11px] text-slate-500">{selectedProjectTeamCandidates.length} sélectionné(s)</span>
+                </div>
+                <div className="relative">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <input
+                    type="search"
+                    value={projectTeamMemberSearch}
+                    onChange={event => setProjectTeamMemberSearch(event.target.value)}
+                    placeholder="Rechercher un membre approuvé..."
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-500"
+                  />
+                  {projectTeamMemberSearch.trim() && (
+                    <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-44 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                      {filteredProjectTeamCandidates.length > 0 ? filteredProjectTeamCandidates.map(member => {
+                        const isSelected = selectedProjectTeamCandidates.some(
+                          selectedMember => selectedMember.membershipId === member.membershipId
+                        );
+                        const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
+                        return (
+                          <button
+                            key={member.membershipId}
+                            type="button"
+                            onClick={() => {
+                              if (isSelected) {
+                                setNewProjectTeamMemberIds(current => current.filter(id => id !== member.membershipId));
+                                if (newProjectTeamLeadId === member.membershipId) setNewProjectTeamLeadId('');
+                              } else {
+                                setNewProjectTeamMemberIds(current => [...new Set([...current, member.membershipId])]);
+                              }
+                              setProjectTeamMemberSearch('');
+                            }}
+                            className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-emerald-50"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-semibold text-slate-800">{fullName}</span>
+                              {member.specialty && (
+                                <span className="block truncate text-[10px] text-slate-500">{member.specialty}</span>
+                              )}
+                            </span>
+                            <span className={`shrink-0 text-[10px] font-semibold ${isSelected ? 'text-emerald-700' : 'text-slate-500'}`}>
+                              {isSelected ? 'Sélectionné' : 'Ajouter'}
+                            </span>
+                          </button>
+                        );
+                      }) : (
+                        <p className="px-3 py-3 text-xs text-slate-500">Aucun membre trouvé.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-2 flex min-h-7 flex-wrap gap-1.5">
+                  {selectedProjectTeamCandidates.map(member => {
+                    const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
+                    const isTeamLead = member.membershipId === newProjectTeamLeadId;
+                    return (
+                      <span key={member.membershipId} className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1 text-[10px] font-semibold text-emerald-800">
+                        <span className="max-w-40 truncate">{fullName}{isTeamLead ? ' · Chef' : ''}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewProjectTeamMemberIds(current => current.filter(id => id !== member.membershipId));
+                            if (isTeamLead) setNewProjectTeamLeadId('');
+                          }}
+                          aria-label={`Retirer ${fullName}`}
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                  {selectedProjectTeamCandidates.length === 0 && (
+                    <span className="text-[11px] text-slate-400">Aucun membre sélectionné.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                onClick={closeCreateProjectTeamModal}
+                disabled={isCreatingProjectTeam}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={isCreatingProjectTeam || !newProjectTeamName.trim()}
+                className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isCreatingProjectTeam ? "Création..." : "Créer l'équipe"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {showPhoneRequestModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
@@ -6344,6 +7769,33 @@ const handleSaveSerialModal = async (e) => {
                 <option value="Critique">🚨 Critique</option>
               </select>
             </div>
+
+            {(isAdmin || canDispatchReclamations) && (
+              <fieldset className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+                <legend className="px-1 text-xs font-bold text-slate-800">
+                  Équipes destinataires {isAdmin ? '(optionnel)' : '*'}
+                </legend>
+                <div className="max-h-28 space-y-1 overflow-y-auto">
+                  {reclamationTargetTeamOptions.map(team => (
+                    <label key={team.firestoreId} className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={newReclamationTargetTeamIds.includes(team.firestoreId)}
+                        onChange={event => setNewReclamationTargetTeamIds(current =>
+                          event.target.checked
+                            ? [...new Set([...current, team.firestoreId])]
+                            : current.filter(teamId => teamId !== team.firestoreId)
+                        )}
+                      />
+                      {team.name}
+                    </label>
+                  ))}
+                  {reclamationTargetTeamOptions.length === 0 && (
+                    <p className="text-[11px] text-slate-500">Aucune équipe autorisée n'est disponible.</p>
+                  )}
+                </div>
+              </fieldset>
+            )}
 
             <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
   <label className="flex items-center justify-between cursor-pointer">
@@ -6817,7 +8269,7 @@ const handleSaveSerialModal = async (e) => {
         </div>
       )}
 
-      {selectedTool && (
+      {selectedTool && canManageEquipment(selectedTool) && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white p-6 rounded-3xl w-full max-w-lg space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
@@ -6864,7 +8316,7 @@ const handleSaveSerialModal = async (e) => {
         </div>
       )}
 
-      {editingTool && (
+      {editingTool && canManageEquipment(editingTool) && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form onSubmit={handleSaveToolEdit} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl dark:bg-white">
             <h3 className="text-lg font-bold text-slate-900">Modifier / Réaffecter l'outil</h3>
@@ -7122,6 +8574,8 @@ const handleSaveSerialModal = async (e) => {
             if (!myProjectCode) return;
 
             const selectedIds = newPlanData.targetUserIds || ['all'];
+            const creatorUid = String(auth.currentUser?.uid || '').trim();
+            if (!creatorUid) return;
             let targetNameStr = "Toute l'équipe";
             let targetNotificationId = 'all';
             
@@ -7137,12 +8591,39 @@ const handleSaveSerialModal = async (e) => {
               }
             }
 
+            if (selectedIds.length === 0) return;
+            const recipientMemberships = selectedIds.includes('all')
+              ? []
+              : selectedIds.map(id => memberships.find(record =>
+                String(record.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
+                && String(record.status || '').trim().toLowerCase() === 'approved'
+                && String(record.userIdNum || '') === String(id)
+              ));
+            const recipientTeamIds = selectedIds.includes('all')
+              ? [String(newPlanData.teamId || '').trim()].filter(Boolean)
+              : recipientMemberships.map(getProjectTeamId);
+            const uniqueRecipientTeamIds = [...new Set(recipientTeamIds.filter(Boolean))];
+            const oneTeamHasAllRecipients = selectedIds.includes('all')
+              || (recipientMemberships.length > 0
+                && recipientMemberships.every(Boolean)
+                && recipientTeamIds.every(Boolean)
+                && uniqueRecipientTeamIds.length === 1);
+            const teamId = oneTeamHasAllRecipients ? uniqueRecipientTeamIds[0] || '' : '';
+            if (teamId && !projectTeams.some(team =>
+              team.firestoreId === teamId
+              && String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
+            )) return;
+
             await addDoc(collection(db, "plans"), {
               tasksList: newPlanData.tasksList,
               date: newPlanData.date,
               formattedDate: formatDateFr(newPlanData.date),
               files: newPlanData.files,
               projectCode: myProjectCode,
+              teamId: teamId || null,
+              scopeType: teamId ? 'team' : selectedIds.includes('all') ? 'project' : 'user',
+              isGlobalAdminBroadcast: Boolean(isAdmin && selectedIds.includes('all') && !teamId),
+              createdByUid: creatorUid,
               targetUserId: selectedIds.includes('all') ? 'all' : Number(selectedIds[0]),
               targetUserIds: selectedIds.includes('all') ? ['all'] : selectedIds.map(Number),
               targetName: targetNameStr
@@ -7150,10 +8631,10 @@ const handleSaveSerialModal = async (e) => {
 
             // Déclenchement de la notification avec le ciblage exact (toute l'équipe ou ID précis)
             if (selectedIds.includes('all')) {
-              await triggerNotification('planning', '📅 Nouvelle Feuille de Route', `Planning mis à jour pour le ${formatDateFr(newPlanData.date)} (Toute l'équipe)`, 'all');
+              await triggerNotification('planning', '📅 Nouvelle Feuille de Route', `Planning mis à jour pour le ${formatDateFr(newPlanData.date)} (Toute l'équipe)`, 'all', { teamId });
             } else {
               for (const uid of selectedIds) {
-                await triggerNotification('planning', '📅 Nouvelle Feuille de Route', `Une tâche vous a été assignée pour le ${formatDateFr(newPlanData.date)}.`, Number(uid));
+                await triggerNotification('planning', '📅 Nouvelle Feuille de Route', `Une tâche vous a été assignée pour le ${formatDateFr(newPlanData.date)}.`, Number(uid), { teamId });
               }
             }
 
@@ -7166,6 +8647,7 @@ const handleSaveSerialModal = async (e) => {
             setNewPlanData({
               targetUserId: 'all',
               targetUserIds: ['all'],
+              teamId: '',
               date: new Date().toISOString().split('T')[0],
               tasksList: [{ slotType: 'Journée complète', timeLabel: '08h00 - 17h00', title: '', description: '' }],
               files: []
@@ -7186,6 +8668,22 @@ const handleSaveSerialModal = async (e) => {
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
               />
             </div>
+
+            {isAdmin && (
+              <label className="block text-xs font-semibold text-slate-700">
+                Diffusion de l'équipe
+                <select
+                  value={newPlanData.teamId || ''}
+                  onChange={e => setNewPlanData({ ...newPlanData, teamId: e.target.value, targetUserIds: ['all'] })}
+                  className="mt-1 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                >
+                  <option value="">Diffusion globale au chantier</option>
+                  {projectTeams.map(team => (
+                    <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
@@ -7617,16 +9115,16 @@ const handleSaveSerialModal = async (e) => {
       <form onSubmit={handleSaveSerialModal} className="p-6 space-y-4">
         <div className="flex items-center justify-between text-[11px] text-slate-400">
           <span>Fiche machine & suivi</span>
-          {isAdmin && (
+          {canManageEquipment(activeToolDetail) && (
             <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">
-              Mode Admin : modification complète
+              {isAdmin ? 'Mode admin : modification complète' : "Gestion des affectations d'outillage"}
             </span>
           )}
         </div>
 
-        {isAdmin ? (
+        {canManageEquipment(activeToolDetail) ? (
           <>
-            <div>
+            {isAdmin && <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Numéro de série / ID :
               </label>
@@ -7637,9 +9135,9 @@ const handleSaveSerialModal = async (e) => {
                 onChange={e => setToolModalForm({ ...toolModalForm, serialNumber: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none"
               />
-            </div>
+            </div>}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {isAdmin && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Marque :
@@ -7664,30 +9162,62 @@ const handleSaveSerialModal = async (e) => {
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
                 />
               </div>
-            </div>
+            </div>}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Affecter à :
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Équipe
+                <select
+                  value={toolModalForm.teamId}
+                  onChange={e => {
+                    const teamId = e.target.value;
+                    const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
+                    setToolModalForm({
+                      ...toolModalForm,
+                      teamId,
+                      assignedUid: '',
+                      assignedTo: teamName || 'Dépôt Central',
+                    });
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold outline-none"
+                >
+                  <option value="">Dépôt / aucune équipe</option>
+                  {activeProjectTeams.map(team => (
+                    <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
+                  ))}
+                </select>
               </label>
-              <select
-                value={toolModalForm.assignedTo}
-                onChange={e => setToolModalForm({ ...toolModalForm, assignedTo: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
-              >
-                <option value="Dépôt Central">📦 Dépôt Central (Libre)</option>
-                {approvedUsers.map(u => {
-  const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
-  return (
-    <option key={u.firestoreId} value={fullName}>
-      👷‍♂️ {fullName}
-    </option>
-  );
-})}
-              </select>
+              <label className="block text-xs font-bold text-slate-700">
+                Membre
+                <select
+                  value={toolModalForm.assignedUid}
+                  onChange={e => {
+                    const member = approvedEquipmentAssignees.find(user =>
+                      String(user.uid || user.firestoreId || '') === e.target.value
+                    );
+                    const teamName = activeProjectTeams.find(team => team.firestoreId === member?.teamId)?.name || '';
+                    setToolModalForm({
+                      ...toolModalForm,
+                      teamId: member?.teamId || '',
+                      assignedUid: e.target.value,
+                      assignedTo: member
+                        ? `${member.firstName || ''} ${member.name || ''}`.trim()
+                        : teamName || 'Dépôt Central',
+                    });
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold outline-none"
+                >
+                  <option value="">Aucun membre</option>
+                  {approvedEquipmentAssignees.map(member => {
+                    const uid = String(member.uid || member.firestoreId || '');
+                    const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
+                    return <option key={uid} value={uid}>{fullName}</option>;
+                  })}
+                </select>
+              </label>
             </div>
 
-            <div>
+            {isAdmin && <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 État de la machine :
               </label>
@@ -7701,9 +9231,9 @@ const handleSaveSerialModal = async (e) => {
                 <option value="En service">⚡ {t('tools.statusService')}</option>
                 <option value="En révision">🛠️ {t('tools.statusRevision')}</option>
               </select>
-            </div>
+            </div>}
 
-            <div>
+            {isAdmin && <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Photo (optionnel) :
               </label>
@@ -7720,27 +9250,29 @@ const handleSaveSerialModal = async (e) => {
                 }}
                 className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700"
               />
-            </div>
+            </div>}
           </>
         ) : (
           <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1">
-            <p><strong>Affecté à :</strong> {activeToolDetail.assignedTo || 'Dépôt Central'}</p>
+            <p><strong>Affecté à :</strong> {getEquipmentAssignmentLabel(activeToolDetail)}</p>
             <p><strong>État :</strong> {activeToolDetail.status || 'Disponible'}</p>
           </div>
         )}
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">
-            Ajouter une remarque / note à l'historique :
-          </label>
-          <input
-            type="text"
-            value={toolModalForm.newNote}
-            onChange={e => setToolModalForm({ ...toolModalForm, newNote: e.target.value })}
-            placeholder="Ex : Batterie changée, mandrin vérifié, laissé sur le chantier..."
-            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none"
-          />
-        </div>
+        {isAdmin && (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Ajouter une remarque / note à l'historique :
+            </label>
+            <input
+              type="text"
+              value={toolModalForm.newNote}
+              onChange={e => setToolModalForm({ ...toolModalForm, newNote: e.target.value })}
+              placeholder="Ex : Batterie changée, mandrin vérifié, laissé sur le chantier..."
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none"
+            />
+          </div>
+        )}
 
         <div className="space-y-2 pt-2 border-t border-slate-100">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
@@ -7774,12 +9306,14 @@ const handleSaveSerialModal = async (e) => {
           >
             Fermer
           </button>
-          <button
-            type="submit"
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md"
-          >
-            Enregistrer
-          </button>
+          {canManageEquipment(activeToolDetail) && (
+            <button
+              type="submit"
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md"
+            >
+              Enregistrer
+            </button>
+          )}
         </div>
       </form>
     </div>
@@ -7806,19 +9340,57 @@ const handleSaveSerialModal = async (e) => {
               <input type="text" placeholder="ex: Serti-veille, Visseuse, Perforateur..." value={newToolData.name} onChange={e => setNewToolData({...newToolData, name: e.target.value})} required className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Affectation initiale :</label>
-              <select value={newToolData.assignedTo} onChange={e => setNewToolData({...newToolData, assignedTo: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold">
-                <option value="Dépôt Central">📦 Dépôt Central (Libre)</option>
-                {approvedUsers.map(u => {
-                  const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
-                  return (
-                    <option key={u.firestoreId} value={fullName}>
-                      👷‍♂️ {fullName}
-                    </option>
-                  );
-                })}
-              </select>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Affecter à une équipe
+                <select
+                  value={newToolData.teamId}
+                  onChange={e => {
+                    const teamId = e.target.value;
+                    const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
+                    setNewToolData({
+                      ...newToolData,
+                      teamId,
+                      assignedUid: '',
+                      assignedTo: teamName || 'Dépôt Central',
+                    });
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold"
+                >
+                  <option value="">Dépôt / aucune équipe</option>
+                  {activeProjectTeams.map(team => (
+                    <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Affecter à un membre
+                <select
+                  value={newToolData.assignedUid}
+                  onChange={e => {
+                    const member = approvedEquipmentAssignees.find(user =>
+                      String(user.uid || user.firestoreId || '') === e.target.value
+                    );
+                    const teamName = activeProjectTeams.find(team => team.firestoreId === member?.teamId)?.name || '';
+                    setNewToolData({
+                      ...newToolData,
+                      assignedUid: e.target.value,
+                      teamId: member?.teamId || '',
+                      assignedTo: member
+                        ? `${member.firstName || ''} ${member.name || ''}`.trim()
+                        : teamName || 'Dépôt Central',
+                    });
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold"
+                >
+                  <option value="">Aucun membre</option>
+                  {approvedEquipmentAssignees.map(member => {
+                    const uid = String(member.uid || member.firestoreId || '');
+                    const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
+                    return <option key={uid} value={uid}>{fullName}</option>;
+                  })}
+                </select>
+              </label>
             </div>
 
             <div>

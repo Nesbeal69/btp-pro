@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  PROJECT_TEAM_COLLECTION,
   PROJECT_MODES,
+  TERRAIN_ROLES,
   buildProjectMembershipFields,
   buildProjectScopeFields,
+  buildProjectTeamFields,
   canManageProjectScope,
+  filterProjectReclamationsForTeams,
+  filterProjectTeamRecords,
+  filterProjectTeamRecordsIncludingOwn,
+  filterProjectPlansForTeamLead,
+  getEquipmentAssignedUid,
+  getEquipmentTeamId,
+  getProjectTeamId,
   getProjectSpecialty,
   getTerrainRole,
   hasProjectTabPermission,
   normalizeProjectMembership,
   normalizeProjectScope,
+  normalizeProjectTeam,
+  normalizeTerrainRole,
 } from './projectScope.js';
 
 test('normalizes legacy projects without requiring a companyId', () => {
@@ -62,52 +74,137 @@ test('limits company management to the same company and explicit conductor assig
     uid: 'admin-a',
     companyId: 'company-a',
     companyRole: 'company_admin',
+  }, {
+    userUid: 'admin-a',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    chantierRole: 'member',
   }), true);
   assert.equal(canManageProjectScope(project, {
     ...approved,
     uid: 'admin-b',
     companyId: 'company-b',
     companyRole: 'company_admin',
+  }, {
+    userUid: 'admin-b',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    chantierRole: 'member',
   }), false);
   assert.equal(canManageProjectScope(project, {
     ...approved,
     uid: 'conductor-b',
     companyId: 'company-a',
     companyRole: 'conducteur_travaux',
+  }, {
+    userUid: 'conductor-b',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    chantierRole: 'member',
   }), true);
   assert.equal(canManageProjectScope(project, {
     ...approved,
     uid: 'conductor-c',
     companyId: 'company-a',
     companyRole: 'conducteur_travaux',
+  }, {
+    userUid: 'conductor-c',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    chantierRole: 'member',
   }), false);
+  assert.equal(canManageProjectScope(project, {
+    ...approved,
+    uid: 'admin-a',
+    companyId: 'company-a',
+    companyRole: 'company_admin',
+  }), false);
+});
+
+test('requires an approved project membership for project management', () => {
+  const project = {
+    code: 'SITE-1',
+    companyId: 'company-a',
+    conductorIds: ['conductor-a'],
+  };
+  const user = {
+    uid: 'conductor-a',
+    status: 'approved',
+    companyId: 'company-a',
+    companyRole: 'conducteur_travaux',
+  };
+
+  for (const status of ['pending', 'rejected']) {
+    assert.equal(canManageProjectScope(project, user, {
+      userUid: user.uid,
+      projectCode: project.code,
+      status,
+    }), false);
+  }
 });
 
 test('preserves legacy project-admin management and individual ownership', () => {
   const project = { code: 'LEGACY', createdByUid: 'owner-a' };
   const approvedUser = { uid: 'owner-a', status: 'approved' };
 
-  assert.equal(canManageProjectScope(project, approvedUser), true);
+  assert.equal(canManageProjectScope(project, approvedUser, {
+    userUid: 'owner-a',
+    projectCode: 'LEGACY',
+    status: 'approved',
+    chantierRole: 'member',
+  }), true);
   assert.equal(canManageProjectScope(project, { ...approvedUser, uid: 'member-a' }, {
+    userUid: 'member-a',
     projectCode: 'LEGACY',
     status: 'approved',
     chantierRole: 'admin',
   }), true);
   assert.equal(canManageProjectScope(project, { ...approvedUser, uid: 'member-a' }), false);
+  assert.equal(canManageProjectScope(project, { ...approvedUser, uid: 'member-a' }, {
+    userUid: 'other-user',
+    projectCode: 'LEGACY',
+    status: 'approved',
+    chantierRole: 'admin',
+  }), false);
 });
 
-test('normalizes terrain roles and keeps legacy tab permission defaults', () => {
+test('uses membership terrain roles as authoritative when a membership exists', () => {
   assert.equal(getTerrainRole({}, { role: "Chef d’équipe" }), 'chef_equipe');
   assert.equal(getTerrainRole({}, { role: 'Employé' }), 'compagnon');
   assert.equal(getTerrainRole({}, { role: 'admin' }), null);
+  assert.equal(getTerrainRole({ status: 'approved', terrainRole: 'intervenant' }, {
+    role: 'Chef d’équipe',
+  }), 'intervenant');
+  assert.equal(getTerrainRole({ status: 'approved' }, {
+    role: 'Chef d’équipe',
+  }), null);
   assert.equal(hasProjectTabPermission({}, 'materiel'), true);
   assert.equal(hasProjectTabPermission({ canViewRequests: false }, 'materiel'), false);
   assert.equal(hasProjectTabPermission({ canViewTools: false }, 'outillage'), false);
 
   assert.deepEqual(normalizeProjectMembership({ chantierRole: 'member' }, { role: 'Employé' }), {
     chantierRole: 'member',
+  });
+  assert.deepEqual(normalizeProjectMembership({}, { role: 'Employé' }), {
     terrainRole: 'compagnon',
   });
+});
+
+test('normalizes the added terrain and office role labels', () => {
+  assert.deepEqual(TERRAIN_ROLES, [
+    'chef_equipe',
+    'compagnon',
+    'compagnon_interimaire',
+    'intervenant',
+    'direction_chantier',
+    'bureau_coordination',
+  ]);
+  assert.equal(normalizeTerrainRole('Compagnon intérimaire'), 'compagnon_interimaire');
+  assert.equal(normalizeTerrainRole('Intérimaire'), 'compagnon_interimaire');
+  assert.equal(normalizeTerrainRole('Direction chantier'), 'direction_chantier');
+  assert.equal(normalizeTerrainRole('Conductrice principale'), 'direction_chantier');
+  assert.equal(normalizeTerrainRole('Bureau / Coordination'), 'bureau_coordination');
+  assert.equal(normalizeTerrainRole('Profil bureau / transverse'), 'bureau_coordination');
 });
 
 test('resolves a project specialty from membership and legacy profile fields', () => {
@@ -124,4 +221,151 @@ test('builds simple project-scoped terrain metadata', () => {
     terrainRole: 'chef_equipe',
     specialty: 'plomberie',
   });
+});
+
+test('builds and normalizes chantier team documents', () => {
+  assert.equal(PROJECT_TEAM_COLLECTION, 'chantier_teams');
+  const teamFields = buildProjectTeamFields({
+    projectCode: ' site-1 ',
+    name: ' Équipe Plomberie ',
+    createdByUid: ' user-a ',
+  });
+  assert.deepEqual(teamFields, {
+    projectCode: 'SITE-1',
+    name: 'Équipe Plomberie',
+    createdByUid: 'user-a',
+    status: 'active',
+  });
+  assert.deepEqual(normalizeProjectTeam(teamFields, 'team-a'), {
+    ...teamFields,
+    teamId: 'team-a',
+  });
+  assert.throws(() => buildProjectTeamFields({ projectCode: 'SITE-1', name: 'Équipe' }), TypeError);
+});
+
+test('keeps team assignment on project memberships and supports legacy unassigned records', () => {
+  assert.deepEqual(buildProjectMembershipFields({
+    terrainRole: 'chef_equipe',
+    specialty: 'plomberie',
+    teamId: ' team-a ',
+  }), {
+    terrainRole: 'chef_equipe',
+    specialty: 'plomberie',
+    teamId: 'team-a',
+  });
+  assert.equal(Object.hasOwn(buildProjectMembershipFields(), 'teamId'), false);
+
+  const assignedMembership = normalizeProjectMembership({ teamId: ' team-a ' });
+  assert.equal(getProjectTeamId(assignedMembership), 'team-a');
+  assert.equal(getProjectTeamId(normalizeProjectMembership({ teamId: '  ' }, { teamId: 'profile-team' })), null);
+});
+
+test('reads structured and legacy equipment assignments', () => {
+  assert.equal(getEquipmentTeamId({ teamId: 'team-a', assignedTeamId: 'team-b' }), 'team-a');
+  assert.equal(getEquipmentTeamId({ assignedTeamId: 'team-b' }), 'team-b');
+  assert.equal(getEquipmentTeamId({ teamId: null, assignedTeamId: 'team-b' }), null);
+  assert.equal(getEquipmentTeamId({}), null);
+  assert.equal(getEquipmentAssignedUid({ assignedUid: 'worker-a', assignedUserId: 'worker-b' }), 'worker-a');
+  assert.equal(getEquipmentAssignedUid({ assignedUserId: 'worker-b' }), 'worker-b');
+  assert.equal(getEquipmentAssignedUid({ assignedUid: null, assignedUserId: 'worker-b' }), null);
+  assert.equal(getEquipmentAssignedUid({}), null);
+});
+
+test('filters team data by project and team while preserving admin visibility of legacy data', () => {
+  const records = [
+    { projectCode: 'SITE-1', teamId: 'team-a', id: 'same-team' },
+    { projectCode: 'SITE-1', teamId: 'team-b', id: 'other-team' },
+    { projectCode: 'SITE-1', id: 'legacy' },
+    { projectCode: 'SITE-2', teamId: 'team-a', id: 'other-project' },
+  ];
+
+  assert.deepEqual(filterProjectTeamRecords(records, {
+    projectCode: 'site-1',
+    teamId: 'team-a',
+  }).map(record => record.id), ['same-team']);
+  assert.deepEqual(filterProjectTeamRecords(records, {
+    projectCode: 'SITE-1',
+    isProjectAdmin: true,
+  }).map(record => record.id), ['same-team', 'other-team', 'legacy']);
+  assert.deepEqual(filterProjectTeamRecords(records, {
+    projectCode: 'SITE-1',
+  }), []);
+});
+
+test('exposes only explicit global admin broadcasts alongside a team scope', () => {
+  const records = [
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-a', id: 'team-a' },
+    {
+      projectCode: 'SITE-1',
+      scopeType: 'project',
+      isGlobalAdminBroadcast: true,
+      teamId: null,
+      id: 'global',
+    },
+    { projectCode: 'SITE-1', scopeType: 'project', teamId: null, id: 'unmarked' },
+    { projectCode: 'SITE-1', id: 'legacy' },
+  ];
+
+  assert.deepEqual(filterProjectTeamRecords(records, {
+    projectCode: 'SITE-1',
+    teamId: 'team-a',
+    includeGlobalAdminBroadcast: true,
+  }).map(record => record.id), ['team-a', 'global']);
+});
+
+test('filters multi-team reclamations to authorized teams and owned reports', () => {
+  const records = [
+    { projectCode: 'SITE-1', teamId: 'team-a', id: 'legacy-team-a' },
+    { projectCode: 'SITE-1', teamId: 'team-a', targetTeamIds: ['team-a', 'team-b'], id: 'multi-team' },
+    { projectCode: 'SITE-1', teamId: 'team-c', targetTeamIds: ['team-c'], id: 'other-team' },
+    { projectCode: 'SITE-1', createdByUid: 'dispatcher-a', id: 'own-legacy' },
+    { projectCode: 'SITE-1', createdByUid: 'worker-b', id: 'other-legacy' },
+    { projectCode: 'SITE-2', targetTeamIds: ['team-a'], id: 'other-project' },
+  ];
+
+  assert.deepEqual(filterProjectReclamationsForTeams(records, {
+    projectCode: 'SITE-1',
+    teamIds: ['team-b'],
+  }).map(record => record.id), ['multi-team']);
+  assert.deepEqual(filterProjectReclamationsForTeams(records, {
+    projectCode: 'SITE-1',
+    teamIds: ['team-b'],
+    creatorUid: 'dispatcher-a',
+  }).map(record => record.id), ['multi-team', 'own-legacy']);
+});
+
+test('filters team requests and attendance to the active team plus the current user', () => {
+  const records = [
+    { projectCode: 'SITE-1', teamId: 'team-a', requesterUid: 'worker-a', requesterId: 301, id: 'team-a' },
+    { projectCode: 'SITE-1', teamId: 'team-b', requesterUid: 'worker-b', requesterId: 302, id: 'team-b' },
+    { projectCode: 'SITE-1', userUid: 'lead-a', userId: 201, id: 'own-legacy' },
+    { projectCode: 'SITE-1', requesterUid: 'worker-b', requesterId: 302, id: 'other-legacy' },
+    { projectCode: 'SITE-2', teamId: 'team-a', userUid: 'lead-a', userId: 201, id: 'other-project' },
+  ];
+
+  assert.deepEqual(filterProjectTeamRecordsIncludingOwn(records, {
+    projectCode: 'SITE-1',
+    teamId: 'team-a',
+    userUid: 'lead-a',
+    userId: 201,
+  }).map(record => record.id), ['team-a', 'own-legacy']);
+});
+
+test('filters team-lead plans to their team, own assignments, and explicit global broadcasts', () => {
+  const plans = [
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-a', targetUserId: 301, id: 'team-a' },
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-b', targetUserId: 'all', id: 'team-b' },
+    { projectCode: 'SITE-1', scopeType: 'user', teamId: null, targetUserIds: [201], id: 'own' },
+    { projectCode: 'SITE-1', scopeType: null, teamId: null, targetUserId: 201, id: 'own-legacy' },
+    { projectCode: 'SITE-1', scopeType: null, targetUserId: 302, id: 'other-legacy' },
+    { projectCode: 'SITE-1', scopeType: 'project', isGlobalAdminBroadcast: true, teamId: null, targetUserId: 'all', id: 'global' },
+    { projectCode: 'SITE-1', scopeType: 'project', teamId: null, targetUserId: 'all', id: 'unmarked-global' },
+    { projectCode: 'SITE-2', scopeType: 'team', teamId: 'team-a', id: 'other-project' },
+  ];
+
+  assert.deepEqual(filterProjectPlansForTeamLead(plans, {
+    projectCode: 'SITE-1',
+    teamId: 'team-a',
+    userId: 201,
+  }).map(plan => plan.id), ['team-a', 'own', 'own-legacy', 'global']);
 });

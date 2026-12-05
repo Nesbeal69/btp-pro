@@ -3,6 +3,8 @@ export const PROJECT_MODES = Object.freeze({
   COMPANY: 'company',
 });
 
+export const PROJECT_TEAM_COLLECTION = 'chantier_teams';
+
 export const COMPANY_ROLES = Object.freeze([
   'company_admin',
   'conducteur_travaux',
@@ -11,7 +13,10 @@ export const COMPANY_ROLES = Object.freeze([
 export const TERRAIN_ROLES = Object.freeze([
   'chef_equipe',
   'compagnon',
+  'compagnon_interimaire',
   'intervenant',
+  'direction_chantier',
+  'bureau_coordination',
 ]);
 
 export const TAB_PERMISSION_FIELDS = Object.freeze({
@@ -28,6 +33,7 @@ export const TAB_PERMISSION_FIELDS = Object.freeze({
 
 const asObject = value => (value && typeof value === 'object' ? value : {});
 const cleanId = value => (typeof value === 'string' ? value.trim() : '');
+const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
 
 const uniqueIds = values => [...new Set(
   (Array.isArray(values) ? values : [])
@@ -41,7 +47,7 @@ const normalizeRoleToken = value => String(value || '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
   .replace(/['’]/g, '')
-  .replace(/[\s-]+/g, '_');
+  .replace(/[\s/-]+/g, '_');
 
 export function normalizeCompanyRole(value) {
   const role = normalizeRoleToken(value);
@@ -61,11 +67,21 @@ export function normalizeTerrainRole(value) {
     'chef_d_equipe': 'chef_equipe',
     chef_dequipe: 'chef_equipe',
     employe: 'compagnon',
-    interim: 'compagnon',
-    interimaire: 'compagnon',
+    interim: 'compagnon_interimaire',
+    interimaire: 'compagnon_interimaire',
     apprenti: 'compagnon',
     ouvrier: 'compagnon',
     ouvriers: 'compagnon',
+    conductrice_principale: 'direction_chantier',
+    conducteur_principal: 'direction_chantier',
+    direction_de_chantier: 'direction_chantier',
+    bureau: 'bureau_coordination',
+    coordination: 'bureau_coordination',
+    profil_bureau: 'bureau_coordination',
+    profil_bureau_transverse: 'bureau_coordination',
+    bureau_transverse: 'bureau_coordination',
+    profil_transverse: 'bureau_coordination',
+    transverse: 'bureau_coordination',
   };
   return legacyRoles[role] || null;
 }
@@ -73,9 +89,12 @@ export function normalizeTerrainRole(value) {
 export function getTerrainRole(membership = {}, user = {}) {
   const m = asObject(membership);
   const u = asObject(user);
-  return normalizeTerrainRole(m.terrainRole)
-    || normalizeTerrainRole(u.terrainRole)
-    || normalizeTerrainRole(m.role)
+  if (Object.keys(m).length > 0) {
+    return normalizeTerrainRole(m.terrainRole)
+      || normalizeTerrainRole(m.role)
+      || null;
+  }
+  return normalizeTerrainRole(u.terrainRole)
     || normalizeTerrainRole(u.role)
     || null;
 }
@@ -93,6 +112,160 @@ export function hasProjectTabPermission(user = {}, tabName) {
   const u = asObject(user);
   const permissionField = TAB_PERMISSION_FIELDS[tabName];
   return permissionField ? u[permissionField] !== false : true;
+}
+
+export function buildProjectTeamFields({ projectCode, name, createdByUid } = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedName = typeof name === 'string' ? name.trim() : '';
+  const normalizedCreatorUid = cleanId(createdByUid);
+  if (!normalizedProjectCode) throw new TypeError('projectCode must be a non-empty string');
+  if (!normalizedName) throw new TypeError('name must be a non-empty string');
+  if (!normalizedCreatorUid) throw new TypeError('createdByUid must be a non-empty user uid');
+
+  return {
+    projectCode: normalizedProjectCode,
+    name: normalizedName,
+    createdByUid: normalizedCreatorUid,
+    status: 'active',
+  };
+}
+
+export function normalizeProjectTeam(team = {}, teamId) {
+  const value = asObject(team);
+  const normalizedTeamId = cleanId(value.teamId) || cleanId(teamId);
+  const normalizedCode = normalizeProjectCode(value.projectCode);
+  const normalizedName = typeof value.name === 'string' ? value.name.trim() : '';
+
+  return {
+    ...value,
+    ...(normalizedTeamId ? { teamId: normalizedTeamId } : {}),
+    ...(normalizedCode ? { projectCode: normalizedCode } : {}),
+    ...(typeof value.name === 'string' ? { name: normalizedName } : {}),
+    status: cleanId(value.status) || 'active',
+  };
+}
+
+export function getProjectTeamId(membership = {}) {
+  return cleanId(asObject(membership).teamId) || null;
+}
+
+export function getEquipmentTeamId(equipment = {}) {
+  const value = asObject(equipment);
+  const teamId = Object.prototype.hasOwnProperty.call(value, 'teamId')
+    ? value.teamId
+    : value.assignedTeamId;
+  return cleanId(teamId) || null;
+}
+
+export function getEquipmentAssignedUid(equipment = {}) {
+  const value = asObject(equipment);
+  const assignedUid = Object.prototype.hasOwnProperty.call(value, 'assignedUid')
+    ? value.assignedUid
+    : value.assignedUserId;
+  return String(assignedUid ?? '').trim() || null;
+}
+
+export function filterProjectTeamRecords(records, {
+  projectCode,
+  teamId,
+  isProjectAdmin = false,
+  includeGlobalAdminBroadcast = false,
+} = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedTeamId = cleanId(teamId);
+  if (!normalizedProjectCode) return [];
+
+  return (Array.isArray(records) ? records : []).filter(record => {
+    const value = asObject(record);
+    if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+    const isGlobalBroadcast = includeGlobalAdminBroadcast
+      && value.scopeType === 'project'
+      && value.isGlobalAdminBroadcast === true
+      && value.teamId == null;
+    return isProjectAdmin
+      || isGlobalBroadcast
+      || Boolean(normalizedTeamId && cleanId(value.teamId) === normalizedTeamId);
+  });
+}
+
+export function filterProjectReclamationsForTeams(records, {
+  projectCode,
+  teamIds = [],
+  creatorUid,
+} = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedTeamIds = new Set(uniqueIds(teamIds));
+  const normalizedCreatorUid = cleanId(creatorUid);
+  if (!normalizedProjectCode) return [];
+
+  return (Array.isArray(records) ? records : []).filter(record => {
+    const value = asObject(record);
+    if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+    if (normalizedCreatorUid && cleanId(value.createdByUid) === normalizedCreatorUid) return true;
+
+    const recordTeamIds = [
+      value.teamId,
+      ...(Array.isArray(value.targetTeamIds) ? value.targetTeamIds : []),
+    ].map(cleanId).filter(Boolean);
+    return recordTeamIds.some(teamId => normalizedTeamIds.has(teamId));
+  });
+}
+
+export function filterProjectTeamRecordsIncludingOwn(records, {
+  projectCode,
+  teamId,
+  userUid,
+  userId,
+} = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedTeamId = cleanId(teamId);
+  const normalizedUserUid = cleanId(userUid);
+  const normalizedUserId = userId == null ? '' : String(userId).trim();
+  if (!normalizedProjectCode) return [];
+
+  return (Array.isArray(records) ? records : []).filter(record => {
+    const value = asObject(record);
+    if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+    const belongsToTeam = normalizedTeamId && cleanId(value.teamId) === normalizedTeamId;
+    const belongsToUser = Boolean(
+      (normalizedUserUid && [value.requesterUid, value.userUid].some(uid => cleanId(uid) === normalizedUserUid))
+      || (normalizedUserId && [value.requesterId, value.userId].some(id => String(id ?? '').trim() === normalizedUserId))
+    );
+    return Boolean(belongsToTeam || belongsToUser);
+  });
+}
+
+export function filterProjectPlansForTeamLead(records, {
+  projectCode,
+  teamId,
+  userId,
+} = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedTeamId = cleanId(teamId);
+  const normalizedUserId = userId == null ? '' : String(userId).trim();
+  if (!normalizedProjectCode) return [];
+
+  return (Array.isArray(records) ? records : []).filter(record => {
+    const value = asObject(record);
+    if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+
+    const isTeamPlan = Boolean(normalizedTeamId)
+      && value.scopeType === 'team'
+      && cleanId(value.teamId) === normalizedTeamId;
+    const isGlobalAdminBroadcast = value.scopeType === 'project'
+      && value.isGlobalAdminBroadcast === true
+      && value.teamId == null;
+    const targets = [
+      ...(value.targetUserId == null ? [] : [value.targetUserId]),
+      ...(Array.isArray(value.targetUserIds) ? value.targetUserIds : []),
+    ];
+    const isOwnUserPlan = Boolean(normalizedUserId)
+      && (value.scopeType === 'user' || value.scopeType == null)
+      && value.teamId == null
+      && targets.some(target => target !== 'all' && String(target) === normalizedUserId);
+
+    return isTeamPlan || isGlobalAdminBroadcast || isOwnUserPlan;
+  });
 }
 
 /**
@@ -155,13 +328,19 @@ export function buildProjectScopeFields({
 export function buildProjectMembershipFields({
   terrainRole = 'compagnon',
   specialty = 'intervenant',
+  teamId,
 } = {}) {
   const normalizedRole = normalizeTerrainRole(terrainRole);
   if (!normalizedRole) throw new TypeError(`Unsupported terrain role: ${terrainRole}`);
+  const normalizedTeamId = teamId == null ? '' : cleanId(teamId);
+  if (teamId != null && !normalizedTeamId) {
+    throw new TypeError('teamId must be a non-empty string when provided');
+  }
 
   return {
     terrainRole: normalizedRole,
     specialty: String(specialty || '').trim().toLowerCase() || 'intervenant',
+    ...(normalizedTeamId ? { teamId: normalizedTeamId } : {}),
   };
 }
 
@@ -170,9 +349,14 @@ export function normalizeProjectMembership(membership = {}, user = {}) {
   const u = asObject(user);
   const terrainRole = getTerrainRole(m, u);
   const specialty = String(m.specialty || m.team || u.specialty || '').trim();
+  const teamId = cleanId(m.teamId);
+  const normalizedMembership = { ...m };
+  if (teamId) normalizedMembership.teamId = teamId;
+  else delete normalizedMembership.teamId;
 
   return {
-    ...m,
+    ...normalizedMembership,
+    ...(teamId ? { teamId } : {}),
     ...(terrainRole ? { terrainRole } : {}),
     ...(specialty ? { specialty: specialty.toLowerCase() } : {}),
   };
@@ -191,7 +375,10 @@ export function canManageProjectScope(project, user, membership = {}) {
   const membershipCode = String(m.projectCode || '').trim().toUpperCase();
   const approvedMembership = Boolean(projectCode)
     && membershipCode === projectCode
-    && String(m.status || '').trim().toLowerCase() === 'approved';
+    && String(m.status || '').trim().toLowerCase() === 'approved'
+    && (!m.userUid || cleanId(m.userUid) === userId);
+  if (!approvedMembership) return false;
+
   const hasProjectAdminMembership = approvedMembership
     && normalizeRoleToken(m.chantierRole) === 'admin';
 

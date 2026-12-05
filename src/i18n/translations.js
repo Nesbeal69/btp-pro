@@ -35,7 +35,9 @@ export const translations = {
       projectManager: 'Responsable du périmètre',
       roles: {
         companyAdmin: 'Administrateur d’entreprise', conductor: 'Conducteur de travaux',
-        teamLead: 'Chef d’équipe', companion: 'Compagnon', intervenant: 'Intervenant',
+        teamLead: 'Chef d’équipe', companion: 'Compagnon',
+        interimCompanion: 'Compagnon intérimaire', intervenant: 'Intervenant',
+        siteDirection: 'Direction chantier', officeCoordination: 'Bureau / Coordination',
       },
     },
     auth: {
@@ -335,7 +337,9 @@ export const translations = {
       projectManager: 'Scope manager',
       roles: {
         companyAdmin: 'Company administrator', conductor: 'Site manager',
-        teamLead: 'Team leader', companion: 'Tradesperson', intervenant: 'Contractor',
+        teamLead: 'Team leader', companion: 'Tradesperson',
+        interimCompanion: 'Temporary tradesperson', intervenant: 'Contractor',
+        siteDirection: 'Site direction', officeCoordination: 'Office / Coordination',
       },
     },
     auth: {
@@ -636,7 +640,9 @@ export const translations = {
       projectManager: 'Responsável pelo âmbito',
       roles: {
         companyAdmin: 'Administrador da empresa', conductor: 'Encarregado de obras',
-        teamLead: 'Chefe de equipa', companion: 'Profissional', intervenant: 'Prestador',
+        teamLead: 'Chefe de equipa', companion: 'Profissional',
+        interimCompanion: 'Profissional temporário', intervenant: 'Prestador',
+        siteDirection: 'Direção de obra', officeCoordination: 'Escritório / Coordenação',
       },
     },
     auth: {
@@ -942,7 +948,9 @@ export const translations = {
       projectManager: 'Responsabil de perimetru',
       roles: {
         companyAdmin: 'Administrator de companie', conductor: 'Conducător de șantier',
-        teamLead: 'Șef de echipă', companion: 'Muncitor', intervenant: 'Prestator',
+        teamLead: 'Șef de echipă', companion: 'Muncitor',
+        interimCompanion: 'Muncitor temporar', intervenant: 'Prestator',
+        siteDirection: 'Conducerea șantierului', officeCoordination: 'Birou / Coordonare',
       },
     },
     auth: {
