@@ -176,6 +176,25 @@ test.beforeEach(async () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
 
+    for (const [talkId, shareScope, teamId] of [
+      ['security-all', 'all', null],
+      ['security-team-a', 'team', 'team-a'],
+      ['security-team-b', 'team', 'team-b'],
+    ]) {
+      await setDoc(doc(db, 'chantiers', projectCode, 'securityTalks', talkId), {
+        projectCode,
+        title: `Causerie ${talkId}`,
+        meetingDate: '2026-01-15',
+        summary: 'Rappel des consignes de prévention.',
+        attendees: [{ uid: 'worker-a', name: 'Worker A' }],
+        shareScope,
+        teamId,
+        authorUid: 'worker-a',
+        authorName: 'Worker A',
+        createdAt: new Date('2026-01-15T10:00:00.000Z'),
+      });
+    }
+
     for (const [channelId, channelType, teamId] of [
       ['general', 'general', null],
       ['team-a', 'team', 'team-a'],
@@ -1041,4 +1060,100 @@ test('chat messages are realtime-readable and writable only within approved chan
     channelType: 'team',
     teamId: 'team-a',
   }));
+});
+
+test('security talks enforce approved project and team visibility and immutable creation records', async () => {
+  const talksRef = db => collection(db, 'chantiers', projectCode, 'securityTalks');
+  const talkRef = (db, id) => doc(db, 'chantiers', projectCode, 'securityTalks', id);
+  const talkData = (authorUid, shareScope = 'all', teamId = null) => ({
+    projectCode,
+    title: 'Port des équipements de protection',
+    meetingDate: '2026-02-02',
+    summary: 'Contrôle des EPI avant la prise de poste.',
+    attendees: [{ uid: authorUid, name: 'Membre présent' }],
+    shareScope,
+    teamId,
+    authorUid,
+    authorName: 'Membre du chantier',
+    createdAt: serverTimestamp(),
+  });
+  const siteWideQuery = db => query(
+    talksRef(db),
+    where('projectCode', '==', projectCode),
+    where('shareScope', '==', 'all')
+  );
+  const teamQuery = (db, teamId) => query(
+    talksRef(db),
+    where('projectCode', '==', projectCode),
+    where('shareScope', '==', 'team'),
+    where('teamId', '==', teamId)
+  );
+
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const teamLeadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const directionDb = testEnv.authenticatedContext('direction-office').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+
+  assert.deepEqual(
+    (await assertSucceeds(getDocs(siteWideQuery(workerBDb)))).docs.map(snapshot => snapshot.id),
+    ['security-all']
+  );
+  assert.deepEqual(
+    (await assertSucceeds(getDocs(teamQuery(workerADb, 'team-a')))).docs.map(snapshot => snapshot.id),
+    ['security-team-a']
+  );
+  await assertFails(getDocs(teamQuery(workerADb, 'team-b')));
+  await assertFails(getDoc(talkRef(workerBDb, 'security-team-a')));
+  await assertSucceeds(getDoc(talkRef(teamLeadDb, 'security-team-a')));
+  await assertFails(getDoc(talkRef(teamLeadDb, 'security-team-b')));
+  await assertSucceeds(getDoc(talkRef(directionDb, 'security-team-b')));
+  await assertSucceeds(getDoc(talkRef(adminDb, 'security-team-b')));
+
+  for (const uid of ['pending-member', 'rejected-member']) {
+    const unapprovedDb = testEnv.authenticatedContext(uid).firestore();
+    await assertFails(getDocs(siteWideQuery(unapprovedDb)));
+    await assertFails(getDoc(talkRef(unapprovedDb, 'security-all')));
+    await assertFails(setDoc(
+      talkRef(unapprovedDb, `security-${uid}`),
+      talkData(uid)
+    ));
+  }
+  await assertFails(getDoc(doc(
+    workerADb,
+    'chantiers',
+    'SITE-2',
+    'securityTalks',
+    'security-all'
+  )));
+
+  await assertSucceeds(setDoc(talkRef(workerADb, 'security-new-all'), talkData('worker-a')));
+  await assertSucceeds(setDoc(
+    talkRef(workerADb, 'security-new-team-a'),
+    talkData('worker-a', 'team', 'team-a')
+  ));
+  await assertFails(setDoc(
+    talkRef(workerADb, 'security-new-team-b'),
+    talkData('worker-a', 'team', 'team-b')
+  ));
+  await assertFails(setDoc(
+    talkRef(workerADb, 'security-invalid-all-team'),
+    talkData('worker-a', 'all', 'team-a')
+  ));
+  await assertFails(setDoc(
+    talkRef(workerADb, 'security-invalid-team'),
+    talkData('worker-a', 'team', 'unknown-team')
+  ));
+  await assertFails(setDoc(
+    talkRef(workerADb, 'security-impersonated-author'),
+    talkData('worker-b')
+  ));
+  await assertSucceeds(setDoc(
+    talkRef(directionDb, 'security-direction-team-b'),
+    talkData('direction-office', 'team', 'team-b')
+  ));
+  await assertFails(updateDoc(talkRef(workerADb, 'security-all'), {
+    summary: 'Résumé modifié',
+  }));
+  await assertFails(deleteDoc(talkRef(workerADb, 'security-all')));
 });

@@ -44,6 +44,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { filterSecurityTalks } from './utils/securityTalks';
 
 import { 
   Users, 
@@ -92,6 +93,7 @@ const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Passe à true quand tu voudras réactiver la page vitrine
 const SHOW_LANDING_PAGE = false;
 const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
+const EMPTY_SECURITY_TALKS = Object.freeze([]);
 
 function getWeekNumber(date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -595,6 +597,25 @@ const [toolModalForm, setToolModalForm] = useState({
   const [myMembershipRecords, setMyMembershipRecords] = useState([]);
   const [projectMembershipRecords, setProjectMembershipRecords] = useState([]);
   const [projectTeams, setProjectTeams] = useState([]);
+  const [securityTalkData, setSecurityTalkData] = useState({
+    projectCode: null,
+    queryKey: '',
+    talks: [],
+    loading: true,
+    error: '',
+  });
+  const [securityTalkFilter, setSecurityTalkFilter] = useState('all');
+  const [securityTalkTeamFilter, setSecurityTalkTeamFilter] = useState('all');
+  const [securityTalkForm, setSecurityTalkForm] = useState({
+    title: '',
+    meetingDate: getTodayDateString(),
+    summary: '',
+    shareScope: 'all',
+    teamId: '',
+    attendeeUids: [],
+  });
+  const [securityTalkSaving, setSecurityTalkSaving] = useState(false);
+  const [securityTalkFormError, setSecurityTalkFormError] = useState('');
   const [showCreateProjectTeamModal, setShowCreateProjectTeamModal] = useState(false);
   const [newProjectTeamName, setNewProjectTeamName] = useState('');
   const [newProjectTeamSpecialty, setNewProjectTeamSpecialty] = useState('');
@@ -2219,6 +2240,204 @@ const canCreateChantiers = Boolean(
     String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
     && String(team.status || 'active').trim().toLowerCase() === 'active'
   ), [projectTeams, myProjectCode]);
+  const securityTalkTeamOptions = useMemo(() => activeProjectTeams.filter(team =>
+    isAdmin
+    || canManageAllChatTeams
+    || String(team.firestoreId || '') === String(activeTeamId || '')
+  ), [activeProjectTeams, isAdmin, canManageAllChatTeams, activeTeamId]);
+  const securityTalkAttendeeOptions = useMemo(() => projectRoster
+    .filter(member => {
+      const uid = String(member.uid || member.firestoreId || '').trim();
+      const memberTeamId = String(member.teamId || '');
+      const isApprovedCanonicalMember = Boolean(
+        uid
+        && member.membershipStatus === 'approved'
+        && member.membershipId === canonicalMembershipId(uid, myProjectCode)
+      );
+      const matchesSelectedTeam = securityTalkForm.shareScope !== 'team'
+        || memberTeamId === securityTalkForm.teamId;
+      return isApprovedCanonicalMember && matchesSelectedTeam;
+    })
+    .map(member => ({
+      uid: String(member.uid || member.firestoreId || '').trim(),
+      name: `${member.firstName || ''} ${member.name || ''}`.trim()
+        || member.displayName
+        || member.email
+        || String(member.uid || member.firestoreId || '').trim(),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name)),
+  [
+    projectRoster,
+    myProjectCode,
+    securityTalkForm.shareScope,
+    securityTalkForm.teamId,
+  ]);
+  const securityTalkQueryKey = JSON.stringify([
+    authUserUid,
+    myProjectCode,
+    isAdmin,
+    canManageAllChatTeams,
+    securityTalkTeamOptions.map(team => team.firestoreId).sort(),
+  ]);
+  const currentSecurityTalkData = securityTalkData.queryKey === securityTalkQueryKey
+    ? securityTalkData
+    : null;
+  const securityTalks = currentSecurityTalkData?.talks || EMPTY_SECURITY_TALKS;
+  const visibleSecurityTalks = useMemo(
+    () => filterSecurityTalks(securityTalks, securityTalkFilter, securityTalkTeamFilter),
+    [securityTalks, securityTalkFilter, securityTalkTeamFilter]
+  );
+  const securityTalksLoading = currentSecurityTalkData?.loading ?? true;
+  const securityTalksError = currentSecurityTalkData?.error || '';
+
+  useEffect(() => {
+    if (!firebaseReady || !authenticatedUserId || !myProjectCode || !hasAccess('security')) {
+      return undefined;
+    }
+
+    let active = true;
+    const talksCollection = collection(db, 'chantiers', myProjectCode, 'securityTalks');
+    const queries = [
+      query(
+        talksCollection,
+        where('projectCode', '==', myProjectCode),
+        where('shareScope', '==', 'all')
+      ),
+      ...securityTalkTeamOptions.map(team => query(
+        talksCollection,
+        where('projectCode', '==', myProjectCode),
+        where('shareScope', '==', 'team'),
+        where('teamId', '==', team.firestoreId)
+      )),
+    ];
+    const snapshots = Array(queries.length).fill(null);
+    const publishTalks = () => {
+      const talksById = new Map();
+      snapshots.forEach(snapshot => snapshot?.forEach(talkSnapshot => {
+        talksById.set(talkSnapshot.id, {
+          ...talkSnapshot.data(),
+          firestoreId: talkSnapshot.id,
+        });
+      }));
+      const talks = [...talksById.values()].sort((left, right) =>
+        String(right.meetingDate || '').localeCompare(String(left.meetingDate || ''))
+      );
+      setSecurityTalkData({
+        projectCode: myProjectCode,
+        queryKey: securityTalkQueryKey,
+        talks,
+        loading: snapshots.some(snapshot => snapshot === null),
+        error: '',
+      });
+    };
+
+    const unsubscribers = queries.map((talkQuery, index) => subscribeToSnapshot(
+      talkQuery,
+      snapshot => {
+        if (!active) return;
+        snapshots[index] = snapshot.docs;
+        publishTalks();
+      },
+      error => {
+        if (!active) return;
+        setSecurityTalkData(previous => ({
+          projectCode: myProjectCode,
+          queryKey: securityTalkQueryKey,
+          talks: previous.queryKey === securityTalkQueryKey ? previous.talks : [],
+          loading: false,
+          error: t('security.loadError'),
+        }));
+        reportFirebaseError('Impossible de charger les causeries sécurité', error);
+      }
+    ));
+
+    return () => {
+      active = false;
+      unsubscribers.forEach(unsubscribe => unsubscribe());
+    };
+  }, [
+    firebaseReady,
+    authenticatedUserId,
+    myProjectCode,
+    securityTalkQueryKey,
+    hasAccess,
+    securityTalkTeamOptions,
+    reportFirebaseError,
+    t,
+  ]);
+
+  const handleCreateSecurityTalk = async event => {
+    event.preventDefault();
+    setSecurityTalkFormError('');
+
+    const title = securityTalkForm.title.trim();
+    const meetingDate = securityTalkForm.meetingDate;
+    const summary = securityTalkForm.summary.trim();
+    const shareScope = securityTalkForm.shareScope;
+    const selectedTeam = securityTalkTeamOptions.find(team =>
+      team.firestoreId === securityTalkForm.teamId
+    );
+    if (!title || !meetingDate || !summary) {
+      setSecurityTalkFormError(t('security.requiredFields'));
+      return;
+    }
+    if (shareScope === 'team' && !selectedTeam) {
+      setSecurityTalkFormError(t('security.teamRequired'));
+      return;
+    }
+
+    const requestedAttendeeUids = [...new Set(securityTalkForm.attendeeUids)];
+    const attendees = securityTalkAttendeeOptions
+      .filter(member => requestedAttendeeUids.includes(member.uid))
+      .map(member => ({ uid: member.uid, name: member.name }));
+    if (attendees.length === 0) {
+      setSecurityTalkFormError(t('security.attendeesRequired'));
+      return;
+    }
+    if (attendees.length !== requestedAttendeeUids.length) {
+      setSecurityTalkFormError(t('security.attendeesRequired'));
+      return;
+    }
+    if (!hasProjectAccess || !myProjectCode || !authUserUid) {
+      setSecurityTalkFormError(t('security.saveError'));
+      return;
+    }
+
+    const authorName = `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
+      || currentUser?.displayName
+      || currentUser?.email
+      || authUserUid;
+    setSecurityTalkSaving(true);
+    try {
+      await addDoc(collection(db, 'chantiers', myProjectCode, 'securityTalks'), {
+        projectCode: myProjectCode,
+        title,
+        meetingDate,
+        summary,
+        attendees,
+        shareScope,
+        teamId: shareScope === 'team' ? selectedTeam.firestoreId : null,
+        authorUid: authUserUid,
+        authorName,
+        createdAt: serverTimestamp(),
+      });
+      setSecurityTalkForm({
+        title: '',
+        meetingDate: getTodayDateString(),
+        summary: '',
+        shareScope: 'all',
+        teamId: '',
+        attendeeUids: [],
+      });
+    } catch (error) {
+      console.error('Impossible d’enregistrer la causerie sécurité :', error);
+      setSecurityTalkFormError(t('security.saveError'));
+      reportFirebaseError('Impossible d’enregistrer la causerie sécurité', error);
+    } finally {
+      setSecurityTalkSaving(false);
+    }
+  };
+
   const chatVisibleTeams = useMemo(() => activeProjectTeams.filter(team =>
     isAdmin
     || canManageAllChatTeams
@@ -4780,6 +4999,7 @@ const handleSaveSerialModal = async (e) => {
                 { tab: 'requests', label: t('nav.material'), access: 'requests', Icon: ClipboardList },
                 { tab: 'workers', label: t('nav.workers'), access: 'workers', Icon: Users },
                 { tab: 'tools', label: t('nav.tools'), access: 'tools', Icon: Wrench },
+                { tab: 'security', label: t('nav.security'), access: 'security', Icon: Shield },
                 { tab: 'pointage', label: t('nav.attendance'), access: 'pointage', Icon: Clock },
                 { tab: 'accounts', label: t('nav.accounts'), admin: true, Icon: Shield },
               ]
@@ -4860,6 +5080,9 @@ const handleSaveSerialModal = async (e) => {
           )}
           {hasAccess('tools') && (
             <button onClick={() => setActiveTab('tools')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'tools' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.tools')}</button>
+          )}
+          {hasAccess('security') && (
+            <button onClick={() => setActiveTab('security')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'security' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.security')}</button>
           )}
           {hasAccess('pointage') && (
             <button onClick={() => setActiveTab('pointage')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'pointage' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.attendance')}</button>
@@ -5221,6 +5444,259 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               </div>
             )}
+          </section>
+        )}
+
+        {activeTab === 'security' && hasAccess('security') && (
+          <section className="space-y-5">
+            <header className="flex flex-col gap-3 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="rounded-2xl bg-amber-100 p-3 text-amber-700">
+                  <Shield className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h1 className="text-lg font-black text-slate-900">{t('security.title')}</h1>
+                  <p className="mt-1 text-xs text-slate-600">{t('security.description')}</p>
+                </div>
+              </div>
+              <span className="w-fit rounded-full border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold text-amber-800">
+                {activeChantierObj?.name || myProjectCode}
+              </span>
+            </header>
+
+            <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
+              <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+                <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                  <h2 className="text-sm font-black text-slate-900">{t('security.filters')}</h2>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('security.filters')}>
+                    {[
+                      ['all', t('security.filterAll')],
+                      ['everyone', t('security.filterProject')],
+                      ['team', t('security.filterTeam')],
+                    ].map(([filter, label]) => (
+                      <button
+                        key={filter}
+                        type="button"
+                        aria-pressed={securityTalkFilter === filter}
+                        onClick={() => setSecurityTalkFilter(filter)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                          securityTalkFilter === filter
+                            ? 'border-amber-600 bg-amber-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {securityTalkFilter === 'team' && (
+                  <div className="mt-3 max-w-xs">
+                    <label htmlFor="security-talk-team-filter" className="mb-1 block text-xs font-semibold text-slate-600">
+                      {t('security.selectTeam')}
+                    </label>
+                    <select
+                      id="security-talk-team-filter"
+                      value={securityTalkTeamFilter}
+                      onChange={event => setSecurityTalkTeamFilter(event.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800"
+                    >
+                      <option value="all">{t('security.anyTeam')}</option>
+                      {securityTalkTeamOptions.map(team => (
+                        <option key={team.firestoreId} value={team.firestoreId}>
+                          {team.name || team.teamName || team.specialty || t('security.teamFallback')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {securityTalksError && (
+                  <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                    {securityTalksError}
+                  </p>
+                )}
+
+                {securityTalksLoading ? (
+                  <p className="py-10 text-center text-sm text-slate-500">{t('security.loading')}</p>
+                ) : visibleSecurityTalks.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-slate-500">{t('security.empty')}</p>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {visibleSecurityTalks.map(talk => {
+                      const team = securityTalkTeamOptions.find(option => option.firestoreId === talk.teamId);
+                      const meetingDate = new Date(`${talk.meetingDate}T00:00:00`);
+                      const createdAt = talk.createdAt?.toDate?.();
+                      const attendeeNames = (Array.isArray(talk.attendees) ? talk.attendees : [])
+                        .map(attendee => typeof attendee === 'string'
+                          ? attendee
+                          : attendee?.name || attendee?.uid)
+                        .filter(Boolean);
+                      return (
+                        <article key={talk.firestoreId} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="break-words text-sm font-black text-slate-900">{talk.title}</h3>
+                              <p className="mt-1 text-xs font-semibold text-slate-500">
+                                {Number.isNaN(meetingDate.getTime())
+                                  ? talk.meetingDate
+                                  : meetingDate.toLocaleDateString(dateLocale, { dateStyle: 'long' })}
+                              </p>
+                            </div>
+                            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              talk.shareScope === 'team'
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}>
+                              {talk.shareScope === 'team'
+                                ? team?.name || team?.teamName || team?.specialty || t('security.teamFallback')
+                                : t('security.allProject')}
+                            </span>
+                          </div>
+                          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
+                            {talk.summary}
+                          </p>
+                          <div className="mt-3 border-t border-slate-200 pt-3">
+                            <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                              {t('security.attendeeList')} · {attendeeNames.length}
+                            </p>
+                            <p className="mt-1 break-words text-xs text-slate-700">
+                              {attendeeNames.join(', ') || '—'}
+                            </p>
+                          </div>
+                          <p className="mt-3 text-[10px] text-slate-500">
+                            {t('security.author')} {talk.authorName || talk.authorUid}
+                            {createdAt && ` · ${createdAt.toLocaleString(dateLocale)}`}
+                          </p>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+                <h2 className="text-sm font-black text-slate-900">{t('security.createTitle')}</h2>
+                <div>
+                  <label htmlFor="security-talk-title" className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('security.theme')}
+                  </label>
+                  <input
+                    id="security-talk-title"
+                    required
+                    maxLength={160}
+                    value={securityTalkForm.title}
+                    onChange={event => setSecurityTalkForm(form => ({ ...form, title: event.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="security-talk-date" className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('security.date')}
+                  </label>
+                  <input
+                    id="security-talk-date"
+                    type="date"
+                    required
+                    value={securityTalkForm.meetingDate}
+                    onChange={event => setSecurityTalkForm(form => ({ ...form, meetingDate: event.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="security-talk-summary" className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('security.summary')}
+                  </label>
+                  <textarea
+                    id="security-talk-summary"
+                    required
+                    maxLength={5000}
+                    rows={4}
+                    value={securityTalkForm.summary}
+                    onChange={event => setSecurityTalkForm(form => ({ ...form, summary: event.target.value }))}
+                    className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="security-talk-scope" className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('security.shareScope')}
+                  </label>
+                  <select
+                    id="security-talk-scope"
+                    value={securityTalkForm.shareScope}
+                    onChange={event => setSecurityTalkForm(form => ({
+                      ...form,
+                      shareScope: event.target.value,
+                      teamId: event.target.value === 'team' ? securityTalkTeamOptions[0]?.firestoreId || '' : '',
+                      attendeeUids: [],
+                    }))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                  >
+                    <option value="all">{t('security.allProject')}</option>
+                    <option value="team" disabled={securityTalkTeamOptions.length === 0}>{t('security.team')}</option>
+                  </select>
+                </div>
+                {securityTalkForm.shareScope === 'team' && (
+                  <div>
+                    <label htmlFor="security-talk-team" className="mb-1 block text-xs font-semibold text-slate-700">
+                      {t('security.selectTeam')}
+                    </label>
+                    <select
+                      id="security-talk-team"
+                      required
+                      value={securityTalkForm.teamId}
+                      onChange={event => setSecurityTalkForm(form => ({
+                        ...form,
+                        teamId: event.target.value,
+                        attendeeUids: [],
+                      }))}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                    >
+                      <option value="">{t('security.selectTeam')}</option>
+                      {securityTalkTeamOptions.map(team => (
+                        <option key={team.firestoreId} value={team.firestoreId}>
+                          {team.name || team.teamName || team.specialty || t('security.teamFallback')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <fieldset className="max-h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3">
+                  <legend className="px-1 text-xs font-semibold text-slate-700">{t('security.attendees')}</legend>
+                  {securityTalkAttendeeOptions.length === 0 ? (
+                    <p className="py-2 text-xs text-slate-500">{t('security.noAttendees')}</p>
+                  ) : securityTalkAttendeeOptions.map(member => (
+                    <label key={member.uid} className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={securityTalkForm.attendeeUids.includes(member.uid)}
+                        onChange={event => setSecurityTalkForm(form => ({
+                          ...form,
+                          attendeeUids: event.target.checked
+                            ? [...new Set([...form.attendeeUids, member.uid])]
+                            : form.attendeeUids.filter(uid => uid !== member.uid),
+                        }))}
+                        className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                      />
+                      <span>{member.name}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                {securityTalkFormError && (
+                  <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                    {securityTalkFormError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={securityTalkSaving}
+                  className="w-full rounded-xl bg-amber-600 px-4 py-3 text-xs font-black text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {securityTalkSaving ? t('common.saving') : t('security.save')}
+                </button>
+              </form>
+            </div>
           </section>
         )}
 

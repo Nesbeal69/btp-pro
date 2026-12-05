@@ -170,6 +170,16 @@ service cloud.firestore {
         );
     }
 
+    function canReadSecurityTalkTeam(projectCode, teamId) {
+      return hasProjectAccess(projectCode)
+        && validProjectTeamId(projectCode, teamId)
+        && (
+          currentProjectTeamId(projectCode) == teamId
+          || isProjectAdmin(projectCode)
+          || isProjectChatManager(projectCode)
+        );
+    }
+
     function canAccessChatChannel(projectCode, channelId, channel) {
       let channelType = channel.get('channelType', '');
       let teamId = channel.get('teamId', null);
@@ -1118,6 +1128,68 @@ service cloud.firestore {
             && request.resource.data.createdAt == request.time;
           allow update, delete: if false;
         }
+      }
+
+      match /securityTalks/{talkId} {
+        function validSecurityTalk(data) {
+          return data.keys().hasAll([
+              'projectCode', 'title', 'meetingDate', 'summary', 'attendees',
+              'shareScope', 'teamId', 'authorUid', 'authorName', 'createdAt'
+            ])
+            && data.keys().hasOnly([
+              'projectCode', 'title', 'meetingDate', 'summary', 'attendees',
+              'shareScope', 'teamId', 'authorUid', 'authorName', 'createdAt'
+            ])
+            && data.projectCode == projectCode
+            && data.title is string
+            && data.title.size() > 0
+            && data.title.size() <= 160
+            && data.meetingDate is string
+            && data.meetingDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && data.summary is string
+            && data.summary.size() > 0
+            && data.summary.size() <= 5000
+            && data.attendees is list
+            && data.attendees.size() <= 100
+            && data.shareScope in ['all', 'team']
+            && data.authorUid is string
+            && data.authorName is string
+            && data.authorName.size() > 0
+            && data.authorName.size() <= 120
+            && data.createdAt is timestamp
+            && (
+              (data.shareScope == 'all' && data.teamId == null)
+              || (
+                data.shareScope == 'team'
+                && data.teamId is string
+                && validProjectTeamId(projectCode, data.teamId)
+              )
+            );
+        }
+
+        function canReadSecurityTalk(data) {
+          return data.projectCode == projectCode
+            && (
+              (data.shareScope == 'all' && data.teamId == null && hasProjectAccess(projectCode))
+              || (
+                data.shareScope == 'team'
+                && data.teamId is string
+                && canReadSecurityTalkTeam(projectCode, data.teamId)
+              )
+            );
+        }
+
+        allow get, list: if validSecurityTalk(resource.data)
+          && canReadSecurityTalk(resource.data);
+        allow create: if validSecurityTalk(request.resource.data)
+          && hasProjectAccess(projectCode)
+          && request.resource.data.authorUid == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && (
+            request.resource.data.shareScope == 'all'
+            || canReadSecurityTalkTeam(projectCode, request.resource.data.teamId)
+          );
+        allow update, delete: if false;
       }
     }
 
