@@ -80,7 +80,7 @@ import {
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Passe à true quand tu voudras réactiver la page vitrine
-const SHOW_LANDING_PAGE = true;
+const SHOW_LANDING_PAGE = false;
 const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
 
 function getWeekNumber(date) {
