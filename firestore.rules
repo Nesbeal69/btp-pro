@@ -27,6 +27,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/chantier_teams/$(teamId);
     }
 
+    function securityTalkPath(projectCode, talkId) {
+      return /databases/$(database)/documents/chantiers/$(projectCode)/securityTalks/$(talkId);
+    }
+
     function accountApproved(uid) {
       return signedIn()
         && exists(userPath(uid))
@@ -177,6 +181,22 @@ service cloud.firestore {
           currentProjectTeamId(projectCode) == teamId
           || isProjectAdmin(projectCode)
           || isProjectChatManager(projectCode)
+        );
+    }
+
+    function canReadSecurityTalkData(projectCode, data) {
+      return data.get('projectCode', '') == projectCode
+        && (
+          (
+            data.get('shareScope', '') == 'all'
+            && data.get('teamId', null) == null
+            && hasProjectAccess(projectCode)
+          )
+          || (
+            data.get('shareScope', '') == 'team'
+            && data.get('teamId', null) is string
+            && canReadSecurityTalkTeam(projectCode, data.get('teamId', null))
+          )
         );
     }
 
@@ -546,6 +566,10 @@ service cloud.firestore {
           && canReadTab(data.projectCode, 'canViewTools')
         )
         || (
+          data.get('tabName', '') == 'security'
+          && hasProjectAccess(data.projectCode)
+        )
+        || (
           data.get('tabName', '') == 'pointage'
           && canReadTab(data.projectCode, 'canViewPointage')
         );
@@ -576,6 +600,13 @@ service cloud.firestore {
               || (
                 data.get('tabName', '') == 'tools'
                 && canUpdateEquipment({ 'projectCode': data.projectCode })
+              )
+              || (
+                data.get('tabName', '') == 'security'
+                && canReadSecurityTalkTeam(
+                  data.projectCode,
+                  data.get('teamId', null)
+                )
               )
             )
           )
@@ -1168,15 +1199,7 @@ service cloud.firestore {
         }
 
         function canReadSecurityTalk(data) {
-          return data.projectCode == projectCode
-            && (
-              (data.shareScope == 'all' && data.teamId == null && hasProjectAccess(projectCode))
-              || (
-                data.shareScope == 'team'
-                && data.teamId is string
-                && canReadSecurityTalkTeam(projectCode, data.teamId)
-              )
-            );
+          return canReadSecurityTalkData(projectCode, data);
         }
 
         allow get, list: if canReadSecurityTalk(resource.data);
@@ -1189,6 +1212,47 @@ service cloud.firestore {
             || canReadSecurityTalkTeam(projectCode, request.resource.data.teamId)
           );
         allow update, delete: if false;
+
+        match /signatures/{signerUid} {
+          function parentTalkIsReadable() {
+            return exists(securityTalkPath(projectCode, talkId))
+              && canReadSecurityTalk(
+                get(securityTalkPath(projectCode, talkId)).data
+              );
+          }
+
+          function validSecuritySignature(data) {
+            let profile = get(userPath(request.auth.uid)).data;
+            return data.keys().hasAll([
+                'signerUid', 'signerName', 'signatureData', 'signedAt'
+              ])
+              && data.keys().hasOnly([
+                'signerUid', 'signerName', 'signatureData', 'signedAt'
+              ])
+              && data.signerUid == request.auth.uid
+              && data.signerName is string
+              && data.signerName.size() > 0
+              && data.signerName.size() <= 120
+              && (
+                data.signerName == profile.get('displayName', '')
+                || data.signerName == profile.get('firstName', '') + ' ' + profile.get('name', '')
+                || data.signerName == profile.get('name', '')
+                || data.signerName == profile.get('email', '')
+                || data.signerName == request.auth.uid
+              )
+              && data.signatureData is string
+              && data.signatureData.size() <= 180000
+              && data.signatureData.matches('^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$')
+              && data.signedAt is timestamp
+              && data.signedAt == request.time;
+          }
+
+          allow get, list: if parentTalkIsReadable();
+          allow create: if parentTalkIsReadable()
+            && signerUid == request.auth.uid
+            && validSecuritySignature(request.resource.data);
+          allow update, delete: if false;
+        }
       }
     }
 
@@ -1392,52 +1456,53 @@ service cloud.firestore {
     match /notifications/{documentId} {
       // Reads require the matching project, tab and recipient/all query constraints.
       allow get, list: if canReadNotification(resource.data);
-      allow create: if hasProjectAccess(request.resource.data.projectCode)
+      allow create: if request.resource.data.tabName != 'security'
+        && hasProjectAccess(request.resource.data.projectCode)
         && canReadNotificationTab(request.resource.data)
-        && request.resource.data.read == false
-        && request.resource.data.targetUserId != null
-        && request.resource.data.createdByUid == request.auth.uid
-        && (
-          isProjectAdmin(request.resource.data.projectCode)
-          || request.resource.data.targetUserId == 'all'
-          || request.resource.data.targetUserId == currentNumericUserId()
-        )
-        && (
-          canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data)
-          || (
-            request.resource.data.tabName == 'reclamations'
-            && request.resource.data.scopeType == 'team'
-            && canDispatchReclamationToTeam(
-              request.resource.data.projectCode,
-              request.resource.data.get('teamId', null)
+            && request.resource.data.read == false
+            && request.resource.data.targetUserId != null
+            && request.resource.data.createdByUid == request.auth.uid
+            && (
+              isProjectAdmin(request.resource.data.projectCode)
+              || request.resource.data.targetUserId == 'all'
+              || request.resource.data.targetUserId == currentNumericUserId()
             )
-          )
-          || (
-            request.resource.data.tabName == 'tools'
-            && request.resource.data.scopeType == 'team'
-            && canUpdateEquipment({ 'projectCode': request.resource.data.projectCode })
-            && validProjectTeamId(
-              request.resource.data.projectCode,
-              request.resource.data.get('teamId', null)
+            && (
+              canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data)
+              || (
+                request.resource.data.tabName == 'reclamations'
+                && request.resource.data.scopeType == 'team'
+                && canDispatchReclamationToTeam(
+                  request.resource.data.projectCode,
+                  request.resource.data.get('teamId', null)
+                )
+              )
+              || (
+                request.resource.data.tabName == 'tools'
+                && request.resource.data.scopeType == 'team'
+                && canUpdateEquipment({ 'projectCode': request.resource.data.projectCode })
+                && validProjectTeamId(
+                  request.resource.data.projectCode,
+                  request.resource.data.get('teamId', null)
+                )
+              )
             )
-          )
-        )
-        && (
-          request.resource.data.scopeType != 'project'
-          || isGlobalAdminBroadcast(request.resource.data)
-        )
-        && (
-          request.resource.data.scopeType != 'team'
-          || request.resource.data.get('isGlobalAdminBroadcast', false) == false
-        )
-        && (
-          request.resource.data.scopeType != 'user'
-          || request.resource.data.targetUserId != 'all'
-        )
-        && (
-          isProjectAdmin(request.resource.data.projectCode)
-          || request.resource.data.scopeType == 'team'
-        );
+            && (
+              request.resource.data.scopeType != 'project'
+              || isGlobalAdminBroadcast(request.resource.data)
+            )
+            && (
+              request.resource.data.scopeType != 'team'
+              || request.resource.data.get('isGlobalAdminBroadcast', false) == false
+            )
+            && (
+              request.resource.data.scopeType != 'user'
+              || request.resource.data.targetUserId != 'all'
+            )
+            && (
+              isProjectAdmin(request.resource.data.projectCode)
+              || request.resource.data.scopeType == 'team'
+            );
       allow update: if hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && notificationIsForCurrentUser(resource.data)

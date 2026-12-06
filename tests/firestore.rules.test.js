@@ -1066,6 +1066,15 @@ test('chat messages are realtime-readable and writable only within approved chan
 test('security talks enforce approved project and team visibility and immutable creation records', async () => {
   const talksRef = db => collection(db, 'chantiers', projectCode, 'securityTalks');
   const talkRef = (db, id) => doc(db, 'chantiers', projectCode, 'securityTalks', id);
+  const signatureRef = (db, talkId, uid) => doc(
+    db,
+    'chantiers',
+    projectCode,
+    'securityTalks',
+    talkId,
+    'signatures',
+    uid
+  );
   const talkData = (authorUid, shareScope = 'all', teamId = null) => ({
     projectCode,
     title: 'Port des équipements de protection',
@@ -1077,6 +1086,33 @@ test('security talks enforce approved project and team visibility and immutable 
     authorUid,
     authorName: 'Membre du chantier',
     createdAt: serverTimestamp(),
+  });
+  const signatureData = (uid, signerName = uid) => ({
+    signerUid: uid,
+    signerName,
+    signatureData: 'data:image/png;base64,AAAA',
+    signedAt: serverTimestamp(),
+  });
+  const securityNotification = (
+    talkId,
+    scopeType,
+    teamId,
+    targetUserUid = 'worker-a',
+    targetUserId = 301
+  ) => ({
+    projectCode,
+    targetUserId,
+    targetUserUid,
+    tabName: 'security',
+    title: 'Nouvelle causerie sécurité',
+    message: 'Nouvelle causerie à consulter.',
+    teamId,
+    scopeType,
+    isGlobalAdminBroadcast: false,
+    securityTalkId: talkId,
+    createdByUid: 'worker-a',
+    createdAt: new Date().toISOString(),
+    read: false,
   });
   const siteWideQuery = db => query(
     talksRef(db),
@@ -1144,6 +1180,138 @@ test('security talks enforce approved project and team visibility and immutable 
     'SITE-2',
     'securityTalks',
     'security-all'
+  )));
+
+  await assertSucceeds(setDoc(
+    signatureRef(workerADb, 'security-all', 'worker-a'),
+    signatureData('worker-a')
+  ));
+  await assertSucceeds(setDoc(
+    signatureRef(workerADb, 'security-team-a', 'worker-a'),
+    signatureData('worker-a')
+  ));
+  await assertFails(setDoc(
+    signatureRef(workerBDb, 'security-team-a', 'worker-b'),
+    signatureData('worker-b')
+  ));
+  await assertFails(setDoc(
+    signatureRef(workerADb, 'security-all', 'worker-b'),
+    signatureData('worker-b')
+  ));
+  await assertFails(updateDoc(
+    signatureRef(workerADb, 'security-all', 'worker-a'),
+    { signerName: 'Another member' }
+  ));
+  await assertFails(deleteDoc(signatureRef(workerADb, 'security-all', 'worker-a')));
+  assert.equal((await assertSucceeds(getDocs(collection(
+    workerBDb,
+    'chantiers',
+    projectCode,
+    'securityTalks',
+    'security-all',
+    'signatures'
+  )))).size, 1);
+  await assertFails(getDocs(collection(
+    workerBDb,
+    'chantiers',
+    projectCode,
+    'securityTalks',
+    'security-team-a',
+    'signatures'
+  )));
+  await assertSucceeds(getDocs(collection(
+    teamLeadDb,
+    'chantiers',
+    projectCode,
+    'securityTalks',
+    'security-team-a',
+    'signatures'
+  )));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const adminDb = context.firestore();
+    await setDoc(
+      doc(adminDb, 'notifications', 'security-security-all-worker-a'),
+      securityNotification('security-all', 'user', null)
+    );
+    await setDoc(
+      doc(adminDb, 'notifications', 'security-security-all-worker-b'),
+      securityNotification('security-all', 'user', null, 'worker-b', 302)
+    );
+    await setDoc(
+      doc(adminDb, 'notifications', 'security-security-team-a-worker-a'),
+      securityNotification('security-team-a', 'team', 'team-a')
+    );
+    await setDoc(
+      doc(adminDb, 'notifications', 'security-security-team-b-worker-b'),
+      securityNotification('security-team-b', 'team', 'team-b', 'worker-b', 302)
+    );
+  });
+  await assertFails(setDoc(
+    doc(workerADb, 'notifications', 'security-client-forged-worker-a'),
+    securityNotification('security-all', 'user', null)
+  ));
+  await assertFails(setDoc(
+    doc(workerADb, 'notifications', 'security-client-forged-team-worker-a'),
+    securityNotification('security-team-a', 'team', 'team-a')
+  ));
+  const globalSecurityNotifications = query(
+    collection(workerADb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'security'),
+    where('scopeType', '==', 'user'),
+    where('teamId', '==', null),
+    where('targetUserId', '==', 301)
+  );
+  assert.deepEqual(
+    (await assertSucceeds(getDocs(globalSecurityNotifications))).docs.map(snapshot => snapshot.id),
+    ['security-security-all-worker-a']
+  );
+  const workerBGlobalNotifications = await assertSucceeds(getDocs(query(
+    collection(workerBDb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'security'),
+    where('scopeType', '==', 'user'),
+    where('teamId', '==', null),
+    where('targetUserId', '==', 302)
+  )));
+  assert.deepEqual(workerBGlobalNotifications.docs.map(snapshot => snapshot.id), [
+    'security-security-all-worker-b',
+  ]);
+  await assertSucceeds(updateDoc(
+    doc(workerADb, 'notifications', 'security-security-all-worker-a'),
+    { read: true }
+  ));
+  assert.equal((await getDoc(
+    doc(workerBDb, 'notifications', 'security-security-all-worker-b')
+  )).data().read, false);
+  const teamSecurityNotifications = query(
+    collection(workerADb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'security'),
+    where('scopeType', '==', 'team'),
+    where('teamId', '==', 'team-a'),
+    where('targetUserId', '==', 301)
+  );
+  assert.deepEqual(
+    (await assertSucceeds(getDocs(teamSecurityNotifications))).docs.map(snapshot => snapshot.id),
+    ['security-security-team-a-worker-a']
+  );
+  await assertFails(getDocs(query(
+    collection(workerBDb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'security'),
+    where('scopeType', '==', 'team'),
+    where('teamId', '==', 'team-a'),
+    where('targetUserId', '==', 301)
+  )));
+  await assertFails(getDocs(query(
+    collection(workerBDb, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('tabName', '==', 'security'),
+    where('scopeType', '==', 'user'),
+    where('teamId', '==', null),
+    where('targetUserId', '==', 301)
   )));
 
   await assertSucceeds(setDoc(talkRef(workerADb, 'security-new-all'), talkData('worker-a')));

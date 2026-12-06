@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildSecurityTalkQueryScopes,
+  canSignSecurityTalk,
+  countPendingSecurityTalkSignatures,
   filterSecurityTalks,
 } from './securityTalks.js';
 
@@ -30,4 +32,66 @@ test('security talk filters select all, site-wide, and team-specific records', (
 test('security talk filters return an empty list for invalid input', () => {
   assert.deepEqual(filterSecurityTalks(null), []);
   assert.deepEqual(filterSecurityTalks(talks, 'invalid'), []);
+});
+
+test('security talk signatures are limited to the project, share scope, and current team', () => {
+  const context = {
+    projectCode: 'SITE-1',
+    hasProjectAccess: true,
+    teamId: 'team-a',
+  };
+
+  assert.equal(canSignSecurityTalk(
+    { projectCode: 'SITE-1', shareScope: 'all', teamId: null },
+    context
+  ), true);
+  assert.equal(canSignSecurityTalk(
+    { projectCode: 'SITE-1', shareScope: 'team', teamId: 'team-a' },
+    context
+  ), true);
+  assert.equal(canSignSecurityTalk(
+    { projectCode: 'SITE-1', shareScope: 'team', teamId: 'team-b' },
+    context
+  ), false);
+  assert.equal(canSignSecurityTalk(
+    { projectCode: 'SITE-2', shareScope: 'all', teamId: null },
+    context
+  ), false);
+  assert.equal(canSignSecurityTalk(
+    { projectCode: 'SITE-1', shareScope: 'all', teamId: null },
+    { ...context, hasProjectAccess: false }
+  ), false);
+  assert.equal(canSignSecurityTalk(
+    { projectCode: 'SITE-1', shareScope: 'team', teamId: 'team-b' },
+    { ...context, isAdmin: true }
+  ), true);
+});
+
+test('pending security signature count excludes inaccessible and already signed talks', () => {
+  const projectTalks = [
+    { firestoreId: 'global', projectCode: 'SITE-1', shareScope: 'all', teamId: null },
+    { firestoreId: 'team-a', projectCode: 'SITE-1', shareScope: 'team', teamId: 'team-a' },
+    { firestoreId: 'team-b', projectCode: 'SITE-1', shareScope: 'team', teamId: 'team-b' },
+  ];
+
+  assert.equal(countPendingSecurityTalkSignatures(
+    projectTalks,
+    { global: [{ signerUid: 'worker-a' }] },
+    {
+      uid: 'worker-a',
+      projectCode: 'SITE-1',
+      hasProjectAccess: true,
+      teamId: 'team-a',
+    }
+  ), 1);
+  assert.equal(countPendingSecurityTalkSignatures(
+    projectTalks,
+    {},
+    {
+      uid: 'manager',
+      projectCode: 'SITE-1',
+      hasProjectAccess: true,
+      isAdmin: true,
+    }
+  ), 3);
 });

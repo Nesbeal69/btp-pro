@@ -3,6 +3,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -126,6 +127,101 @@ async function getEligibleRecipients(projectCode, tabName, targetUserId, eventTi
 
   return [...eligibleUserIds];
 }
+
+exports.createSecurityTalkNotifications = onDocumentCreated(
+  {
+    document: "chantiers/{projectCode}/securityTalks/{talkId}",
+    region,
+  },
+  async event => {
+    const talk = event.data?.data();
+    const { projectCode, talkId } = event.params;
+    if (!talk
+      || talk.projectCode !== projectCode
+      || typeof talk.authorUid !== "string"
+      || typeof talk.title !== "string"
+      || !["all", "team"].includes(talk.shareScope)) {
+      logger.warn("Invalid security talk; notifications skipped", { projectCode, talkId });
+      return;
+    }
+
+    if (talk.shareScope === "team") {
+      if (typeof talk.teamId !== "string" || !talk.teamId) {
+        logger.warn("Team security talk has no team ID", { projectCode, talkId });
+        return;
+      }
+      const teamSnapshot = await db.doc(`chantier_teams/${talk.teamId}`).get();
+      const team = teamSnapshot.data();
+      if (!teamSnapshot.exists || team.projectCode !== projectCode || team.status !== "active") {
+        logger.warn("Team security talk references an inactive or foreign team", {
+          projectCode,
+          talkId,
+          teamId: talk.teamId,
+        });
+        return;
+      }
+    } else if (talk.teamId != null) {
+      logger.warn("Project-wide security talk unexpectedly references a team", { projectCode, talkId });
+      return;
+    }
+
+    const membershipSnapshot = await db.collection("chantier_members")
+      .where("projectCode", "==", projectCode)
+      .where("status", "==", "approved")
+      .get();
+    const memberships = membershipSnapshot.docs.map(document => ({
+      ...document.data(),
+      firestoreId: document.id,
+    }));
+    const canonicalMemberships = memberships.filter(membership =>
+      typeof membership.userUid === "string"
+      && membership.firestoreId === `${membership.userUid}_${projectCode}`
+    );
+    const userSnapshots = await getDocumentsInChunks(
+      canonicalMemberships.map(membership => db.doc(`users/${membership.userUid}`))
+    );
+    const usersByUid = new Map(
+      userSnapshots
+        .filter(snapshot => snapshot.exists)
+        .map(snapshot => [snapshot.id, snapshot.data()])
+    );
+    const notifications = buildSecurityTalkNotifications({
+      projectCode,
+      talkId,
+      talk,
+      memberships,
+      usersByUid,
+      createdAt: event.time || new Date().toISOString(),
+    });
+
+    if (notifications.length === 0) {
+      logger.info("No eligible security talk notification recipients", { projectCode, talkId });
+      return;
+    }
+
+    for (const notificationChunk of chunks(notifications, 450)) {
+      const references = notificationChunk.map(notification =>
+        db.collection("notifications").doc(notification.documentId)
+      );
+      const existing = await getDocumentsInChunks(references);
+      const batch = db.batch();
+      notificationChunk.forEach((notification, index) => {
+        if (!existing[index].exists) {
+          batch.create(references[index], notification.data);
+        }
+      });
+      if (existing.some(snapshot => !snapshot.exists)) {
+        await batch.commit();
+      }
+    }
+
+    logger.info("Security talk notifications created", {
+      projectCode,
+      talkId,
+      recipientCount: notifications.length,
+    });
+  }
+);
 
 async function removeInvalidTokens(tokenRecords, response) {
   const staleReferences = [];

@@ -46,6 +46,8 @@ import {
 import { getAuthCurrentUser } from './utils/authSession';
 import {
   buildSecurityTalkQueryScopes,
+  canSignSecurityTalk,
+  countPendingSecurityTalkSignatures,
   filterSecurityTalks,
 } from './utils/securityTalks';
 
@@ -89,7 +91,9 @@ import {
   Layers,
   Menu,
   MessageCircle,
-  Send
+  Send,
+  PenLine,
+  Eraser
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -97,6 +101,7 @@ const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 const SHOW_LANDING_PAGE = false;
 const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
+const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
 function getWeekNumber(date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -607,6 +612,15 @@ const [toolModalForm, setToolModalForm] = useState({
     loading: true,
     error: '',
   });
+  const [securitySignatureData, setSecuritySignatureData] = useState({
+    queryKey: '',
+    byTalkId: EMPTY_SECURITY_SIGNATURES,
+  });
+  const [securitySigningTalkId, setSecuritySigningTalkId] = useState('');
+  const [securitySignatureHasInk, setSecuritySignatureHasInk] = useState(false);
+  const [securitySignatureSavingTalkId, setSecuritySignatureSavingTalkId] = useState('');
+  const [securitySignatureError, setSecuritySignatureError] = useState('');
+  const securitySignatureCanvasRef = useRef(null);
   const [securityTalkFilter, setSecurityTalkFilter] = useState('all');
   const [securityTalkTeamFilter, setSecurityTalkTeamFilter] = useState('all');
   const [securityTalkForm, setSecurityTalkForm] = useState({
@@ -1210,10 +1224,12 @@ const canCreateChantiers = Boolean(
       reclamations: 'canViewReclamations',
       workers: 'canViewWorkers',
       tools: 'canViewTools',
-      pointage: 'canViewPointage'
+      pointage: 'canViewPointage',
+      security: null,
     };
     const permissionField = tabPermissionFields[requestedTab];
-    if (!requestedProjectCode || !permissionField
+    if (!requestedProjectCode
+      || (!permissionField && requestedTab !== 'security')
       || String(currentUser.status || '').trim().toLowerCase() !== 'approved') {
       removePushContext();
       return;
@@ -1231,7 +1247,7 @@ const canCreateChantiers = Boolean(
 
     const isRequestedProjectAdmin =
       String(requestedMembership.chantierRole || '').trim().toLowerCase() === 'admin';
-    const permissionValue = currentUser[permissionField];
+    const permissionValue = permissionField ? currentUser[permissionField] : true;
     if (!isRequestedProjectAdmin
       && permissionValue !== undefined
       && permissionValue !== true) {
@@ -1887,6 +1903,7 @@ const canCreateChantiers = Boolean(
       ['reclamations', 'reclamations'],
       ['workers', 'workers'],
       ['tools', 'tools'],
+      ['security', 'security'],
       ['pointage', 'pointage']
     ].filter(([, tabName]) => hasAccess(tabName)) : [];
     const profileUserIdNum = currentUser.userIdNum;
@@ -1944,6 +1961,19 @@ const canCreateChantiers = Boolean(
       if (tabName === 'tools' && hasEquipmentManagementCapability) {
         projectTeams
           .filter(team => String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase())
+          .forEach(team => teamNotificationIds.add(team.firestoreId));
+      }
+      if (tabName === 'security') {
+        projectTeams
+          .filter(team =>
+            String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
+            && String(team.status || 'active').trim().toLowerCase() === 'active'
+            && (
+              isAdmin
+              || canManageAllChatTeams
+              || String(team.firestoreId || '') === String(activeTeamId || '')
+            )
+          )
           .forEach(team => teamNotificationIds.add(team.firestoreId));
       }
       teamNotificationIds.forEach(teamId => {
@@ -2006,9 +2036,20 @@ const canCreateChantiers = Boolean(
     allowedReclamationTeamIds,
     hasEquipmentManagementCapability,
     projectTeams,
+    canManageAllChatTeams,
     restModeEnabled,
     reportFirebaseError,
   ]);
+
+  const activeProjectTeams = useMemo(() => projectTeams.filter(team =>
+    String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+    && String(team.status || 'active').trim().toLowerCase() === 'active'
+  ), [projectTeams, myProjectCode]);
+  const securityTalkTeamOptions = useMemo(() => activeProjectTeams.filter(team =>
+    isAdmin
+    || canManageAllChatTeams
+    || String(team.firestoreId || '') === String(activeTeamId || '')
+  ), [activeProjectTeams, isAdmin, canManageAllChatTeams, activeTeamId]);
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
@@ -2017,14 +2058,23 @@ const canCreateChantiers = Boolean(
     
     return notifications.filter(n => {
       if (String(n.projectCode || '').trim().toUpperCase() !== String(myProjectCode).trim().toUpperCase()) return false;
-      if (isAdmin) return true;
+      if (isAdmin && n.tabName !== 'security') return true;
       const isGlobalAdminBroadcast = n.scopeType === 'project'
         && n.isGlobalAdminBroadcast === true
         && !n.teamId;
       const notificationTeamId = String(n.teamId || '').trim();
-      if (notificationTeamId && notificationTeamId !== activeTeamId && !isGlobalAdminBroadcast) return false;
-      if (n.scopeType === 'team' && (!notificationTeamId || notificationTeamId !== activeTeamId)) return false;
-      if (isTeamLead && (!isGlobalAdminBroadcast && (!activeTeamId || notificationTeamId !== activeTeamId))) return false;
+      const canSeeSecurityTeamNotification = n.tabName === 'security'
+        && securityTalkTeamOptions.some(team => team.firestoreId === notificationTeamId);
+      const isPersonalSecurityTalkNotification = n.tabName === 'security'
+        && n.scopeType === 'user'
+        && n.targetUserUid === authUserUid;
+      if (notificationTeamId && notificationTeamId !== activeTeamId
+        && !isGlobalAdminBroadcast && !canSeeSecurityTeamNotification) return false;
+      if (n.scopeType === 'team'
+        && (!notificationTeamId || notificationTeamId !== activeTeamId)
+        && !canSeeSecurityTeamNotification) return false;
+      if (isTeamLead && !isGlobalAdminBroadcast && !isPersonalSecurityTalkNotification
+        && (!activeTeamId || notificationTeamId !== activeTeamId)) return false;
 
       const target = n.targetUserId;
       if (target === 'all') return true;
@@ -2033,7 +2083,17 @@ const canCreateChantiers = Boolean(
 
       return false;
     }).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [notifications, myProjectCode, currentUser, isAdmin, isTeamLead, activeTeamId, hasProjectAccess]);
+  }, [
+    notifications,
+    myProjectCode,
+    currentUser,
+    isAdmin,
+    isTeamLead,
+    activeTeamId,
+    hasProjectAccess,
+    authUserUid,
+    securityTalkTeamOptions,
+  ]);
 
   const unreadNotifCount = useMemo(() => {
     return projectNotifications.filter(n => !n.read).length;
@@ -2239,15 +2299,6 @@ const canCreateChantiers = Boolean(
       };
     });
   }, [approvedUsers, currentUser, memberships, myProjectCode]);
-  const activeProjectTeams = useMemo(() => projectTeams.filter(team =>
-    String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
-    && String(team.status || 'active').trim().toLowerCase() === 'active'
-  ), [projectTeams, myProjectCode]);
-  const securityTalkTeamOptions = useMemo(() => activeProjectTeams.filter(team =>
-    isAdmin
-    || canManageAllChatTeams
-    || String(team.firestoreId || '') === String(activeTeamId || '')
-  ), [activeProjectTeams, isAdmin, canManageAllChatTeams, activeTeamId]);
   const securityTalkAttendeeOptions = useMemo(() => projectRoster
     .filter(member => {
       const uid = String(member.uid || member.firestoreId || '').trim();
@@ -2292,6 +2343,50 @@ const canCreateChantiers = Boolean(
   );
   const securityTalksLoading = currentSecurityTalkData?.loading ?? true;
   const securityTalksError = currentSecurityTalkData?.error || '';
+  const currentSecuritySignatureData = securitySignatureData.queryKey === securityTalkQueryKey
+    ? securitySignatureData
+    : null;
+  const securitySignaturesByTalkId = currentSecuritySignatureData?.byTalkId || EMPTY_SECURITY_SIGNATURES;
+  const securityTalkIdsKey = useMemo(
+    () => securityTalks
+      .map(talk => String(talk.firestoreId || ''))
+      .filter(Boolean)
+      .sort()
+      .join('\u0000'),
+    [securityTalks]
+  );
+  const securitySignatureContext = {
+    uid: authUserUid,
+    projectCode: myProjectCode,
+    hasProjectAccess,
+    teamId: activeTeamId,
+    isAdmin,
+    canManageAllChatTeams,
+  };
+  const pendingSecurityTalkSignatureCount = useMemo(
+    () => countPendingSecurityTalkSignatures(
+      securityTalks,
+      securitySignaturesByTalkId,
+      {
+        uid: authUserUid,
+        projectCode: myProjectCode,
+        hasProjectAccess,
+        teamId: activeTeamId,
+        isAdmin,
+        canManageAllChatTeams,
+      }
+    ),
+    [
+      securityTalks,
+      securitySignaturesByTalkId,
+      authUserUid,
+      myProjectCode,
+      hasProjectAccess,
+      activeTeamId,
+      isAdmin,
+      canManageAllChatTeams,
+    ]
+  );
 
   useEffect(() => {
     if (!firebaseReady || !authenticatedUserId || !myProjectCode || !hasAccess('security')) {
@@ -2364,6 +2459,91 @@ const canCreateChantiers = Boolean(
     reportFirebaseError,
     t,
   ]);
+
+  useEffect(() => {
+    if (!firebaseReady || !authenticatedUserId || !myProjectCode
+      || !hasAccess('security') || securityTalksLoading || !securityTalkIdsKey) {
+      return undefined;
+    }
+
+    let active = true;
+    const talkIds = securityTalkIdsKey.split('\u0000');
+    const unsubscribers = talkIds.map(talkId => subscribeToSnapshot(
+      collection(db, 'chantiers', myProjectCode, 'securityTalks', talkId, 'signatures'),
+      snapshot => {
+        if (!active) return;
+        const signatures = snapshot.docs.map(signatureSnapshot => ({
+          ...signatureSnapshot.data(),
+          firestoreId: signatureSnapshot.id,
+        }));
+        setSecuritySignatureData(previous => ({
+          queryKey: securityTalkQueryKey,
+          byTalkId: {
+            ...(previous.queryKey === securityTalkQueryKey ? previous.byTalkId : {}),
+            [talkId]: signatures,
+          },
+        }));
+      },
+      error => {
+        if (active) reportFirebaseError('Impossible de charger les signatures de causerie', error);
+      }
+    ));
+
+    return () => {
+      active = false;
+      unsubscribers.forEach(unsubscribe => unsubscribe());
+    };
+  }, [
+    firebaseReady,
+    authenticatedUserId,
+    myProjectCode,
+    hasAccess,
+    securityTalksLoading,
+    securityTalkQueryKey,
+    securityTalkIdsKey,
+    reportFirebaseError,
+  ]);
+
+  const handleSecuritySignatureSubmit = async talk => {
+    const canvas = securitySignatureCanvasRef.current;
+    if (!canvas || !authUserUid || !canSignSecurityTalk(talk, securitySignatureContext)) return;
+    if (!securitySignatureHasInk) {
+      setSecuritySignatureError(t('security.signatureRequired'));
+      return;
+    }
+
+    const signatureData = canvas.toDataURL('image/png');
+    if (signatureData.length > 180000) {
+      setSecuritySignatureError(t('security.signatureTooLarge'));
+      return;
+    }
+
+    const signerName = `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
+      || currentUser?.displayName
+      || currentUser?.email
+      || authUserUid;
+    setSecuritySignatureSavingTalkId(talk.firestoreId);
+    setSecuritySignatureError('');
+    try {
+      await setDoc(
+        doc(db, 'chantiers', myProjectCode, 'securityTalks', talk.firestoreId, 'signatures', authUserUid),
+        {
+          signerUid: authUserUid,
+          signerName,
+          signatureData,
+          signedAt: serverTimestamp(),
+        }
+      );
+      setSecuritySigningTalkId('');
+      setSecuritySignatureHasInk(false);
+    } catch (error) {
+      console.error('Impossible d’enregistrer la signature de causerie sécurité :', error);
+      setSecuritySignatureError(t('security.signatureSaveError'));
+      reportFirebaseError('Impossible d’enregistrer la signature de causerie sécurité', error);
+    } finally {
+      setSecuritySignatureSavingTalkId('');
+    }
+  };
 
   const handleCreateSecurityTalk = async event => {
     event.preventDefault();
@@ -5217,6 +5397,10 @@ const handleSaveSerialModal = async (e) => {
                           if (!n.read && n.firestoreId) {
                             await updateDoc(doc(db, "notifications", n.firestoreId), { read: true });
                           }
+                          if (n.tabName === 'security') {
+                            setActiveTab('security');
+                            setShowNotifPanel(false);
+                          }
                         }}
                         className={`p-3 rounded-2xl transition-colors cursor-pointer text-xs space-y-1 ${
                           n.read ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-4 border-blue-600'
@@ -5527,6 +5711,12 @@ const handleSaveSerialModal = async (e) => {
                       const team = securityTalkTeamOptions.find(option => option.firestoreId === talk.teamId);
                       const meetingDate = new Date(`${talk.meetingDate}T00:00:00`);
                       const createdAt = talk.createdAt?.toDate?.();
+                      const signatures = securitySignaturesByTalkId[talk.firestoreId] || [];
+                      const currentUserSignature = signatures.find(
+                        signature => signature.signerUid === authUserUid
+                      );
+                      const currentUserCanSign = canSignSecurityTalk(talk, securitySignatureContext);
+                      const isSigningThisTalk = securitySigningTalkId === talk.firestoreId;
                       const attendeeNames = (Array.isArray(talk.attendees) ? talk.attendees : [])
                         .map(attendee => typeof attendee === 'string'
                           ? attendee
@@ -5563,6 +5753,169 @@ const handleSaveSerialModal = async (e) => {
                             <p className="mt-1 break-words text-xs text-slate-700">
                               {attendeeNames.join(', ') || '—'}
                             </p>
+                          </div>
+                          <div className="mt-3 border-t border-slate-200 pt-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                                {t('security.signatures')} · {signatures.length}
+                              </p>
+                              {currentUserCanSign && (
+                                <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                                  currentUserSignature
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  {currentUserSignature
+                                    ? t('security.signatureSigned')
+                                    : t('security.signaturePending')}
+                                </span>
+                              )}
+                            </div>
+                            {signatures.length > 0 ? (
+                              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                                {signatures.map(signature => {
+                                  const signedAt = signature.signedAt?.toDate?.();
+                                  return (
+                                    <li
+                                      key={signature.firestoreId}
+                                      className="flex min-w-0 items-center gap-2 rounded-xl border border-emerald-100 bg-white p-2"
+                                    >
+                                      <img
+                                        src={signature.signatureData}
+                                        alt={t('security.signatureBy', { name: signature.signerName || signature.signerUid })}
+                                        className="h-10 w-24 shrink-0 object-contain"
+                                      />
+                                      <span className="min-w-0">
+                                        <span className="block truncate text-[11px] font-bold text-slate-800">
+                                          {signature.signerName || signature.signerUid}
+                                        </span>
+                                        {signedAt && (
+                                          <time
+                                            dateTime={signedAt.toISOString()}
+                                            className="block text-[9px] text-slate-500"
+                                          >
+                                            {signedAt.toLocaleString(dateLocale)}
+                                          </time>
+                                        )}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : (
+                              <p className="mt-1 text-xs text-slate-500">{t('security.noSignatures')}</p>
+                            )}
+                            {currentUserCanSign && !currentUserSignature && (
+                              <div className="mt-3">
+                                {!isSigningThisTalk ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSecuritySigningTalkId(talk.firestoreId);
+                                      setSecuritySignatureHasInk(false);
+                                      setSecuritySignatureError('');
+                                    }}
+                                    className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                                  >
+                                    <PenLine className="h-4 w-4" aria-hidden="true" />
+                                    {t('security.sign')}
+                                  </button>
+                                ) : (
+                                  <div className="space-y-2 rounded-xl border border-amber-200 bg-white p-3">
+                                    <p className="text-xs font-semibold text-slate-700">
+                                      {t('security.signatureInstructions')}
+                                    </p>
+                                    <canvas
+                                      ref={securitySignatureCanvasRef}
+                                      width={600}
+                                      height={180}
+                                      aria-label={t('security.signatureCanvasLabel')}
+                                      onPointerDown={event => {
+                                        const canvas = event.currentTarget;
+                                        const bounds = canvas.getBoundingClientRect();
+                                        const context = canvas.getContext('2d');
+                                        if (!context) return;
+                                        context.strokeStyle = '#0f172a';
+                                        context.lineWidth = 4;
+                                        context.lineCap = 'round';
+                                        context.lineJoin = 'round';
+                                        const x = (event.clientX - bounds.left) * canvas.width / bounds.width;
+                                        const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+                                        context.beginPath();
+                                        context.arc(x, y, 2, 0, Math.PI * 2);
+                                        context.fillStyle = '#0f172a';
+                                        context.fill();
+                                        context.beginPath();
+                                        context.moveTo(x, y);
+                                        canvas.setPointerCapture(event.pointerId);
+                                        setSecuritySignatureHasInk(true);
+                                        setSecuritySignatureError('');
+                                      }}
+                                      onPointerMove={event => {
+                                        const canvas = event.currentTarget;
+                                        if (!canvas.hasPointerCapture(event.pointerId)) return;
+                                        const bounds = canvas.getBoundingClientRect();
+                                        const context = canvas.getContext('2d');
+                                        if (!context) return;
+                                        context.lineTo(
+                                          (event.clientX - bounds.left) * canvas.width / bounds.width,
+                                          (event.clientY - bounds.top) * canvas.height / bounds.height
+                                        );
+                                        context.stroke();
+                                      }}
+                                      onPointerUp={event => {
+                                        const canvas = event.currentTarget;
+                                        if (canvas.hasPointerCapture(event.pointerId)) {
+                                          canvas.releasePointerCapture(event.pointerId);
+                                        }
+                                      }}
+                                      className="h-36 w-full touch-none rounded-lg border border-dashed border-slate-300 bg-slate-50"
+                                    />
+                                    {securitySignatureError && (
+                                      <p role="alert" className="text-xs font-medium text-red-700">
+                                        {securitySignatureError}
+                                      </p>
+                                    )}
+                                    <div className="flex flex-wrap justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const canvas = securitySignatureCanvasRef.current;
+                                          canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+                                          setSecuritySignatureHasInk(false);
+                                          setSecuritySignatureError('');
+                                        }}
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                      >
+                                        <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                                        {t('security.clearSignature')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSecuritySigningTalkId('');
+                                          setSecuritySignatureHasInk(false);
+                                          setSecuritySignatureError('');
+                                        }}
+                                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                      >
+                                        {t('common.cancel')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!securitySignatureHasInk || securitySignatureSavingTalkId === talk.firestoreId}
+                                        onClick={() => handleSecuritySignatureSubmit(talk)}
+                                        className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                      >
+                                        {securitySignatureSavingTalkId === talk.firestoreId
+                                          ? t('common.saving')
+                                          : t('security.validateSignature')}
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <p className="mt-3 text-[10px] text-slate-500">
                             {t('security.author')} {talk.authorName || talk.authorUid}
@@ -6165,6 +6518,34 @@ const handleSaveSerialModal = async (e) => {
                   </div>
                   <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-indigo-600">
                     <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
+                  </div>
+                </div>
+              )}
+
+              {hasAccess('security') && (
+                <div
+                  onClick={() => setActiveTab('security')}
+                  className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-amber-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl"
+                >
+                  <div>
+                    <div className="mb-4 flex items-start justify-between gap-2">
+                      <div className="rounded-2xl bg-amber-50 p-3.5 text-amber-600">
+                        <Shield className="h-6 w-6" aria-hidden="true" />
+                      </div>
+                      {pendingSecurityTalkSignatureCount > 0 && (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                          {t('security.pendingSignaturesCount', { count: pendingSecurityTalkSignatureCount })}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-amber-600">
+                      {t('nav.security')}
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-500">{t('security.dashboardDescription')}</p>
+                  </div>
+                  <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-amber-600">
+                    <span>{t('common.open')}</span>
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                   </div>
                 </div>
               )}

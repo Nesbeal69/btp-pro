@@ -1,6 +1,20 @@
 {
   "indexes": [
     {
+      "collectionGroup": "chantier_members",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "projectCode",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "reclamations",
       "queryScope": "COLLECTION",
       "fields": [
