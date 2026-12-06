@@ -19,6 +19,7 @@ const tabPermissions = {
   workers: "canViewWorkers",
   tools: "canViewTools",
   pointage: "canViewPointage",
+  security: null,
 };
 const invalidTokenCodes = new Set([
   "messaging/invalid-registration-token",
@@ -75,9 +76,18 @@ async function getDocumentsInChunks(references, size = 100) {
   return snapshots;
 }
 
-async function getEligibleRecipients(projectCode, tabName, targetUserId, eventTime) {
+async function getEligibleRecipients(
+  projectCode,
+  tabName,
+  targetUserId,
+  eventTime,
+  targetUserUid,
+  targetTeamId
+) {
+  if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
   const permissionField = tabPermissions[tabName];
-  if (!permissionField) return [];
+  if (tabName === "security"
+    && (typeof targetUserUid !== "string" || !targetUserUid.trim())) return [];
 
   const targets = notificationTargets(targetUserId);
   if (!targets.all && targets.userIds.size === 0) return [];
@@ -111,6 +121,10 @@ async function getEligibleRecipients(projectCode, tabName, targetUserId, eventTi
     const membership = membershipSnapshot.data();
     const user = usersByUid.get(membership.userUid);
     if (!user || user.status !== "approved") return;
+    if (targetUserUid && membership.userUid !== targetUserUid) return;
+    if (tabName === "security"
+      && typeof targetTeamId === "string"
+      && membership.teamId !== targetTeamId) return;
 
     const memberUserId = Number.isSafeInteger(user.userIdNum)
       ? user.userIdNum
@@ -118,7 +132,9 @@ async function getEligibleRecipients(projectCode, tabName, targetUserId, eventTi
     if (!targets.all && !targets.userIds.has(memberUserId)) return;
 
     const isProjectAdmin = membership.chantierRole === "admin";
-    if (!isProjectAdmin && user[permissionField] !== undefined && user[permissionField] !== true) return;
+    const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
+      || (tabName === "reclamations" && membership.canDispatchReclamations === true);
+    if (!isProjectAdmin && permissionField && user[permissionField] !== true && !hasCapability) return;
     if (user.notifTabs?.[tabName] === false) return;
     if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(sendAt)) return;
 
@@ -244,13 +260,15 @@ exports.sendNotificationPush = onDocumentCreated(
 
     const projectCode = notification.projectCode.trim();
     const tabName = notification.tabName;
-    if (!projectCode || !tabPermissions[tabName]) return;
+    if (!projectCode || !Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return;
 
     const recipients = await getEligibleRecipients(
       projectCode,
       tabName,
       notification.targetUserId,
-      event.time
+      event.time,
+      notification.targetUserUid,
+      notification.teamId
     );
     if (recipients.length === 0) {
       logger.info("No eligible push recipients", { notificationId: event.params.notificationId });

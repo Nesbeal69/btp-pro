@@ -10,6 +10,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -20,6 +21,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const projectId = 'demo-btp-pro-team-rules-test';
@@ -94,6 +96,7 @@ test.beforeEach(async () => {
         uid,
         status: 'approved',
         userIdNum,
+        ...(uid === 'worker-a' ? { firstName: 'Worker', name: 'A' } : {}),
         ...(companyProfiles[uid] || {}),
         activeChantierCode: projectCode,
         canViewPlanning: true,
@@ -337,6 +340,16 @@ test.beforeEach(async () => {
       scopeType: 'user',
       createdByUid: 'admin-a',
       targetUserId: 201,
+      tabName: 'planning',
+      read: false,
+    });
+    await setDoc(doc(db, 'notifications', 'notification-user-uid-mismatch'), {
+      projectCode,
+      teamId: null,
+      scopeType: 'user',
+      createdByUid: 'admin-a',
+      targetUserId: 301,
+      targetUserUid: 'worker-b',
       tabName: 'planning',
       read: false,
     });
@@ -608,6 +621,10 @@ test('user-scoped notifications are private, unassigned to teams, and never glob
   await assertFails(getDoc(doc(leadDb, 'notifications', 'notification-user-other')));
   await assertFails(getDoc(doc(leadDb, 'notifications', 'notification-user-all')));
   await assertFails(getDoc(doc(leadDb, 'notifications', 'notification-user-team')));
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  await assertFails(getDoc(doc(workerADb, 'notifications', 'notification-user-uid-mismatch')));
+  await assertSucceeds(getDoc(doc(workerBDb, 'notifications', 'notification-user-uid-mismatch')));
 
   const adminDb = testEnv.authenticatedContext('admin-a').firestore();
   const adminPersonalNotifications = query(
@@ -622,6 +639,160 @@ test('user-scoped notifications are private, unassigned to teams, and never glob
   assert.deepEqual(adminResult.docs.map(snapshot => snapshot.id), ['notification-user-admin']);
   await assertFails(getDoc(doc(adminDb, 'notifications', 'notification-user-all')));
   await assertFails(getDoc(doc(adminDb, 'notifications', 'notification-user-team')));
+});
+
+test('profiles cannot self-assign privileged fields and missing module permissions deny access', async () => {
+  const memberDb = testEnv.authenticatedContext('worker-a').firestore();
+  await assertFails(updateDoc(doc(memberDb, 'users', 'worker-a'), { companyId: 'company-a' }));
+  await assertFails(updateDoc(doc(memberDb, 'users', 'worker-a'), { companyRole: 'company_admin' }));
+  await assertFails(updateDoc(doc(memberDb, 'users', 'worker-a'), { canViewPlanning: false }));
+  await assertFails(updateDoc(doc(memberDb, 'users', 'worker-a'), { role: 'Admin' }));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const userRef = doc(context.firestore(), 'users', 'worker-a');
+    await updateDoc(userRef, { canViewPlanning: 'true' });
+  });
+  await assertFails(getDoc(doc(memberDb, 'plans', 'plan-a')));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const userRef = doc(context.firestore(), 'users', 'worker-a');
+    await updateDoc(userRef, { canViewPlanning: deleteField() });
+  });
+  await assertFails(getDoc(doc(memberDb, 'plans', 'plan-a')));
+});
+
+test('new member profiles and private contact documents are created atomically without public contacts', async () => {
+  const uid = 'new-member';
+  const db = testEnv.authenticatedContext(uid).firestore();
+  const profile = {
+    uid,
+    firestoreId: uid,
+    id: 501,
+    userIdNum: 501,
+    name: 'Member',
+    firstName: 'New',
+    sharePhone: true,
+    role: 'Employé',
+    team: 'Ouvriers',
+    status: 'pending',
+    projectCode,
+    activeChantierCode: projectCode,
+    canCreateChantiers: false,
+    accountTier: 'member',
+    createdChantiersCount: 0,
+    joinedAt: '2026-03-01',
+    restModeEnabled: true,
+    canViewPlanning: false,
+    canViewRequests: false,
+    canViewReclamations: false,
+    canViewWorkers: false,
+    canViewTools: false,
+    canViewPointage: false,
+    canAddReclamation: false,
+    canAddRequest: false,
+    notifTabs: { planning: false },
+    language: 'fr',
+  };
+  const invalidFields = [
+    { companyId: 'company-a' },
+    { companyRole: 'company_admin' },
+    { role: 'Admin' },
+    { phone: '0612345678' },
+    { email: 'public@example.com' },
+    { canViewPlanning: 'true' },
+    { canViewPlanning: true },
+  ];
+  for (const [index, fields] of invalidFields.entries()) {
+    const invalidUid = `invalid-member-${index}`;
+    const invalidDb = testEnv.authenticatedContext(invalidUid).firestore();
+    const invalidBatch = writeBatch(invalidDb);
+    invalidBatch.set(doc(invalidDb, 'users', invalidUid), {
+      ...profile,
+      ...fields,
+      uid: invalidUid,
+      firestoreId: invalidUid,
+      id: 600 + index,
+      userIdNum: 600 + index,
+    });
+    invalidBatch.set(doc(invalidDb, 'chantier_members', `${invalidUid}_${projectCode}`), {
+      userUid: invalidUid,
+      projectCode,
+      status: 'pending',
+      chantierRole: 'member',
+    });
+    await assertFails(invalidBatch.commit());
+  }
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', uid), profile);
+  batch.set(doc(db, 'chantier_members', `${uid}_${projectCode}`), {
+    userUid: uid,
+    projectCode,
+    status: 'pending',
+    chantierRole: 'member',
+  });
+  batch.set(doc(db, 'userPrivateContacts', uid), {
+    phone: '0612345678',
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'userPrivateEmails', uid), { email: 'new@example.com' });
+  await assertSucceeds(batch.commit());
+
+  const publicProfile = await assertSucceeds(getDoc(doc(db, 'users', uid)));
+  assert.equal(publicProfile.data().phone, undefined);
+  assert.equal(publicProfile.data().email, undefined);
+  assert.equal(
+    (await assertSucceeds(getDoc(doc(db, 'userPrivateContacts', uid)))).data().phone,
+    '0612345678'
+  );
+  assert.equal(
+    (await assertSucceeds(getDoc(doc(db, 'userPrivateEmails', uid)))).data().email,
+    'new@example.com'
+  );
+});
+
+test('private contacts honor sharing and accepted requests while email remains admin-only', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'users', 'worker-a'), { sharePhone: false });
+    await setDoc(doc(db, 'userPrivateEmails', 'worker-a'), {
+      email: 'worker-a@example.com',
+    });
+  });
+
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  await assertFails(getDoc(doc(workerBDb, 'userPrivateContacts', 'worker-a')));
+  await assertFails(getDoc(doc(workerBDb, 'userPrivateEmails', 'worker-a')));
+  await assertSucceeds(setDoc(doc(adminDb, 'userPrivateContacts', 'worker-a'), {
+    phone: '0612345678',
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDoc(doc(adminDb, 'userPrivateContacts', 'worker-a')));
+  await assertSucceeds(getDoc(doc(adminDb, 'userPrivateEmails', 'worker-a')));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'phoneRequests', 'SITE-1_worker-b_worker-a'), {
+      projectCode,
+      requesterUid: 'worker-b',
+      targetUid: 'worker-a',
+      status: 'accepted',
+    });
+  });
+  await assertSucceeds(getDoc(doc(workerBDb, 'userPrivateContacts', 'worker-a')));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'users', 'worker-a'), {
+      phone: 'legacy-public-phone',
+      email: 'legacy-public-email@example.com',
+    });
+  });
+  await assertFails(getDoc(doc(workerBDb, 'users', 'worker-a')));
+  await assertSucceeds(getDoc(doc(
+    testEnv.authenticatedContext('worker-a').firestore(),
+    'users',
+    'worker-a'
+  )));
 });
 
 test('pending and rejected chantier members cannot read or write protected project data', async () => {
@@ -984,7 +1155,7 @@ test('chat messages are realtime-readable and writable only within approved chan
   const messageData = (authorUid, text = 'Message envoyé') => ({
     text,
     authorUid,
-    authorName: 'Membre du chantier',
+    authorName: authorUid,
     createdAt: serverTimestamp(),
   });
 
@@ -1003,7 +1174,15 @@ test('chat messages are realtime-readable and writable only within approved chan
   )));
   assert.deepEqual(generalHistory.docs.map(snapshot => snapshot.id), ['general-message']);
   await assertSucceeds(addDoc(messagesRef(workerADb, 'general'), messageData('worker-a')));
+  await assertSucceeds(addDoc(messagesRef(workerADb, 'general'), {
+    ...messageData('worker-a'),
+    authorName: 'Worker A',
+  }));
   await assertFails(addDoc(messagesRef(workerADb, 'general'), messageData('worker-b')));
+  await assertFails(addDoc(messagesRef(workerADb, 'general'), {
+    ...messageData('worker-a'),
+    authorName: 'Admin',
+  }));
 
   await assertSucceeds(getDoc(channelRef(workerBDb, 'team-b')));
   await assertFails(getDoc(channelRef(workerBDb, 'team-a')));
@@ -1084,7 +1263,7 @@ test('security talks enforce approved project and team visibility and immutable 
     shareScope,
     teamId,
     authorUid,
-    authorName: 'Membre du chantier',
+    authorName: authorUid,
     createdAt: serverTimestamp(),
   });
   const signatureData = (uid, signerName = uid) => ({
@@ -1189,6 +1368,14 @@ test('security talks enforce approved project and team visibility and immutable 
   await assertSucceeds(setDoc(
     signatureRef(workerADb, 'security-team-a', 'worker-a'),
     signatureData('worker-a')
+  ));
+  await assertFails(setDoc(
+    talkRef(workerADb, 'security-author-spoof'),
+    { ...talkData('worker-a'), authorName: 'Admin' }
+  ));
+  await assertSucceeds(setDoc(
+    talkRef(workerADb, 'security-author-valid'),
+    { ...talkData('worker-a'), authorName: 'Worker A' }
   ));
   await assertFails(setDoc(
     signatureRef(workerBDb, 'security-team-a', 'worker-b'),

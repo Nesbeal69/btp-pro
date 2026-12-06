@@ -6,8 +6,69 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function validLanguage(language) {
+      return language is string && language in ['fr', 'en', 'pt', 'ro'];
+    }
+
+    function validNotificationPreferences(preferences) {
+      return preferences is map
+        && preferences.keys().hasOnly([
+          'planning', 'requests', 'reclamations', 'workers',
+          'tools', 'pointage', 'security'
+        ])
+        && (!preferences.keys().hasAny(['planning']) || preferences.planning is bool)
+        && (!preferences.keys().hasAny(['requests']) || preferences.requests is bool)
+        && (!preferences.keys().hasAny(['reclamations']) || preferences.reclamations is bool)
+        && (!preferences.keys().hasAny(['workers']) || preferences.workers is bool)
+        && (!preferences.keys().hasAny(['tools']) || preferences.tools is bool)
+        && (!preferences.keys().hasAny(['pointage']) || preferences.pointage is bool)
+        && (!preferences.keys().hasAny(['security']) || preferences.security is bool);
+    }
+
+    function validModulePermissions(data) {
+      return data.get('canViewPlanning', null) is bool
+        && data.get('canViewRequests', null) is bool
+        && data.get('canViewReclamations', null) is bool
+        && data.get('canViewWorkers', null) is bool
+        && data.get('canViewTools', null) is bool
+        && data.get('canViewPointage', null) is bool
+        && data.get('canAddReclamation', null) is bool
+        && data.get('canAddRequest', null) is bool;
+    }
+
+    function currentUserAuthorNameMatches(authorName) {
+      let profile = get(userPath(request.auth.uid)).data;
+      return authorName == profile.get('firstName', '') + ' ' + profile.get('name', '')
+        || authorName == profile.get('name', '')
+        || authorName == request.auth.uid;
+    }
+
+    function validChangedModulePermissions(oldData, newData) {
+      let changed = newData.diff(oldData).affectedKeys();
+      return (!changed.hasAny(['canViewPlanning']) || newData.canViewPlanning is bool)
+        && (!changed.hasAny(['canViewRequests']) || newData.canViewRequests is bool)
+        && (!changed.hasAny(['canViewReclamations']) || newData.canViewReclamations is bool)
+        && (!changed.hasAny(['canViewWorkers']) || newData.canViewWorkers is bool)
+        && (!changed.hasAny(['canViewTools']) || newData.canViewTools is bool)
+        && (!changed.hasAny(['canViewPointage']) || newData.canViewPointage is bool)
+        && (!changed.hasAny(['canAddReclamation']) || newData.canAddReclamation is bool)
+        && (!changed.hasAny(['canAddRequest']) || newData.canAddRequest is bool);
+    }
+
     function userPath(uid) {
       return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function privateContactPath(uid) {
+      return /databases/$(database)/documents/userPrivateContacts/$(uid);
+    }
+
+    function privateEmailPath(uid) {
+      return /databases/$(database)/documents/userPrivateEmails/$(uid);
+    }
+
+    function phoneRequestPath(projectCode, requesterUid, targetUid) {
+      return /databases/$(database)/documents/phoneRequests/$(projectCode + "_" + requesterUid + "_" + targetUid);
     }
 
     function chantierPath(projectCode) {
@@ -53,10 +114,7 @@ service cloud.firestore {
 
     function currentCompanyRole() {
       let profile = get(userPath(request.auth.uid)).data;
-      let companyRole = profile.get('companyRole', null);
-      return companyRole is string && companyRole != ''
-        ? companyRole
-        : profile.get('role', '');
+      return profile.get('companyRole', '');
     }
 
     function isCompanyProject(project) {
@@ -273,10 +331,11 @@ service cloud.firestore {
     }
 
     function canReadTab(projectCode, permissionField) {
+      let permission = get(userPath(request.auth.uid)).data.get(permissionField, false);
       return hasProjectAccess(projectCode)
         && (
           isProjectAdmin(projectCode)
-          || get(userPath(request.auth.uid)).data.get(permissionField, true) == true
+          || (permission is bool && permission)
           || (
             permissionField == 'canViewTools'
             && get(membershipPath(request.auth.uid, projectCode)).data.get(
@@ -360,6 +419,7 @@ service cloud.firestore {
     function canReadProfile(uid, data) {
       let projectCode = currentActiveProjectCode();
       return projectCode is string
+        && !data.keys().hasAny(['phone', 'email'])
         && (
           (
             isProjectAdmin(projectCode)
@@ -445,25 +505,39 @@ service cloud.firestore {
       let userIdNum = currentNumericUserId();
       let targetUserId = data.get('targetUserId', null);
       let recipientIds = userIdNum == null ? ['all'] : [userIdNum, 'all'];
-      return targetUserId == 'all'
+      let targetUserUid = data.get('targetUserUid', null);
+      return targetUserUid == request.auth.uid
         || (
-          userIdNum != null
-          && targetUserId == userIdNum
-        )
-        || (targetUserId is list && targetUserId.hasAny(recipientIds));
+          targetUserUid == null
+          && (
+            targetUserId == 'all'
+            || (
+              userIdNum != null
+              && targetUserId == userIdNum
+            )
+            || (targetUserId is list && targetUserId.hasAny(recipientIds))
+          )
+        );
     }
 
     function notificationIsPersonalToCurrentUser(data) {
       let userIdNum = currentNumericUserId();
       let targetUserId = data.get('targetUserId', null);
+      let targetUserUid = data.get('targetUserUid', null);
       return data.get('teamId', null) == null
-        && userIdNum != null
         && (
-          targetUserId == userIdNum
+          targetUserUid == request.auth.uid
           || (
-            targetUserId is list
-            && targetUserId.hasAny([userIdNum])
-            && !targetUserId.hasAny(['all'])
+            targetUserUid == null
+            && userIdNum != null
+            && (
+              targetUserId == userIdNum
+              || (
+                targetUserId is list
+                && targetUserId.hasAny([userIdNum])
+                && !targetUserId.hasAny(['all'])
+              )
+            )
           )
         );
     }
@@ -540,8 +614,80 @@ service cloud.firestore {
     }
 
     function phoneRequestInvolvesCurrentUser(data) {
-      let userIdNum = get(userPath(request.auth.uid)).data.userIdNum;
-      return data.requesterId == userIdNum || data.targetUserId == userIdNum;
+      return data.get('requesterUid', '') == request.auth.uid
+        || data.get('targetUid', '') == request.auth.uid;
+    }
+
+    function hasAcceptedPhoneRequest(projectCode, targetUid) {
+      let requestPath = phoneRequestPath(projectCode, request.auth.uid, targetUid);
+      return exists(requestPath)
+        && get(requestPath).data.get('projectCode', '') == projectCode
+        && get(requestPath).data.get('requesterUid', '') == request.auth.uid
+        && get(requestPath).data.get('targetUid', '') == targetUid
+        && get(requestPath).data.get('status', '') == 'accepted';
+    }
+
+    function canReadPrivateContact(uid) {
+      let profileExists = exists(userPath(uid));
+      let profile = profileExists ? get(userPath(uid)).data : {};
+      let projectCode = currentActiveProjectCode();
+      return signedIn()
+        && profileExists
+        && (
+          uid == request.auth.uid
+          || (
+            projectCode is string
+            && canReadTab(projectCode, 'canViewWorkers')
+            && (
+              (
+                isProjectAdmin(projectCode)
+                && (approvedMembership(uid, projectCode) || pendingMembership(uid, projectCode))
+              )
+              || (
+                profile.get('status', '') == 'approved'
+                && approvedMembership(uid, projectCode)
+                && canReadProfile(uid, profile)
+                && profile.get('sharePhone', true) == true
+              )
+              || (
+                profile.get('status', '') == 'approved'
+                && approvedMembership(uid, projectCode)
+                && canReadProfile(uid, profile)
+                && hasAcceptedPhoneRequest(projectCode, uid)
+              )
+            )
+          )
+        );
+    }
+
+    function canReadPrivateEmail(uid) {
+      let profileExists = exists(userPath(uid));
+      let profile = profileExists ? get(userPath(uid)).data : {};
+      let projectCode = currentActiveProjectCode();
+      return signedIn()
+        && profileExists
+        && (
+          uid == request.auth.uid
+          || (
+            projectCode is string
+            && isProjectAdmin(projectCode)
+            && (
+              approvedMembership(uid, projectCode)
+              || pendingMembership(uid, projectCode)
+            )
+          )
+        );
+    }
+
+    function pairedAccountExistsAfter(uid) {
+      let profile = getAfter(userPath(uid)).data;
+      let projectCode = profile.get('projectCode', '');
+      return existsAfter(userPath(uid))
+        && profile.get('uid', '') == uid
+        && projectCode is string
+        && existsAfter(membershipPath(uid, projectCode))
+        && getAfter(membershipPath(uid, projectCode)).data.get('userUid', '') == uid
+        && getAfter(membershipPath(uid, projectCode)).data.get('projectCode', '') == projectCode;
     }
 
     function canReadNotificationTab(data) {
@@ -785,15 +931,40 @@ service cloud.firestore {
       allow create: if signedIn()
         && uid == request.auth.uid
         && request.resource.data.uid == uid
+        && request.resource.data.firestoreId == uid
         && request.resource.data.projectCode is string
+        && request.resource.data.activeChantierCode == request.resource.data.projectCode
+        && request.resource.data.userIdNum is int
+        && request.resource.data.userIdNum > 0
+        && request.resource.data.id == request.resource.data.userIdNum
+        && request.resource.data.sharePhone is bool
+        && request.resource.data.restModeEnabled is bool
+        && validLanguage(request.resource.data.get('language', null))
+        && validModulePermissions(request.resource.data)
+        && validNotificationPreferences(request.resource.data.get('notifTabs', null))
         && (
           (
             request.resource.data.status == 'pending'
-            && request.resource.data.role != 'admin'
-            && request.resource.data.role != 'Admin'
+            && request.resource.data.role == 'Employé'
             && request.resource.data.canCreateChantiers == false
             && request.resource.data.accountTier == 'member'
             && request.resource.data.createdChantiersCount == 0
+            && request.resource.data.canViewPlanning == false
+            && request.resource.data.canViewRequests == false
+            && request.resource.data.canViewReclamations == false
+            && request.resource.data.canViewWorkers == false
+            && request.resource.data.canViewTools == false
+            && request.resource.data.canViewPointage == false
+            && request.resource.data.canAddReclamation == false
+            && request.resource.data.keys().hasOnly([
+              'uid', 'firestoreId', 'id', 'userIdNum', 'name', 'firstName',
+              'sharePhone', 'role', 'team', 'status', 'projectCode',
+              'activeChantierCode', 'canCreateChantiers', 'accountTier',
+              'createdChantiersCount', 'joinedAt', 'restModeEnabled',
+              'canViewPlanning', 'canViewRequests', 'canViewReclamations',
+              'canViewWorkers', 'canViewTools', 'canViewPointage',
+              'canAddReclamation', 'canAddRequest', 'notifTabs', 'language'
+            ])
             && existsAfter(membershipPath(uid, request.resource.data.projectCode))
             && getAfter(membershipPath(uid, request.resource.data.projectCode)).data.userUid == uid
             && getAfter(membershipPath(uid, request.resource.data.projectCode)).data.status == 'pending'
@@ -803,6 +974,18 @@ service cloud.firestore {
             && request.resource.data.role in ['Admin', 'admin']
             && request.resource.data.accountTier in ['creator', 'enterprise']
             && request.resource.data.createdChantiersCount == 1
+            && request.resource.data.canCreateChantiers == true
+            && request.resource.data.createdProjectCode == request.resource.data.projectCode
+            && request.resource.data.keys().hasOnly([
+              'uid', 'firestoreId', 'id', 'userIdNum', 'name', 'firstName',
+              'sharePhone', 'createdProjectCode', 'role', 'team', 'status',
+              'projectCode', 'activeChantierCode', 'canCreateChantiers',
+              'accountTier', 'createdChantiersCount', 'joinedAt',
+              'restModeEnabled', 'canViewPlanning', 'canViewRequests',
+              'canViewReclamations', 'canViewWorkers', 'canViewTools',
+              'canViewPointage', 'canAddReclamation', 'canAddRequest',
+              'notifTabs', 'language'
+            ])
             && existsAfter(chantierPath(request.resource.data.projectCode))
             && getAfter(chantierPath(request.resource.data.projectCode)).data.createdByUid == uid
             && existsAfter(membershipPath(uid, request.resource.data.projectCode))
@@ -817,9 +1000,15 @@ service cloud.firestore {
           uid == request.auth.uid
           && request.resource.data.status == resource.data.status
           && request.resource.data.role == resource.data.role
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['language'])
+            || validLanguage(request.resource.data.language))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
+            || request.resource.data.sharePhone is bool)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
+            || validNotificationPreferences(request.resource.data.notifTabs))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'firstName', 'phone', 'sharePhone', 'photoURL',
-            'restModeEnabled', 'notifTabs', 'activeChantierCode',
+            'name', 'firstName', 'sharePhone', 'photoURL',
+            'restModeEnabled', 'notifTabs', 'language', 'activeChantierCode',
             'projectCode', 'adminProjectCode'
           ])
           && (
@@ -837,8 +1026,13 @@ service cloud.firestore {
           && request.resource.data.status == resource.data.status
           && request.resource.data.projectCode == resource.data.projectCode
           && !(request.resource.data.role in ['admin', 'Admin'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
+            || request.resource.data.sharePhone is bool)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
+            || validNotificationPreferences(request.resource.data.notifTabs))
+          && validChangedModulePermissions(resource.data, request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'firstName', 'phone', 'sharePhone', 'photoURL',
+            'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'role', 'canViewPlanning',
             'canViewRequests', 'canViewReclamations', 'canViewWorkers',
             'canViewTools', 'canViewPointage', 'canAddReclamation'
@@ -853,6 +1047,9 @@ service cloud.firestore {
             'canViewPointage', 'canAddReclamation', 'notifTabs',
             'projectCode', 'activeChantierCode'
           ])
+          && validModulePermissions(request.resource.data)
+          && validNotificationPreferences(request.resource.data.get('notifTabs', {}))
+          && !(request.resource.data.keys().hasAny(['companyId', 'companyRole']))
           && !(request.resource.data.role in ['admin', 'Admin'])
         )
       );
@@ -864,6 +1061,62 @@ service cloud.firestore {
           || (resource.data.activeChantierCode is string && isProjectAdmin(resource.data.activeChantierCode))
           || (resource.data.adminProjectCode is string && isProjectAdmin(resource.data.adminProjectCode))
         );
+    }
+
+    match /userPrivateContacts/{uid} {
+        function validPrivateContact(data) {
+          return data.keys().hasOnly(['phone', 'updatedAt'])
+            && data.keys().hasAll(['phone', 'updatedAt'])
+            && data.phone is string
+            && data.phone.size() <= 64
+            && data.updatedAt == request.time;
+        }
+
+        allow get: if signedIn() && (uid == request.auth.uid || canReadPrivateContact(uid));
+        allow list: if false;
+        allow create: if signedIn()
+          && validPrivateContact(request.resource.data)
+          && (
+            (uid == request.auth.uid && pairedAccountExistsAfter(uid))
+            || (
+              exists(userPath(uid))
+              && canManageProfile(uid, get(userPath(uid)).data)
+            )
+          );
+        allow update: if signedIn()
+          && validPrivateContact(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'phone', 'updatedAt'
+          ])
+          && (
+            (
+              uid == request.auth.uid
+              && accountApproved(uid)
+            )
+            || (
+              get(userPath(uid)).data.projectCode is string
+              && canManageProfile(uid, get(userPath(uid)).data)
+            )
+          );
+        allow delete: if false;
+    }
+
+    match /userPrivateEmails/{uid} {
+        function validPrivateEmail(data) {
+          return data.keys().hasOnly(['email'])
+            && data.keys().hasAll(['email'])
+            && data.email is string
+            && data.email.size() > 0
+            && data.email.size() <= 254;
+        }
+
+        allow get: if signedIn() && (uid == request.auth.uid || canReadPrivateEmail(uid));
+        allow list: if false;
+        allow create: if signedIn()
+          && uid == request.auth.uid
+          && pairedAccountExistsAfter(uid)
+          && validPrivateEmail(request.resource.data);
+        allow update, delete: if false;
     }
 
     // Membership reads are limited to the caller's own records or an approved project roster.
@@ -1156,6 +1409,7 @@ service cloud.firestore {
             && request.resource.data.authorName is string
             && request.resource.data.authorName.size() > 0
             && request.resource.data.authorName.size() <= 80
+            && currentUserAuthorNameMatches(request.resource.data.authorName)
             && request.resource.data.createdAt == request.time;
           allow update, delete: if false;
         }
@@ -1206,6 +1460,7 @@ service cloud.firestore {
         allow create: if validSecurityTalk(request.resource.data)
           && hasProjectAccess(projectCode)
           && request.resource.data.authorUid == request.auth.uid
+          && currentUserAuthorNameMatches(request.resource.data.authorName)
           && request.resource.data.createdAt == request.time
           && (
             request.resource.data.shareScope == 'all'
@@ -1439,17 +1694,35 @@ service cloud.firestore {
           isProjectAdmin(resource.data.projectCode)
           || phoneRequestInvolvesCurrentUser(resource.data)
         );
-      allow create: if canReadTab(request.resource.data.projectCode, 'canViewWorkers')
-        && request.resource.data.requesterId == get(userPath(request.auth.uid)).data.userIdNum
-        && request.resource.data.status == 'pending';
+      allow create: if signedIn()
+        && request.resource.data.projectCode is string
+        && canReadTab(request.resource.data.projectCode, 'canViewWorkers')
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid != request.auth.uid
+        && request.resource.data.requesterId == currentNumericUserId()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && approvedMembership(request.auth.uid, request.resource.data.projectCode)
+        && approvedMembership(request.resource.data.targetUid, request.resource.data.projectCode)
+        && canReadProfile(
+          request.resource.data.targetUid,
+          get(userPath(request.resource.data.targetUid)).data
+        )
+        && get(userPath(request.resource.data.targetUid)).data.get('sharePhone', true) == false
+        && documentId == request.resource.data.projectCode
+          + '_' + request.auth.uid + '_' + request.resource.data.targetUid;
       allow update: if hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && resource.data.status == 'pending'
         && request.resource.data.status in ['accepted', 'refused']
         && (
           isProjectAdmin(resource.data.projectCode)
-          || ownsNumericUserId(resource.data.targetUserId)
-        );
+          || resource.data.targetUid == request.auth.uid
+        )
+        && documentId == resource.data.projectCode
+          + '_' + resource.data.requesterUid + '_' + resource.data.targetUid;
       allow delete: if false;
     }
 

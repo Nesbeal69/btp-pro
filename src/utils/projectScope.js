@@ -56,7 +56,7 @@ export function normalizeCompanyRole(value) {
 
 export function getCompanyRole(user = {}) {
   const u = asObject(user);
-  return normalizeCompanyRole(u.companyRole || u.role);
+  return normalizeCompanyRole(u.companyRole);
 }
 
 export function normalizeTerrainRole(value) {

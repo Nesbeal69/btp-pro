@@ -15,6 +15,7 @@ const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifica
 import Vitrine from './vitrine/Vitrine';
 import { useTranslation } from './i18n/useTranslation';
 import LanguageSelector from './i18n/LanguageSelector';
+import { supportedLanguages } from './i18n/translations';
 import {
   buildProjectTeamFields,
   buildProjectMembershipFields,
@@ -191,6 +192,8 @@ const getProjectMembershipRoleKey = user => {
 };
 const canonicalMembershipId = (userUid, projectCode) =>
   `${String(userUid || '').trim()}_${normalizeProjectCode(projectCode)}`;
+const phoneRequestDocumentId = (projectCode, requesterUid, targetUid) =>
+  `${normalizeProjectCode(projectCode)}_${String(requesterUid || '').trim()}_${String(targetUid || '').trim()}`;
 
 let db;
 let auth;
@@ -323,7 +326,8 @@ class AppErrorBoundary extends React.Component {
 }
 
 function AppContent() {
-  const { t, dateLocale } = useTranslation();
+  const { t, dateLocale, language, setLanguage } = useTranslation();
+  const languageProfileUidRef = useRef(null);
   const authUser = getAuthCurrentUser(auth);
   const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
@@ -498,6 +502,8 @@ function AppContent() {
 
   const [projectUserProfiles, setProjectUserProfiles] = useState([]);
   const [membershipUserProfiles, setMembershipUserProfiles] = useState([]);
+  const [privateContactsByUid, setPrivateContactsByUid] = useState({});
+  const [privateEmailsByUid, setPrivateEmailsByUid] = useState({});
   const [archivedUsers, setArchivedUsers] = useState([]);
   const [equipment, setEquipment] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -674,10 +680,21 @@ const isCreator = Boolean(
     [currentUser, ...projectUserProfiles, ...membershipUserProfiles].forEach(profile => {
       if (!profile) return;
       const profileId = String(profile.firestoreId || profile.uid || '').trim();
-      if (profileId) profilesById.set(profileId, { ...profile, firestoreId: profileId });
+      if (profileId) {
+        profilesById.set(profileId, {
+          ...profile,
+          ...(privateContactsByUid[profileId]
+            ? { phone: privateContactsByUid[profileId].phone || '' }
+            : {}),
+          ...(privateEmailsByUid[profileId]
+            ? { email: privateEmailsByUid[profileId].email || '' }
+            : {}),
+          firestoreId: profileId,
+        });
+      }
     });
     return [...profilesById.values()];
-  }, [currentUser, projectUserProfiles, membershipUserProfiles]);
+  }, [currentUser, projectUserProfiles, membershipUserProfiles, privateContactsByUid, privateEmailsByUid]);
 
   const memberships = useMemo(() => {
     const membershipsById = new Map();
@@ -1438,6 +1455,7 @@ const canCreateChantiers = Boolean(
             setAuthError('');
             setCurrentUser({
               ...userData,
+              email: user.email || '',
               firestoreId: userSnap.id,
               activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
             });
@@ -1459,6 +1477,37 @@ const canCreateChantiers = Boolean(
       unsubscribeAuth?.();
     };
   }, [firebaseReady]);
+
+  useEffect(() => {
+    const uid = String(authenticatedUserId || '').trim();
+    const profileUid = String(currentUser?.uid || currentUser?.firestoreId || '').trim();
+    if (!uid || !currentUser || profileUid !== uid) {
+      languageProfileUidRef.current = null;
+      return;
+    }
+
+    if (languageProfileUidRef.current !== uid) {
+      languageProfileUidRef.current = uid;
+      if (supportedLanguages.includes(currentUser.language)) {
+        if (currentUser.language !== language) setLanguage(currentUser.language);
+        return;
+      }
+    }
+
+    if (currentUser.language === language) return;
+    updateDoc(doc(db, 'users', uid), { language })
+      .then(() => setCurrentUser(previous => {
+        const previousUid = String(previous?.uid || previous?.firestoreId || '').trim();
+        return previousUid === uid ? { ...previous, language } : previous;
+      }))
+      .catch(error => reportFirebaseError('Impossible de synchroniser la langue du profil', error));
+  }, [
+    authenticatedUserId,
+    currentUser,
+    language,
+    setLanguage,
+    reportFirebaseError,
+  ]);
 
   useEffect(() => {
     setProjectUserProfiles([]);
@@ -1660,6 +1709,79 @@ const canCreateChantiers = Boolean(
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin, isTeamLead, reportFirebaseError]);
+
+  const privateContactProfileUids = useMemo(() => {
+    const acceptedTargets = new Set(phoneRequests
+      .filter(request =>
+        request.requesterUid === authenticatedUserId
+        && request.status === 'accepted'
+      )
+      .map(request => String(request.targetUid || '').trim())
+      .filter(Boolean));
+    const profilesByUid = new Map();
+    [currentUser, ...projectUserProfiles, ...membershipUserProfiles].forEach(profile => {
+      const uid = String(profile?.uid || profile?.firestoreId || '').trim();
+      if (!uid) return;
+      if (
+        uid === authenticatedUserId
+        || isAdmin
+        || profile?.sharePhone !== false
+        || acceptedTargets.has(uid)
+      ) {
+        profilesByUid.set(uid, profile);
+      }
+    });
+    return [...profilesByUid.keys()].sort();
+  }, [
+    currentUser,
+    projectUserProfiles,
+    membershipUserProfiles,
+    phoneRequests,
+    authenticatedUserId,
+    isAdmin,
+  ]);
+  const privateEmailProfileUids = useMemo(() => {
+    if (!isAdmin) return [];
+    return [...new Set(
+      [...projectUserProfiles, ...membershipUserProfiles]
+        .map(profile => String(profile?.uid || profile?.firestoreId || '').trim())
+        .filter(Boolean)
+    )].sort();
+  }, [isAdmin, projectUserProfiles, membershipUserProfiles]);
+
+  useEffect(() => {
+    setPrivateContactsByUid({});
+    if (!authenticatedUserId) return undefined;
+
+    const contactsByUid = {};
+    const publishContacts = () => setPrivateContactsByUid({ ...contactsByUid });
+    const unsubscribers = privateContactProfileUids.map(uid =>
+      subscribeToSnapshot(doc(db, 'userPrivateContacts', uid), snapshot => {
+        if (snapshot.exists()) contactsByUid[uid] = snapshot.data();
+        else delete contactsByUid[uid];
+        publishContacts();
+      }, error => reportFirebaseError('Impossible de charger un contact privé', error))
+    );
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [authenticatedUserId, privateContactProfileUids, reportFirebaseError]);
+
+  useEffect(() => {
+    setPrivateEmailsByUid({});
+    if (!authenticatedUserId || !isAdmin || privateEmailProfileUids.length === 0) {
+      return undefined;
+    }
+
+    const emailsByUid = {};
+    const publishEmails = () => setPrivateEmailsByUid({ ...emailsByUid });
+    const unsubscribers = privateEmailProfileUids.map(uid =>
+      subscribeToSnapshot(doc(db, 'userPrivateEmails', uid), snapshot => {
+        if (snapshot.exists()) emailsByUid[uid] = snapshot.data();
+        else delete emailsByUid[uid];
+        publishEmails();
+      }, error => reportFirebaseError('Impossible de charger une adresse e-mail de compte', error))
+    );
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [authenticatedUserId, isAdmin, privateEmailProfileUids, reportFirebaseError]);
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
  useEffect(() => {
@@ -1890,9 +2012,9 @@ const canCreateChantiers = Boolean(
     if (hasAccess('workers')) {
       const phoneRequestQueries = isAdmin
         ? [projectQuery("phoneRequests")]
-        : myId == null ? [] : [
-          projectQuery("phoneRequests", where("requesterId", "==", myId)),
-          projectQuery("phoneRequests", where("targetUserId", "==", myId))
+        : !authenticatedUserId ? [] : [
+          projectQuery("phoneRequests", where("requesterUid", "==", authenticatedUserId)),
+          projectQuery("phoneRequests", where("targetUid", "==", authenticatedUserId))
         ];
       subscribeMergedQueries(phoneRequestQueries, setPhoneRequests, "phoneRequests");
     }
@@ -2583,8 +2705,6 @@ const canCreateChantiers = Boolean(
     }
 
     const authorName = `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
-      || currentUser?.displayName
-      || currentUser?.email
       || authUserUid;
     setSecurityTalkSaving(true);
     try {
@@ -2835,7 +2955,6 @@ const canCreateChantiers = Boolean(
     setChatError('');
     try {
       const authorName = `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim()
-        || currentUser.email
         || authorUid;
       const channelRef = doc(db, 'chantiers', myProjectCode, 'chatChannels', currentChatChannelId);
       await addDoc(collection(channelRef, 'messages'), {
@@ -3969,7 +4088,6 @@ const handleSaveSerialModal = async (e) => {
       const updatePayload = {
         name: userModalData.name,
         firstName: userModalData.firstName,
-        phone: userModalData.phone,
         sharePhone: userModalData.sharePhone,
         photoURL: userModalData.photoURL || '',
         restModeEnabled: userModalData.restModeEnabled,
@@ -3987,7 +4105,14 @@ const handleSaveSerialModal = async (e) => {
         updatePayload.canAddReclamation = userModalData.canAddReclamation;
       }
 
-      await updateDoc(doc(db, "users", userModalData.firestoreId), updatePayload);
+      const profileUid = String(userModalData.firestoreId).trim();
+      const profileBatch = writeBatch(db);
+      profileBatch.update(doc(db, "users", profileUid), updatePayload);
+      profileBatch.set(doc(db, "userPrivateContacts", profileUid), {
+        phone: userModalData.phone.trim(),
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+      await profileBatch.commit();
       const newPwd = (userModalData.password || '').trim();
       if (newPwd && userModalData.firestoreId === currentUser.firestoreId && authUser) {
         try {
@@ -4419,26 +4544,45 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleRequestPhoneNumber = async (worker) => {
-    if (!currentUser) return;
+    if (!currentUser || !myProjectCode) return;
     const myId = currentUser.userIdNum || currentUser.id;
     const workerId = worker.userIdNum || worker.id;
-
-    if (myId === workerId) return;
+    const requesterUid = String(currentUser.uid || currentUser.firestoreId || '').trim();
+    const targetUid = String(worker.uid || worker.firestoreId || '').trim();
+    if (!requesterUid || !targetUid || requesterUid === targetUid) return;
 
     try {
       const requesterFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-      await addDoc(collection(db, "phoneRequests"), {
+      const requestRef = doc(
+        db,
+        "phoneRequests",
+        phoneRequestDocumentId(myProjectCode, requesterUid, targetUid)
+      );
+      const existingRequest = await getDoc(requestRef);
+      if (existingRequest.exists()) {
+        if (existingRequest.data().status === 'refused') {
+          await updateDoc(requestRef, { status: 'pending' });
+          alert(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }));
+        } else {
+          alert(t('workers.phoneRequestAlreadySent'));
+        }
+        return;
+      }
+
+      await setDoc(requestRef, {
         projectCode: myProjectCode,
         requesterId: myId,
+        requesterUid,
         requesterName: requesterFullName,
         targetUserId: workerId,
+        targetUid,
         targetUserName: worker.name,
         status: 'pending',
-        createdAt: new Date().toISOString()
+        createdAt: serverTimestamp()
       });
-      alert(`✅ Demande d'accès au numéro envoyée à ${worker.name}. Il sera notifié pour accepter ou refuser.`);
+      alert(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }));
     } catch (err) {
-      console.error(err);
+      reportFirebaseError('Impossible de demander l’accès à ce numéro', err);
     }
   };
 
@@ -4454,16 +4598,15 @@ const handleSaveSerialModal = async (e) => {
 
   const hasAccessToPhone = (worker) => {
     if (!currentUser) return false;
-    if (isAdmin || worker.email === currentUser.email) return true;
+    const workerUid = String(worker.uid || worker.firestoreId || '').trim();
+    const currentUid = String(currentUser.uid || currentUser.firestoreId || '').trim();
+    if (isAdmin || (workerUid && workerUid === currentUid)) return true;
     if (worker.sharePhone !== false) return true;
 
-    const myId = currentUser.userIdNum || currentUser.id;
-    const workerId = worker.userIdNum || worker.id;
-
     const acceptedReq = phoneRequests.find(req => 
-      (req.targetUserId === workerId || req.targetUserId?.toString() === workerId?.toString()) &&
-      (req.requesterId === myId || req.requesterId?.toString() === myId?.toString()) &&
-      req.status === 'accepted'
+      req.targetUid === workerUid
+      && req.requesterUid === currentUid
+      && req.status === 'accepted'
     );
 
     return !!acceptedReq;
@@ -4701,6 +4844,7 @@ const handleSaveSerialModal = async (e) => {
       
       setCurrentUser({
         ...userData,
+        email: authUser.email || '',
         firestoreId: userSnap.id,
         activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
       });
@@ -4788,9 +4932,8 @@ const handleSaveSerialModal = async (e) => {
         userIdNum,
         name: cleanLastName,
         firstName: cleanFirstName,
-        email: regEmail.toLowerCase().trim(),
-        phone: regPhone.trim(),
         sharePhone: regSharePhone,
+        language,
         ...(isCreateMode ? { createdProjectCode: assignedProjectCode } : {}),
         role: isCreateMode ? 'Admin' : 'Employé',
         team: isCreateMode ? 'Direction' : 'Ouvriers',
@@ -4802,26 +4945,33 @@ const handleSaveSerialModal = async (e) => {
         createdChantiersCount: isCreateMode ? 1 : 0,
         joinedAt: registeredAt.split('T')[0],
         restModeEnabled: true,
-        canViewPlanning: true,
-        canViewRequests: true,
-        canViewReclamations: true,
-        canViewWorkers: true,
-        canViewTools: true,
-        canViewPointage: true,
+        canViewPlanning: isCreateMode,
+        canViewRequests: isCreateMode,
+        canViewReclamations: isCreateMode,
+        canViewWorkers: isCreateMode,
+        canViewTools: isCreateMode,
+        canViewPointage: isCreateMode,
         canAddReclamation: isCreateMode ? true : false,
-        canAddRequest: true,
+        canAddRequest: isCreateMode,
         notifTabs: {
-          planning: true,
-          requests: true,
-          reclamations: true,
-          workers: true,
-          tools: true,
-          pointage: true
+          planning: isCreateMode,
+          requests: isCreateMode,
+          reclamations: isCreateMode,
+          workers: isCreateMode,
+          tools: isCreateMode,
+          pointage: isCreateMode
         }
       };
 
       const registrationBatch = writeBatch(db);
       registrationBatch.set(doc(db, "users", authUser.uid), newUser);
+      registrationBatch.set(doc(db, "userPrivateContacts", authUser.uid), {
+        phone: regPhone.trim(),
+        updatedAt: serverTimestamp(),
+      });
+      registrationBatch.set(doc(db, "userPrivateEmails", authUser.uid), {
+        email: regEmail.toLowerCase().trim(),
+      });
 
       if (isCreateMode) {
         registrationBatch.set(doc(db, "chantiers", assignedProjectCode), {
@@ -4857,7 +5007,7 @@ const handleSaveSerialModal = async (e) => {
       if (isCreateMode) {
         writeLocalStorage('loginTimestamp', Date.now().toString());
         setAuthError('');
-        setCurrentUser(newUser);
+        setCurrentUser({ ...newUser, email: authUser.email || '' });
         setActiveTab('dashboard');
         setLoadingUser(false);
       } else {
@@ -5510,6 +5660,13 @@ const handleSaveSerialModal = async (e) => {
                   )}
                   {chatMessages.map(message => {
                     const isOwnMessage = message.authorUid === authUserUid;
+                    const authorUid = String(message.authorUid || '');
+                    const authorProfile = projectRoster.find(member =>
+                      String(member.uid || member.firestoreId || '') === authorUid
+                    );
+                    const authorDisplayName = authorProfile
+                      ? `${authorProfile.firstName || ''} ${authorProfile.name || ''}`.trim() || authorUid
+                      : authorUid;
                     return (
                       <div key={message.firestoreId} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
                         <article className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 ${
@@ -5517,7 +5674,7 @@ const handleSaveSerialModal = async (e) => {
                         }`}>
                           <div className="mb-1 flex items-center gap-3">
                             <p className={`text-[10px] font-bold ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
-                              {message.authorName}
+                              {authorDisplayName}
                             </p>
                             {message.createdAt && (
                               <time className={`text-[9px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-400'}`}>
@@ -8199,7 +8356,7 @@ const handleSaveSerialModal = async (e) => {
                             {t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}
                           </div>
 
-                          {(isAdmin || user.email === currentUser.email) && (
+                          {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
                             <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
                               <button onClick={() => handleOpenUserModal(user)} className="flex-1 rounded-xl bg-slate-100 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200">{t('common.edit')}</button>
                               {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (

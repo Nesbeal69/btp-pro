@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { buildSecurityTalkNotifications } = require('./securityTalkNotifications');
+const {
+  buildSecurityTalkNotifications,
+  getNotificationLanguage,
+} = require('./securityTalkNotifications');
 
 const memberships = [
   {
@@ -63,6 +66,7 @@ test('global safety talk notifications target all approved canonical project mem
     'security-talk-1-worker-b',
   ]);
   assert.equal(notifications[0].data.targetUserId, 301);
+  assert.equal(notifications[0].data.targetUserUid, 'worker-a');
   assert.equal(notifications[0].data.scopeType, 'user');
   assert.equal(notifications[0].data.title, 'Nouvelle causerie sécurité');
   assert.equal(notifications[1].data.message, 'New briefing to review: EPI');
@@ -101,4 +105,10 @@ test('invalid security talks do not produce notifications', () => {
     usersByUid,
     createdAt: '2026-03-01T10:00:00.000Z',
   }), []);
+});
+
+test('notification language supports regional tags and falls back for unknown locales', () => {
+  assert.equal(getNotificationLanguage({ language: 'pt-BR' }), 'pt');
+  assert.equal(getNotificationLanguage({ locale: 'ro_RO' }), 'ro');
+  assert.equal(getNotificationLanguage({ language: 'de-DE' }), 'fr');
 });

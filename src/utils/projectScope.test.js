@@ -15,6 +15,7 @@ import {
   filterProjectPlansForTeamLead,
   getEquipmentAssignedUid,
   getEquipmentTeamId,
+  getCompanyRole,
   getProjectTeamId,
   getProjectSpecialty,
   getTerrainRole,
@@ -62,6 +63,9 @@ test('builds compatible scope fields for both project modes', () => {
 });
 
 test('limits company management to the same company and explicit conductor assignment', () => {
+  assert.equal(getCompanyRole({ role: 'company_admin' }), null);
+  assert.equal(getCompanyRole({ companyRole: 'company_admin' }), 'company_admin');
+
   const project = {
     code: 'SITE-1',
     companyId: 'company-a',

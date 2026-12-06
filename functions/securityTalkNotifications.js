@@ -10,6 +10,14 @@ function isValidNotificationUserId(value) {
     || (typeof value === 'string' && value.trim() !== '');
 }
 
+function getNotificationLanguage(profile) {
+  const language = String(profile.language || profile.locale || 'fr')
+    .trim()
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  return Object.prototype.hasOwnProperty.call(notificationCopy, language) ? language : 'fr';
+}
+
 function buildSecurityTalkNotifications({
   projectCode,
   talkId,
@@ -42,7 +50,7 @@ function buildSecurityTalkNotifications({
       .find(isValidNotificationUserId);
     if (!isValidNotificationUserId(targetUserId)) return;
 
-    const language = String(profile.language || profile.locale || 'fr').slice(0, 2).toLowerCase();
+    const language = getNotificationLanguage(profile);
     const [title, message] = notificationCopy[language] || notificationCopy.fr;
     recipients.set(uid, {
       documentId: `security-${talkId}-${uid}`,
@@ -67,4 +75,4 @@ function buildSecurityTalkNotifications({
   return [...recipients.values()];
 }
 
-module.exports = { buildSecurityTalkNotifications };
+module.exports = { buildSecurityTalkNotifications, getNotificationLanguage };

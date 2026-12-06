@@ -25,6 +25,21 @@ L’interface propose le français (`fr`, langue par défaut et de repli), l’a
 
 Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/translations.js`, puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, complétez `supportedLanguages`, `languageNames`, `dateLocales` et `translations`. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
 
+## Migration des coordonnées privées
+
+Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :
+
+1. Vérifiez le projet ciblé, puis lancez une simulation (aucune écriture) :
+   `npm --prefix functions run migrate:private-contacts -- --project <project-id>`
+2. Examinez `requestsSkipped` dans le résultat; les demandes ambiguës ne sont ni modifiées ni supprimées.
+3. Après sauvegarde et vérification de la simulation, appliquez la migration :
+   `npm --prefix functions run migrate:private-contacts -- --project <project-id> --apply`
+4. Déployez les règles et index Firestore, puis les fonctions :
+   `firebase deploy --only firestore:rules,firestore:indexes,functions:createSecurityTalkNotifications,functions:sendNotificationPush`
+5. Redéployez le client web.
+
+Ne déployez pas les règles avant la migration : les profils existants contenant encore `phone` ou `email` seront volontairement illisibles pour les autres utilisateurs.
+
 Avant le déploiement :
 
 1. Dans Firebase Console, active Firebase Cloud Messaging et vérifie que la clé Web Push VAPID configurée dans `src/components/BoutonNotifications.jsx` appartient au projet `batirplus`.
