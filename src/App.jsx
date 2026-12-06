@@ -1714,8 +1714,14 @@ const canCreateChantiers = Boolean(
         }
         publishProfiles();
       }, (error) => {
+        profilesByUid.delete(uid);
+        publishProfiles();
+        if (error?.code === 'permission-denied') {
+          // Profil volontairement illisible (coordonnées en clair non migrées, hors périmètre) : l'adhésion reste utilisable.
+          console.warn("Profil membre non lisible, ignoré :", { uid, projectCode: myProjectCode });
+          return;
+        }
         reportFirebaseError("Impossible de charger un profil membre", error);
-        console.error("Contexte du profil membre refusé :", { uid, projectCode: myProjectCode });
       })
     );
 

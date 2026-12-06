@@ -943,6 +943,22 @@ test('member profile listener handles missing profiles without exposing protecte
   await assertFails(firstProfileSnapshot(worker, 'worker-c'));
 });
 
+test('multi-member chantier: legacy contact profiles are denied individually while clean members stay readable', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'users', 'worker-a'), { email: 'legacy@example.com' });
+    await updateDoc(doc(db, 'users', 'worker-b'), { phone: '0600000000' });
+  });
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const readUid = uid => getDoc(doc(admin, 'users', uid));
+
+  await assertFails(readUid('worker-a'));
+  await assertFails(readUid('worker-b'));
+  await assertFails(readUid('unrelated'));
+  assert.equal((await assertSucceeds(readUid('lead-a'))).id, 'lead-a');
+  assert.equal((await assertSucceeds(readUid('dispatcher-a'))).id, 'dispatcher-a');
+});
+
 test('pending and rejected chantier members cannot read or write protected project data', async () => {
   for (const uid of ['pending-member', 'rejected-member']) {
     const db = testEnv.authenticatedContext(uid).firestore();
