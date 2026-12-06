@@ -1710,15 +1710,17 @@ const canCreateChantiers = Boolean(
           profilesByUid.set(uid, { ...profileSnapshot.data(), uid: profileSnapshot.id, firestoreId: profileSnapshot.id });
         } else {
           profilesByUid.delete(uid);
+          console.warn("Profil membre introuvable pour une adhésion approuvée :", { uid, projectCode: myProjectCode });
         }
         publishProfiles();
       }, (error) => {
         reportFirebaseError("Impossible de charger un profil membre", error);
+        console.error("Contexte du profil membre refusé :", { uid, projectCode: myProjectCode });
       })
     );
 
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey, reportFirebaseError]);
+  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey, myProjectCode, reportFirebaseError]);
 
   useEffect(() => {
     setProjectUserProfiles([]);

@@ -15,6 +15,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -902,6 +903,44 @@ test('member profile and private contact reads respect project, team and explici
   });
   await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'worker-a')));
   await assertFails(getDoc(doc(admin, 'userPrivateEmails', 'worker-a')));
+});
+
+test('member profile listener handles missing profiles without exposing protected profiles', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const [uid, teamId] of [['orphan-a', 'team-a'], ['orphan-b', 'team-b']]) {
+      await setDoc(doc(db, 'chantier_members', `${uid}_${projectCode}`), membership({
+        uid, userIdNum: 900, teamId,
+      }));
+    }
+    await updateDoc(doc(db, 'users', 'worker-a'), { phone: 'legacy-phone' });
+    await updateDoc(doc(db, 'users', 'worker-c'), { status: 'pending' });
+  });
+  const firstProfileSnapshot = (db, uid) => new Promise((resolve, reject) => {
+    const unsubscribe = onSnapshot(doc(db, 'users', uid), snapshot => {
+      unsubscribe();
+      resolve(snapshot);
+    }, error => {
+      unsubscribe();
+      reject(error);
+    });
+  });
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const lead = testEnv.authenticatedContext('lead-a').firestore();
+  const worker = testEnv.authenticatedContext('worker-b').firestore();
+  const outsider = testEnv.authenticatedContext('outsider').firestore();
+
+  assert.equal((await assertSucceeds(firstProfileSnapshot(admin, 'worker-b'))).id, 'worker-b');
+  assert.equal((await assertSucceeds(firstProfileSnapshot(lead, 'dispatcher-a'))).id, 'dispatcher-a');
+  assert.equal((await assertSucceeds(firstProfileSnapshot(admin, 'orphan-a'))).exists(), false);
+  assert.equal((await assertSucceeds(firstProfileSnapshot(lead, 'orphan-a'))).exists(), false);
+  assert.equal((await assertSucceeds(firstProfileSnapshot(worker, 'orphan-a'))).exists(), false);
+  await assertFails(firstProfileSnapshot(lead, 'orphan-b'));
+  await assertFails(firstProfileSnapshot(admin, 'unrelated'));
+  await assertFails(firstProfileSnapshot(outsider, 'orphan-a'));
+  await assertFails(firstProfileSnapshot(admin, 'worker-a'));
+  await assertFails(firstProfileSnapshot(lead, 'worker-a'));
+  await assertFails(firstProfileSnapshot(worker, 'worker-c'));
 });
 
 test('pending and rejected chantier members cannot read or write protected project data', async () => {

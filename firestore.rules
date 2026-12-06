@@ -497,6 +497,25 @@ service cloud.firestore {
       return projectCode is string && canReadProfileInScope(uid, data, projectCode);
     }
 
+    function canReadMissingMemberProfileInScope(uid, projectCode) {
+      let scope = profileReadScope(projectCode);
+      let membership = profileTargetMembership(uid, projectCode);
+      return scope.access
+        && membership.get('status', '') == 'approved'
+        && (
+          scope.admin
+          || (
+            scope.workers
+            && (!scope.teamLead || profileTargetTeamMatches(projectCode, scope.teamId, membership))
+          )
+        );
+    }
+
+    function canReadMissingMemberProfile(uid) {
+      let projectCode = currentActiveProjectCode();
+      return projectCode is string && canReadMissingMemberProfileInScope(uid, projectCode);
+    }
+
     function canManageProfile(uid, data) {
       return (
           data.projectCode is string
@@ -960,6 +979,7 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if signedIn() && (
         uid == request.auth.uid
+        || (resource == null && canReadMissingMemberProfile(uid))
         || canReadProfile(uid, resource.data)
       );
       allow list: if signedIn() && canReadProfile(uid, resource.data);
