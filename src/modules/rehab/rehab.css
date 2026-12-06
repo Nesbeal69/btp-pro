@@ -1,0 +1,16 @@
+@media print {
+  body:has(.rehab-print) * {
+    visibility: hidden;
+  }
+
+  body:has(.rehab-print) .rehab-print,
+  body:has(.rehab-print) .rehab-print * {
+    visibility: visible;
+  }
+
+  body:has(.rehab-print) .rehab-print {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+  }
+}

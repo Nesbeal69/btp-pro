@@ -13,6 +13,9 @@ import {
 import PrivacyFooter from './components/PrivacyFooter';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
+import { isRehabEnabled } from './modules/rehab/featureFlag';
+import { rehabHashId } from './modules/rehab/navigation';
+const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 import { useTranslation } from './i18n/useTranslation';
 import LanguageSelector from './i18n/LanguageSelector';
 import { supportedLanguages } from './i18n/translations';
@@ -846,6 +849,15 @@ const myApprovedChantiers = useMemo(() => {
   );
   const canManageActiveProject = canManageProjectScope(activeChantierObj, currentUser, activeMembership);
   const isAdmin = Boolean(activeMembershipIsCanonical && hasProjectAccess && canManageActiveProject);
+  const rehabEnabled = Boolean(currentUser) && isRehabEnabled({ email: currentUser.email, role: isCompanyAdmin || isAdmin ? 'admin' : null });
+  useEffect(() => {
+    const openRehabLink = () => {
+      if (rehabEnabled && rehabHashId(window.location.hash)) setActiveTab('rehab');
+    };
+    openRehabLink();
+    window.addEventListener('hashchange', openRehabLink);
+    return () => window.removeEventListener('hashchange', openRehabLink);
+  }, [rehabEnabled]);
   const activeTeamId = activeMembershipIsCanonical
     ? getProjectTeamId(activeMembership)
     : null;
@@ -5378,9 +5390,10 @@ const handleSaveSerialModal = async (e) => {
                 { tab: 'tools', label: t('nav.tools'), access: 'tools', Icon: Wrench },
                 { tab: 'security', label: t('nav.security'), access: 'security', Icon: Shield },
                 { tab: 'pointage', label: t('nav.attendance'), access: 'pointage', Icon: Clock },
+                { tab: 'rehab', label: 'Réhab', Icon: Layers },
                 { tab: 'accounts', label: t('nav.accounts'), admin: true, Icon: Shield },
               ]
-                .filter(item => item.tab === 'dashboard' || (item.admin ? isAdmin : hasAccess(item.access)))
+                .filter(item => item.tab === 'dashboard' || (item.tab === 'rehab' ? rehabEnabled : item.admin ? isAdmin : hasAccess(item.access)))
                 .map(({ tab, label, Icon }) => {
                   const isActive = activeTab === tab;
                   return (
@@ -5464,6 +5477,9 @@ const handleSaveSerialModal = async (e) => {
             <button onClick={() => setActiveTab('pointage')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'pointage' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.attendance')}</button>
           )}
 
+          {rehabEnabled && (
+            <button type="button" onClick={() => handleMobileNavigation('rehab')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'rehab' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Réhab</button>
+          )}
           {isAdmin && (
             <button onClick={() => setActiveTab('accounts')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'accounts' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.accounts')}</button>
           )}
@@ -5655,6 +5671,15 @@ const handleSaveSerialModal = async (e) => {
       </header>
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+        {activeTab === 'rehab' && rehabEnabled && (
+          <Suspense fallback={null}>
+            <RehabModule
+              chantier={String(myProjectCode || 'Chantier')}
+              operateur={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim() || currentUser?.email || 'Opérateur'}
+              canManageQuitusModels={isAdmin}
+            />
+          </Suspense>
+        )}
         {activeTab === 'chat' && hasProjectAccess && (
           <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
@@ -6290,6 +6315,21 @@ const handleSaveSerialModal = async (e) => {
               {t('scope.conductorAssignmentsPending')}
             </p>
           </section>
+        )}
+
+        {activeTab === 'dashboard' && rehabEnabled && (
+          <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
+            <button type="button" onClick={() => handleMobileNavigation('rehab')} className="group flex min-h-[150px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition-all active:scale-[0.99] hover:border-slate-500/60 hover:shadow-lg md:min-h-0 md:rounded-3xl md:p-6">
+              <div>
+                <div className="mb-4 inline-flex rounded-2xl bg-slate-100 p-3.5 text-slate-600"><Layers className="h-6 w-6" aria-hidden="true" /></div>
+                <h3 className="text-base font-bold text-slate-900">Réhab</h3>
+                <p className="mt-1 text-xs text-slate-500">Gestion de réhabilitation multi-logements</p>
+              </div>
+              <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-slate-600">
+                <span>{t('common.open')}</span><ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </div>
+            </button>
+          </div>
         )}
 
         {activeTab === 'dashboard' && hasProjectAccess && (

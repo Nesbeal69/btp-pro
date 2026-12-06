@@ -1368,6 +1368,52 @@ service cloud.firestore {
         );
       allow update, delete: if false;
 
+      match /rehabQuitusModels/{modelId} {
+        allow read: if hasProjectAccess(projectCode);
+        allow create, update: if isProjectAdmin(projectCode)
+          && request.resource.data.keys().hasOnly(['payload'])
+          && request.resource.data.payload is map
+          && request.resource.data.payload.id == modelId;
+        allow delete: if isProjectAdmin(projectCode);
+      }
+
+      match /rehabPresets/{presetId} {
+        allow read: if hasProjectAccess(projectCode);
+        allow create, update: if isProjectAdmin(projectCode)
+          && request.resource.data.keys().hasOnly(['payload'])
+          && request.resource.data.payload is map
+          && request.resource.data.payload.id == presetId;
+        allow delete: if isProjectAdmin(projectCode);
+      }
+
+      match /rehabHousingKeys/{keyId} {
+        allow read: if hasProjectAccess(projectCode);
+        allow create: if hasProjectAccess(projectCode)
+          && request.resource.data.keys().hasOnly(['housingId'])
+          && request.resource.data.housingId is string;
+        allow update, delete: if false;
+      }
+
+      match /rehabHousing/{housingId} {
+        allow read: if hasProjectAccess(projectCode);
+        allow create: if hasProjectAccess(projectCode)
+          && request.resource.data.keys().hasOnly(['payload'])
+          && request.resource.data.payload is map
+          && request.resource.data.payload.id == housingId;
+        allow update, delete: if false;
+
+        match /tasks/{taskId} {
+          allow read: if hasProjectAccess(projectCode);
+          allow create: if hasProjectAccess(projectCode)
+            && exists(/databases/$(database)/documents/chantiers/$(projectCode)/rehabHousing/$(housingId))
+            && request.resource.data.keys().hasOnly(['payload'])
+            && request.resource.data.payload is map
+            && request.resource.data.payload.id == taskId;
+          // Migration is create-only: signed snapshots cannot be replaced or removed.
+          allow update, delete: if false;
+        }
+      }
+
       match /chatChannels/{channelId} {
         function validChannelDocument(data) {
           return data.keys().hasAll([

@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function projectMember(projectCode) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status == 'approved'
+        && firestore.exists(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode))
+        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.status == 'approved'
+        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.userUid == request.auth.uid
+        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.projectCode == projectCode;
+    }
+
+    match /rehab/{projectCode}/{uid}/{mediaId} {
+      allow read: if projectMember(projectCode);
+      allow create: if resource == null && projectMember(projectCode) && uid == request.auth.uid
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
+  }
+}

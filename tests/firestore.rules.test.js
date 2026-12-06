@@ -492,6 +492,28 @@ test.beforeEach(async () => {
   });
 });
 
+test('rehab migration restricts models and makes imported signed tasks immutable', async () => {
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const worker = testEnv.authenticatedContext('worker-a').firestore();
+  const outsider = testEnv.authenticatedContext('pending-member').firestore();
+  const modelPath = ['chantiers', projectCode, 'rehabQuitusModels', 'm1'];
+  const housingPath = ['chantiers', projectCode, 'rehabHousing', 'h1'];
+  const taskPath = [...housingPath, 'tasks', 't1'];
+  const model = { payload: { id: 'm1', nom: 'Test', sections: [] } };
+  await assertFails(setDoc(doc(worker, ...modelPath), model));
+  await assertSucceeds(setDoc(doc(admin, ...modelPath), model));
+  await assertSucceeds(getDoc(doc(worker, ...modelPath)));
+  await assertFails(getDoc(doc(outsider, ...modelPath)));
+  await assertSucceeds(setDoc(doc(worker, ...housingPath), { payload: { id: 'h1' } }));
+  const signed = { payload: { id: 't1', quitus: { signePar: 'Locataire', signatureDataUrl: 'signature' } } };
+  await assertSucceeds(setDoc(doc(worker, ...taskPath), signed));
+  await assertFails(setDoc(doc(worker, ...taskPath), { payload: { id: 't1' } }));
+  await assertFails(deleteDoc(doc(worker, ...taskPath)));
+  await assertFails(setDoc(doc(admin, ...taskPath), { payload: { id: 't1' } }));
+  await assertFails(getDoc(doc(outsider, ...taskPath)));
+  await assertFails(getDoc(doc(worker, 'chantiers', 'SITE-2', 'rehabQuitusModels', 'm1')));
+});
+
 test('a team lead can read only their team records and explicit project broadcasts', async () => {
   const db = testEnv.authenticatedContext('lead-a').firestore();
   const teamRequests = query(
