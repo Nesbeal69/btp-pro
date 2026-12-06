@@ -111,7 +111,7 @@ export const translations = {
     },
     dashboard: {
       welcome: 'Bienvenue sur votre espace, {{name}}',
-      summary: 'Résumé du jour', allModules: 'Tous les modules', project: 'Chantier actif',
+      summary: 'Résumé du jour', allModules: 'Tous les modules', rehabInDevelopment: 'En cours de programmation', project: 'Chantier actif',
       projectCode: 'Code projet', todayPlanning: 'Planning du jour', noTask: 'Aucune tâche prévue aujourd’hui.',
       openPlanning: 'Accéder au planning', pendingMaterial: 'Matériel - En attente',
       activeComplaints: 'Réclamations actives', viewComplaints: 'Voir les réclamations',
@@ -513,7 +513,7 @@ export const translations = {
     },
     dashboard: {
       welcome: 'Welcome to your workspace, {{name}}', summary: 'Today at a glance',
-      allModules: 'All modules', project: 'Active site', projectCode: 'Site code',
+      allModules: 'All modules', rehabInDevelopment: 'Under development', project: 'Active site', projectCode: 'Site code',
       todayPlanning: 'Today’s schedule', noTask: 'No tasks planned for today.',
       openPlanning: 'Open schedule', pendingMaterial: 'Materials - Pending',
       activeComplaints: 'Open snags', viewComplaints: 'View snags', tasks: 'Task(s)',
@@ -917,7 +917,7 @@ export const translations = {
     },
     dashboard: {
       welcome: 'Bem-vindo ao seu espaço, {{name}}', summary: 'Resumo do dia',
-      allModules: 'Todos os módulos', project: 'Obra ativa', projectCode: 'Código da obra',
+      allModules: 'Todos os módulos', rehabInDevelopment: 'Em desenvolvimento', project: 'Obra ativa', projectCode: 'Código da obra',
       todayPlanning: 'Planeamento de hoje', noTask: 'Não há tarefas previstas para hoje.',
       openPlanning: 'Abrir planeamento', pendingMaterial: 'Materiais - Pendentes',
       activeComplaints: 'Reclamações ativas', viewComplaints: 'Ver reclamações',
@@ -1325,7 +1325,7 @@ export const translations = {
     },
     dashboard: {
       welcome: 'Bine ați venit în spațiul dvs., {{name}}', summary: 'Rezumatul zilei',
-      allModules: 'Toate modulele', project: 'Șantier activ', projectCode: 'Cod proiect',
+      allModules: 'Toate modulele', rehabInDevelopment: 'În curs de dezvoltare', project: 'Șantier activ', projectCode: 'Cod proiect',
       todayPlanning: 'Planificarea de astăzi', noTask: 'Nu sunt planificate sarcini pentru astăzi.',
       openPlanning: 'Deschide planificarea', pendingMaterial: 'Materiale - În așteptare',
       activeComplaints: 'Reclamații active', viewComplaints: 'Vezi reclamațiile',

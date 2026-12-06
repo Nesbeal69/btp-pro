@@ -492,7 +492,14 @@ test.beforeEach(async () => {
   });
 });
 
-test('rehab migration restricts models and makes imported signed tasks immutable', async () => {
+test('rehab is restricted to the designated account and signed tasks are immutable', async () => {
+  const ownerId = 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', ownerId), { status: 'approved' });
+    await setDoc(doc(db, 'chantier_members', `${ownerId}_${projectCode}`), membership({ uid: ownerId, userIdNum: 999, role: 'admin' }));
+  });
+  const owner = testEnv.authenticatedContext(ownerId).firestore();
   const admin = testEnv.authenticatedContext('admin-a').firestore();
   const worker = testEnv.authenticatedContext('worker-a').firestore();
   const outsider = testEnv.authenticatedContext('pending-member').firestore();
@@ -501,17 +508,21 @@ test('rehab migration restricts models and makes imported signed tasks immutable
   const taskPath = [...housingPath, 'tasks', 't1'];
   const model = { payload: { id: 'm1', nom: 'Test', sections: [] } };
   await assertFails(setDoc(doc(worker, ...modelPath), model));
-  await assertSucceeds(setDoc(doc(admin, ...modelPath), model));
-  await assertSucceeds(getDoc(doc(worker, ...modelPath)));
+  await assertFails(setDoc(doc(admin, ...modelPath), model));
+  await assertSucceeds(setDoc(doc(owner, ...modelPath), model));
+  await assertFails(getDoc(doc(worker, ...modelPath)));
+  await assertFails(getDoc(doc(admin, ...modelPath)));
+  await assertSucceeds(getDoc(doc(owner, ...modelPath)));
   await assertFails(getDoc(doc(outsider, ...modelPath)));
-  await assertSucceeds(setDoc(doc(worker, ...housingPath), { payload: { id: 'h1' } }));
+  await assertFails(setDoc(doc(worker, ...housingPath), { payload: { id: 'h1' } }));
+  await assertSucceeds(setDoc(doc(owner, ...housingPath), { payload: { id: 'h1' } }));
   const signed = { payload: { id: 't1', quitus: { signePar: 'Locataire', signatureDataUrl: 'signature' } } };
-  await assertSucceeds(setDoc(doc(worker, ...taskPath), signed));
+  await assertSucceeds(setDoc(doc(owner, ...taskPath), signed));
   await assertFails(setDoc(doc(worker, ...taskPath), { payload: { id: 't1' } }));
   await assertFails(deleteDoc(doc(worker, ...taskPath)));
-  await assertFails(setDoc(doc(admin, ...taskPath), { payload: { id: 't1' } }));
+  await assertFails(setDoc(doc(owner, ...taskPath), { payload: { id: 't1' } }));
   await assertFails(getDoc(doc(outsider, ...taskPath)));
-  await assertFails(getDoc(doc(worker, 'chantiers', 'SITE-2', 'rehabQuitusModels', 'm1')));
+  await assertFails(getDoc(doc(owner, 'chantiers', 'SITE-2', 'rehabQuitusModels', 'm1')));
 });
 
 test('a team lead can read only their team records and explicit project broadcasts', async () => {

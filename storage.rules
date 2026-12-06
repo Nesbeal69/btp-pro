@@ -12,8 +12,10 @@ service firebase.storage {
     }
 
     match /rehab/{projectCode}/{uid}/{mediaId} {
-      allow read: if projectMember(projectCode);
-      allow create: if resource == null && projectMember(projectCode) && uid == request.auth.uid
+      allow read: if request.auth != null && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2'
+        && projectMember(projectCode);
+      allow create: if request.auth != null && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2'
+        && resource == null && projectMember(projectCode) && uid == request.auth.uid
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow update, delete: if false;

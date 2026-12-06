@@ -10,6 +10,7 @@ let env;
 let server;
 let createStore;
 let importMigration;
+const ownerId = 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-btp-pro-team-rules-test',
@@ -19,9 +20,9 @@ before(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
-    for (const uid of ['admin', 'worker', 'pending']) {
+    for (const uid of [ownerId, 'admin', 'worker', 'pending']) {
       await setDoc(doc(db, 'users', uid), { status: 'approved' });
-      await setDoc(doc(db, 'chantier_members', `${uid}_SITE-1`), { userUid: uid, projectCode: 'SITE-1', status: uid === 'pending' ? 'pending' : 'approved', chantierRole: uid === 'admin' ? 'admin' : 'member' });
+      await setDoc(doc(db, 'chantier_members', `${uid}_SITE-1`), { userUid: uid, projectCode: 'SITE-1', status: uid === 'pending' ? 'pending' : 'approved', chantierRole: uid === ownerId || uid === 'admin' ? 'admin' : 'member' });
     }
     await setDoc(doc(db, 'chantiers', 'SITE-1'), { code: 'SITE-1', mode: 'individual', ownerId: 'admin' });
   });
@@ -32,23 +33,27 @@ before(async () => {
 after(async () => { await server?.close(); await env?.cleanup(); });
 
 test('les preuves sont privées et immuables', async () => {
+  const owner = env.authenticatedContext(ownerId).storage();
   const member = env.authenticatedContext('worker').storage();
   const admin = env.authenticatedContext('admin').storage();
   const pending = env.authenticatedContext('pending').storage();
-  const path = 'rehab/SITE-1/worker/test-image';
+  const path = `rehab/SITE-1/${ownerId}/test-image`;
   const data = 'data:image/png;base64,aGVsbG8=';
-  await assertSucceeds(uploadString(ref(member, path), data, 'data_url'));
-  await assertSucceeds(getBytes(ref(admin, path)));
+  await assertSucceeds(uploadString(ref(owner, path), data, 'data_url'));
+  await assertSucceeds(getBytes(ref(owner, path)));
+  await assertFails(getBytes(ref(admin, path)));
+  await assertFails(getBytes(ref(member, path)));
   await assertFails(getBytes(ref(pending, path)));
-  await assertFails(uploadString(ref(member, path), data, 'data_url'));
-  await assertFails(deleteObject(ref(member, path)));
-  await assertFails(uploadString(ref(member, 'rehab/SITE-2/worker/x'), data, 'data_url'));
-  await assertFails(uploadString(ref(member, 'rehab/SITE-1/admin/x'), data, 'data_url'));
+  await assertFails(uploadString(ref(owner, path), data, 'data_url'));
+  await assertFails(deleteObject(ref(owner, path)));
+  await assertFails(uploadString(ref(owner, `rehab/SITE-2/${ownerId}/x`), data, 'data_url'));
+  await assertFails(uploadString(ref(owner, 'rehab/SITE-1/admin/x'), data, 'data_url'));
+  await assertFails(uploadString(ref(member, 'rehab/SITE-1/worker/x'), data, 'data_url'));
 });
 
 test('la migration réelle conserve signature et photo et refuse les remplacements', async () => {
-  const context = env.authenticatedContext('admin');
-  const store = createStore(context.firestore(), context.storage(), () => 'admin');
+  const context = env.authenticatedContext(ownerId);
+  const store = createStore(context.firestore(), context.storage(), () => ownerId);
   const photo = 'data:image/jpeg;base64,aGVsbG8=';
   const signature = 'data:image/png;base64,d29ybGQ=';
   const task = { id: 't1', titre: 'Test', type: 'standard', sousEtapes: [], faite: false, photos: [{ id: 'p', dataUrl: photo }], quitus: { signePar: 'Locataire', date: '2026-01-01', signatureDataUrl: signature } };
@@ -63,11 +68,18 @@ test('la migration réelle conserve signature et photo et refuse les remplacemen
   assert.deepEqual((await store.read('SITE-1')).tasks[0].tache.quitus, task.quitus);
   const saved = await getDoc(doc(context.firestore(), 'chantiers', 'SITE-1', 'rehabHousing', 'h1', 'tasks', 't1'));
   assert.equal(typeof saved.data().payload.quitus.signatureDataUrl.__rehabMedia, 'string');
+  for (const uid of ['admin', 'worker']) {
+    const outsider = env.authenticatedContext(uid).firestore();
+    await assertFails(getDoc(doc(outsider, 'chantiers', 'SITE-1', 'rehabHousing', 'h1')));
+    await assertFails(getDoc(doc(outsider, 'chantiers', 'SITE-1', 'rehabHousing', 'h1', 'tasks', 't1')));
+    await assertFails(getDoc(doc(outsider, 'chantiers', 'SITE-1', 'rehabQuitusModels', 'm1')));
+    await assertFails(setDoc(doc(outsider, 'chantiers', 'SITE-1', 'rehabQuitusModels', 'other'), { payload: { id: 'other' } }));
+  }
 });
 
 test('deux logements concurrents de même adresse ne sont pas créés en double', async () => {
-  const context = env.authenticatedContext('admin');
-  const store = createStore(context.firestore(), context.storage(), () => 'admin');
+  const context = env.authenticatedContext(ownerId);
+  const store = createStore(context.firestore(), context.storage(), () => ownerId);
   const base = { batiment: 'B', cage: '', etage: '1', numero: '2', typologie: '', locataire: '', telephone: '', consignes: '' };
   const results = await Promise.all([
     store.createHousing('SITE-1', { ...base, id: 'h2' }),

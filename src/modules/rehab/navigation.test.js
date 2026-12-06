@@ -8,12 +8,14 @@ let server;
 let RehabModule;
 let rehabHashId;
 let QuitusCatalog;
+let isRehabEnabled;
 
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: RehabModule } = await server.ssrLoadModule('/src/modules/rehab/RehabModule.tsx'));
   ({ rehabHashId } = await server.ssrLoadModule('/src/modules/rehab/navigation.ts'));
   ({ default: QuitusCatalog } = await server.ssrLoadModule('/src/modules/rehab/QuitusCatalogView.tsx'));
+  ({ isRehabEnabled } = await server.ssrLoadModule('/src/modules/rehab/featureFlag.ts'));
 });
 
 test('le catalogue affiche les formulaires sans exposer les logements et réserve leur gestion aux habilités', () => {
@@ -43,6 +45,13 @@ test('reconnaît uniquement le paramètre QR et décode son identifiant', () => 
   assert.equal(rehabHashId('#autre=1&rehab=123'), '123');
   assert.equal(rehabHashId('#notrehab=123'), null);
   assert.equal(rehabHashId('#rehab='), null);
+});
+
+test('réserve Réhab au compte Firebase désigné, même pour les autres administrateurs', () => {
+  assert.equal(isRehabEnabled({ uid: 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2' }), true);
+  assert.equal(isRehabEnabled({ uid: 'autre', role: 'admin', email: 'admin@example.test' }), false);
+  assert.equal(isRehabEnabled({ role: 'admin' }), false);
+  assert.equal(isRehabEnabled(null), false);
 });
 
 test('accueille sans afficher les logements et ouvre directement un QR existant', () => {

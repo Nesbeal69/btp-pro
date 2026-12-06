@@ -73,7 +73,7 @@ export default function QuitusCatalogView({ models, logements, canManage, initia
           }}>Supprimer</button></>}</>}
           <button type="button" className={button} onClick={() => setRights(!rights)}>Droits</button>
         </div></article>)}</div>
-      {rights && <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Les gestionnaires peuvent créer, modifier, dupliquer et supprimer les modèles. Les utilisateurs ayant accès au module peuvent remplir, signer et exporter les quitus. Ces restrictions d’interface ne sont pas un contrôle d’accès serveur ; les données sont locales à cet appareil.</div>}
+      {rights && <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Le module est réservé au compte autorisé ayant accès au chantier. Les gestionnaires peuvent créer, modifier, dupliquer et supprimer les modèles. Les données de travail restent locales ; les copies partagées sont protégées par les règles serveur une fois déployées.</div>}
       <p className="text-xs text-slate-500">Un brouillon et un quitus signé conservés simultanément sont comptés séparément. Les tâches vierges sont indiquées à part. Les signatures antérieures sans modèle identifiable figurent dans les quitus historiques.</p>
     </> : !group ? <div role="alert">Formulaire introuvable. <button type="button" className={back} onClick={() => setGroupId(undefined)}>Retour aux formulaires</button></div> : <>
       <button type="button" className={back} onClick={() => building === null ? setGroupId(undefined) : setBuilding(null)}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{building === null ? 'Retour aux formulaires' : 'Retour aux bâtiments'}</button>

@@ -1,12 +1,14 @@
 # Réhabilitation : tâches et quitus
 
+Le module en cours de programmation est réservé au compte Firebase explicitement autorisé, à condition d'avoir accès au chantier actif. Le rôle administrateur, les variables de feature flag et les liens QR ne contournent pas cette restriction. Les règles Firestore et Storage doivent être déployées pour appliquer la même restriction aux données partagées ; les données locales restent accessibles depuis le navigateur où elles sont stockées.
+
 La vue d'ensemble ouvre le module sans afficher le parc. Les raccourcis et les onglets donnent accès au parc, aux quitus, aux TS et aux outils d'import, de génération et d'impression. Les lignes d'une tâche peuvent être à faire, validées ou en réserve ; une réserve ne valide pas la ligne.
 
 La carte « Total logements » ouvre le parc sans filtre, « Avancement / Quitus » filtre les quitus à signer et « Photos / Preuves » affiche les logements ayant au moins une preuve, y compris dans un quitus signé ou son brouillon. Le parc propose aussi un filtre « Quitus à signer ».
 
 Les tâches Marché se déplient pour gérer leurs prestations. L'onglet « Quitus » présente d'abord les formulaires, puis leurs bâtiments et logements. Les compteurs distinguent les enregistrements (brouillons et quitus signés), les signatures et les tâches vierges à remplir ; si un brouillon et un signé coexistent, ils comptent comme deux enregistrements distincts. Les anciens quitus sans modèle identifiable sont regroupés séparément ; les modèles supprimés restent visibles tant que des enregistrements y sont liés.
 
-Les gestionnaires peuvent créer, modifier, dupliquer ou supprimer des modèles dans un éditeur à palette et canevas, avec aperçu et réordonnancement. Il comprend les champs texte court, zone de texte, case, choix personnalisable, nombre, date et heure, photo, signature et section. Une signature de champ est distincte de la signature finale du locataire. Le modèle standard est disponible par défaut. Les modèles sont stockés localement par chantier ; l'action « Droits » décrit les profils existants et la restriction d'interface ne constitue pas un contrôle d'accès serveur.
+Les gestionnaires peuvent créer, modifier, dupliquer ou supprimer des modèles dans un éditeur à palette et canevas, avec aperçu et réordonnancement. Il comprend les champs texte court, zone de texte, case, choix personnalisable, nombre, date et heure, photo, signature et section. Une signature de champ est distincte de la signature finale du locataire. Le modèle standard est disponible par défaut. Les modèles sont stockés localement par chantier ; les règles serveur protègent les copies partagées après leur déploiement.
 
 Chaque nouvelle case propose deux options indépendantes, « Fait » et « Pas fait » par défaut, dont les libellés sont personnalisables. Les deux peuvent être cochées ou décochées. Les anciens quitus signés conservent leur case unique ; lors de leur reprise en brouillon, son état est conservé comme première option et une seconde option non cochée est ajoutée.
 

@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
+import DashboardModules from './components/DashboardModules';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
@@ -849,7 +850,11 @@ const myApprovedChantiers = useMemo(() => {
   );
   const canManageActiveProject = canManageProjectScope(activeChantierObj, currentUser, activeMembership);
   const isAdmin = Boolean(activeMembershipIsCanonical && hasProjectAccess && canManageActiveProject);
-  const rehabEnabled = Boolean(currentUser) && isRehabEnabled({ email: currentUser.email, role: isCompanyAdmin || isAdmin ? 'admin' : null });
+  const rehabEnabled = Boolean(currentUser && authUserUid && currentUser.firestoreId === authUserUid && hasProjectAccess)
+    && isRehabEnabled({ uid: authUserUid });
+  useEffect(() => {
+    if (!rehabEnabled) setActiveTab((tab) => tab === 'rehab' ? 'dashboard' : tab);
+  }, [rehabEnabled]);
   useEffect(() => {
     const openRehabLink = () => {
       if (rehabEnabled && rehabHashId(window.location.hash)) setActiveTab('rehab');
@@ -6317,21 +6322,6 @@ const handleSaveSerialModal = async (e) => {
           </section>
         )}
 
-        {activeTab === 'dashboard' && rehabEnabled && (
-          <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
-            <button type="button" onClick={() => handleMobileNavigation('rehab')} className="group flex min-h-[150px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition-all active:scale-[0.99] hover:border-slate-500/60 hover:shadow-lg md:min-h-0 md:rounded-3xl md:p-6">
-              <div>
-                <div className="mb-4 inline-flex rounded-2xl bg-slate-100 p-3.5 text-slate-600"><Layers className="h-6 w-6" aria-hidden="true" /></div>
-                <h3 className="text-base font-bold text-slate-900">Réhab</h3>
-                <p className="mt-1 text-xs text-slate-500">Gestion de réhabilitation multi-logements</p>
-              </div>
-              <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-slate-600">
-                <span>{t('common.open')}</span><ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-              </div>
-            </button>
-          </div>
-        )}
-
         {activeTab === 'dashboard' && hasProjectAccess && (
           <div className="min-w-0 space-y-4 md:space-y-6">
             {/* --- BOUTON CHANTIER ACTIF & MENU DÉROULANT --- */}
@@ -6658,11 +6648,7 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </section>
 
-            <div className="md:hidden">
-              <h2 className="text-xl font-black tracking-tight text-slate-950">{t('dashboard.allModules')}</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-500">{t('dashboard.tapCard')}</p>
-            </div>
-            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
+            <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')}>
               {hasAccess('planning') && (
                 <div onClick={() => { 
                   const todayIndex = (() => {
@@ -6825,7 +6811,20 @@ const handleSaveSerialModal = async (e) => {
                   </div>
                 </div>
               )}
-            </div>
+              {rehabEnabled && (
+                <button type="button" onClick={() => handleMobileNavigation('rehab')} className="group flex min-h-[150px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition-all active:scale-[0.99] hover:border-slate-500/60 hover:shadow-lg md:min-h-0 md:rounded-3xl md:p-6">
+                  <div>
+                    <div className="mb-4 inline-flex rounded-2xl bg-slate-100 p-3.5 text-slate-600"><Layers className="h-6 w-6" aria-hidden="true" /></div>
+                    <h3 className="text-base font-bold text-slate-900">Réhab</h3>
+                    <p className="mt-1 text-xs text-slate-500">Gestion de réhabilitation multi-logements</p>
+                    <p className="mt-2 text-xs font-bold text-amber-700">{t('dashboard.rehabInDevelopment')}</p>
+                  </div>
+                  <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-slate-600">
+                    <span>{t('common.open')}</span><ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                </button>
+              )}
+            </DashboardModules>
           </div>
         )}
 

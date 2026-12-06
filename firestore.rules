@@ -112,6 +112,10 @@ service cloud.firestore {
         && approvedMembership(request.auth.uid, projectCode);
     }
 
+    function isRehabOwner() {
+      return signedIn() && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
+    }
+
     function currentCompanyRole() {
       let profile = get(userPath(request.auth.uid)).data;
       return profile.get('companyRole', '');
@@ -1369,42 +1373,42 @@ service cloud.firestore {
       allow update, delete: if false;
 
       match /rehabQuitusModels/{modelId} {
-        allow read: if hasProjectAccess(projectCode);
-        allow create, update: if isProjectAdmin(projectCode)
+        allow read: if isRehabOwner() && hasProjectAccess(projectCode);
+        allow create, update: if isRehabOwner() && isProjectAdmin(projectCode)
           && request.resource.data.keys().hasOnly(['payload'])
           && request.resource.data.payload is map
           && request.resource.data.payload.id == modelId;
-        allow delete: if isProjectAdmin(projectCode);
+        allow delete: if isRehabOwner() && isProjectAdmin(projectCode);
       }
 
       match /rehabPresets/{presetId} {
-        allow read: if hasProjectAccess(projectCode);
-        allow create, update: if isProjectAdmin(projectCode)
+        allow read: if isRehabOwner() && hasProjectAccess(projectCode);
+        allow create, update: if isRehabOwner() && isProjectAdmin(projectCode)
           && request.resource.data.keys().hasOnly(['payload'])
           && request.resource.data.payload is map
           && request.resource.data.payload.id == presetId;
-        allow delete: if isProjectAdmin(projectCode);
+        allow delete: if isRehabOwner() && isProjectAdmin(projectCode);
       }
 
       match /rehabHousingKeys/{keyId} {
-        allow read: if hasProjectAccess(projectCode);
-        allow create: if hasProjectAccess(projectCode)
+        allow read: if isRehabOwner() && hasProjectAccess(projectCode);
+        allow create: if isRehabOwner() && hasProjectAccess(projectCode)
           && request.resource.data.keys().hasOnly(['housingId'])
           && request.resource.data.housingId is string;
         allow update, delete: if false;
       }
 
       match /rehabHousing/{housingId} {
-        allow read: if hasProjectAccess(projectCode);
-        allow create: if hasProjectAccess(projectCode)
+        allow read: if isRehabOwner() && hasProjectAccess(projectCode);
+        allow create: if isRehabOwner() && hasProjectAccess(projectCode)
           && request.resource.data.keys().hasOnly(['payload'])
           && request.resource.data.payload is map
           && request.resource.data.payload.id == housingId;
         allow update, delete: if false;
 
         match /tasks/{taskId} {
-          allow read: if hasProjectAccess(projectCode);
-          allow create: if hasProjectAccess(projectCode)
+          allow read: if isRehabOwner() && hasProjectAccess(projectCode);
+          allow create: if isRehabOwner() && hasProjectAccess(projectCode)
             && exists(/databases/$(database)/documents/chantiers/$(projectCode)/rehabHousing/$(housingId))
             && request.resource.data.keys().hasOnly(['payload'])
             && request.resource.data.payload is map
