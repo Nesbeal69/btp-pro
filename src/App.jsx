@@ -23,6 +23,7 @@ import {
   filterProjectReclamationsForTeams,
   filterProjectPlansForTeam,
   filterProjectPlansForTeamLead,
+  filterProjectPlansForUser,
   filterProjectTeamRecords,
   filterProjectTeamRecordsIncludingOwn,
   getEquipmentAssignedUid,
@@ -38,6 +39,11 @@ import {
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
+import {
+  formatUtcDateString,
+  getTodayDateString,
+  parseDateOnly,
+} from './utils/localDate';
 import {
   countUnreadChatMessages,
   getChatReadMarkerKey,
@@ -105,7 +111,7 @@ const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
 function getWeekNumber(date) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
@@ -113,11 +119,11 @@ function getWeekNumber(date) {
 }
 
 function getTodayPlanningSelection() {
-  const now = new Date();
-  const day = now.getDay();
+  const today = parseDateOnly(getTodayDateString());
+  const day = today.getUTCDay();
   return {
-    year: now.getFullYear(),
-    week: getWeekNumber(now),
+    year: today.getUTCFullYear(),
+    week: getWeekNumber(today),
     day: day === 0 ? 7 : day
   };
 }
@@ -135,10 +141,6 @@ function getToolStatusStyles(status) {
   }
 }
 
-function getTodayDateString() {
-  return new Date().toISOString().split('T')[0];
-}
-
 function getMonthOffset(baseDateString, targetDateString) {
   const [baseYear, baseMonth] = baseDateString.split('-').map(Number);
   const [targetYear, targetMonth] = targetDateString.split('-').map(Number);
@@ -147,16 +149,20 @@ function getMonthOffset(baseDateString, targetDateString) {
 
 function buildRdvMonthCalendar(todayString, monthOffset, locale) {
   const [year, month] = todayString.split('-').map(Number);
-  const firstDay = new Date(year, month - 1 + monthOffset, 1);
-  const daysInMonth = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0).getDate();
-  const leadingDays = (firstDay.getDay() + 6) % 7;
+  const firstDay = new Date(Date.UTC(year, month - 1 + monthOffset, 1, 12));
+  const daysInMonth = new Date(Date.UTC(
+    firstDay.getUTCFullYear(),
+    firstDay.getUTCMonth() + 1,
+    0
+  )).getUTCDate();
+  const leadingDays = (firstDay.getUTCDay() + 6) % 7;
   const cellCount = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
   const cells = Array.from({ length: cellCount }, (_, index) => {
     const day = index - leadingDays + 1;
     if (day < 1 || day > daysInMonth) return null;
 
-    const date = new Date(firstDay.getFullYear(), firstDay.getMonth(), day);
-    const dateString = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const date = new Date(Date.UTC(firstDay.getUTCFullYear(), firstDay.getUTCMonth(), day, 12));
+    const dateString = formatUtcDateString(date);
     return { day, dateString };
   });
 
@@ -168,9 +174,16 @@ function buildRdvMonthCalendar(todayString, monthOffset, locale) {
 
 function isWithinWorkingHours() {
   const now = new Date();
-  const day = now.getDay(); 
-  const hours = now.getHours();
-  const minutes = now.getMinutes();
+  const dateTimeParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Paris',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const parts = Object.fromEntries(dateTimeParts.map(({ type, value }) => [type, value]));
+  const day = parseDateOnly(getTodayDateString(now)).getUTCDay();
+  const hours = Number(parts.hour);
+  const minutes = Number(parts.minute);
   const currentTimeInMinutes = hours * 60 + minutes;
 
   if (day === 0 || day === 6) return false;
@@ -347,6 +360,25 @@ function AppContent() {
   const [firebaseReady, setFirebaseReady] = useState(false);
   const [firebaseError, setFirebaseError] = useState('');
   const [membershipVerificationFailed, setMembershipVerificationFailed] = useState(false);
+  const [feedbackToast, setFeedbackToast] = useState(null);
+  const feedbackToastTimerRef = useRef(null);
+  const showFeedbackToast = useCallback((message, tone = 'info') => {
+    if (!message) return;
+    if (feedbackToastTimerRef.current) clearTimeout(feedbackToastTimerRef.current);
+    setFeedbackToast({ message, tone });
+    feedbackToastTimerRef.current = setTimeout(() => {
+      setFeedbackToast(null);
+      feedbackToastTimerRef.current = null;
+    }, 5000);
+  }, []);
+  const dismissFeedbackToast = useCallback(() => {
+    if (feedbackToastTimerRef.current) clearTimeout(feedbackToastTimerRef.current);
+    feedbackToastTimerRef.current = null;
+    setFeedbackToast(null);
+  }, []);
+  useEffect(() => () => {
+    if (feedbackToastTimerRef.current) clearTimeout(feedbackToastTimerRef.current);
+  }, []);
   const reportFirebaseError = useCallback((context, error) => {
     console.error(`${context} :`, error);
     const errorCode = error?.code ? ` (${error.code})` : '';
@@ -511,11 +543,15 @@ function AppContent() {
   const [reclamations, setReclamations] = useState([]);
   const [pointages, setPointages] = useState([]);
 
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [selectedWeek, setSelectedWeek] = useState(getWeekNumber(new Date()));
+  const [selectedYear, setSelectedYear] = useState(
+    () => parseDateOnly(getTodayDateString()).getUTCFullYear()
+  );
+  const [selectedWeek, setSelectedWeek] = useState(
+    () => getWeekNumber(parseDateOnly(getTodayDateString()))
+  );
   const [selectedDayOfWeek, setSelectedDayOfWeek] = useState(() => {
-    const d = new Date();
-    let dayNum = d.getDay();
+    const d = parseDateOnly(getTodayDateString());
+    let dayNum = d.getUTCDay();
     if (dayNum === 0) dayNum = 7;
     return dayNum <= 5 ? dayNum : 1;
   });
@@ -569,7 +605,7 @@ const [toolModalForm, setToolModalForm] = useState({
     targetUserId: 'all',
     targetUserIds: ['all'],
     teamId: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getTodayDateString(),
     tasksList: [
       { slotType: 'Journée complète', timeLabel: '08h00 - 17h00', title: '', description: '' }
     ],
@@ -1055,12 +1091,12 @@ const canCreateChantiers = Boolean(
     setPlanningTeamFilter('all');
     setActiveTab('dashboard');
 
-    alert(`Chantier "${trimmedName}" créé (code : ${projectCode}).`);
+    showFeedbackToast(t('auth.projectCreated', { name: trimmedName, code: projectCode }), 'success');
   } catch (err) {
     console.error(chantierCreated ? 'Erreur activation du chantier créé :' : 'Erreur création chantier :', err);
-    alert(chantierCreated
-      ? `Le chantier a été créé (code : ${createdProjectCode}), mais sa sélection automatique a échoué.`
-      : "Impossible de créer le chantier. Vérifiez les règles Firestore ou vos droits.");
+    showFeedbackToast(t(chantierCreated
+      ? 'auth.projectCreatedButSelectionFailed'
+      : 'auth.projectCreateFailed', { code: createdProjectCode }), 'error');
   }
 };
 
@@ -1090,7 +1126,7 @@ const canCreateChantiers = Boolean(
 
       if (effectiveStatus === 'approved') {
         if (effectiveMembership?.firestoreId !== membershipId) {
-          alert("Cette adhésion utilise un ancien identifiant. Un administrateur doit la migrer avant de pouvoir changer de chantier.");
+          showFeedbackToast(t('auth.legacyMembership'), 'error');
           return;
         }
         if (normalizeProjectCode(myProjectCode) !== normalizeProjectCode(code)) {
@@ -1107,16 +1143,16 @@ const canCreateChantiers = Boolean(
         }
         setJoinChantierCodeInput('');
         setShowJoinChantierModal(false);
-        alert("Vous avez déjà accès à ce chantier.");
+        showFeedbackToast(t('auth.alreadyHasProjectAccess'));
         return;
       }
 
       if (effectiveStatus === 'pending') {
         if (effectiveMembership?.firestoreId !== membershipId) {
-          alert("Votre demande existe sous un ancien identifiant. Un administrateur doit la migrer avant sa validation.");
+          showFeedbackToast(t('auth.legacyMembership'), 'error');
           return;
         }
-        alert("Votre demande d'accès à ce chantier est déjà en attente de validation.");
+        showFeedbackToast(t('auth.accessRequestPending'));
         return;
       }
 
@@ -1137,16 +1173,16 @@ const canCreateChantiers = Boolean(
 
       setJoinChantierCodeInput('');
       setShowJoinChantierModal(false);
-      alert(`✅ Demande envoyée pour le chantier ${code}. L'administrateur du chantier doit valider votre accès.`);
+      showFeedbackToast(t('auth.accessRequestSent', { code }), 'success');
     } catch (err) {
       console.error("Erreur demande accès chantier :", err);
-      alert("Code de chantier invalide ou demande refusée par les règles de sécurité. Vérifiez le code et réessayez.");
+      showFeedbackToast(t('auth.invalidProjectCode'), 'error');
     }
   };
 
   const handleActivateCreatorTestAccess = async () => {
     setShowCreatorUpgradeModal(false);
-    alert("L'activation du compte créateur doit être accordée côté serveur. Contactez un administrateur.");
+    showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
   // Fonction centrale pour déclencher et stocker une notification avec ciblage strict
@@ -3096,20 +3132,20 @@ const canCreateChantiers = Boolean(
   }, [phoneRequests, currentUser]);
 
   const currentWeekDays = useMemo(() => {
-    const simple = new Date(selectedYear, 0, 1 + (selectedWeek - 1) * 7);
-    const dow = simple.getDay();
+    const simple = new Date(Date.UTC(selectedYear, 0, 1 + (selectedWeek - 1) * 7, 12));
+    const dow = simple.getUTCDay();
     const ISOweekStart = new Date(simple);
     if (dow <= 4) {
-      ISOweekStart.setDate(simple.getDate() - simple.getDay() + 1);
+      ISOweekStart.setUTCDate(simple.getUTCDate() - simple.getUTCDay() + 1);
     } else {
-      ISOweekStart.setDate(simple.getDate() + 8 - simple.getDay());
+      ISOweekStart.setUTCDate(simple.getUTCDate() + 8 - simple.getUTCDay());
     }
 
     const days = [];
     for (let i = 0; i < 7; i++) {
       const nextDate = new Date(ISOweekStart);
-      nextDate.setDate(ISOweekStart.getDate() + i);
-      const dateStr = nextDate.toISOString().split('T')[0];
+      nextDate.setUTCDate(ISOweekStart.getUTCDate() + i);
+      const dateStr = formatUtcDateString(nextDate);
       const isWeekend = i >= 5;
       const isFriday = i === 4;
       days.push({
@@ -3388,7 +3424,7 @@ const canCreateChantiers = Boolean(
       ? requestedTeamIds
       : activeTeamId ? [activeTeamId] : [];
     if (canDispatchReclamations && !isAdmin && targetTeamIds.length === 0) {
-      alert("Choisissez au moins une équipe autorisée pour dispatcher cette réclamation.");
+      showFeedbackToast(t('complaints.dispatchTeamRequired'), 'error');
       return;
     }
     const teamId = targetTeamIds[0] || (isAdmin ? null : activeTeamId || null);
@@ -3455,7 +3491,10 @@ const canCreateChantiers = Boolean(
       rdvDate: '',
       rdvTime: ''
     });
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error('Erreur création réclamation :', e);
+    showFeedbackToast(t('complaints.saveError'), 'error');
+  }
 };
 
   const handleConfirmResolveReclamation = async (e) => {
@@ -3481,14 +3520,17 @@ const canCreateChantiers = Boolean(
       });
       setResolvingReclamation(null);
       setResolutionText('');
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error('Erreur résolution réclamation :', e);
+      showFeedbackToast(t('complaints.resolveError'), 'error');
+    }
   };
 
   const handleSaveEditSignalement = async (e) => {
     e.preventDefault();
     if (!canUpdateReclamation(editingSignalement)) return;
     if (editingSignalement.hasRdv && (!editingSignalement.rdvDate || !editingSignalement.rdvTime)) {
-      alert("Renseignez la date et l'heure du rendez-vous.");
+      showFeedbackToast(t('complaints.appointmentDateTimeRequired'), 'error');
       return;
     }
     try {
@@ -3500,7 +3542,10 @@ const canCreateChantiers = Boolean(
       });
       setEditingSignalement(null);
       setEditSignalementText('');
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error('Erreur modification réclamation :', e);
+      showFeedbackToast(t('complaints.updateError'), 'error');
+    }
   };
 
   const handleArchiveReclamation = async (item) => {
@@ -3636,7 +3681,7 @@ const handleSaveSerialModal = async (e) => {
 
   try {
     const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayDateString();
 
     const oldSerial = activeToolDetail.id || '';
     const newSerial = isAdmin ? (toolModalForm.serialNumber.trim() || oldSerial) : oldSerial;
@@ -3645,7 +3690,7 @@ const handleSaveSerialModal = async (e) => {
       tool.firestoreId !== activeToolDetail.firestoreId
       && String(tool.id || '').trim().toLocaleUpperCase('en-US') === normalizedSerial
     )) {
-      alert("Ce numéro de série est déjà utilisé sur ce chantier.");
+      showFeedbackToast(t('tools.serialNumberExists'), 'error');
       return;
     }
 
@@ -3654,15 +3699,15 @@ const handleSaveSerialModal = async (e) => {
       ? getApprovedProjectUserById(toolModalForm.assignedUid)
       : null;
     if (toolModalForm.assignedUid && !assignedMember) {
-      alert("Le membre choisi n'est plus approuvé sur ce chantier.");
+      showFeedbackToast(t('tools.memberUnavailable'), 'error');
       return;
     }
     if (assignmentTeamId && !activeProjectTeams.some(team => team.firestoreId === assignmentTeamId)) {
-      alert("L'équipe choisie n'est plus active sur ce chantier.");
+      showFeedbackToast(t('tools.teamUnavailable'), 'error');
       return;
     }
     if (assignedMember && String(assignedMember.teamId || '') !== assignmentTeamId) {
-      alert("Un outil attribué à un membre doit rester rattaché à son équipe actuelle.");
+      showFeedbackToast(t('tools.assignedToolTeamMismatch'), 'error');
       return;
     }
     const assignedUid = assignedMember
@@ -3774,23 +3819,23 @@ const handleSaveSerialModal = async (e) => {
       if (projectEquipment.some(tool =>
         String(tool.id || '').trim().toLocaleUpperCase('en-US') === normalizedSerial
       )) {
-        alert("Ce numéro de série est déjà utilisé sur ce chantier.");
+        showFeedbackToast(t('tools.serialNumberExists'), 'error');
         return;
       }
       const teamId = String(newToolData.teamId || '').trim();
       if (teamId && !activeProjectTeams.some(team => team.firestoreId === teamId)) {
-        alert("L'équipe choisie n'est pas rattachée à ce chantier.");
+        showFeedbackToast(t('tools.teamNotInProject'), 'error');
         return;
       }
       const assignedMember = newToolData.assignedUid
         ? getApprovedProjectUserById(newToolData.assignedUid)
         : null;
       if (newToolData.assignedUid && !assignedMember) {
-        alert("Le membre choisi n'est pas approuvé sur ce chantier.");
+        showFeedbackToast(t('tools.memberUnavailable'), 'error');
         return;
       }
       if (assignedMember && String(assignedMember.teamId || '') !== teamId) {
-        alert("Un outil attribué à un membre doit être rattaché à son équipe actuelle.");
+        showFeedbackToast(t('tools.assignedToolTeamMismatch'), 'error');
         return;
       }
       const assignedUid = assignedMember
@@ -3806,7 +3851,7 @@ const handleSaveSerialModal = async (e) => {
       const initialNote = {
         id: Date.now(),
         author: creatorFullName,
-        date: new Date().toISOString().split('T')[0],
+        date: getTodayDateString(),
         text: `Création de la machine et affectation initiale à : ${assignedTo}`
       };
       await addDoc(collection(db, "equipment"), {
@@ -3878,7 +3923,7 @@ const handleSaveSerialModal = async (e) => {
       const newHistoryNote = {
         id: Date.now(),
         author: authorFullName,
-        date: new Date().toISOString().split('T')[0],
+        date: getTodayDateString(),
         text: transferNoteText
       };
 
@@ -3895,7 +3940,7 @@ const handleSaveSerialModal = async (e) => {
   const handleAddNote = async (tool) => {
     if (!canManageEquipment(tool) || !newNoteText.trim() || !tool?.firestoreId || !currentUser) return;
     const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const noteObj = { id: Date.now(), author: authorFullName, date: new Date().toISOString().split('T')[0], text: newNoteText };
+    const noteObj = { id: Date.now(), author: authorFullName, date: getTodayDateString(), text: newNoteText };
     try {
       const toolRef = doc(db, "equipment", tool.firestoreId);
       const updatedNotes = [noteObj, ...(tool.notes || [])];
@@ -3912,7 +3957,7 @@ const handleSaveSerialModal = async (e) => {
     if (!items || !myProjectCode || !currentUser) return;
     if (isTeamLead && !activeTeamId) return;
     if (!Number.isInteger(quantity) || quantity < 1) {
-      alert("La quantité doit être un nombre entier supérieur à zéro.");
+      showFeedbackToast(t('requests.invalidQuantity'), 'error');
       return;
     }
 
@@ -3932,7 +3977,7 @@ const handleSaveSerialModal = async (e) => {
         requester: requesterFullName,
         requesterId: currentUser.userIdNum || currentUser.id,
         status: 'En attente',
-        createdAt: new Date().toISOString().split('T')[0],
+        createdAt: getTodayDateString(),
         receivedDate: null
       });
 
@@ -3942,7 +3987,7 @@ const handleSaveSerialModal = async (e) => {
       setNewRequestData({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
     } catch (e) {
       console.error("Erreur création demande matériel :", e);
-      alert("Impossible d'envoyer la demande de matériel. Veuillez réessayer.");
+      showFeedbackToast(t('requests.sendError'), 'error');
     }
   };
 
@@ -3951,7 +3996,7 @@ const handleSaveSerialModal = async (e) => {
       await updateDoc(doc(db, "requests", firestoreId), { status: newStatus });
     } catch (e) {
       console.error("Erreur modification statut demande :", e);
-      alert("Impossible de modifier le statut de la demande. Veuillez réessayer.");
+      showFeedbackToast(t('requests.updateStatusError'), 'error');
     }
   };
 
@@ -3960,11 +4005,11 @@ const handleSaveSerialModal = async (e) => {
   const handleMarkRequestReceived = async (request) => {
     if (!isAdmin || markingRequestReceivedId || !request.firestoreId || request.status !== 'Validé / Commandé' || isRequestReceived(request)) return;
     if (request.requesterId === undefined || request.requesterId === null) {
-      alert("Impossible de notifier le demandeur : son compte n'est pas associé à cette demande.");
+      showFeedbackToast(t('requests.missingRequester'), 'error');
       return;
     }
 
-    const receivedDate = new Date().toISOString().split('T')[0];
+    const receivedDate = getTodayDateString();
     setMarkingRequestReceivedId(request.firestoreId);
     try {
       await updateDoc(doc(db, "requests", request.firestoreId), { receivedDate });
@@ -3975,11 +4020,11 @@ const handleSaveSerialModal = async (e) => {
         request.requesterId
       );
       if (!notificationSent) {
-        alert("La réception est enregistrée, mais la notification n'a pas pu être envoyée.");
+        showFeedbackToast(t('requests.receivedNotificationFailed'), 'error');
       }
     } catch (e) {
       console.error("Erreur enregistrement réception matériel :", e);
-      alert("Impossible d'enregistrer la réception. Veuillez réessayer.");
+      showFeedbackToast(t('requests.saveReceivedError'), 'error');
     } finally {
       setMarkingRequestReceivedId(null);
     }
@@ -3991,7 +4036,7 @@ const handleSaveSerialModal = async (e) => {
       await deleteDoc(doc(db, "requests", firestoreId));
     } catch (e) {
       console.error("Erreur suppression demande matériel :", e);
-      alert("Impossible de supprimer la demande. Veuillez réessayer.");
+      showFeedbackToast(t('requests.deleteError'), 'error');
     }
   };
 
@@ -4118,10 +4163,11 @@ const handleSaveSerialModal = async (e) => {
         try {
           await updatePassword(authUser, newPwd);
         } catch (pwdErr) {
+          console.error('Erreur changement mot de passe :', pwdErr);
           if (pwdErr.code === 'auth/requires-recent-login') {
-            alert("Pour des raisons de sécurité, veuillez vous reconnecter avant de changer votre mot de passe.");
+            showFeedbackToast(t('accounts.reauthenticateForPassword'), 'error');
           } else {
-            alert("Erreur lors du changement de mot de passe : " + pwdErr.message);
+            showFeedbackToast(t('accounts.passwordChangeFailed'), 'error');
           }
         }
       }
@@ -4145,7 +4191,7 @@ const handleSaveSerialModal = async (e) => {
       String(m.projectCode || '').trim().toUpperCase() === projectCode
     );
     if (!memberDoc?.firestoreId) {
-      alert("Aucune adhésion existante n'a été trouvée pour ce membre sur le chantier.");
+      showFeedbackToast(t('accounts.membershipMissing'), 'error');
       return;
     }
     if (!window.confirm(`Retirer ${`${userObj.firstName || ''} ${userObj.name || ''}`.trim()} de ce chantier ? Son compte restera actif et ses accès aux autres chantiers ne changeront pas. Il pourra redemander l'accès à ce chantier.`)) return;
@@ -4176,7 +4222,7 @@ const handleSaveSerialModal = async (e) => {
       }, { merge: true });
     } catch (e) {
       console.error("Erreur révocation de l'accès au chantier :", e);
-      alert("Impossible de retirer ce membre du chantier. Veuillez réessayer.");
+      showFeedbackToast(t('accounts.removeMembershipFailed'), 'error');
     }
   };
 
@@ -4221,7 +4267,7 @@ const handleSaveSerialModal = async (e) => {
     });
 
     if (assignments.some(assignment => !assignment)) {
-      alert("La liste des membres a changé. Fermez puis rouvrez la fenêtre avant de réessayer.");
+      showFeedbackToast(t('accounts.memberListChanged'), 'error');
       return;
     }
 
@@ -4261,9 +4307,9 @@ const handleSaveSerialModal = async (e) => {
       if (teamWasCreated) {
         setShowCreateProjectTeamModal(false);
         resetProjectTeamDraft();
-        alert("L'équipe a été créée, mais les affectations n'ont pas toutes abouti. Vérifiez les membres dans la gestion des effectifs.");
+        showFeedbackToast(t('accounts.teamCreatePartial'), 'error');
       } else {
-        alert("Impossible de créer l'équipe. Vérifiez les informations et les règles Firestore.");
+        showFeedbackToast(t('accounts.teamCreateFailed'), 'error');
       }
     } finally {
       setIsCreatingProjectTeam(false);
@@ -4285,7 +4331,7 @@ const handleSaveSerialModal = async (e) => {
       setRenamingProjectTeamName('');
     } catch (error) {
       console.error("Erreur renommage équipe :", error);
-      alert("Impossible de renommer l'équipe. Vérifiez que les règles Firestore autorisent la gestion des équipes.");
+      showFeedbackToast(t('accounts.teamRenameFailed'), 'error');
     }
   };
 
@@ -4315,7 +4361,7 @@ const handleSaveSerialModal = async (e) => {
       });
     } catch (error) {
       console.error("Erreur affectation équipe / rôle :", error);
-      alert("Impossible de modifier l'équipe ou le rôle. Les règles Firestore actuelles doivent autoriser ces champs.");
+      showFeedbackToast(t('accounts.teamAssignmentFailed'), 'error');
     }
   };
 
@@ -4351,7 +4397,7 @@ const handleSaveSerialModal = async (e) => {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), payload);
     } catch (error) {
       console.error("Erreur mise à jour des capacités du membre :", error);
-      alert("Impossible de modifier les capacités. Vérifiez les règles Firestore déployées.");
+      showFeedbackToast(t('accounts.capabilitiesUpdateFailed'), 'error');
     }
   };
 
@@ -4360,7 +4406,7 @@ const handleSaveSerialModal = async (e) => {
       String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase() ||
       String(membership.status || '').trim().toLowerCase() !== 'pending') return;
     if (membership.firestoreId !== canonicalMembershipId(membership.userUid, membership.projectCode)) {
-      alert("Cette adhésion utilise un ancien identifiant. Elle doit être migrée avant validation.");
+      showFeedbackToast(t('accounts.membershipNeedsMigration'), 'error');
       return;
     }
     try {
@@ -4377,7 +4423,7 @@ const handleSaveSerialModal = async (e) => {
       });
     } catch (e) {
       console.error("Erreur approbation de la demande d'accès :", e);
-      alert("Impossible d'approuver cette demande. Veuillez réessayer.");
+      showFeedbackToast(t('accounts.approveFailed'), 'error');
     }
   };
 
@@ -4393,7 +4439,7 @@ const handleSaveSerialModal = async (e) => {
       });
     } catch (e) {
       console.error("Erreur refus de la demande d'accès :", e);
-      alert("Impossible de refuser cette demande. Veuillez réessayer.");
+      showFeedbackToast(t('accounts.rejectFailed'), 'error');
     }
   };
 
@@ -4427,13 +4473,13 @@ const handleSaveSerialModal = async (e) => {
     if (!isAdmin || !userToApprove?.firestoreId ||
       String(userToApprove.status || '').trim().toLowerCase() !== 'pending') return;
     if (!membershipToApprove) {
-      alert("Ce compte n'a pas d'adhésion chantier canonique associée. Une migration serveur est nécessaire avant validation.");
+      showFeedbackToast(t('accounts.canonicalMembershipRequired'), 'error');
       return;
     }
 
     const finalRole = selectedRoleToAssign === 'Autre' ? (customRoleInput.trim() || 'Employé') : selectedRoleToAssign;
     if (finalRole.trim().toLowerCase() === 'admin') {
-      alert("Le rôle global admin ne peut pas être accordé depuis cette validation.");
+      showFeedbackToast(t('accounts.globalAdminRoleDenied'), 'error');
       return;
     }
 
@@ -4463,11 +4509,11 @@ const handleSaveSerialModal = async (e) => {
           String(membershipToApprove.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
           String(membershipToApprove.status || '').trim().toLowerCase() !== 'pending'
         ) {
-          alert("Cette demande ne correspond plus à une adhésion en attente de votre chantier.");
+          showFeedbackToast(t('accounts.requestNoLongerPending'), 'error');
           return;
         }
         if (membershipToApprove.firestoreId !== canonicalMembershipId(userUid, activeProjectCode)) {
-          alert("Cette adhésion utilise un ancien identifiant. Elle doit être migrée avant validation.");
+          showFeedbackToast(t('accounts.membershipNeedsMigration'), 'error');
           return;
         }
 
@@ -4493,7 +4539,7 @@ const handleSaveSerialModal = async (e) => {
       setMembershipToApprove(null);
     } catch (e) { 
       console.error("Erreur approbation :", e);
-      alert("Impossible d'approuver cette demande. Veuillez réessayer.");
+      showFeedbackToast(t('accounts.approveFailed'), 'error');
     }
   };
 
@@ -4512,7 +4558,7 @@ const handleSaveSerialModal = async (e) => {
           user.adminProjectCode
         ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
         if (!userProjectCodes.includes(activeProjectCode)) {
-          alert("Ce compte n'est pas en attente pour votre chantier.");
+          showFeedbackToast(t('accounts.memberNotPending'), 'error');
           return;
         }
         await deleteDoc(doc(db, "users", firestoreId));
@@ -4525,7 +4571,7 @@ const handleSaveSerialModal = async (e) => {
         String(membership.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
         String(membership.status || '').trim().toLowerCase() !== 'pending'
       ) {
-        alert("Cette demande ne correspond plus à une adhésion en attente de votre chantier.");
+        showFeedbackToast(t('accounts.requestNoLongerPending'), 'error');
         return;
       }
 
@@ -4539,7 +4585,7 @@ const handleSaveSerialModal = async (e) => {
       await rejectionBatch.commit();
     } catch (error) {
       console.error("Erreur lors du refus du compte :", error);
-      alert("Impossible de refuser cette demande. Veuillez réessayer.");
+      showFeedbackToast(t('accounts.rejectFailed'), 'error');
     }
   };
 
@@ -4562,9 +4608,9 @@ const handleSaveSerialModal = async (e) => {
       if (existingRequest.exists()) {
         if (existingRequest.data().status === 'refused') {
           await updateDoc(requestRef, { status: 'pending' });
-          alert(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }));
+          showFeedbackToast(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }), 'success');
         } else {
-          alert(t('workers.phoneRequestAlreadySent'));
+          showFeedbackToast(t('workers.phoneRequestAlreadySent'));
         }
         return;
       }
@@ -4580,7 +4626,7 @@ const handleSaveSerialModal = async (e) => {
         status: 'pending',
         createdAt: serverTimestamp()
       });
-      alert(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }));
+      showFeedbackToast(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }), 'success');
     } catch (err) {
       reportFirebaseError('Impossible de demander l’accès à ce numéro', err);
     }
@@ -4620,7 +4666,7 @@ const handleSaveSerialModal = async (e) => {
     let loadedCount = 0;
     const acceptedFiles = selectedFiles.filter(file => {
       if (file.size <= 600 * 1024) return true;
-      alert(`❌ Le fichier "${file.name}" est trop lourd (${Math.round(file.size / 1024)} Ko).\n\nLa taille max est de 600 Ko. Compresse ton PDF sur ILovePDF avant de le joindre !`);
+      showFeedbackToast(t('common.fileTooLarge', { name: file.name }), 'error');
       return false;
     });
 
@@ -4639,7 +4685,7 @@ const handleSaveSerialModal = async (e) => {
       };
       reader.onerror = () => {
         console.error(`Erreur de lecture du fichier "${file.name}" :`, reader.error);
-        alert(`Impossible de lire le fichier "${file.name}".`);
+        showFeedbackToast(t('common.fileReadError', { name: file.name }), 'error');
         loadedCount++;
         if (loadedCount === acceptedFiles.length && processedFiles.length > 0) {
           updatePlanData(prev => ({ ...prev, files: [...(prev.files || []), ...processedFiles] }));
@@ -4758,10 +4804,12 @@ const handleSaveSerialModal = async (e) => {
     
     let list = projectPlans;
     if (!isAdmin) {
-      list = projectPlans.filter(plan =>
-        (isTeamLead && plan.scopeType === 'team' && String(plan.teamId || '') === activeTeamId)
-        || isAssignedTo(plan, myId)
-      );
+      list = filterProjectPlansForUser(projectPlans, {
+        projectCode: myProjectCode,
+        userId: myId,
+        teamId: activeTeamId,
+        isTeamLead,
+      });
     } else if (selectedWorkerFilter !== 'all') {
       list = projectPlans.filter(plan => isAssignedTo(plan, selectedWorkerFilter));
     }
@@ -4780,16 +4828,16 @@ const handleSaveSerialModal = async (e) => {
 
     list = list.filter(p => {
       if (!p.date) return false;
-      const d = new Date(p.date);
+      const d = parseDateOnly(p.date);
       const w = getWeekNumber(d);
-      const y = d.getFullYear();
+      const y = d.getUTCFullYear();
       return w === selectedWeek && y === selectedYear;
     });
 
     if (selectedDayOfWeek !== null) {
       list = list.filter(p => {
-        const d = new Date(p.date);
-        let dayNum = d.getDay();
+        const d = parseDateOnly(p.date);
+        let dayNum = d.getUTCDay();
         if (dayNum === 0) dayNum = 7;
         return dayNum.toString() === selectedDayOfWeek.toString();
       });
@@ -5389,8 +5437,7 @@ const handleSaveSerialModal = async (e) => {
           {hasAccess('planning') && (
             <button onClick={() => { 
               const todayIndex = (() => {
-                const d = new Date();
-                let dayNum = d.getDay();
+                let dayNum = parseDateOnly(getTodayDateString()).getUTCDay();
                 if (dayNum === 0) dayNum = 7;
                 return dayNum <= 5 ? dayNum : 1;
               })();
@@ -5517,6 +5564,7 @@ const handleSaveSerialModal = async (e) => {
                           userId={currentUser?.firestoreId || currentUser?.uid || null}
                           restModeEnabled={restModeEnabled}
                           isWithinWorkingHours={isWithinWorkingHours}
+                          onNotify={showFeedbackToast}
                           notifTabs={currentUser?.notifTabs}
                         />
                       </Suspense>
@@ -6578,8 +6626,7 @@ const handleSaveSerialModal = async (e) => {
               {hasAccess('planning') && (
                 <div onClick={() => { 
                   const todayIndex = (() => {
-                    const d = new Date();
-                    let dayNum = d.getDay();
+                    let dayNum = parseDateOnly(getTodayDateString()).getUTCDay();
                     if (dayNum === 0) dayNum = 7;
                     return dayNum <= 5 ? dayNum : 1;
                   })();
@@ -6824,7 +6871,7 @@ const handleSaveSerialModal = async (e) => {
                 {currentWeekDays.filter(d => !d.isWeekend).map(day => {
                   const myId = currentUser.userIdNum || currentUser.id;
                   const record = projectPointages.find(p => String(p.userId ?? '') === String(myId) && p.date === day.dateStr);
-                  const isToday = day.dateStr === new Date().toISOString().split('T')[0];
+                  const isToday = day.dateStr === getTodayDateString();
                   const defaultHours = day.isFriday ? 5 : 8;
 
                   const isLocked = record && record.isValidated === true;
@@ -7887,7 +7934,7 @@ const handleSaveSerialModal = async (e) => {
                 </button>
 
                 {currentWeekDays.map(day => {
-                  const isToday = day.dateStr === new Date().toISOString().split('T')[0];
+                  const isToday = day.dateStr === getTodayDateString();
                   const isSelected = selectedDayOfWeek === day.dayIndex;
                   return (
                     <button
@@ -7956,7 +8003,7 @@ const handleSaveSerialModal = async (e) => {
                 }
 
                 return mergedPlans.map(plan => {
-                  const isToday = plan.date === new Date().toISOString().split('T')[0];
+                  const isToday = plan.date === getTodayDateString();
                   return (
                     <div 
                       key={plan.firestoreId || Math.random()} 
@@ -9276,7 +9323,7 @@ const handleSaveSerialModal = async (e) => {
       onChange={e => setNewReclamation({
         ...newReclamation,
         hasRdv: e.target.checked,
-        rdvDate: e.target.checked ? (newReclamation.rdvDate || new Date().toISOString().split('T')[0]) : '',
+        rdvDate: e.target.checked ? (newReclamation.rdvDate || getTodayDateString()) : '',
         rdvTime: e.target.checked ? (newReclamation.rdvTime || '09:00') : ''
       })}
       className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
@@ -9904,12 +9951,12 @@ const handleSaveSerialModal = async (e) => {
                       if (!file) return;
                       const isSupported = file.type === 'application/pdf' || file.type.startsWith('image/');
                       if (!isSupported) {
-                        alert("La pièce jointe doit être un PDF ou une image.");
+                        showFeedbackToast(t('common.attachmentType'), 'error');
                         e.target.value = '';
                         return;
                       }
                       if (file.size > 600 * 1024) {
-                        alert("La pièce jointe ne peut pas dépasser 600 Ko.");
+                        showFeedbackToast(t('common.attachmentTooLarge'), 'error');
                         e.target.value = '';
                         return;
                       }
@@ -9922,7 +9969,7 @@ const handleSaveSerialModal = async (e) => {
                       };
                       reader.onerror = () => {
                         console.error("Erreur lecture pièce jointe :", reader.error);
-                        alert("Impossible de lire la pièce jointe.");
+                        showFeedbackToast(t('common.fileReadError', { name: file.name }), 'error');
                       };
                       reader.readAsDataURL(file);
                     }}
@@ -10053,13 +10100,13 @@ const handleSaveSerialModal = async (e) => {
               ? activeProjectTeams.find(team => team.firestoreId === selectedTeamId)
               : null;
             if (selectedTeamId && !selectedTeam) {
-              alert(t('planning.teamUnavailable'));
+              showFeedbackToast(t('planning.teamUnavailable'), 'error');
               return;
             }
 
             const isAllRecipients = selectedIds.includes('all');
             if (selectedIds.length === 0) {
-              alert(t('planning.selectRecipient'));
+              showFeedbackToast(t('planning.selectRecipient'), 'error');
               return;
             }
             const recipientMembers = isAllRecipients
@@ -10073,11 +10120,11 @@ const handleSaveSerialModal = async (e) => {
                 )
               ));
             if (!isAllRecipients && recipientMembers.some(member => !member)) {
-              alert(t('planning.assigneeUnavailable'));
+              showFeedbackToast(t('planning.assigneeUnavailable'), 'error');
               return;
             }
             if (selectedTeamId && recipientMembers.some(member => member.teamId !== selectedTeamId)) {
-              alert(t('planning.assigneeOutsideTeam'));
+              showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
               return;
             }
 
@@ -10085,7 +10132,7 @@ const handleSaveSerialModal = async (e) => {
               Number(member.userIdNum || member.id)
             );
             if (numericRecipientIds.some(userId => !Number.isSafeInteger(userId) || userId <= 0)) {
-              alert(t('planning.assigneeUnavailable'));
+              showFeedbackToast(t('planning.assigneeUnavailable'), 'error');
               return;
             }
             if (!isAllRecipients) {
@@ -10096,7 +10143,7 @@ const handleSaveSerialModal = async (e) => {
                 ));
               } catch (error) {
                 console.error('Erreur de vérification des adhésions avant assignation :', error);
-                alert(t('planning.assigneeVerificationFailed'));
+                showFeedbackToast(t('planning.assigneeVerificationFailed'), 'error');
                 return;
               }
 
@@ -10113,12 +10160,12 @@ const handleSaveSerialModal = async (e) => {
                 return isCanonicalApproved ? membership : null;
               });
               if (currentMemberships.some(membership => !membership)) {
-                alert(t('planning.assigneeUnavailable'));
+                showFeedbackToast(t('planning.assigneeUnavailable'), 'error');
                 return;
               }
               const recipientTeamIds = currentMemberships.map(membership => getProjectTeamId(membership) || '');
               if (selectedTeamId && recipientTeamIds.some(teamId => teamId !== selectedTeamId)) {
-                alert(t('planning.assigneeOutsideTeam'));
+                showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
                 return;
               }
             }
@@ -10134,7 +10181,7 @@ const handleSaveSerialModal = async (e) => {
               team.firestoreId === teamId
               && String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
             )) {
-              alert(t('planning.teamUnavailable'));
+              showFeedbackToast(t('planning.teamUnavailable'), 'error');
               return;
             }
 
@@ -10174,9 +10221,9 @@ const handleSaveSerialModal = async (e) => {
               }
             }
 
-            const targetDateObj = new Date(newPlanData.date);
+            const targetDateObj = parseDateOnly(newPlanData.date);
             setSelectedWeek(getWeekNumber(targetDateObj));
-            setSelectedYear(targetDateObj.getFullYear());
+            setSelectedYear(targetDateObj.getUTCFullYear());
             setSelectedDayOfWeek(null);
 
             setShowAddPlanModal(false);
@@ -10184,7 +10231,7 @@ const handleSaveSerialModal = async (e) => {
               targetUserId: 'all',
               targetUserIds: ['all'],
               teamId: '',
-              date: new Date().toISOString().split('T')[0],
+              date: getTodayDateString(),
               tasksList: [{ slotType: 'Journée complète', timeLabel: '08h00 - 17h00', title: '', description: '' }],
               files: []
             });
@@ -10420,14 +10467,14 @@ const handleSaveSerialModal = async (e) => {
                 .filter(id => id && id !== editingPlan.firestoreId)
                 .forEach(id => batch.delete(doc(db, "plans", id)));
               await batch.commit();
-              const targetDateObj = new Date(editingPlan.date);
+              const targetDateObj = parseDateOnly(editingPlan.date);
               setSelectedWeek(getWeekNumber(targetDateObj));
-              setSelectedYear(targetDateObj.getFullYear());
+              setSelectedYear(targetDateObj.getUTCFullYear());
               setSelectedDayOfWeek(null);
               setEditingPlan(null);
             } catch (err) {
               console.error("Erreur modification plan :", err);
-              alert("Impossible d'enregistrer les modifications du planning. Veuillez réessayer.");
+              showFeedbackToast(t('planning.saveError'), 'error');
             }
           }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
@@ -11154,8 +11201,31 @@ const handleSaveSerialModal = async (e) => {
     </div>
   </div>
 )}
+      {feedbackToast && (
+        <div
+          role={feedbackToast.tone === 'error' ? 'alert' : 'status'}
+          aria-live={feedbackToast.tone === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-20 left-4 right-4 z-[60] flex max-w-sm items-start gap-3 rounded-xl border p-4 shadow-xl sm:bottom-4 sm:left-auto sm:right-6 ${
+            feedbackToast.tone === 'error'
+              ? 'border-red-200 bg-red-50 text-red-900'
+              : feedbackToast.tone === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-slate-200 bg-white text-slate-900'
+          }`}
+        >
+          <p className="flex-1 text-sm">{feedbackToast.message}</p>
+          <button
+            type="button"
+            onClick={dismissFeedbackToast}
+            className="shrink-0 rounded px-1 text-sm opacity-70 hover:opacity-100"
+            aria-label={t('footer.close')}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {activeToast && hasProjectAccess && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3">
+        <div className={`fixed ${feedbackToast ? 'bottom-36 sm:bottom-28' : 'bottom-6'} right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3`}>
           <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
             🔔
           </div>

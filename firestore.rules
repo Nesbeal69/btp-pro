@@ -568,6 +568,19 @@ service cloud.firestore {
         );
     }
 
+    function planTargetsOnlyCurrentUser(data) {
+        let userIdNum = currentNumericUserId();
+        let targetUserId = data.get('targetUserId', null);
+        let targetUserIds = data.get('targetUserIds', []);
+        return userIdNum != null
+          && targetUserId != 'all'
+          && !(targetUserIds is list && targetUserIds.hasAny(['all']))
+          && (
+            targetUserId == userIdNum
+            || (targetUserIds is list && targetUserIds.hasAny([userIdNum]))
+          );
+    }
+
     function canReadPlan(data) {
         let projectCode = data.get('projectCode', '');
         let scopeType = data.get('scopeType', null);
@@ -591,24 +604,24 @@ service cloud.firestore {
             || (
               scopeType == 'user'
               && !isProjectTeamLead(projectCode)
-              && planTargetsCurrentUser(data)
+              && planTargetsOnlyCurrentUser(data)
             )
             || (
               scopeType == 'user'
               && isProjectTeamLead(projectCode)
               && data.get('teamId', null) == null
-              && planTargetsCurrentUser(data)
+              && planTargetsOnlyCurrentUser(data)
             )
             || (
               scopeType == null
               && !isProjectTeamLead(projectCode)
-              && planTargetsCurrentUser(data)
+              && planTargetsOnlyCurrentUser(data)
             )
             || (
               scopeType == null
               && isProjectTeamLead(projectCode)
               && data.get('teamId', null) == null
-              && planTargetsCurrentUser(data)
+              && planTargetsOnlyCurrentUser(data)
             )
           );
     }
@@ -1594,6 +1607,10 @@ service cloud.firestore {
             request.resource.data.scopeType == 'user'
             && request.resource.data.get('teamId', null) == null
             && request.resource.data.targetUserId != 'all'
+            && !(
+              request.resource.data.get('targetUserIds', []) is list
+              && request.resource.data.get('targetUserIds', []).hasAny(['all'])
+            )
             && request.resource.data.get('isGlobalAdminBroadcast', false) == false
           )
         );

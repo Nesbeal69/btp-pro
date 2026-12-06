@@ -13,6 +13,7 @@ export default function BoutonNotifications({
   restModeEnabled = true,
   isWithinWorkingHours = () => true,
   notifTabs = {},
+  onNotify,
 }) {
   const { t } = useTranslation();
   const [statut, setStatut] = useState(
@@ -89,15 +90,22 @@ export default function BoutonNotifications({
         ? await desactiverNotifications({ vapidKey: VAPID_KEY, userId })
         : await activerNotifications({ vapidKey: VAPID_KEY, userId });
 
+      const enabled = !notificationsActives;
       if (res.ok) {
-        const enabled = !notificationsActives;
         setPushState({ userId, enabled });
         window.localStorage.setItem(`btp:fcm-enabled:${userId}`, String(enabled));
+      } else {
+        console.error("Erreur de configuration des notifications push :", res.message);
       }
-      alert(res.message);
+      onNotify?.(
+        res.ok
+          ? t(enabled ? 'notifications.activated' : 'notifications.deactivated')
+          : t('notifications.unavailable'),
+        res.ok ? 'success' : 'error'
+      );
     } catch (error) {
       console.error("Erreur de configuration des notifications push :", error);
-      alert(t('notifications.unavailable'));
+      onNotify?.(t('notifications.unavailable'), 'error');
     } finally {
       setChargement(false);
       if (typeof window !== "undefined" && "Notification" in window) {

@@ -268,6 +268,54 @@ export function filterProjectPlansForTeamLead(records, {
   });
 }
 
+export function filterProjectPlansForUser(records, {
+  projectCode,
+  userId,
+  teamId,
+  isTeamLead = false,
+} = {}) {
+  const normalizedProjectCode = normalizeProjectCode(projectCode);
+  const normalizedUserId = userId == null ? '' : String(userId).trim();
+  const normalizedTeamId = cleanId(teamId);
+  if (!normalizedProjectCode || (!normalizedUserId && !isTeamLead)) return [];
+
+  return (Array.isArray(records) ? records : []).filter(record => {
+    const value = asObject(record);
+    if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+
+    const targets = [
+      ...(value.targetUserId == null ? [] : [value.targetUserId]),
+      ...(Array.isArray(value.targetUserIds) ? value.targetUserIds : []),
+    ];
+    const targetsUser = targets.some(target =>
+      target !== 'all' && String(target) === normalizedUserId
+    );
+    const isExplicitProjectBroadcast = value.scopeType === 'project'
+      && value.isGlobalAdminBroadcast === true
+      && value.teamId == null;
+    if (isExplicitProjectBroadcast) return true;
+
+    if (value.scopeType === 'team'
+      && normalizedTeamId
+      && cleanId(value.teamId) === normalizedTeamId) {
+      return isTeamLead || targetsUser || targets.includes('all');
+    }
+
+    if (!isTeamLead
+      && value.scopeType == null
+      && normalizedTeamId
+      && cleanId(value.teamId) === normalizedTeamId
+      && (targetsUser || targets.includes('all'))) {
+      return true;
+    }
+
+    return (value.scopeType === 'user' || value.scopeType == null)
+      && value.teamId == null
+      && targetsUser
+      && !targets.includes('all');
+  });
+}
+
 export function filterProjectPlansForTeam(records, {
   projectCode,
   teamId,

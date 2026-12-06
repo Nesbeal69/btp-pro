@@ -13,6 +13,7 @@ import {
   filterProjectTeamRecordsIncludingOwn,
   filterProjectPlansForTeam,
   filterProjectPlansForTeamLead,
+  filterProjectPlansForUser,
   getEquipmentAssignedUid,
   getEquipmentTeamId,
   getCompanyRole,
@@ -392,4 +393,33 @@ test('filters plans by team and resolves legacy individual plans through approve
     teamId: 'team-a',
     memberUserIds: [301],
   }).map(plan => plan.id), ['team-a', 'legacy-user-a', 'global']);
+});
+
+test('individual planning tasks are only visible to the assignee while team and explicit global plans retain scope', () => {
+  const plans = [
+    { projectCode: 'SITE-1', scopeType: 'user', teamId: null, targetUserId: 301, id: 'assigned-a' },
+    { projectCode: 'SITE-1', scopeType: 'user', teamId: null, targetUserId: 302, id: 'assigned-b' },
+    { projectCode: 'SITE-1', scopeType: 'user', teamId: null, targetUserId: 'all', id: 'invalid-user-all' },
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-a', targetUserId: 'all', id: 'team-a' },
+    { projectCode: 'SITE-1', scopeType: 'team', teamId: 'team-b', targetUserId: 'all', id: 'team-b' },
+    { projectCode: 'SITE-1', scopeType: 'project', isGlobalAdminBroadcast: true, teamId: null, id: 'global' },
+    { projectCode: 'SITE-1', scopeType: 'project', teamId: null, id: 'unmarked-global' },
+  ];
+
+  assert.deepEqual(filterProjectPlansForUser(plans, {
+    projectCode: 'SITE-1',
+    userId: 301,
+    teamId: 'team-a',
+  }).map(plan => plan.id), ['assigned-a', 'team-a', 'global']);
+  assert.deepEqual(filterProjectPlansForUser(plans, {
+    projectCode: 'SITE-1',
+    userId: 302,
+    teamId: 'team-b',
+    isTeamLead: true,
+  }).map(plan => plan.id), ['assigned-b', 'team-b', 'global']);
+  assert.deepEqual(filterProjectPlansForUser(plans, {
+    projectCode: 'SITE-1',
+    teamId: 'team-a',
+    isTeamLead: true,
+  }).map(plan => plan.id), ['team-a', 'global']);
 });

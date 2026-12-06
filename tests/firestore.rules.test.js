@@ -369,6 +369,20 @@ test.beforeEach(async () => {
       targetUserId: 201,
       targetUserIds: [201],
     });
+    await setDoc(doc(db, 'plans', 'plan-user-targeted'), {
+      projectCode,
+      scopeType: 'user',
+      teamId: null,
+      targetUserId: 301,
+      targetUserIds: [301],
+    });
+    await setDoc(doc(db, 'plans', 'plan-user-all-invalid'), {
+      projectCode,
+      scopeType: 'user',
+      teamId: null,
+      targetUserId: 'all',
+      targetUserIds: ['all'],
+    });
     await setDoc(doc(db, 'requests', 'request-own-legacy'), {
       projectCode,
       requesterUid: 'lead-a',
@@ -604,6 +618,27 @@ test('a team lead can read only their team records and explicit project broadcas
   const workerCDb = testEnv.authenticatedContext('worker-c').firestore();
   await assertSucceeds(getDoc(doc(workerCDb, 'equipment', 'tool-assigned-legacy')));
   await assertFails(getDoc(doc(workerBDb, 'equipment', 'tool-assigned-legacy')));
+});
+
+test('individual planning assignments are readable only by the assignee and project admins', async () => {
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+
+  await assertFails(setDoc(doc(adminDb, 'plans', 'plan-user-all-create-invalid'), {
+    projectCode,
+    createdByUid: 'admin-a',
+    scopeType: 'user',
+    teamId: null,
+    targetUserId: 100,
+    targetUserIds: [100, 'all'],
+  }));
+  await assertSucceeds(getDoc(doc(workerADb, 'plans', 'plan-user-targeted')));
+  await assertFails(getDoc(doc(workerBDb, 'plans', 'plan-user-targeted')));
+  await assertFails(getDoc(doc(workerADb, 'plans', 'plan-user-all-invalid')));
+  await assertFails(getDoc(doc(workerBDb, 'plans', 'plan-user-all-invalid')));
+  await assertSucceeds(getDoc(doc(adminDb, 'plans', 'plan-user-targeted')));
+  await assertSucceeds(getDoc(doc(adminDb, 'plans', 'plan-user-all-invalid')));
 });
 
 test('user-scoped notifications are private, unassigned to teams, and never global', async () => {
