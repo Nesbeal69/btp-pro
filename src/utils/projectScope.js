@@ -35,6 +35,60 @@ const asObject = value => (value && typeof value === 'object' ? value : {});
 const cleanId = value => (typeof value === 'string' ? value.trim() : '');
 const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
 
+export const canonicalMembershipId = (userUid, projectCode) =>
+  `${String(userUid || '').trim()}_${normalizeProjectCode(projectCode)}`;
+
+export function getReadableProjectMemberships(memberships, {
+  projectCode,
+  isAdmin = false,
+  isTeamLead = false,
+  teamId,
+} = {}) {
+  if (!projectCode) return [];
+  return (Array.isArray(memberships) ? memberships : []).filter(membership => {
+    const uid = cleanId(membership.userUid);
+    return uid
+      && membership.userUid === uid
+      && membership.projectCode === projectCode
+      && membership.firestoreId === canonicalMembershipId(uid, projectCode)
+      && (membership.status === 'approved' || (isAdmin && membership.status === 'pending'))
+      && (!isTeamLead || (teamId && membership.teamId === teamId));
+  });
+}
+
+export function getPrivateProfileUids(profiles, memberships, requests, {
+  projectCode,
+  userUid,
+  isAdmin = false,
+  canViewWorkers = false,
+  isTeamLead = false,
+  teamId,
+} = {}) {
+  const ownUid = cleanId(userUid);
+  const readableMembers = getReadableProjectMemberships(memberships, {
+    projectCode, isAdmin, isTeamLead, teamId,
+  });
+  const memberUids = new Set(readableMembers.map(membership => membership.userUid));
+  const acceptedTargets = new Set((Array.isArray(requests) ? requests : [])
+    .filter(request => request.projectCode === projectCode
+      && request.requesterUid === ownUid
+      && request.status === 'accepted'
+      && request.firestoreId === `${projectCode}_${ownUid}_${request.targetUid}`)
+    .map(request => request.targetUid));
+  const contacts = new Set(ownUid ? [ownUid] : []);
+  const emails = new Set();
+  if (canViewWorkers) {
+    (Array.isArray(profiles) ? profiles : []).forEach(profile => {
+      const uid = cleanId(profile?.firestoreId);
+      if (!uid || !memberUids.has(uid)) return;
+      if (isAdmin || (profile.status === 'approved'
+        && (profile.sharePhone === undefined || profile.sharePhone === true || acceptedTargets.has(uid)))) contacts.add(uid);
+      if (isAdmin) emails.add(uid);
+    });
+  }
+  return { contacts: [...contacts].sort(), emails: [...emails].sort() };
+}
+
 const uniqueIds = values => [...new Set(
   (Array.isArray(values) ? values : [])
     .map(cleanId)

@@ -39,6 +39,7 @@ Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et
 5. Redéployez le client web.
 
 Ne déployez pas les règles avant la migration : les profils existants contenant encore `phone` ou `email` seront volontairement illisibles pour les autres utilisateurs.
+Les lectures de coordonnées privées exigent aussi une adhésion canonique `chantier_members/{uid}_{code}` au chantier actif (approuvée, ou en attente pour un gestionnaire). Pour les membres non gestionnaires, `canViewWorkers` doit être explicitement `true` ; un chef d'équipe ne voit que son équipe active. Un profil membre introuvable ou non migré doit être corrigé par un administrateur, sans réactiver les coordonnées publiques.
 
 Avant le déploiement :
 

@@ -23,6 +23,7 @@ import { supportedLanguages } from './i18n/translations';
 import {
   buildProjectTeamFields,
   buildProjectMembershipFields,
+  canonicalMembershipId,
   canManageProjectScope,
   filterProjectReclamationsForTeams,
   filterProjectPlansForTeam,
@@ -35,6 +36,8 @@ import {
   getCompanyRole,
   getProjectTeamId,
   getProjectSpecialty,
+  getPrivateProfileUids,
+  getReadableProjectMemberships,
   getTerrainRole,
   hasProjectTabPermission,
   normalizeProjectMembership,
@@ -207,8 +210,6 @@ const getProjectMembershipRoleKey = user => {
   }
   return getTerrainRole(user?.projectMembership, user);
 };
-const canonicalMembershipId = (userUid, projectCode) =>
-  `${String(userUid || '').trim()}_${normalizeProjectCode(projectCode)}`;
 const phoneRequestDocumentId = (projectCode, requesterUid, targetUid) =>
   `${normalizeProjectCode(projectCode)}_${String(requesterUid || '').trim()}_${String(targetUid || '').trim()}`;
 
@@ -1268,7 +1269,7 @@ const canCreateChantiers = Boolean(
     hasEquipmentManagementCapability,
     canDispatchReclamations,
   ]);
-  const canViewWorkers = hasAccess('workers');
+  const canViewWorkers = hasProjectAccess && (isAdmin || currentUser?.canViewWorkers === true);
 
   useEffect(() => {
     if (typeof window === 'undefined' || pushRouteHandlingRef.current) return;
@@ -1508,6 +1509,7 @@ const canCreateChantiers = Boolean(
             setAuthError('');
             setCurrentUser({
               ...userData,
+              uid: user.uid,
               email: user.email || '',
               firestoreId: userSnap.id,
               activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode
@@ -1686,12 +1688,12 @@ const canCreateChantiers = Boolean(
   ]);
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
-    projectMembershipRecords
-      .filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
-      .filter(membership => membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode))
+    getReadableProjectMemberships(projectMembershipRecords, {
+      projectCode: myProjectCode, isTeamLead, teamId: activeTeamId,
+    })
       .map(membership => String(membership.userUid || '').trim())
       .filter(uid => uid && uid !== String(authenticatedUserId || '').trim())
-  )].sort(), [projectMembershipRecords, authenticatedUserId]);
+  )].sort(), [projectMembershipRecords, authenticatedUserId, myProjectCode, isTeamLead, activeTeamId]);
   const projectMembershipProfileUidKey = projectMembershipProfileUids.join('\n');
 
   useEffect(() => {
@@ -1705,7 +1707,7 @@ const canCreateChantiers = Boolean(
     const unsubscribers = projectMembershipProfileUidKey.split('\n').map(uid =>
       subscribeToSnapshot(doc(db, "users", uid), (profileSnapshot) => {
         if (profileSnapshot.exists()) {
-          profilesByUid.set(uid, { ...profileSnapshot.data(), firestoreId: profileSnapshot.id });
+          profilesByUid.set(uid, { ...profileSnapshot.data(), uid: profileSnapshot.id, firestoreId: profileSnapshot.id });
         } else {
           profilesByUid.delete(uid);
         }
@@ -1741,7 +1743,7 @@ const canCreateChantiers = Boolean(
           where("status", "==", "approved")
         );
       return subscribeToSnapshot(projectUsersQuery, (snapshot) => {
-        profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
+        profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), uid: d.id, firestoreId: d.id })));
         publishProfiles();
       }, (error) => {
         reportFirebaseError("Impossible de charger les profils du chantier", error);
@@ -1763,44 +1765,18 @@ const canCreateChantiers = Boolean(
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin, isTeamLead, reportFirebaseError]);
 
-  const privateContactProfileUids = useMemo(() => {
-    const acceptedTargets = new Set(phoneRequests
-      .filter(request =>
-        request.requesterUid === authenticatedUserId
-        && request.status === 'accepted'
-      )
-      .map(request => String(request.targetUid || '').trim())
-      .filter(Boolean));
-    const profilesByUid = new Map();
-    [currentUser, ...projectUserProfiles, ...membershipUserProfiles].forEach(profile => {
-      const uid = String(profile?.uid || profile?.firestoreId || '').trim();
-      if (!uid) return;
-      if (
-        uid === authenticatedUserId
-        || isAdmin
-        || profile?.sharePhone !== false
-        || acceptedTargets.has(uid)
-      ) {
-        profilesByUid.set(uid, profile);
-      }
-    });
-    return [...profilesByUid.keys()].sort();
-  }, [
-    currentUser,
-    projectUserProfiles,
-    membershipUserProfiles,
+  const privateProfileUids = useMemo(() => getPrivateProfileUids(
+    [currentUser, ...projectUserProfiles, ...membershipUserProfiles],
+    projectMembershipRecords,
     phoneRequests,
-    authenticatedUserId,
-    isAdmin,
-  ]);
-  const privateEmailProfileUids = useMemo(() => {
-    if (!isAdmin) return [];
-    return [...new Set(
-      [...projectUserProfiles, ...membershipUserProfiles]
-        .map(profile => String(profile?.uid || profile?.firestoreId || '').trim())
-        .filter(Boolean)
-    )].sort();
-  }, [isAdmin, projectUserProfiles, membershipUserProfiles]);
+    {
+      projectCode: myProjectCode, userUid: authenticatedUserId, isAdmin,
+      canViewWorkers, isTeamLead, teamId: activeTeamId,
+    }
+  ), [currentUser, projectUserProfiles, membershipUserProfiles, projectMembershipRecords,
+    phoneRequests, myProjectCode, authenticatedUserId, isAdmin, canViewWorkers, isTeamLead, activeTeamId]);
+  const privateContactProfileUids = privateProfileUids.contacts;
+  const privateEmailProfileUids = privateProfileUids.emails;
 
   useEffect(() => {
     setPrivateContactsByUid({});
@@ -4909,6 +4885,7 @@ const handleSaveSerialModal = async (e) => {
       
       setCurrentUser({
         ...userData,
+        uid: authUser.uid,
         email: authUser.email || '',
         firestoreId: userSnap.id,
         activeChantierCode: userData.activeChantierCode || userData.projectCode || userData.adminProjectCode

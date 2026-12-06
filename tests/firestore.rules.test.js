@@ -856,11 +856,52 @@ test('private contacts honor sharing and accepted requests while email remains a
     });
   });
   await assertFails(getDoc(doc(workerBDb, 'users', 'worker-a')));
+  await assertFails(getDoc(doc(workerBDb, 'userPrivateContacts', 'worker-a')));
   await assertSucceeds(getDoc(doc(
     testEnv.authenticatedContext('worker-a').firestore(),
     'users',
     'worker-a'
   )));
+});
+
+test('member profile and private contact reads respect project, team and explicit permission', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'userPrivateContacts', 'worker-a'), { phone: '0612345678' });
+    await setDoc(doc(db, 'userPrivateContacts', 'worker-b'), { phone: '0699999999' });
+    await setDoc(doc(db, 'userPrivateEmails', 'worker-a'), { email: 'a@example.com' });
+    await setDoc(doc(db, 'userPrivateContacts', 'pending-member'), { phone: '0611111111' });
+    await setDoc(doc(db, 'userPrivateEmails', 'pending-member'), { email: 'p@example.com' });
+    await setDoc(doc(db, 'users', 'legacy-unlinked'), { status: 'approved', activeChantierCode: projectCode });
+  });
+  const lead = testEnv.authenticatedContext('lead-a').firestore();
+  const worker = testEnv.authenticatedContext('worker-b').firestore();
+  const outsider = testEnv.authenticatedContext('outsider').firestore();
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  await assertSucceeds(getDoc(doc(admin, 'users', 'legacy-unlinked')));
+  await assertSucceeds(getDoc(doc(worker, 'users', 'legacy-unlinked')));
+  await assertSucceeds(getDoc(doc(admin, 'userPrivateContacts', 'pending-member')));
+  await assertSucceeds(getDoc(doc(admin, 'userPrivateEmails', 'pending-member')));
+  await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'pending-member')));
+  await assertSucceeds(getDoc(doc(lead, 'users', 'worker-a')));
+  await assertSucceeds(getDoc(doc(lead, 'userPrivateContacts', 'worker-a')));
+  await assertFails(getDoc(doc(lead, 'users', 'worker-b')));
+  await assertFails(getDoc(doc(lead, 'userPrivateContacts', 'worker-b')));
+  await assertFails(getDoc(doc(outsider, 'users', 'worker-a')));
+  await assertFails(getDoc(doc(outsider, 'userPrivateContacts', 'worker-a')));
+  await assertFails(getDoc(doc(outsider, 'userPrivateEmails', 'worker-a')));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'users', 'worker-b'), { canViewWorkers: deleteField() });
+  });
+  await assertFails(getDoc(doc(worker, 'users', 'worker-a')));
+  await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'worker-a')));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'users', 'worker-b'), { canViewWorkers: true });
+    await deleteDoc(doc(db, 'chantier_members', 'worker-a_SITE-1'));
+  });
+  await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'worker-a')));
+  await assertFails(getDoc(doc(admin, 'userPrivateEmails', 'worker-a')));
 });
 
 test('pending and rejected chantier members cannot read or write protected project data', async () => {

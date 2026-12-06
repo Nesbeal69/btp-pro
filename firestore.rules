@@ -116,20 +116,13 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
     }
 
-    function currentCompanyRole() {
-      let profile = get(userPath(request.auth.uid)).data;
-      return profile.get('companyRole', '');
-    }
-
     function isCompanyProject(project) {
       let mode = project.get('mode', '');
       return mode == 'company'
         || (mode != 'individual' && project.get('companyId', null) is string);
     }
 
-    function canManageScopedProject(projectCode) {
-      let project = get(chantierPath(projectCode)).data;
-      let profile = get(userPath(request.auth.uid)).data;
+    function canManageScopedProjectData(project, profile, membership) {
       let companyId = project.get('companyId', null);
       let sameCompany = companyId is string
         && profile.get('companyId', null) == companyId;
@@ -141,20 +134,28 @@ service cloud.firestore {
         || createdByUid == request.auth.uid
         || conductorId == request.auth.uid
         || (conductorIds is list && conductorIds.hasAny([request.auth.uid]))
-        || get(membershipPath(request.auth.uid, projectCode)).data.get('chantierRole', '') == 'conducteur_travaux';
+        || membership.get('chantierRole', '') == 'conducteur_travaux';
 
       return isCompanyProject(project)
         ? (
           sameCompany
           && (
-            currentCompanyRole() == 'company_admin'
+            profile.get('companyRole', '') == 'company_admin'
             || (
-              currentCompanyRole() == 'conducteur_travaux'
+              profile.get('companyRole', '') == 'conducteur_travaux'
               && isAssignedConductor
             )
           )
         )
         : (ownerId == request.auth.uid || createdByUid == request.auth.uid);
+    }
+
+    function canManageScopedProject(projectCode) {
+      return canManageScopedProjectData(
+        get(chantierPath(projectCode)).data,
+        get(userPath(request.auth.uid)).data,
+        get(membershipPath(request.auth.uid, projectCode)).data
+      );
     }
 
     // Project administration is derived from approved membership and project scope.
@@ -420,40 +421,80 @@ service cloud.firestore {
         && get(membershipPath(uid, projectCode)).data.status == 'pending';
     }
 
-    function canReadProfile(uid, data) {
-      let projectCode = currentActiveProjectCode();
-      return projectCode is string
-        && !data.keys().hasAny(['phone', 'email'])
+    function profileReadScope(projectCode) {
+      let viewer = get(userPath(request.auth.uid)).data;
+      let memberData = get(membershipPath(request.auth.uid, projectCode)).data;
+      let membership = memberData == null ? {} : memberData;
+      let projectData = get(chantierPath(projectCode)).data;
+      let project = projectData == null ? {} : projectData;
+      let access = viewer.get('status', '') == 'approved'
+        && membership.get('userUid', '') == request.auth.uid
+        && membership.get('projectCode', '') == projectCode
+        && membership.get('status', '') == 'approved';
+      let admin = access && (
+        membership.get('chantierRole', '') == 'admin'
+        || (projectData != null && canManageScopedProjectData(project, viewer, membership))
+      );
+      return {
+        'access': access,
+        'admin': admin,
+        'workers': viewer.get('canViewWorkers', false) == true,
+        'teamLead': !admin && membership.get('terrainRole', '') == 'chef_equipe'
+          && membership.get('chantierRole', 'member') != 'admin',
+        'teamId': membership.get('teamId', null)
+      };
+    }
+
+    function profileTargetMembership(uid, projectCode) {
+      let membership = get(membershipPath(uid, projectCode)).data;
+      return membership != null
+        && membership.get('userUid', '') == uid
+        && membership.get('projectCode', '') == projectCode
+        ? membership : {};
+    }
+
+    function profileTargetTeamMatches(projectCode, teamId, membership) {
+      let team = teamId is string && teamId.size() > 0
+        ? get(teamPath(teamId)).data : null;
+      return team != null
+        && membership.get('status', '') == 'approved'
+        && membership.get('teamId', null) == teamId
+        && team.get('projectCode', '') == projectCode
+        && team.get('status', '') == 'active';
+    }
+
+    function canReadMemberProfile(data, projectCode, scope, membership) {
+      return scope.access
+        && scope.workers
+        && data.get('status', '') == 'approved'
         && (
-          (
-            isProjectAdmin(projectCode)
-            && (
+          scope.teamLead
+            ? profileTargetTeamMatches(projectCode, scope.teamId, membership)
+            : (profileBelongsToProject(data, projectCode) || membership.get('status', '') == 'approved')
+        );
+    }
+
+    function canReadProfileInScope(uid, data, projectCode) {
+      let scope = profileReadScope(projectCode);
+      let membership = profileTargetMembership(uid, projectCode);
+      return !data.keys().hasAny(['phone', 'email'])
+        && (
+          scope.admin
+            ? (
               profileBelongsToProject(data, projectCode)
               || (
                 data.get('status', '') == 'approved'
-                && approvedMembership(uid, projectCode)
+                && membership.get('status', '') == 'approved'
               )
-              || pendingMembership(uid, projectCode)
+              || membership.get('status', '') == 'pending'
             )
-          )
-          || (
-            data.get('status', '') == 'approved'
-            && canReadTab(projectCode, 'canViewWorkers')
-            && (
-              (
-                isProjectTeamLead(projectCode)
-                && hasProjectTeamMembership(uid, projectCode, currentProjectTeamId(projectCode))
-              )
-              || (
-                !isProjectTeamLead(projectCode)
-                && (
-                  profileBelongsToProject(data, projectCode)
-                  || approvedMembership(uid, projectCode)
-                )
-              )
-            )
-          )
+            : canReadMemberProfile(data, projectCode, scope, membership)
         );
+    }
+
+    function canReadProfile(uid, data) {
+      let projectCode = currentActiveProjectCode();
+      return projectCode is string && canReadProfileInScope(uid, data, projectCode);
     }
 
     function canManageProfile(uid, data) {
@@ -636,64 +677,44 @@ service cloud.firestore {
     }
 
     function hasAcceptedPhoneRequest(projectCode, targetUid) {
-      let requestPath = phoneRequestPath(projectCode, request.auth.uid, targetUid);
-      return exists(requestPath)
-        && get(requestPath).data.get('projectCode', '') == projectCode
-        && get(requestPath).data.get('requesterUid', '') == request.auth.uid
-        && get(requestPath).data.get('targetUid', '') == targetUid
-        && get(requestPath).data.get('status', '') == 'accepted';
+      let phoneRequest = get(phoneRequestPath(projectCode, request.auth.uid, targetUid)).data;
+      return phoneRequest != null
+        && phoneRequest.get('projectCode', '') == projectCode
+        && phoneRequest.get('requesterUid', '') == request.auth.uid
+        && phoneRequest.get('targetUid', '') == targetUid
+        && phoneRequest.get('status', '') == 'accepted';
+    }
+
+    function canReadPrivateContactInScope(uid, projectCode) {
+      let profileData = get(userPath(uid)).data;
+      let profile = profileData == null ? {} : profileData;
+      let scope = profileReadScope(projectCode);
+      let membership = profileTargetMembership(uid, projectCode);
+      return profileData != null
+        && (
+          scope.admin
+            ? membership.get('status', '') in ['approved', 'pending']
+            : (
+              !profile.keys().hasAny(['phone', 'email'])
+              && membership.get('status', '') == 'approved'
+              && canReadMemberProfile(profile, projectCode, scope, membership)
+              && (profile.get('sharePhone', true) == true || hasAcceptedPhoneRequest(projectCode, uid))
+            )
+        );
     }
 
     function canReadPrivateContact(uid) {
-      let profileExists = exists(userPath(uid));
-      let profile = profileExists ? get(userPath(uid)).data : {};
       let projectCode = currentActiveProjectCode();
-      return signedIn()
-        && profileExists
-        && (
-          uid == request.auth.uid
-          || (
-            projectCode is string
-            && canReadTab(projectCode, 'canViewWorkers')
-            && (
-              (
-                isProjectAdmin(projectCode)
-                && (approvedMembership(uid, projectCode) || pendingMembership(uid, projectCode))
-              )
-              || (
-                profile.get('status', '') == 'approved'
-                && approvedMembership(uid, projectCode)
-                && canReadProfile(uid, profile)
-                && profile.get('sharePhone', true) == true
-              )
-              || (
-                profile.get('status', '') == 'approved'
-                && approvedMembership(uid, projectCode)
-                && canReadProfile(uid, profile)
-                && hasAcceptedPhoneRequest(projectCode, uid)
-              )
-            )
-          )
-        );
+      return signedIn() && projectCode is string && canReadPrivateContactInScope(uid, projectCode);
     }
 
     function canReadPrivateEmail(uid) {
-      let profileExists = exists(userPath(uid));
-      let profile = profileExists ? get(userPath(uid)).data : {};
       let projectCode = currentActiveProjectCode();
       return signedIn()
-        && profileExists
-        && (
-          uid == request.auth.uid
-          || (
-            projectCode is string
-            && isProjectAdmin(projectCode)
-            && (
-              approvedMembership(uid, projectCode)
-              || pendingMembership(uid, projectCode)
-            )
-          )
-        );
+        && exists(userPath(uid))
+        && projectCode is string
+        && isProjectAdmin(projectCode)
+        && (approvedMembership(uid, projectCode) || pendingMembership(uid, projectCode));
     }
 
     function pairedAccountExistsAfter(uid) {

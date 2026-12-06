@@ -7,6 +7,8 @@ import {
   buildProjectMembershipFields,
   buildProjectScopeFields,
   buildProjectTeamFields,
+  getPrivateProfileUids,
+  getReadableProjectMemberships,
   canManageProjectScope,
   filterProjectReclamationsForTeams,
   filterProjectTeamRecords,
@@ -26,6 +28,41 @@ import {
   normalizeProjectTeam,
   normalizeTerrainRole,
 } from './projectScope.js';
+
+test('private profile subscriptions follow canonical project membership and document IDs', () => {
+  const memberships = [
+    { firestoreId: 'a_SITE-1', userUid: 'a', projectCode: 'SITE-1', status: 'approved', teamId: 'team-a' },
+    { firestoreId: 'b_SITE-1', userUid: 'b', projectCode: 'SITE-1', status: 'approved', teamId: 'team-b' },
+    { firestoreId: 'p_SITE-1', userUid: 'p', projectCode: 'SITE-1', status: 'pending', teamId: 'team-a' },
+    { firestoreId: 'wrong', userUid: 'bad', projectCode: 'SITE-1', status: 'approved' },
+    { firestoreId: 'old_SITE-2', userUid: 'old', projectCode: 'SITE-2', status: 'approved' },
+  ];
+  const profiles = [
+    { firestoreId: 'a', uid: 'wrong-uid', status: 'approved', sharePhone: false },
+    { firestoreId: 'b', status: 'approved' },
+    { firestoreId: 'p', status: 'pending' },
+    { firestoreId: 'bad', status: 'approved' },
+    { firestoreId: 'old', status: 'approved' },
+  ];
+  const requests = [
+    { firestoreId: 'SITE-2_me_a', projectCode: 'SITE-2', requesterUid: 'me', targetUid: 'a', status: 'accepted' },
+  ];
+  const options = { projectCode: 'SITE-1', userUid: 'me', canViewWorkers: true };
+  assert.deepEqual(getPrivateProfileUids(profiles, memberships, requests, options), {
+    contacts: ['b', 'me'], emails: [],
+  });
+  requests.push({ ...requests[0], firestoreId: 'SITE-1_me_a', projectCode: 'SITE-1' });
+  assert.deepEqual(getPrivateProfileUids(profiles, memberships, requests, {
+    ...options, isTeamLead: true, teamId: 'team-a',
+  }), { contacts: ['a', 'me'], emails: [] });
+  assert.deepEqual(getPrivateProfileUids(profiles, memberships, requests, { ...options, isAdmin: true }), {
+    contacts: ['a', 'b', 'me', 'p'], emails: ['a', 'b', 'p'],
+  });
+  assert.deepEqual(getPrivateProfileUids(profiles, memberships, requests, { ...options, canViewWorkers: false }), {
+    contacts: ['me'], emails: [],
+  });
+  assert.deepEqual(getReadableProjectMemberships(memberships, { projectCode: 'SITE-2' }).map(m => m.userUid), ['old']);
+});
 
 test('normalizes legacy projects without requiring a companyId', () => {
   const project = normalizeProjectScope({
