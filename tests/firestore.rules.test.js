@@ -1218,6 +1218,16 @@ test('equipment managers can assign tools by approved team membership only', asy
   assert.deepEqual(teams.docs.map(snapshot => snapshot.id).sort(), ['team-a', 'team-b', 'team-c']);
 });
 
+test('project team list query is readable by admins and coordination roles', async () => {
+  const listTeams = async uid => (await assertSucceeds(getDocs(query(
+    collection(testEnv.authenticatedContext(uid).firestore(), 'chantier_teams'),
+    where('projectCode', '==', projectCode)
+  )))).docs.map(snapshot => snapshot.id).sort();
+
+  assert.deepEqual(await listTeams('admin-a'), ['team-a', 'team-b', 'team-c']);
+  assert.deepEqual(await listTeams('direction-office'), ['team-a', 'team-b', 'team-c']);
+});
+
 test('company admins and assigned conductors receive project-admin permissions only in scope', async () => {
   const companyAdminDb = testEnv.authenticatedContext('company-admin').firestore();
   const otherCompanyAdminDb = testEnv.authenticatedContext('company-admin-other').firestore();

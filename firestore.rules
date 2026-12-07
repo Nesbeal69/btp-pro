@@ -1305,7 +1305,21 @@ service cloud.firestore {
     }
 
     match /chantier_teams/{teamId} {
-      allow get, list: if signedIn()
+      // Le client liste par projectCode (admin, coordination, matériel) et lit les autres équipes par identifiant.
+      allow list: if signedIn()
+        && resource.data.projectCode is string
+        && hasProjectAccess(resource.data.projectCode)
+        && (
+          get(membershipPath(request.auth.uid, resource.data.projectCode)).data.get(
+            'canManageEquipment',
+            false
+          ) == true
+          || canReadTab(resource.data.projectCode, 'canViewTools')
+          || isProjectChatManager(resource.data.projectCode)
+          || isProjectAdmin(resource.data.projectCode)
+        );
+
+      allow get: if signedIn()
         && resource.data.projectCode is string
         && (
           isProjectAdmin(resource.data.projectCode)
