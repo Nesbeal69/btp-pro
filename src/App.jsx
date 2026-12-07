@@ -5223,7 +5223,7 @@ const handleSaveSerialModal = async (e) => {
     return (
       <div className="min-h-screen text-slate-100 flex flex-col relative overflow-hidden bg-white dark:bg-black">
         <div className="absolute right-4 top-4 z-20">
-          <LanguageSelector />
+          <LanguageSelector alignEnd />
         </div>
         <div 
           className="absolute inset-0 bg-cover bg-center z-0 filter brightness-[0.35] scale-105"
@@ -5451,7 +5451,7 @@ const handleSaveSerialModal = async (e) => {
             <div
               id="mobile-module-menu"
               role="menu"
-              className="absolute left-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+              className="absolute left-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
             >
               {[
                 { tab: 'dashboard', label: t('nav.home'), Icon: Home },

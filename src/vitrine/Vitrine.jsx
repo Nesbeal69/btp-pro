@@ -196,7 +196,7 @@ export default function Vitrine({ onOpenAuth }) {
           </button>
         </div>
         {menuOpen && (
-          <div className="border-t border-slate-200 bg-white px-4 py-4 shadow-lg lg:hidden">
+          <div className="max-h-[calc(100dvh-76px)] overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 shadow-lg lg:hidden">
             <nav className="mx-auto flex max-w-7xl flex-col gap-1" aria-label="Navigation mobile">
               {navItems.map(([label, href]) => (
                 <a key={href} href={href} onClick={closeMenu} className="rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
