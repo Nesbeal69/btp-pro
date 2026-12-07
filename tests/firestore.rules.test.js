@@ -24,6 +24,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { securityAuthorName } from '../src/utils/securityTalks.js';
 
 const projectId = 'demo-btp-pro-team-rules-test';
 const projectCode = 'SITE-1';
@@ -1509,6 +1510,94 @@ test('chat messages are realtime-readable and writable only within approved chan
     channelType: 'team',
     teamId: 'team-a',
   }));
+});
+
+test('security admin and team lead can create talks and read signatures in scope', async () => {
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const lead = testEnv.authenticatedContext('lead-a').firestore();
+  const workerB = testEnv.authenticatedContext('worker-b').firestore();
+  const companyAdmin = testEnv.authenticatedContext('company-admin').firestore();
+  const conductor = testEnv.authenticatedContext('conductor-a').firestore();
+  const direction = testEnv.authenticatedContext('direction-office').firestore();
+  const talk = (db, id) => doc(db, 'chantiers', projectCode, 'securityTalks', id);
+  const signatures = (db, id) => collection(db, 'chantiers', projectCode, 'securityTalks', id, 'signatures');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'users', 'admin-a'), { firstName: 'Admin', name: 'A' });
+    await updateDoc(doc(db, 'users', 'lead-a'), { firstName: 'Lead', name: 'A' });
+    await setDoc(doc(signatures(db, 'security-team-b'), 'worker-b'), { signerUid: 'worker-b' });
+    await setDoc(doc(signatures(db, 'security-team-a'), 'worker-a'), { signerUid: 'worker-a' });
+  });
+  const payload = (uid, name, shareScope, teamId) => ({
+    projectCode, title: 'EPI', meetingDate: '2026-02-02', summary: 'Contrôle EPI',
+    attendees: [{ uid, name }], shareScope, teamId, authorUid: uid, authorName: name,
+    createdAt: serverTimestamp(),
+  });
+  const cases = [
+    ['admin global create', () => setDoc(talk(admin, 'admin-global'), payload('admin-a', 'Admin A', 'all', null))],
+    ['admin other team create', () => setDoc(talk(admin, 'admin-team'), payload('admin-a', 'Admin A', 'team', 'team-b'))],
+    ['lead team create', () => setDoc(talk(lead, 'lead-team'), payload('lead-a', 'Lead A', 'team', 'team-a'))],
+    ['company admin team create', () => setDoc(talk(companyAdmin, 'company-team'), payload('company-admin', 'company-admin', 'team', 'team-b'))],
+    ['conductor team create', () => setDoc(talk(conductor, 'conductor-team'), payload('conductor-a', 'conductor-a', 'team', 'team-b'))],
+    ['direction team create', () => setDoc(talk(direction, 'direction-team'), payload('direction-office', 'direction-office', 'team', 'team-b'))],
+    ['admin other team signatures', () => getDocs(signatures(admin, 'security-team-b'))],
+    ['company admin other team signatures', () => getDocs(signatures(companyAdmin, 'security-team-b'))],
+    ['conductor other team signatures', () => getDocs(signatures(conductor, 'security-team-b'))],
+    ['direction other team signatures', () => getDocs(signatures(direction, 'security-team-b'))],
+    ['lead own team signatures', () => getDocs(signatures(lead, 'security-team-a'))],
+    ['admin global signatures', () => getDocs(signatures(admin, 'security-all'))],
+  ];
+  const failures = [];
+  for (const [label, run] of cases) {
+    try { await run(); } catch (error) { failures.push(`${label}: ${error.message}`); }
+  }
+  assert.deepEqual(failures, []);
+  await assertFails(getDocs(signatures(lead, 'security-team-b')));
+  await assertFails(getDocs(signatures(workerB, 'security-team-a')));
+  await assertFails(setDoc(talk(lead, 'lead-other-team'), payload('lead-a', 'Lead A', 'team', 'team-b')));
+  await assertFails(setDoc(talk(admin, 'spoofed-author'), payload('admin-a', 'Someone Else', 'all', null)));
+  await assertFails(setDoc(talk(admin, 'too-many-attendees'), {
+    ...payload('admin-a', 'Admin A', 'all', null),
+    attendees: Array.from({ length: 101 }, (_, index) => ({ uid: `user-${index}`, name: 'Worker' })),
+  }));
+  await assertFails(updateDoc(talk(admin, 'admin-global'), { title: 'Changed' }));
+});
+
+test('security writes use exact available profile names for incomplete or untrimmed profiles', async () => {
+  const db = testEnv.authenticatedContext('admin-a').firestore();
+  for (const [index, profile] of [
+    { firstName: 'Alice', name: '' },
+    { firstName: '', name: 'Martin' },
+    { firstName: ' Alice ', name: ' Martin ' },
+    { firstName: '', name: '' },
+  ].entries()) {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'users', 'admin-a'), profile);
+    });
+    const authorName = securityAuthorName(profile, 'admin-a');
+    const ref = doc(db, 'chantiers', projectCode, 'securityTalks', `name-${index}`);
+    await assertSucceeds(setDoc(ref, {
+      projectCode, title: 'EPI', meetingDate: '2026-02-02', summary: 'EPI',
+      attendees: [{ uid: 'admin-a', name: authorName }], shareScope: 'all', teamId: null,
+      authorUid: 'admin-a', authorName, createdAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(doc(ref, 'signatures', 'admin-a'), {
+      signerUid: 'admin-a', signerName: authorName, signatureData: 'data:image/png;base64,AAAA',
+      signedAt: serverTimestamp(),
+    }));
+  }
+});
+
+test('security company managers can access team signatures with legacy membership fields', async () => {
+  const db = testEnv.authenticatedContext('company-admin').firestore();
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantier_members', `company-admin_${projectCode}`), {
+      chantierRole: deleteField(),
+      terrainRole: deleteField(),
+    });
+  });
+  const ref = collection(db, 'chantiers', projectCode, 'securityTalks', 'security-team-b', 'signatures');
+  await assertSucceeds(getDocs(ref));
 });
 
 test('security signature badge can read its own missing or existing document without widening team access', async () => {

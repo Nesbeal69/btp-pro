@@ -196,9 +196,8 @@ service cloud.firestore {
         && get(teamPath(teamId)).data.status == 'active';
     }
 
-    function isProjectChatManager(projectCode) {
-      return hasProjectAccess(projectCode)
-        && (
+    function isProjectChatManagerMembership(projectCode) {
+      return (
           get(membershipPath(request.auth.uid, projectCode)).data.get(
             'chantierRole',
             ''
@@ -208,6 +207,11 @@ service cloud.firestore {
             ''
           ) in ['direction_chantier', 'bureau_coordination']
         );
+    }
+
+    function isProjectChatManager(projectCode) {
+      return hasProjectAccess(projectCode)
+        && isProjectChatManagerMembership(projectCode);
     }
 
     function canAccessChatChannelPath(projectCode, channelId) {
@@ -242,8 +246,8 @@ service cloud.firestore {
         && validProjectTeamId(projectCode, teamId)
         && (
           currentProjectTeamId(projectCode) == teamId
+          || isProjectChatManagerMembership(projectCode)
           || isProjectAdmin(projectCode)
-          || isProjectChatManager(projectCode)
         );
     }
 
@@ -1561,7 +1565,6 @@ service cloud.firestore {
               || (
                 data.shareScope == 'team'
                 && data.teamId is string
-                && validProjectTeamId(projectCode, data.teamId)
               )
             );
         }
@@ -1571,14 +1574,18 @@ service cloud.firestore {
         }
 
         allow get, list: if canReadSecurityTalk(resource.data);
-        allow create: if validSecurityTalk(request.resource.data)
-          && hasProjectAccess(projectCode)
+        allow create: if signedIn()
+          && validSecurityTalk(request.resource.data)
           && request.resource.data.authorUid == request.auth.uid
-          && currentUserAuthorNameMatches(request.resource.data.authorName)
           && request.resource.data.createdAt == request.time
           && (
-            request.resource.data.shareScope == 'all'
-            || canReadSecurityTalkTeam(projectCode, request.resource.data.teamId)
+            (request.resource.data.shareScope == 'all' && hasProjectAccess(projectCode))
+            || (request.resource.data.shareScope == 'team'
+              && canReadSecurityTalkTeam(projectCode, request.resource.data.teamId))
+          )
+          && (
+            currentUserAuthorNameMatches(request.resource.data.authorName)
+            || request.resource.data.authorName == get(userPath(request.auth.uid)).data.get('firstName', '')
           );
         allow update, delete: if false;
 
@@ -1606,6 +1613,7 @@ service cloud.firestore {
                 data.signerName == profile.get('displayName', '')
                 || data.signerName == profile.get('firstName', '') + ' ' + profile.get('name', '')
                 || data.signerName == profile.get('name', '')
+                || data.signerName == profile.get('firstName', '')
                 || data.signerName == profile.get('email', '')
                 || data.signerName == request.auth.uid
               )

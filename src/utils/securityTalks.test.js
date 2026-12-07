@@ -5,7 +5,15 @@ import {
   canSignSecurityTalk,
   countPendingSecurityTalkSignatures,
   filterSecurityTalks,
+  securityAuthorName,
 } from './securityTalks.js';
+
+test('security names match stored profile values even with incomplete or untrimmed names', () => {
+  assert.equal(securityAuthorName({ firstName: ' Alice ', name: ' Martin ' }, 'uid'), ' Alice   Martin ');
+  assert.equal(securityAuthorName({ firstName: 'Alice' }, 'uid'), 'Alice');
+  assert.equal(securityAuthorName({ name: 'Martin' }, 'uid'), 'Martin');
+  assert.equal(securityAuthorName({ firstName: ' ' }, 'uid'), 'uid');
+});
 
 const talks = [
   { id: 'all', shareScope: 'all', teamId: null },

@@ -65,6 +65,7 @@ import {
   canSignSecurityTalk,
   countPendingSecurityTalkSignatures,
   filterSecurityTalks,
+  securityAuthorName,
 } from './utils/securityTalks';
 
 import { 
@@ -2670,7 +2671,7 @@ const canCreateChantiers = Boolean(
         }));
       },
       error => {
-        if (active) reportFirebaseError('Impossible de charger les signatures de causerie', error);
+        if (active) reportFirebaseError(`Impossible de charger les signatures de causerie (${myProjectCode}, ${talkId})`, error);
       }
     ));
 
@@ -2705,10 +2706,7 @@ const canCreateChantiers = Boolean(
       return;
     }
 
-    const signerName = `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
-      || currentUser?.displayName
-      || currentUser?.email
-      || authUserUid;
+    const signerName = securityAuthorName(currentUser, authUserUid);
     setSecuritySignatureSavingTalkId(talk.firestoreId);
     setSecuritySignatureError('');
     try {
@@ -2753,6 +2751,10 @@ const canCreateChantiers = Boolean(
     }
 
     const requestedAttendeeUids = [...new Set(securityTalkForm.attendeeUids)];
+    if (requestedAttendeeUids.length > 100) {
+      setSecurityTalkFormError(t('security.attendeesLimit'));
+      return;
+    }
     const attendees = securityTalkAttendeeOptions
       .filter(member => requestedAttendeeUids.includes(member.uid))
       .map(member => ({ uid: member.uid, name: member.name }));
@@ -2769,8 +2771,7 @@ const canCreateChantiers = Boolean(
       return;
     }
 
-    const authorName = `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
-      || authUserUid;
+    const authorName = securityAuthorName(currentUser, authUserUid);
     setSecurityTalkSaving(true);
     try {
       await addDoc(collection(db, 'chantiers', myProjectCode, 'securityTalks'), {
@@ -2794,7 +2795,9 @@ const canCreateChantiers = Boolean(
         attendeeUids: [],
       });
     } catch (error) {
-      console.error('Impossible d’enregistrer la causerie sécurité :', error);
+      console.error('Impossible d’enregistrer la causerie sécurité :', {
+        projectCode: myProjectCode, shareScope, teamId: shareScope === 'team' ? selectedTeam.firestoreId : null,
+      }, error);
       setSecurityTalkFormError(t('security.saveError'));
       reportFirebaseError('Impossible d’enregistrer la causerie sécurité', error);
     } finally {

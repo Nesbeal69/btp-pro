@@ -1,3 +1,12 @@
+export function securityAuthorName(profile, uid) {
+  const firstName = typeof profile?.firstName === 'string' ? profile.firstName : '';
+  const name = typeof profile?.name === 'string' ? profile.name : '';
+  if (firstName.trim() && name.trim()) return `${firstName} ${name}`;
+  if (name.trim()) return name;
+  if (firstName.trim()) return firstName;
+  return uid;
+}
+
 export function buildSecurityTalkQueryScopes(projectCode, teamIds = []) {
   if (typeof projectCode !== 'string' || !projectCode.trim()) return [];
 
