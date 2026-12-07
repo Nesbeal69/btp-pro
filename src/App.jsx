@@ -58,6 +58,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './utils/planningAssignments';
 import {
   buildSecurityTalkQueryScopes,
   canSignSecurityTalk,
@@ -606,6 +607,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
+  const [planningAssigneeSearch, setPlanningAssigneeSearch] = useState('');
   const [newPlanData, setNewPlanData] = useState({
     targetUserId: 'all',
     targetUserIds: ['all'],
@@ -3302,8 +3304,7 @@ const canCreateChantiers = Boolean(
     const userId = String(currentUser.userIdNum || currentUser.id || '');
     if (!userId && !isAdmin) return [];
 
-    return projectPlans
-      .filter(plan => {
+    const todayPlans = projectPlans.filter(plan => {
         if (plan.date !== today) return false;
         const isTeamPlanForLead = isTeamLead
           && plan.scopeType === 'team'
@@ -3317,7 +3318,8 @@ const canCreateChantiers = Boolean(
           ...(Array.isArray(plan.targetUserIds) ? plan.targetUserIds : []),
         ];
         return targets.some(targetId => targetId !== 'all' && String(targetId) === userId);
-      })
+      });
+    return groupPlanningAssignments(todayPlans)
       .flatMap(plan => {
         const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
           ? plan.tasksList
@@ -4769,9 +4771,7 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleOpenEditPlan = (plan) => {
-    const targetUserIds = Array.isArray(plan.targetUserIds)
-      ? plan.targetUserIds
-      : [plan.targetUserId ?? 'all'];
+    const targetUserIds = planSelectedIds(plan);
     setEditingPlan({
       ...JSON.parse(JSON.stringify(plan)),
       targetUserIds,
@@ -4782,8 +4782,17 @@ const handleSaveSerialModal = async (e) => {
     });
   };
 
-  const handleDeletePlan = async (firestoreId) => {
-    try { if (firestoreId) await deleteDoc(doc(db, "plans", firestoreId)); } catch (e) { console.error(e); }
+  const handleDeletePlan = async (plan) => {
+    try {
+      const ids = plan.sourcePlanIds || [plan.firestoreId];
+      if (ids.length > 500) throw new Error('Trop de feuilles pour une suppression atomique.');
+      const batch = writeBatch(db);
+      ids.filter(Boolean).forEach(id => batch.delete(doc(db, 'plans', id)));
+      await batch.commit();
+    } catch (error) {
+      console.error('Erreur suppression du planning :', error);
+      showFeedbackToast('Impossible de supprimer les feuilles du groupe.', 'error');
+    }
   };
 
   const visiblePlans = useMemo(() => {
@@ -6483,7 +6492,7 @@ const handleSaveSerialModal = async (e) => {
                           <div className="mt-3 space-y-2.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
-                                👥 {t('planning.for')} <strong className="text-slate-900">{plan?.targetName || t('planning.team')}</strong>
+                                👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
                               </span>
                               <span className={`rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${badgeColor}`}>
                                 {translatePlanSlot(task.slotType || 'Journée complète')} · {task.timeLabel || '08h00 - 17h00'}
@@ -7904,7 +7913,7 @@ const handleSaveSerialModal = async (e) => {
                 )}
 
                 {isAdmin && (
-                  <button onClick={() => setShowAddPlanModal(true)} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
+                  <button onClick={() => { setPlanningAssigneeSearch(''); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
                     <Plus className="w-4 h-4" /> {t('planning.assignDay')}
                   </button>
                 )}
@@ -7975,37 +7984,8 @@ const handleSaveSerialModal = async (e) => {
 
             <div className="space-y-4 max-w-4xl mx-auto">
               {(() => {
-                const groupedMap = {};
-                
-                (visiblePlans || []).forEach(plan => {
-                  const targetKey = Array.isArray(plan.targetUserIds) ? [...plan.targetUserIds].sort().join('-') : (plan.targetUserId || 'all');
-                  const key = `${plan.date || 'no-date'}_${targetKey}`;
-                  
-                  const planFiles = Array.isArray(plan.files) ? plan.files.filter(f => f && f.data) : [];
-
-                  const planTasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0 
-                    ? plan.tasksList 
-                    : [{ slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title, description: plan.description }];
-
-                  if (!groupedMap[key]) {
-                    groupedMap[key] = {
-                      ...plan,
-                      tasksList: [...planTasks],
-                      files: [...planFiles],
-                      sourcePlanIds: plan.firestoreId ? [plan.firestoreId] : []
-                    };
-                  } else {
-                    groupedMap[key].tasksList.push(...planTasks);
-                    if (plan.firestoreId) groupedMap[key].sourcePlanIds.push(plan.firestoreId);
-                    planFiles.forEach(f => {
-                      if (!groupedMap[key].files.some(existing => existing.name === f.name)) {
-                        groupedMap[key].files.push(f);
-                      }
-                    });
-                  }
-                });
-
-                const mergedPlans = Object.values(groupedMap).sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+                const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin ? projectPlans : visiblePlans)
+                  .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
 
                 if (mergedPlans.length === 0) {
                   return (
@@ -8037,12 +8017,12 @@ const handleSaveSerialModal = async (e) => {
                           </span>
 
                           <span className="px-3 py-1 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 flex items-center gap-1">
-                            👥 {t('planning.for')} <strong className="text-slate-900">{plan.targetName || t('planning.team')}</strong>
+                            👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
                           </span>
                         </div>
 
                         <div className="space-y-3 pt-1">
-                          {(plan.tasksList || []).map((t, tIdx) => {
+                          {(Array.isArray(plan.tasksList) && plan.tasksList.length ? plan.tasksList : [{ slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title, description: plan.description }]).map((t, tIdx) => {
                             const badgeColor = 
                               t.slotType === 'Matin' ? 'bg-amber-100 text-amber-800 border-amber-200' :
                               t.slotType === 'Après-midi' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
@@ -8105,7 +8085,7 @@ const handleSaveSerialModal = async (e) => {
                             </button>
 
                             <button 
-                              onClick={() => handleDeletePlan(plan.firestoreId)} 
+                              onClick={() => handleDeletePlan(plan)}
                               className="text-[10px] bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
                               title={t('planning.deleteCard')}
                             >
@@ -10215,17 +10195,26 @@ const handleSaveSerialModal = async (e) => {
               isGlobalAdminBroadcast: Boolean(isAdmin && isAllRecipients && !teamId),
               createdByUid: creatorUid,
             };
-            const planWrites = isAllRecipients
-              ? [{ ...planBase, targetUserId: 'all', targetUserIds: ['all'], targetName: targetNameStr }]
-              : numericRecipientIds.map((recipientId, index) => ({
-                ...planBase,
-                targetUserId: recipientId,
-                targetUserIds: [recipientId],
-                targetName: `${recipientMembers[index].firstName || ''} ${recipientMembers[index].name || ''}`.trim() || targetNameStr,
-              }));
+            const recipientNames = recipientMembers.map(member =>
+              `${member.firstName || ''} ${member.name || ''}`.trim() || String(member.userIdNum || member.id)
+            );
+            const planWrites = buildPlanAssignments(
+              planBase, doc(collection(db, 'plans')).id,
+              isAllRecipients ? ['all'] : numericRecipientIds, recipientNames, targetNameStr
+            );
+            if (planWrites.length > 500) {
+              showFeedbackToast('Trop de compagnons pour une assignation atomique.', 'error');
+              return;
+            }
             const planBatch = writeBatch(db);
             planWrites.forEach(planWrite => planBatch.set(doc(collection(db, "plans")), planWrite));
-            await planBatch.commit();
+            try {
+              await planBatch.commit();
+            } catch (error) {
+              console.error('Erreur création du planning :', error);
+              showFeedbackToast(t('planning.saveError'), 'error');
+              return;
+            }
 
             if (isAllRecipients) {
               const broadcastTarget = selectedTeam?.name || t('planning.allProject');
@@ -10297,6 +10286,24 @@ const handleSaveSerialModal = async (e) => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
+              <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Compagnons sélectionnés">
+                <span className="text-xs font-semibold text-slate-600">
+                  {newPlanData.targetUserIds.includes('all') ? 'Toute la sélection' : `${newPlanData.targetUserIds.length} sélectionné(s)`}
+                </span>
+                {!newPlanData.targetUserIds.includes('all') && newPlanData.targetUserIds.map(id => {
+                  const member = planningAssigneeCandidates.find(u => String(u.userIdNum || u.id) === String(id));
+                  return (
+                    <span key={id} className="inline-flex items-center gap-1 rounded-full bg-cyan-100 px-2 py-1 text-xs font-semibold text-cyan-900">
+                      {member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}
+                      <button type="button" aria-label={`Retirer ${member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}`} onClick={() => setNewPlanData(prev => ({ ...prev, targetUserIds: prev.targetUserIds.filter(value => String(value) !== String(id)) }))}>×</button>
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="relative mb-2">
+                <input type="search" value={planningAssigneeSearch} onChange={e => setPlanningAssigneeSearch(e.target.value)} placeholder="Rechercher un compagnon" aria-label="Rechercher un compagnon" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-16 text-xs" />
+                {planningAssigneeSearch && <button type="button" onClick={() => setPlanningAssigneeSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-600">Effacer</button>}
+              </div>
               <div className="space-y-1.5 max-h-36 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
                 <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer pb-2 border-b border-slate-200">
                   <input 
@@ -10314,7 +10321,7 @@ const handleSaveSerialModal = async (e) => {
                   <span>🌐 {t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
                 </label>
                 
-                {planningAssigneeCandidates.map(u => {
+                {searchPlanningMembers(planningAssigneeCandidates, planningAssigneeSearch).map(u => {
                   const uid = Number(u.userIdNum || u.id);
                   const isChecked = newPlanData.targetUserIds?.some(id => String(id) === String(uid));
                   return (
@@ -10323,7 +10330,7 @@ const handleSaveSerialModal = async (e) => {
                         type="checkbox"
                         checked={isChecked}
                         onChange={e => {
-                          let current = newPlanData.targetUserIds || [];
+                          let current = [...(newPlanData.targetUserIds || [])];
                           if (current.includes('all')) current = [];
                           if (e.target.checked) {
                             current.push(uid);
@@ -10472,44 +10479,53 @@ const handleSaveSerialModal = async (e) => {
             try {
               const selectedIds = editingPlan.targetUserIds || ['all'];
               const isAll = selectedIds.includes('all');
-              const targetUserIds = isAll ? ['all'] : selectedIds.map(Number);
-              const nameOf = id => {
-                const found = approvedUsers.find(u => String(u.userIdNum || u.id) === String(id));
-                return found ? `${found.firstName || ''} ${found.name}`.trim() : '';
-              };
-              const targetName = isAll
-                ? "Toute l'équipe"
-                : targetUserIds.map(nameOf).filter(Boolean).join(', ') || 'Aucun compagnon';
-              const planData = {
+              const targetUserIds = isAll ? ['all'] : [...new Set(selectedIds.map(Number))];
+              if (!targetUserIds.length || (!isAll && targetUserIds.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+                showFeedbackToast(t('planning.selectRecipient'), 'error');
+                return;
+              }
+              const members = isAll ? [] : targetUserIds.map(id => approvedProjectMembers.find(member =>
+                String(member.userIdNum || member.id) === String(id)
+                && (!editingPlan.teamId || member.teamId === editingPlan.teamId)
+              ));
+              if (members.some(member => !member)) {
+                showFeedbackToast(t('planning.assigneeUnavailable'), 'error');
+                return;
+              }
+              const memberships = await Promise.all(members.map(member => getDoc(doc(db, 'chantier_members', member.membershipId))));
+              if (memberships.some((snapshot, index) => {
+                if (!snapshot.exists()) return true;
+                const membership = snapshot.data();
+                return membership.userUid !== (members[index].uid || members[index].firestoreId)
+                  || String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode).trim().toUpperCase()
+                  || String(membership.status || '').trim().toLowerCase() !== 'approved'
+                  || (editingPlan.teamId && getProjectTeamId(membership) !== editingPlan.teamId);
+              })) {
+                showFeedbackToast(t('planning.assigneeUnavailable'), 'error');
+                return;
+              }
+              const names = members.map(member => `${member.firstName || ''} ${member.name || ''}`.trim() || String(member.userIdNum || member.id));
+              const planBase = {
                 date: editingPlan.date,
                 formattedDate: formatDateFr(editingPlan.date),
                 tasksList: editingPlan.tasksList,
                 files: editingPlan.files || [],
-                targetUserId: isAll ? 'all' : (targetUserIds[0] ?? null),
-                targetUserIds: isAll ? ['all'] : targetUserIds.slice(0, 1),
-                targetName: isAll ? targetName : (nameOf(targetUserIds[0]) || targetName)
+                projectCode: editingPlan.projectCode,
+                teamId: editingPlan.teamId || null,
+                scopeType: editingPlan.teamId ? 'team' : isAll ? 'project' : 'user',
+                isGlobalAdminBroadcast: Boolean(isAll && !editingPlan.teamId),
+                createdByUid: String(authUserUid).trim(),
               };
-              const batch = writeBatch(db);
-              batch.update(doc(db, "plans", editingPlan.firestoreId), planData);
-              // Une feuille par destinataire supplémentaire (voir création) pour qu'il la lise en temps réel.
-              if (!isAll) {
-                targetUserIds.slice(1).forEach(recipientId => {
-                  batch.set(doc(collection(db, "plans")), {
-                    ...planData,
-                    projectCode: editingPlan.projectCode,
-                    teamId: editingPlan.teamId ?? null,
-                    scopeType: editingPlan.scopeType || (editingPlan.teamId ? 'team' : 'user'),
-                    isGlobalAdminBroadcast: false,
-                    createdByUid: String(authUserUid).trim(),
-                    targetUserId: recipientId,
-                    targetUserIds: [recipientId],
-                    targetName: nameOf(recipientId) || targetName,
-                  });
-                });
+              const replacements = buildPlanAssignments(planBase, editingPlan.assignmentGroupId || doc(collection(db, 'plans')).id, targetUserIds, names, editingPlan.teamId ? t('planning.allTeam') : t('planning.allProject'));
+              const oldIds = editingPlan.sourcePlanIds || [editingPlan.firestoreId];
+              if (oldIds.length + replacements.length > 500) {
+                showFeedbackToast('Trop de feuilles pour une modification atomique.', 'error');
+                return;
               }
-              (editingPlan.sourcePlanIds || [])
-                .filter(id => id && id !== editingPlan.firestoreId)
-                .forEach(id => batch.delete(doc(db, "plans", id)));
+              const batch = writeBatch(db);
+              // Les règles autorisent ces métadonnées à la création, mais pas leur ajout par update.
+              oldIds.filter(Boolean).forEach(id => batch.delete(doc(db, 'plans', id)));
+              replacements.forEach(plan => batch.set(doc(collection(db, 'plans')), plan));
               await batch.commit();
               const targetDateObj = parseDateOnly(editingPlan.date);
               setSelectedWeek(getWeekNumber(targetDateObj));
@@ -10553,7 +10569,7 @@ const handleSaveSerialModal = async (e) => {
                   <span>🌐 Toute l'équipe</span>
                 </label>
 
-                {approvedUsers.map(u => {
+                {approvedProjectMembers.filter(u => !editingPlan.teamId || u.teamId === editingPlan.teamId).map(u => {
                   const uid = u.userIdNum || u.id;
                   const isChecked = editingPlan.targetUserIds?.some(id => String(id) === String(uid));
                   return (

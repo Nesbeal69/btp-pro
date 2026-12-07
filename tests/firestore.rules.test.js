@@ -697,6 +697,41 @@ test('worker planning listeners use targetUserId in queries within the rules bud
     where('scopeType', '==', 'user'), where('targetUserIds', 'array-contains', 301)
   )));
 });
+
+test('grouped planning assignments remain readable only by their recipients and can be replaced atomically', async () => {
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const workerA = testEnv.authenticatedContext('worker-a').firestore();
+  const workerB = testEnv.authenticatedContext('worker-b').firestore();
+  const makePlan = (id, ids, names) => ({
+    projectCode, teamId: null, scopeType: 'user', isGlobalAdminBroadcast: false,
+    createdByUid: 'admin-a', date: '2026-03-01', tasksList: [],
+    assignmentGroupId: 'group-test', assignedUserIds: ids, assignedUserNames: names,
+    targetUserId: id, targetUserIds: [id], targetName: names[ids.indexOf(id)],
+  });
+  const first = writeBatch(admin);
+  first.set(doc(admin, 'plans', 'group-a'), makePlan(301, [301, 302], ['Worker A', 'Worker B']));
+  first.set(doc(admin, 'plans', 'group-b'), makePlan(302, [301, 302], ['Worker A', 'Worker B']));
+  await assertSucceeds(first.commit());
+  for (const [db, id, expected] of [[workerA, 301, 'group-a'], [workerB, 302, 'group-b']]) {
+    const result = await assertSucceeds(getDocs(query(collection(db, 'plans'),
+      where('projectCode', '==', projectCode), where('scopeType', '==', 'user'),
+      where('targetUserId', 'in', [id]))));
+    const own = result.docs.find(snapshot => snapshot.id === expected);
+    assert.deepEqual(own.data().assignedUserNames, ['Worker A', 'Worker B']);
+  }
+  await assertFails(getDoc(doc(workerA, 'plans', 'group-b')));
+  const replacement = writeBatch(admin);
+  replacement.delete(doc(admin, 'plans', 'group-a'));
+  replacement.delete(doc(admin, 'plans', 'group-b'));
+  replacement.set(doc(admin, 'plans', 'group-new'), makePlan(302, [302], ['Worker B']));
+  await assertSucceeds(replacement.commit());
+  const updated = await assertSucceeds(getDocs(query(collection(workerB, 'plans'),
+    where('projectCode', '==', projectCode), where('scopeType', '==', 'user'),
+    where('targetUserId', 'in', [302]))));
+  assert.equal(updated.docs.some(snapshot => snapshot.id === 'group-b'), false);
+  assert.deepEqual(updated.docs.find(snapshot => snapshot.id === 'group-new').data().assignedUserIds, [302]);
+  await assertSucceeds(deleteDoc(doc(admin, 'plans', 'group-new')));
+});
 test('user-scoped notifications are private, unassigned to teams, and never global', async () => {
   const leadDb = testEnv.authenticatedContext('lead-a').firestore();
   const personalNotifications = query(
