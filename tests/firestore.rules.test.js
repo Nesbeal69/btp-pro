@@ -1218,6 +1218,44 @@ test('equipment managers can assign tools by approved team membership only', asy
   assert.deepEqual(teams.docs.map(snapshot => snapshot.id).sort(), ['team-a', 'team-b', 'team-c']);
 });
 
+test('employee (compagnon) dashboard listeners are all readable within the rules budget', async () => {
+  const db = testEnv.authenticatedContext('worker-a').firestore();
+  const project = (name, ...constraints) => query(
+    collection(db, name), where('projectCode', '==', projectCode), ...constraints
+  );
+  const notification = (tabName, scopeType, recipients, ...extra) => project(
+    'notifications',
+    where('tabName', '==', tabName),
+    where('scopeType', '==', scopeType),
+    ...(scopeType === 'user' ? [where('teamId', '==', null)] : []),
+    ...extra,
+    where('targetUserId', 'in', recipients)
+  );
+  const queries = {
+    plans: project('plans', where('scopeType', '==', 'team'), where('teamId', '==', 'team-a'), where('targetUserId', 'in', [301, 'all'])),
+    plansUser: project('plans', where('scopeType', '==', 'user'), where('targetUserId', 'in', [301])),
+    plansGlobal: project('plans', where('scopeType', '==', 'project'), where('isGlobalAdminBroadcast', '==', true), where('teamId', '==', null), where('targetUserId', 'in', ['all'])),
+    plansLegacy: project('plans', where('scopeType', '==', null), where('targetUserId', 'in', [301])),
+    pointages: project('pointages', where('userId', '==', 301)),
+    requests: project('requests', where('requesterId', '==', 301)),
+    reclamationsTeam: project('reclamations', where('teamId', '==', 'team-a')),
+    reclamationsOwn: project('reclamations', where('createdByUid', '==', 'worker-a')),
+    phoneRequestsFrom: project('phoneRequests', where('requesterUid', '==', 'worker-a')),
+    phoneRequestsTo: project('phoneRequests', where('targetUid', '==', 'worker-a')),
+  };
+  ['planning', 'requests', 'reclamations', 'workers', 'tools', 'security', 'pointage'].forEach(tab => {
+    queries[`${tab}/user`] = notification(tab, 'user', [301]);
+    queries[`${tab}/project`] = notification(tab, 'project', ['all'], where('isGlobalAdminBroadcast', '==', true), where('teamId', '==', null));
+    queries[`${tab}/team`] = notification(tab, 'team', [301, 'all'], where('teamId', '==', 'team-a'));
+    queries[`${tab}/legacy`] = notification(tab, null, [301, 'all']);
+  });
+  const denied = [];
+  for (const [name, firestoreQuery] of Object.entries(queries)) {
+    try { await getDocs(firestoreQuery); } catch (error) { denied.push(`${name}: ${error.message.slice(0, 80)}`); }
+  }
+  assert.deepEqual(denied, []);
+});
+
 test('project team list query is readable by admins and coordination roles', async () => {
   const listTeams = async uid => (await assertSucceeds(getDocs(query(
     collection(testEnv.authenticatedContext(uid).firestore(), 'chantier_teams'),

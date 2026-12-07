@@ -2004,7 +2004,7 @@ const canCreateChantiers = Boolean(
           ...buildPlanQueries('user', myId == null ? [] : [myId], personalPlanConstraints),
           ...teamPlanQueries,
           ...globalPlanQueries,
-          ...buildPlanQueries(null, myId == null ? [] : isTeamLead ? [myId] : [myId, 'all'], personalPlanConstraints),
+          ...buildPlanQueries(null, myId == null ? [] : [myId], personalPlanConstraints),
         ];
       subscribeMergedQueries(planQueries, setPlans, "plans");
     }
@@ -2017,10 +2017,8 @@ const canCreateChantiers = Boolean(
       const reclamationQueries = isAdmin
         ? [projectQuery("reclamations")]
         : [
-          ...reclamationTeamIds.flatMap(teamId => [
-            projectQuery("reclamations", where("teamId", "==", teamId)),
-            projectQuery("reclamations", where("targetTeamIds", "array-contains", teamId)),
-          ]),
+          ...reclamationTeamIds.map(teamId =>
+            projectQuery("reclamations", where("teamId", "==", teamId))),
           ...(authenticatedUserId
             ? [projectQuery("reclamations", where("createdByUid", "==", authenticatedUserId))]
             : []),

@@ -606,6 +606,18 @@ service cloud.firestore {
         );
     }
 
+    // Lectures uniquement : l'appelant a déjà passé canReadTab, donc son compte et son adhésion sont approuvés.
+    function ownsNumericUserIdForRead(userIdNum) {
+      let profile = get(userPath(request.auth.uid)).data;
+      return profile.get('userIdNum', null) == userIdNum || profile.get('id', null) == userIdNum;
+    }
+
+    function isTeamLeadMembership(projectCode) {
+      let membership = get(membershipPath(request.auth.uid, projectCode)).data;
+      return membership.get('terrainRole', '') == 'chef_equipe'
+        && membership.get('chantierRole', 'member') != 'admin';
+    }
+
     function requestBelongsToCurrentUser(data) {
       return data.get('requesterUid', null) == request.auth.uid
         || ownsNumericUserId(data.requesterId);
@@ -775,7 +787,15 @@ service cloud.firestore {
           || notificationIsPersonalToCurrentUser(data)
         )
         && (
-          isProjectAdmin(data.projectCode)
+          scopeType == 'user'
+          || (
+            scopeType == 'project'
+            && isGlobalAdminBroadcast(data)
+          )
+          || (
+            scopeType == null
+            && !isTeamLeadMembership(data.projectCode)
+          )
           || (
             scopeType == 'team'
             && (
@@ -800,18 +820,7 @@ service cloud.firestore {
               )
             )
           )
-          || (
-            scopeType == 'project'
-            && isGlobalAdminBroadcast(data)
-          )
-          || (
-            scopeType == 'user'
-            && notificationIsPersonalToCurrentUser(data)
-          )
-          || (
-            scopeType == null
-            && !isProjectTeamLead(data.projectCode)
-          )
+          || isProjectAdmin(data.projectCode)
         );
     }
 
@@ -1648,18 +1657,15 @@ service cloud.firestore {
     match /requests/{documentId} {
       allow get, list: if canReadTab(resource.data.projectCode, 'canViewRequests')
         && (
-          isProjectAdmin(resource.data.projectCode)
-          || (
-            isProjectTeamLead(resource.data.projectCode)
-            && (
-              currentUserTeamMatchesDocument(resource.data)
-              || requestBelongsToCurrentUser(resource.data)
-            )
+          (
+            resource.data.get('requesterUid', null) == request.auth.uid
+            || ownsNumericUserIdForRead(resource.data.requesterId)
           )
           || (
-            !isProjectTeamLead(resource.data.projectCode)
-            && requestBelongsToCurrentUser(resource.data)
+            isTeamLeadMembership(resource.data.projectCode)
+            && currentUserTeamMatchesDocument(resource.data)
           )
+          || isProjectAdmin(resource.data.projectCode)
         );
       allow create: if canReadTab(request.resource.data.projectCode, 'canViewRequests')
         && request.resource.data.requesterId == currentNumericUserId()
@@ -1748,19 +1754,15 @@ service cloud.firestore {
     match /pointages/{documentId} {
       allow get, list: if canReadTab(resource.data.projectCode, 'canViewPointage')
         && (
-          isProjectAdmin(resource.data.projectCode)
+          ownsNumericUserIdForRead(resource.data.userId)
           || (
-            isProjectTeamLead(resource.data.projectCode)
+            isTeamLeadMembership(resource.data.projectCode)
             && (
-              currentUserTeamMatchesDocument(resource.data)
-              || resource.data.get('userUid', null) == request.auth.uid
-              || ownsNumericUserId(resource.data.userId)
+              resource.data.get('userUid', null) == request.auth.uid
+              || currentUserTeamMatchesDocument(resource.data)
             )
           )
-          || (
-            !isProjectTeamLead(resource.data.projectCode)
-            && ownsNumericUserId(resource.data.userId)
-          )
+          || isProjectAdmin(resource.data.projectCode)
         );
       allow create: if canReadTab(request.resource.data.projectCode, 'canViewPointage')
         && request.resource.data.createdByUid == request.auth.uid
