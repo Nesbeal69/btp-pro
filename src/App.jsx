@@ -1969,6 +1969,7 @@ const canCreateChantiers = Boolean(
     }
 
     if (hasAccess('planning')) {
+      // Seule la requête `in` sur targetUserId est prouvable par les règles (array-contains est refusé).
       const buildPlanQueries = (scopeType, targetIds, extraConstraints = []) => {
         if (targetIds.length === 0) return [];
         return [
@@ -1978,12 +1979,6 @@ const canCreateChantiers = Boolean(
             ...extraConstraints,
             where("targetUserId", "in", targetIds)
           ),
-          ...targetIds.map(targetId => projectQuery(
-            "plans",
-            where("scopeType", "==", scopeType),
-            ...extraConstraints,
-            where("targetUserIds", "array-contains", targetId)
-          ))
         ];
       };
       const globalPlanConstraints = [
@@ -10209,7 +10204,9 @@ const handleSaveSerialModal = async (e) => {
               return;
             }
 
-            await addDoc(collection(db, "plans"), {
+            // Une feuille par destinataire : les règles Firestore ne peuvent prouver une requête
+            // `array-contains`, seul `targetUserId` est lisible côté ouvrier.
+            const planBase = {
               tasksList: newPlanData.tasksList,
               date: newPlanData.date,
               formattedDate: formatDateFr(newPlanData.date),
@@ -10219,10 +10216,18 @@ const handleSaveSerialModal = async (e) => {
               scopeType: teamId ? 'team' : isAllRecipients ? 'project' : 'user',
               isGlobalAdminBroadcast: Boolean(isAdmin && isAllRecipients && !teamId),
               createdByUid: creatorUid,
-              targetUserId: isAllRecipients ? 'all' : numericRecipientIds[0],
-              targetUserIds: isAllRecipients ? ['all'] : numericRecipientIds,
-              targetName: targetNameStr
-            });
+            };
+            const planWrites = isAllRecipients
+              ? [{ ...planBase, targetUserId: 'all', targetUserIds: ['all'], targetName: targetNameStr }]
+              : numericRecipientIds.map((recipientId, index) => ({
+                ...planBase,
+                targetUserId: recipientId,
+                targetUserIds: [recipientId],
+                targetName: `${recipientMembers[index].firstName || ''} ${recipientMembers[index].name || ''}`.trim() || targetNameStr,
+              }));
+            const planBatch = writeBatch(db);
+            planWrites.forEach(planWrite => planBatch.set(doc(collection(db, "plans")), planWrite));
+            await planBatch.commit();
 
             if (isAllRecipients) {
               const broadcastTarget = selectedTeam?.name || t('planning.allProject');
@@ -10470,23 +10475,40 @@ const handleSaveSerialModal = async (e) => {
               const selectedIds = editingPlan.targetUserIds || ['all'];
               const isAll = selectedIds.includes('all');
               const targetUserIds = isAll ? ['all'] : selectedIds.map(Number);
+              const nameOf = id => {
+                const found = approvedUsers.find(u => String(u.userIdNum || u.id) === String(id));
+                return found ? `${found.firstName || ''} ${found.name}`.trim() : '';
+              };
               const targetName = isAll
                 ? "Toute l'équipe"
-                : selectedIds.map(id => {
-                    const found = approvedUsers.find(u => String(u.userIdNum || u.id) === String(id));
-                    return found ? `${found.firstName || ''} ${found.name}`.trim() : '';
-                  }).filter(Boolean).join(', ') || 'Aucun compagnon';
+                : targetUserIds.map(nameOf).filter(Boolean).join(', ') || 'Aucun compagnon';
               const planData = {
                 date: editingPlan.date,
                 formattedDate: formatDateFr(editingPlan.date),
                 tasksList: editingPlan.tasksList,
                 files: editingPlan.files || [],
                 targetUserId: isAll ? 'all' : (targetUserIds[0] ?? null),
-                targetUserIds,
-                targetName
+                targetUserIds: isAll ? ['all'] : targetUserIds.slice(0, 1),
+                targetName: isAll ? targetName : (nameOf(targetUserIds[0]) || targetName)
               };
               const batch = writeBatch(db);
               batch.update(doc(db, "plans", editingPlan.firestoreId), planData);
+              // Une feuille par destinataire supplémentaire (voir création) pour qu'il la lise en temps réel.
+              if (!isAll) {
+                targetUserIds.slice(1).forEach(recipientId => {
+                  batch.set(doc(collection(db, "plans")), {
+                    ...planData,
+                    projectCode: editingPlan.projectCode,
+                    teamId: editingPlan.teamId ?? null,
+                    scopeType: editingPlan.scopeType || (editingPlan.teamId ? 'team' : 'user'),
+                    isGlobalAdminBroadcast: false,
+                    createdByUid: String(authUserUid).trim(),
+                    targetUserId: recipientId,
+                    targetUserIds: [recipientId],
+                    targetName: nameOf(recipientId) || targetName,
+                  });
+                });
+              }
               (editingPlan.sourcePlanIds || [])
                 .filter(id => id && id !== editingPlan.firestoreId)
                 .forEach(id => batch.delete(doc(db, "plans", id)));

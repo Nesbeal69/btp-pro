@@ -157,7 +157,7 @@ test.beforeEach(async () => {
 
     await setDoc(doc(db, 'chantier_teams', 'team-a'), {
       projectCode,
-      name: 'Équipe A',
+      name: 'Ã‰quipe A',
       createdByUid: 'admin-a',
       status: 'active',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -165,7 +165,7 @@ test.beforeEach(async () => {
     });
     await setDoc(doc(db, 'chantier_teams', 'team-b'), {
       projectCode,
-      name: 'Équipe B',
+      name: 'Ã‰quipe B',
       createdByUid: 'admin-a',
       status: 'active',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -173,7 +173,7 @@ test.beforeEach(async () => {
     });
     await setDoc(doc(db, 'chantier_teams', 'team-c'), {
       projectCode,
-      name: 'Équipe C',
+      name: 'Ã‰quipe C',
       createdByUid: 'admin-a',
       status: 'active',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -189,7 +189,7 @@ test.beforeEach(async () => {
         projectCode,
         title: `Causerie ${talkId}`,
         meetingDate: '2026-01-15',
-        summary: 'Rappel des consignes de prévention.',
+        summary: 'Rappel des consignes de prÃ©vention.',
         attendees: [{ uid: 'worker-a', name: 'Worker A' }],
         shareScope,
         teamId,
@@ -430,7 +430,7 @@ test.beforeEach(async () => {
     await setDoc(doc(db, 'equipment', 'tool-legacy'), {
       projectCode,
       id: 'TOOL-LEGACY',
-      assignedTo: 'Dépôt Central',
+      assignedTo: 'DÃ©pÃ´t Central',
       status: 'Disponible',
     });
     await setDoc(doc(db, 'equipment', 'tool-assigned-legacy'), {
@@ -443,12 +443,12 @@ test.beforeEach(async () => {
     await setDoc(doc(db, 'equipment', 'tool-site-2'), {
       projectCode: 'SITE-2',
       id: 'TOOL-SITE-2',
-      assignedTo: 'Dépôt Central',
+      assignedTo: 'DÃ©pÃ´t Central',
       status: 'Disponible',
     });
     await setDoc(doc(db, 'chantier_teams', 'team-site-2'), {
       projectCode: 'SITE-2',
-      name: 'Équipe hors périmètre',
+      name: 'Ã‰quipe hors pÃ©rimÃ¨tre',
       createdByUid: 'conductor-a',
       status: 'active',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -675,6 +675,28 @@ test('individual planning assignments are readable only by the assignee and proj
   await assertSucceeds(getDoc(doc(adminDb, 'plans', 'plan-user-all-invalid')));
 });
 
+test('worker planning listeners use targetUserId in queries within the rules budget', async () => {
+  const db = testEnv.authenticatedContext('worker-a').firestore();
+  const planQuery = (...constraints) => query(
+    collection(db, 'plans'),
+    where('projectCode', '==', projectCode),
+    ...constraints
+  );
+  const ids = async firestoreQuery =>
+    (await assertSucceeds(getDocs(firestoreQuery))).docs.map(snapshot => snapshot.id).sort();
+
+  assert.deepEqual(await ids(planQuery(
+    where('scopeType', '==', 'team'), where('teamId', '==', 'team-a'),
+    where('targetUserId', 'in', [301, 'all'])
+  )), ['plan-a', 'plan-a-targeted']);
+  assert.deepEqual(await ids(planQuery(
+    where('scopeType', '==', 'user'), where('targetUserId', 'in', [301])
+  )), ['plan-user-targeted']);
+  // array-contains n'est pas prouvable par les règles : le client ne doit pas l'utiliser.
+  await assertFails(getDocs(planQuery(
+    where('scopeType', '==', 'user'), where('targetUserIds', 'array-contains', 301)
+  )));
+});
 test('user-scoped notifications are private, unassigned to teams, and never global', async () => {
   const leadDb = testEnv.authenticatedContext('lead-a').firestore();
   const personalNotifications = query(
@@ -741,7 +763,7 @@ test('new member profiles and private contact documents are created atomically w
     name: 'Member',
     firstName: 'New',
     sharePhone: true,
-    role: 'Employé',
+    role: 'EmployÃ©',
     team: 'Ouvriers',
     status: 'pending',
     projectCode,
@@ -1048,7 +1070,7 @@ test('dispatchers can create and read only reclamations for authorized teams', a
     scopeType: 'team',
     createdByUid: 'dispatcher-a',
     createdBy: 'Dispatcher A',
-    observation: 'Intervention à coordonner',
+    observation: 'Intervention Ã  coordonner',
   }));
   await assertFails(setDoc(doc(dispatcherDb, 'reclamations', 'reclamation-unauthorized-team'), {
     projectCode,
@@ -1084,9 +1106,9 @@ test('only project admins can manage teams and assign team roles', async () => {
   const adminTeamRef = doc(adminDb, 'chantier_teams', 'team-c');
   await assertSucceeds(setDoc(adminTeamRef, {
     projectCode,
-    name: 'Équipe C',
+    name: 'Ã‰quipe C',
     specialty: 'Plomberie',
-    zone: 'Bâtiment B',
+    zone: 'BÃ¢timent B',
     createdByUid: 'admin-a',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -1094,7 +1116,7 @@ test('only project admins can manage teams and assign team roles', async () => {
   }));
   await assertFails(setDoc(doc(adminDb, 'chantier_teams', 'team-with-members'), {
     projectCode,
-    name: 'Équipe dupliquée',
+    name: 'Ã‰quipe dupliquÃ©e',
     members: ['worker-a'],
     createdByUid: 'admin-a',
     status: 'active',
@@ -1103,7 +1125,7 @@ test('only project admins can manage teams and assign team roles', async () => {
   }));
   await assertFails(setDoc(doc(leadDb, 'chantier_teams', 'team-d'), {
     projectCode,
-    name: 'Équipe D',
+    name: 'Ã‰quipe D',
     createdByUid: 'lead-a',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -1162,7 +1184,7 @@ test('new terrain roles do not grant administrative or capability-based access',
     ));
     await assertFails(setDoc(doc(workerDb, 'chantier_teams', `unauthorized-${index}`), {
       projectCode,
-      name: 'Équipe non autorisée',
+      name: 'Ã‰quipe non autorisÃ©e',
       createdByUid: 'worker-c',
       status: 'active',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -1204,7 +1226,7 @@ test('company admins and assigned conductors receive project-admin permissions o
 
   await assertSucceeds(setDoc(doc(companyAdminDb, 'chantier_teams', 'company-team'), {
     projectCode,
-    name: 'Équipe entreprise',
+    name: 'Ã‰quipe entreprise',
     createdByUid: 'company-admin',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -1215,7 +1237,7 @@ test('company admins and assigned conductors receive project-admin permissions o
   }));
   await assertFails(setDoc(doc(otherCompanyAdminDb, 'chantier_teams', 'other-company-team'), {
     projectCode,
-    name: 'Équipe hors entreprise',
+    name: 'Ã‰quipe hors entreprise',
     createdByUid: 'company-admin-other',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -1226,7 +1248,7 @@ test('company admins and assigned conductors receive project-admin permissions o
   }));
   await assertFails(setDoc(doc(unassignedConductorDb, 'chantier_teams', 'unassigned-team'), {
     projectCode,
-    name: 'Équipe non assignée',
+    name: 'Ã‰quipe non assignÃ©e',
     createdByUid: 'conductor-b',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -1243,7 +1265,7 @@ test('company admins and conductors without an approved assignment cannot access
     await assertFails(getDoc(doc(db, 'chantier_teams', 'team-site-2')));
     await assertFails(setDoc(doc(db, 'chantier_teams', `${uid}-site-2-team`), {
       projectCode: 'SITE-2',
-      name: 'Équipe non autorisée',
+      name: 'Ã‰quipe non autorisÃ©e',
       createdByUid: uid,
       status: 'active',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -1269,16 +1291,16 @@ test('reclamation updates require admin, same-team authority, creator ownership,
     status: 'Fait',
   }));
   await assertSucceeds(updateDoc(doc(workerDb, 'reclamations', 'reclamation-a'), {
-    observation: 'Mise à jour par le créateur',
+    observation: 'Mise Ã  jour par le crÃ©ateur',
   }));
   await assertFails(updateDoc(doc(workerDb, 'reclamations', 'reclamation-b'), {
-    observation: 'Tentative hors périmètre',
+    observation: 'Tentative hors pÃ©rimÃ¨tre',
   }));
   await assertSucceeds(updateDoc(doc(dispatcherDb, 'reclamations', 'reclamation-a'), {
-    observation: 'Mise à jour autorisée dans son équipe',
+    observation: 'Mise Ã  jour autorisÃ©e dans son Ã©quipe',
   }));
   await assertFails(updateDoc(doc(dispatcherDb, 'reclamations', 'reclamation-b'), {
-    observation: 'Tentative sur une autre équipe',
+    observation: 'Tentative sur une autre Ã©quipe',
   }));
   await assertFails(updateDoc(doc(otherWorkerDb, 'reclamations', 'reclamation-a'), {
     status: 'Fait',
@@ -1316,7 +1338,7 @@ test('chat messages are realtime-readable and writable only within approved chan
     doc(db, 'chantiers', projectCode, 'chatChannels', channelId);
   const messagesRef = (db, channelId) =>
     collection(db, 'chantiers', projectCode, 'chatChannels', channelId, 'messages');
-  const messageData = (authorUid, text = 'Message envoyé') => ({
+  const messageData = (authorUid, text = 'Message envoyÃ©') => ({
     text,
     authorUid,
     authorName: authorUid,
@@ -1383,7 +1405,7 @@ test('chat messages are realtime-readable and writable only within approved chan
     text: 'x'.repeat(2001),
   }));
   await assertFails(updateDoc(doc(messagesRef(workerADb, 'general'), 'general-message'), {
-    text: 'Message modifié',
+    text: 'Message modifiÃ©',
   }));
   await assertFails(deleteDoc(doc(messagesRef(workerADb, 'general'), 'general-message')));
   await assertFails(setDoc(channelRef(workerADb, 'general'), {
@@ -1420,10 +1442,10 @@ test('security talks enforce approved project and team visibility and immutable 
   );
   const talkData = (authorUid, shareScope = 'all', teamId = null) => ({
     projectCode,
-    title: 'Port des équipements de protection',
+    title: 'Port des Ã©quipements de protection',
     meetingDate: '2026-02-02',
-    summary: 'Contrôle des EPI avant la prise de poste.',
-    attendees: [{ uid: authorUid, name: 'Membre présent' }],
+    summary: 'ContrÃ´le des EPI avant la prise de poste.',
+    attendees: [{ uid: authorUid, name: 'Membre prÃ©sent' }],
     shareScope,
     teamId,
     authorUid,
@@ -1447,8 +1469,8 @@ test('security talks enforce approved project and team visibility and immutable 
     targetUserId,
     targetUserUid,
     tabName: 'security',
-    title: 'Nouvelle causerie sécurité',
-    message: 'Nouvelle causerie à consulter.',
+    title: 'Nouvelle causerie sÃ©curitÃ©',
+    message: 'Nouvelle causerie Ã  consulter.',
     teamId,
     scopeType,
     isGlobalAdminBroadcast: false,
@@ -1691,7 +1713,7 @@ test('security talks enforce approved project and team visibility and immutable 
     talkData('direction-office', 'team', 'team-b')
   ));
   await assertFails(updateDoc(talkRef(workerADb, 'security-all'), {
-    summary: 'Résumé modifié',
+    summary: 'RÃ©sumÃ© modifiÃ©',
   }));
   await assertFails(deleteDoc(talkRef(workerADb, 'security-all')));
 });

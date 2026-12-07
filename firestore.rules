@@ -339,8 +339,8 @@ service cloud.firestore {
       let permission = get(userPath(request.auth.uid)).data.get(permissionField, false);
       return hasProjectAccess(projectCode)
         && (
-          isProjectAdmin(projectCode)
-          || (permission is bool && permission)
+          (permission is bool && permission)
+          || isProjectAdmin(projectCode)
           || (
             permissionField == 'canViewTools'
             && get(membershipPath(request.auth.uid, projectCode)).data.get(
@@ -645,48 +645,35 @@ service cloud.firestore {
           );
     }
 
+    // Garde le nombre d'expressions bas : list() sur plans évalue cette règle pour chaque contrainte de requête.
+    function canReadNonAdminPlan(projectCode, data) {
+      let scopeType = data.get('scopeType', null);
+      let membership = get(membershipPath(request.auth.uid, projectCode)).data;
+      let isLead = membership.get('terrainRole', '') == 'chef_equipe'
+        && membership.get('chantierRole', 'member') != 'admin';
+      return (
+          scopeType == 'team'
+          && (isLead ? currentUserTeamMatchesDocument(data) : planTargetsCurrentUser(data))
+        )
+        || (
+          scopeType == 'project'
+          && isGlobalAdminBroadcast(data)
+          && planTargetsCurrentUser(data)
+        )
+        || (
+          (scopeType == 'user' || scopeType == null)
+          && (!isLead || data.get('teamId', null) == null)
+          && planTargetsOnlyCurrentUser(data)
+        );
+    }
+
     function canReadPlan(data) {
         let projectCode = data.get('projectCode', '');
-        let scopeType = data.get('scopeType', null);
         return projectCode is string
           && canReadTab(projectCode, 'canViewPlanning')
           && (
             isProjectAdmin(projectCode)
-            || (
-              scopeType == 'team'
-              && (
-                isProjectTeamLead(projectCode)
-                  ? currentUserTeamMatchesDocument(data)
-                  : planTargetsCurrentUser(data)
-              )
-            )
-            || (
-              scopeType == 'project'
-              && isGlobalAdminBroadcast(data)
-              && planTargetsCurrentUser(data)
-            )
-            || (
-              scopeType == 'user'
-              && !isProjectTeamLead(projectCode)
-              && planTargetsOnlyCurrentUser(data)
-            )
-            || (
-              scopeType == 'user'
-              && isProjectTeamLead(projectCode)
-              && data.get('teamId', null) == null
-              && planTargetsOnlyCurrentUser(data)
-            )
-            || (
-              scopeType == null
-              && !isProjectTeamLead(projectCode)
-              && planTargetsOnlyCurrentUser(data)
-            )
-            || (
-              scopeType == null
-              && isProjectTeamLead(projectCode)
-              && data.get('teamId', null) == null
-              && planTargetsOnlyCurrentUser(data)
-            )
+            || canReadNonAdminPlan(projectCode, data)
           );
     }
 
