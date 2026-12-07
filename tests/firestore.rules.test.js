@@ -1511,6 +1511,19 @@ test('chat messages are realtime-readable and writable only within approved chan
   }));
 });
 
+test('security signature badge can read its own missing or existing document without widening team access', async () => {
+  const workerDb = testEnv.authenticatedContext('worker-a').firestore();
+  const signature = (db, talkId) => doc(db, 'chantiers', projectCode, 'securityTalks', talkId, 'signatures', 'worker-a');
+  const missing = await assertSucceeds(getDoc(signature(workerDb, 'security-all')));
+  assert.equal(missing.exists(), false);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(signature(context.firestore(), 'security-all'), { signerUid: 'worker-a', signerName: 'Worker A' });
+  });
+  const existing = await assertSucceeds(getDoc(signature(workerDb, 'security-all')));
+  assert.equal(existing.data().signerUid, 'worker-a');
+  await assertFails(getDoc(signature(workerDb, 'security-team-b')));
+});
+
 test('security talks enforce approved project and team visibility and immutable creation records', async () => {
   const talksRef = db => collection(db, 'chantiers', projectCode, 'securityTalks');
   const talkRef = (db, id) => doc(db, 'chantiers', projectCode, 'securityTalks', id);

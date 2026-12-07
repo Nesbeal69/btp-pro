@@ -58,6 +58,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './utils/planningAssignments';
 import {
   buildSecurityTalkQueryScopes,
@@ -264,6 +265,27 @@ const subscribeToSnapshot = (reference, onNext, onError) => {
     return () => {};
   }
 };
+
+function usePrivateDocumentSubscriptions(collectionName, idsKey, scopeKey, setDocuments, reportError, label) {
+  const managerRef = useRef(null);
+  useEffect(() => {
+    setDocuments({});
+    const manager = createDocumentSubscriptionSet(
+      (uid, next, onError) => subscribeToSnapshot(doc(db, collectionName, uid), snapshot =>
+        next(snapshot.exists() ? snapshot.data() : undefined), onError),
+      setDocuments,
+      error => reportError(label, error)
+    );
+    managerRef.current = manager;
+    return () => {
+      manager.dispose();
+      managerRef.current = null;
+    };
+  }, [collectionName, scopeKey, setDocuments, reportError, label]);
+  useEffect(() => {
+    managerRef.current?.reconcile(JSON.parse(idsKey));
+  }, [scopeKey, idsKey]);
+}
 
 const getMembershipEventTime = membership => {
   const status = String(membership.status || '').trim().toLowerCase();
@@ -880,14 +902,15 @@ const myApprovedChantiers = useMemo(() => {
     activeMembershipIsCanonical
     && activeMembership.canDispatchReclamations === true
   );
-  const allowedReclamationTeamIds = useMemo(() => (
+  const allowedReclamationTeamIdsKey = JSON.stringify(
     canDispatchReclamations && Array.isArray(activeMembership?.allowedTeamIds)
       ? [...new Set(activeMembership.allowedTeamIds
         .filter(teamId => typeof teamId === 'string')
         .map(teamId => teamId.trim())
-        .filter(Boolean))]
+        .filter(Boolean))].sort()
       : []
-  ), [canDispatchReclamations, activeMembership?.allowedTeamIds]);
+  );
+  const allowedReclamationTeamIds = useMemo(() => JSON.parse(allowedReclamationTeamIdsKey), [allowedReclamationTeamIdsKey]);
   const hasEquipmentManagementCapability = Boolean(
     activeMembershipIsCanonical
     && activeMembership.canManageEquipment === true
@@ -965,6 +988,10 @@ const myApprovedChantiers = useMemo(() => {
   }, [currentUser, isCompanyAdmin, myApprovedChantiers, myMemberships]);
 
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
+  const restModeEnabledRef = useRef(restModeEnabled);
+  useEffect(() => {
+    restModeEnabledRef.current = restModeEnabled;
+  }, [restModeEnabled]);
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
   const handleToggleRestMode = async (newValue) => {
@@ -1256,18 +1283,35 @@ const canCreateChantiers = Boolean(
     }
   };
 
+  const permissionProfile = useMemo(() => ({
+    canViewPlanning: currentUser?.canViewPlanning,
+    canViewRequests: currentUser?.canViewRequests,
+    canViewReclamations: currentUser?.canViewReclamations,
+    canViewWorkers: currentUser?.canViewWorkers,
+    canViewTools: currentUser?.canViewTools,
+    canViewPointage: currentUser?.canViewPointage,
+  }), [
+    currentUser?.canViewPlanning,
+    currentUser?.canViewRequests,
+    currentUser?.canViewReclamations,
+    currentUser?.canViewWorkers,
+    currentUser?.canViewTools,
+    currentUser?.canViewPointage,
+  ]);
+  const hasCurrentUser = Boolean(currentUser);
   const hasAccess = useCallback((tabName) => {
     if (!hasProjectAccess) return false;
     if (isAdmin) return true;
-    if (!currentUser) return false;
+    if (!hasCurrentUser) return false;
     if (tabName === 'dashboard') return true;
-    return hasProjectTabPermission(currentUser, tabName)
+    return hasProjectTabPermission(permissionProfile, tabName)
       || (tabName === 'tools' && hasEquipmentManagementCapability)
       || (tabName === 'reclamations' && canDispatchReclamations);
   }, [
     hasProjectAccess,
     isAdmin,
-    currentUser,
+    hasCurrentUser,
+    permissionProfile,
     hasEquipmentManagementCapability,
     canDispatchReclamations,
   ]);
@@ -1677,7 +1721,6 @@ const canCreateChantiers = Boolean(
     isAdmin,
     canManageAllChatTeams,
     hasEquipmentManagementCapability,
-    currentUser,
     hasAccess,
     hasProjectAccess,
     canDispatchReclamations,
@@ -1732,7 +1775,6 @@ const canCreateChantiers = Boolean(
 
   useEffect(() => {
     setProjectUserProfiles([]);
-    setArchivedUsers([]);
     if (!authenticatedUserId || !myProjectCode || !hasProjectAccess || !canViewWorkers || isTeamLead) return undefined;
 
     const profilesByField = new Map();
@@ -1760,20 +1802,18 @@ const canCreateChantiers = Boolean(
       });
     });
 
-    if (isAdmin) {
-      const archivedUsersQuery = query(
-        collection(db, "archivedUsers"),
-        where("projectCode", "==", myProjectCode)
-      );
-      unsubscribers.push(subscribeToSnapshot(archivedUsersQuery, (snapshot) => {
-        setArchivedUsers(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id })));
-      }, (error) => {
-        reportFirebaseError("Impossible de charger les archives du chantier", error);
-      }));
-    }
-
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [authenticatedUserId, myProjectCode, hasProjectAccess, canViewWorkers, isAdmin, isTeamLead, reportFirebaseError]);
+
+  useEffect(() => {
+    setArchivedUsers([]);
+    if (activeTab !== 'workers' || !authenticatedUserId || !myProjectCode || !hasProjectAccess || !isAdmin || !canViewWorkers) return undefined;
+    return subscribeToSnapshot(
+      query(collection(db, 'archivedUsers'), where('projectCode', '==', myProjectCode)),
+      snapshot => setArchivedUsers(snapshot.docs.map(d => ({ ...d.data(), firestoreId: d.id }))),
+      error => reportFirebaseError('Impossible de charger les archives du chantier', error)
+    );
+  }, [activeTab, authenticatedUserId, myProjectCode, hasProjectAccess, isAdmin, canViewWorkers, reportFirebaseError]);
 
   const privateProfileUids = useMemo(() => getPrivateProfileUids(
     [currentUser, ...projectUserProfiles, ...membershipUserProfiles],
@@ -1788,47 +1828,23 @@ const canCreateChantiers = Boolean(
   const privateContactProfileUids = privateProfileUids.contacts;
   const privateEmailProfileUids = privateProfileUids.emails;
 
-  useEffect(() => {
-    setPrivateContactsByUid({});
-    if (!authenticatedUserId) return undefined;
-
-    const contactsByUid = {};
-    const publishContacts = () => setPrivateContactsByUid({ ...contactsByUid });
-    const unsubscribers = privateContactProfileUids.map(uid =>
-      subscribeToSnapshot(doc(db, 'userPrivateContacts', uid), snapshot => {
-        if (snapshot.exists()) contactsByUid[uid] = snapshot.data();
-        else delete contactsByUid[uid];
-        publishContacts();
-      }, error => reportFirebaseError('Impossible de charger un contact privé', error))
-    );
-    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, privateContactProfileUids, reportFirebaseError]);
-
-  useEffect(() => {
-    setPrivateEmailsByUid({});
-    if (!authenticatedUserId || !isAdmin || privateEmailProfileUids.length === 0) {
-      return undefined;
-    }
-
-    const emailsByUid = {};
-    const publishEmails = () => setPrivateEmailsByUid({ ...emailsByUid });
-    const unsubscribers = privateEmailProfileUids.map(uid =>
-      subscribeToSnapshot(doc(db, 'userPrivateEmails', uid), snapshot => {
-        if (snapshot.exists()) emailsByUid[uid] = snapshot.data();
-        else delete emailsByUid[uid];
-        publishEmails();
-      }, error => reportFirebaseError('Impossible de charger une adresse e-mail de compte', error))
-    );
-    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, isAdmin, privateEmailProfileUids, reportFirebaseError]);
+  const privateScopeKey = JSON.stringify([authenticatedUserId || '', myProjectCode || '']);
+  usePrivateDocumentSubscriptions(
+    'userPrivateContacts', JSON.stringify(authenticatedUserId ? privateContactProfileUids : []),
+    privateScopeKey, setPrivateContactsByUid, reportFirebaseError, 'Impossible de charger un contact privé'
+  );
+  usePrivateDocumentSubscriptions(
+    'userPrivateEmails', JSON.stringify(privateEmailListenerIds(privateEmailProfileUids, { authenticatedUserId, isAdmin, activeTab })),
+    privateScopeKey, setPrivateEmailsByUid, reportFirebaseError, 'Impossible de charger une adresse e-mail de compte'
+  );
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
+  const currentUserStatus = currentUser?.status;
  useEffect(() => {
   setChantiers([]);
   if (
     !authenticatedUserId ||
-    !currentUser ||
-    currentUser.status !== 'approved' ||
+    currentUserStatus !== 'approved' ||
     !membershipsLoaded ||
     !chantierCodeKey
   ) {
@@ -1852,7 +1868,7 @@ const canCreateChantiers = Boolean(
         publishChantiers();
       },
       (error) => {
-        if (error?.code === 'permission-denied' && (!auth?.currentUser || currentUser?.status !== 'approved')) {
+        if (error?.code === 'permission-denied' && (!auth?.currentUser || currentUserStatus !== 'approved')) {
           return;
         }
         reportFirebaseError("Impossible de charger un chantier", error);
@@ -1861,7 +1877,16 @@ const canCreateChantiers = Boolean(
   );
 
   return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-}, [authenticatedUserId, currentUser, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
+}, [authenticatedUserId, currentUserStatus, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
+  const projectTeamsQueryKey = JSON.stringify(isAdmin ? [] : projectTeams
+    .map(team => ({
+      firestoreId: team.firestoreId,
+      projectCode: team.projectCode,
+      status: team.status,
+    }))
+    .sort((a, b) => String(a.firestoreId).localeCompare(String(b.firestoreId))));
+  const currentUserNumericId = currentUser?.userIdNum;
+  const currentUserLegacyId = currentUser?.id;
   useEffect(() => {
     if (!authenticatedUserId) {
       setEquipment([]);
@@ -1914,7 +1939,8 @@ const canCreateChantiers = Boolean(
     let toastTimeout;
     let lastToastNotificationId = null;
 
-    const myId = currentUser.userIdNum || currentUser.id;
+    const myId = currentUserNumericId || currentUserLegacyId;
+    const notificationTeams = JSON.parse(projectTeamsQueryKey);
     const subscribeMergedQueries = (queries, setState, label, onDocuments, queryLabels = []) => {
       if (queries.length === 0) {
         setState([]);
@@ -2060,13 +2086,13 @@ const canCreateChantiers = Boolean(
       ['security', 'security'],
       ['pointage', 'pointage']
     ].filter(([, tabName]) => hasAccess(tabName)) : [];
-    const profileUserIdNum = currentUser.userIdNum;
+    const profileUserIdNum = currentUserNumericId;
     const notificationUserId = (
       (Number.isInteger(profileUserIdNum) && profileUserIdNum > 0)
       || (typeof profileUserIdNum === 'string' && profileUserIdNum !== '')
     )
       ? profileUserIdNum
-      : currentUser.id ?? null;
+      : currentUserLegacyId ?? null;
     const scalarNotificationRecipients = notificationUserId == null
       ? ["all"]
       : [notificationUserId, "all"];
@@ -2113,12 +2139,12 @@ const canCreateChantiers = Boolean(
         allowedReclamationTeamIds.forEach(teamId => teamNotificationIds.add(teamId));
       }
       if (tabName === 'tools' && hasEquipmentManagementCapability) {
-        projectTeams
+        notificationTeams
           .filter(team => String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase())
           .forEach(team => teamNotificationIds.add(team.firestoreId));
       }
       if (tabName === 'security') {
-        projectTeams
+        notificationTeams
           .filter(team =>
             String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
             && String(team.status || 'active').trim().toLowerCase() === 'active'
@@ -2160,7 +2186,7 @@ const canCreateChantiers = Boolean(
         if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
           && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
           lastToastNotificationId = latest.firestoreId;
-          if (!restModeEnabled || isWithinWorkingHours()) {
+          if (!restModeEnabledRef.current || isWithinWorkingHours()) {
             clearTimeout(toastTimeout);
             setActiveToast(latest);
             toastTimeout = setTimeout(() => setActiveToast(null), 4000);
@@ -2176,7 +2202,8 @@ const canCreateChantiers = Boolean(
     };
   }, [
     authenticatedUserId,
-    currentUser,
+    currentUserNumericId,
+    currentUserLegacyId,
     myProjectCode,
     membershipsLoaded,
     membershipsLoadedForUserId,
@@ -2189,9 +2216,8 @@ const canCreateChantiers = Boolean(
     canDispatchReclamations,
     allowedReclamationTeamIds,
     hasEquipmentManagementCapability,
-    projectTeams,
+    projectTeamsQueryKey,
     canManageAllChatTeams,
-    restModeEnabled,
     reportFirebaseError,
   ]);
 
@@ -2480,12 +2506,13 @@ const canCreateChantiers = Boolean(
     securityTalkForm.shareScope,
     securityTalkForm.teamId,
   ]);
+  const securityTalkTeamIdsKey = JSON.stringify(securityTalkTeamOptions.map(team => team.firestoreId).sort());
   const securityTalkQueryKey = JSON.stringify([
     authUserUid,
     myProjectCode,
     isAdmin,
     canManageAllChatTeams,
-    securityTalkTeamOptions.map(team => team.firestoreId).sort(),
+    JSON.parse(securityTalkTeamIdsKey),
   ]);
   const currentSecurityTalkData = securityTalkData.queryKey === securityTalkQueryKey
     ? securityTalkData
@@ -2551,7 +2578,7 @@ const canCreateChantiers = Boolean(
     const talksCollection = collection(db, 'chantiers', myProjectCode, 'securityTalks');
     const queries = buildSecurityTalkQueryScopes(
       myProjectCode,
-      securityTalkTeamOptions.map(team => team.firestoreId)
+      JSON.parse(securityTalkTeamIdsKey)
     ).map(({ projectCode, shareScope, teamId }) => query(
       talksCollection,
       where('projectCode', '==', projectCode),
@@ -2609,13 +2636,14 @@ const canCreateChantiers = Boolean(
     myProjectCode,
     securityTalkQueryKey,
     hasAccess,
-    securityTalkTeamOptions,
+    securityTalkTeamIdsKey,
     reportFirebaseError,
     t,
   ]);
 
+  const showAllSecuritySignatures = activeTab === 'security';
   useEffect(() => {
-    if (!firebaseReady || !authenticatedUserId || !myProjectCode
+    if (!firebaseReady || !authenticatedUserId || !authUserUid || !myProjectCode
       || !hasAccess('security') || securityTalksLoading || !securityTalkIdsKey) {
       return undefined;
     }
@@ -2623,10 +2651,13 @@ const canCreateChantiers = Boolean(
     let active = true;
     const talkIds = securityTalkIdsKey.split('\u0000');
     const unsubscribers = talkIds.map(talkId => subscribeToSnapshot(
-      collection(db, 'chantiers', myProjectCode, 'securityTalks', talkId, 'signatures'),
+      showAllSecuritySignatures
+        ? collection(db, 'chantiers', myProjectCode, 'securityTalks', talkId, 'signatures')
+        : doc(db, 'chantiers', myProjectCode, 'securityTalks', talkId, 'signatures', authUserUid),
       snapshot => {
         if (!active) return;
-        const signatures = snapshot.docs.map(signatureSnapshot => ({
+        const documents = showAllSecuritySignatures ? snapshot.docs : snapshot.exists() ? [snapshot] : [];
+        const signatures = documents.map(signatureSnapshot => ({
           ...signatureSnapshot.data(),
           firestoreId: signatureSnapshot.id,
         }));
@@ -2650,11 +2681,13 @@ const canCreateChantiers = Boolean(
   }, [
     firebaseReady,
     authenticatedUserId,
+    authUserUid,
     myProjectCode,
     hasAccess,
     securityTalksLoading,
     securityTalkQueryKey,
     securityTalkIdsKey,
+    showAllSecuritySignatures,
     reportFirebaseError,
   ]);
 
@@ -2781,14 +2814,15 @@ const canCreateChantiers = Boolean(
   const chatChannelKey = `${myProjectCode || ''}:${currentChatChannelId}`;
   const chatMessages = chatHistory.channelKey === chatChannelKey ? chatHistory.messages : [];
   const chatUserUid = authUserUid || authenticatedUserId;
+  const chatTeamIdsKey = JSON.stringify(chatVisibleTeams.map(team => team.firestoreId).sort());
   const chatChannels = useMemo(() => [
     { channelId: 'general', channelType: 'general', teamId: null },
-    ...chatVisibleTeams.map(team => ({
-      channelId: team.firestoreId,
+    ...JSON.parse(chatTeamIdsKey).map(teamId => ({
+      channelId: teamId,
       channelType: 'team',
-      teamId: team.firestoreId,
+      teamId,
     })),
-  ], [chatVisibleTeams]);
+  ], [chatTeamIdsKey]);
   const chatUnreadCount = chatChannels.reduce((total, channel) => {
     const key = getChatReadMarkerKey(chatUserUid, myProjectCode, channel.channelId);
     return total + (chatUnreadCounts[key] || 0);
@@ -2806,6 +2840,7 @@ const canCreateChantiers = Boolean(
     setChatUnreadCounts(counts => ({ ...counts, [markerKey]: 0 }));
   }, [chatUserUid, myProjectCode]);
 
+  const unreadActiveChannelId = activeTab === 'chat' ? currentChatChannelId : '';
   useEffect(() => {
     if (!hasProjectAccess || !myProjectCode || !chatUserUid) {
       return undefined;
@@ -2850,7 +2885,7 @@ const canCreateChantiers = Boolean(
           writeLocalStorage(markerKey, String(readAt));
         }
 
-        if (activeTab === 'chat' && currentChatChannelId === channel.channelId) {
+        if (unreadActiveChannelId === channel.channelId) {
           setChatUnreadCounts(counts => ({ ...counts, [markerKey]: 0 }));
           return;
         }
@@ -2891,8 +2926,7 @@ const canCreateChantiers = Boolean(
     myProjectCode,
     chatUserUid,
     chatChannels,
-    activeTab,
-    currentChatChannelId,
+    unreadActiveChannelId,
     reportFirebaseError,
   ]);
 
