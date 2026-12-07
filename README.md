@@ -40,6 +40,7 @@ Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et
 
 Ne déployez pas les règles avant la migration : les profils existants contenant encore `phone` ou `email` seront volontairement illisibles pour les autres utilisateurs.
 Les lectures de coordonnées privées exigent aussi une adhésion canonique `chantier_members/{uid}_{code}` au chantier actif (approuvée, ou en attente pour un gestionnaire). Pour les membres non gestionnaires, `canViewWorkers` doit être explicitement `true` ; un chef d'équipe ne voit que son équipe active. Un profil membre introuvable ou non migré doit être corrigé par un administrateur, sans réactiver les coordonnées publiques.
+La liste des adhésions du chantier nécessite un compte et une adhésion canonique approuvés. Les gestionnaires voient aussi les demandes en attente ; les autres membres ne listent que les adhésions approuvées, et les chefs d'équipe uniquement celles de leur équipe active.
 Une adhésion approuvée dont le document `users/{uid}` est absent produit un avertissement dans la console avec l'UID et le code chantier ; elle doit être vérifiée par un administrateur. Les profils existants contenant encore `phone` ou `email` restent refusés aux autres utilisateurs jusqu'à leur migration.
 
 Avant le déploiement :

@@ -1133,6 +1133,93 @@ test('dispatchers can create and read only reclamations for authorized teams', a
   }));
 });
 
+test('project memberships roster listeners handle approved members and legacy fields without crossing scopes', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const batch = writeBatch(db);
+    for (let index = 0; index < 18; index += 1) {
+      batch.set(doc(db, 'chantier_members', `extra-${index}_${projectCode}`), membership({
+        uid: `extra-${index}`, userIdNum: 500 + index, teamId: index % 2 ? 'team-a' : 'team-b',
+      }));
+    }
+    batch.set(doc(db, 'chantier_members', 'legacy-no-uid'), { projectCode, status: 'approved', teamId: 'team-a' });
+    batch.update(doc(db, 'chantier_members', `company-admin_${projectCode}`), {
+      chantierRole: deleteField(), terrainRole: 'chef_equipe',
+    });
+    batch.update(doc(db, 'chantier_members', `worker-a_${projectCode}`), { chantierRole: deleteField() });
+    batch.update(doc(db, 'chantier_members', `lead-a_${projectCode}`), { chantierRole: deleteField() });
+    batch.set(doc(db, 'chantier_members', 'foreign_SITE-2'), {
+      ...membership({ uid: 'foreign', userIdNum: 999, teamId: 'team-a' }), projectCode: 'SITE-2',
+    });
+    await batch.commit();
+  });
+
+  const roster = (uid, ...constraints) => query(
+    collection(testEnv.authenticatedContext(uid).firestore(), 'chantier_members'),
+    where('projectCode', '==', projectCode), ...constraints
+  );
+  const approved = [where('status', '==', 'approved')];
+  const cases = [
+    ['admin-a', roster('admin-a')],
+    ['company-admin', roster('company-admin')],
+    ['conductor-a', roster('conductor-a')],
+    ['worker-a', roster('worker-a', ...approved)],
+    ['lead-a', roster('lead-a', ...approved, where('teamId', '==', 'team-a'))],
+  ];
+  const failures = [];
+  for (const [uid, rosterQuery] of cases) {
+    try {
+      const result = await getDocs(rosterQuery);
+      assert.ok(result.docs.every(snapshot => snapshot.data().projectCode === projectCode));
+      const ids = result.docs.map(snapshot => snapshot.id);
+      if (uid === 'lead-a') {
+        assert.ok(result.docs.every(snapshot => snapshot.data().teamId === 'team-a'));
+        assert.ok(ids.includes(`worker-a_${projectCode}`));
+        assert.ok(!ids.includes(`worker-b_${projectCode}`));
+      }
+      if (uid === 'worker-a' || uid === 'lead-a') {
+        assert.ok(result.docs.every(snapshot => snapshot.data().status === 'approved'));
+      }
+      if (uid === 'worker-a') assert.ok(ids.includes(`worker-b_${projectCode}`));
+      if (['admin-a', 'company-admin', 'conductor-a'].includes(uid)) {
+        assert.ok(ids.includes(`pending-member_${projectCode}`));
+      }
+    } catch (error) {
+      failures.push(`${uid}: ${error.message}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+  const liveRoster = await new Promise((resolve, reject) => {
+    const unsubscribe = onSnapshot(
+      roster('lead-a', ...approved, where('teamId', '==', 'team-a')),
+      snapshot => { unsubscribe(); resolve(snapshot); },
+      error => { unsubscribe(); reject(error); }
+    );
+  });
+  assert.ok(liveRoster.docs.some(snapshot => snapshot.id === `worker-a_${projectCode}`));
+  await assertFails(getDocs(roster('worker-a')));
+  await assertFails(getDocs(roster('company-admin-other')));
+  await assertFails(getDocs(roster('lead-a', ...approved, where('teamId', '==', 'team-b'))));
+  await assertFails(getDocs(query(
+    collection(testEnv.authenticatedContext('worker-a').firestore(), 'chantier_members'),
+    where('projectCode', '==', 'SITE-2'), ...approved
+  )));
+  await assertFails(getDocs(roster('pending-member', ...approved)));
+  await assertFails(getDocs(query(
+    collection(testEnv.unauthenticatedContext().firestore(), 'chantier_members'),
+    where('projectCode', '==', projectCode), ...approved
+  )));
+  const ownPending = await assertSucceeds(getDocs(query(
+    collection(testEnv.authenticatedContext('pending-member').firestore(), 'chantier_members'),
+    where('userUid', '==', 'pending-member')
+  )));
+  assert.deepEqual(ownPending.docs.map(snapshot => snapshot.id), [`pending-member_${projectCode}`]);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantier_teams', 'team-a'), { status: 'inactive' });
+  });
+  await assertFails(getDocs(roster('lead-a', ...approved, where('teamId', '==', 'team-a'))));
+});
+
 test('team leads can see only profiles and memberships from their assigned team', async () => {
   const db = testEnv.authenticatedContext('lead-a').firestore();
   await assertSucceeds(getDoc(doc(db, 'users', 'worker-a')));
@@ -1146,6 +1233,9 @@ test('team leads can see only profiles and memberships from their assigned team'
   );
   const result = await assertSucceeds(getDocs(teamMemberships));
   assert.deepEqual(result.docs.map(snapshot => snapshot.id).sort(), [
+    `chat-member_${projectCode}`,
+    `dispatcher-a_${projectCode}`,
+    `equipment-manager_${projectCode}`,
     `lead-a_${projectCode}`,
     `worker-a_${projectCode}`,
   ]);

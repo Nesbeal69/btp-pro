@@ -1197,14 +1197,18 @@ service cloud.firestore {
           resource.data.projectCode is string
           && hasProjectAccess(resource.data.projectCode)
           && (
-            isProjectAdmin(resource.data.projectCode)
-            || (
+            (
               resource.data.status == 'approved'
               && (
-                !isProjectTeamLead(resource.data.projectCode)
-                || currentUserTeamMatchesDocument(resource.data)
+                !isTeamLeadMembership(resource.data.projectCode)
+                || (
+                  resource.data.get('teamId', null) is string
+                  && currentProjectTeamId(resource.data.projectCode) == resource.data.teamId
+                  && validProjectTeamId(resource.data.projectCode, resource.data.teamId)
+                )
               )
             )
+            || isProjectAdmin(resource.data.projectCode)
           )
         )
       );
