@@ -1,0 +1,82 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { selectEligibleRecipients } = require('./notificationRecipients');
+
+const member = (uid, teamId, extra = {}) => ({
+  firestoreId: `${uid}_SITE-1`, userUid: uid, projectCode: 'SITE-1',
+  status: 'approved', teamId, ...extra,
+});
+const profile = (userIdNum, extra = {}) => ({
+  status: 'approved', userIdNum, canViewPlanning: true, restModeEnabled: false, ...extra,
+});
+const base = {
+  projectCode: 'SITE-1',
+  project: { mode: 'company', companyId: 'company-a' },
+  tabName: 'planning',
+  targetUserId: 'all',
+  memberships: [
+    member('worker-a', 'a'), member('worker-b', 'b'),
+    member('admin-b', 'b', { chantierRole: 'admin' }),
+    member('pending', 'a', { status: 'pending' }),
+    member('noncanonical', 'a', { firestoreId: 'old-id' }),
+    member('unapproved', 'a'),
+  ],
+  usersByUid: new Map([
+    ['worker-a', profile(1)], ['worker-b', profile(2)],
+    ['admin-b', profile(3)], ['pending', profile(4)],
+    ['noncanonical', profile(5)], ['unapproved', profile(6, { status: 'pending' })],
+  ]),
+};
+
+test('team broadcasts include only approved canonical members of that team, including for all tabs', () => {
+  for (const tabName of ['planning', 'requests', 'reclamations', 'workers', 'tools', 'pointage', 'security']) {
+    const usersByUid = new Map([...base.usersByUid].map(([uid, user]) => [uid, {
+      ...user, canViewRequests: true, canViewReclamations: true, canViewWorkers: true,
+      canViewTools: true, canViewPointage: true,
+    }]));
+    assert.deepEqual(selectEligibleRecipients({
+      ...base, usersByUid, tabName, targetTeamId: 'a', scopeType: 'team',
+      ...(tabName === 'security' ? { targetUserUid: 'worker-a' } : {}),
+    }), ['worker-a']);
+  }
+  assert.deepEqual(selectEligibleRecipients({ ...base, targetTeamId: 'b' }), ['worker-b', 'admin-b']);
+  assert.deepEqual(selectEligibleRecipients({ ...base, scopeType: 'team' }), []);
+  assert.deepEqual(selectEligibleRecipients({ ...base, targetTeamId: 1 }), []);
+});
+
+test('supports string and numeric recipient IDs without changing Firestore type-sensitive authorization', () => {
+  const usersByUid = new Map(base.usersByUid);
+  usersByUid.set('worker-b', profile('2'));
+  assert.deepEqual(selectEligibleRecipients({ ...base, usersByUid, targetUserId: [1, '2'] }), ['worker-a', 'worker-b']);
+  assert.deepEqual(selectEligibleRecipients({ ...base, usersByUid, targetUserId: ['1', 2] }), []);
+  usersByUid.set('worker-a', { ...profile(null), id: 'legacy-id' });
+  assert.deepEqual(selectEligibleRecipients({ ...base, usersByUid, targetUserId: 'legacy-id' }), ['worker-a']);
+  assert.deepEqual(selectEligibleRecipients({ ...base, targetUserId: 'all', targetUserUid: 'worker-b', targetTeamId: 'a' }), []);
+});
+
+test('project administrators get permissions only within their approved project and company', () => {
+  const memberships = [
+    member('company-admin', 'a'),
+    member('other-company', 'a'),
+    member('project-admin', 'a', { chantierRole: 'admin' }),
+    member('conductor', 'a', { chantierRole: 'conducteur_travaux' }),
+  ];
+  const usersByUid = new Map([
+    ['company-admin', profile(10, { canViewPlanning: false, companyId: 'company-a', companyRole: 'company_admin' })],
+    ['other-company', profile(11, { canViewPlanning: false, companyId: 'company-b', companyRole: 'company_admin' })],
+    ['project-admin', profile(12, { canViewPlanning: false })],
+    ['conductor', profile(13, { canViewPlanning: false, companyId: 'company-a', companyRole: 'conducteur_travaux' })],
+  ]);
+  assert.deepEqual(selectEligibleRecipients({ ...base, memberships, usersByUid, targetTeamId: 'a' }),
+    ['company-admin', 'project-admin', 'conductor']);
+});
+
+test('respects user preferences and working hours', () => {
+  const usersByUid = new Map(base.usersByUid);
+  usersByUid.set('worker-a', profile(1, { restModeEnabled: true }));
+  assert.deepEqual(selectEligibleRecipients({
+    ...base, usersByUid, targetTeamId: 'a', eventTime: '2026-03-08T10:00:00Z',
+  }), []);
+  usersByUid.set('worker-a', profile(1, { notifTabs: { planning: false } }));
+  assert.deepEqual(selectEligibleRecipients({ ...base, usersByUid, targetTeamId: 'a' }), []);
+});

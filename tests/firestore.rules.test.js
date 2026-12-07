@@ -494,6 +494,21 @@ test.beforeEach(async () => {
   });
 });
 
+test('FCM token ownership prevents takeover and permits registration after owner deletion', async () => {
+  const first = testEnv.authenticatedContext('worker-a').firestore();
+  const second = testEnv.authenticatedContext('worker-b').firestore();
+  const payload = uid => ({
+    token: 'shared-device-token', userId: uid, userAgent: 'test', updatedAt: serverTimestamp(),
+  });
+  const firstToken = doc(first, 'fcmTokens', 'shared-device-token');
+  const secondToken = doc(second, 'fcmTokens', 'shared-device-token');
+  await assertSucceeds(setDoc(firstToken, payload('worker-a')));
+  await assertFails(setDoc(secondToken, payload('worker-b'), { merge: true }));
+  await assertFails(deleteDoc(secondToken));
+  await assertSucceeds(deleteDoc(firstToken));
+  await assertSucceeds(setDoc(secondToken, payload('worker-b'), { merge: true }));
+});
+
 test('rehab is restricted to the designated account and signed tasks are immutable', async () => {
   const ownerId = 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
   await testEnv.withSecurityRulesDisabled(async context => {

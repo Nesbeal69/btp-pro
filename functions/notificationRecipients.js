@@ -1,0 +1,92 @@
+const tabPermissions = {
+  planning: "canViewPlanning",
+  requests: "canViewRequests",
+  reclamations: "canViewReclamations",
+  workers: "canViewWorkers",
+  tools: "canViewTools",
+  pointage: "canViewPointage",
+  security: null,
+};
+
+function isWithinWorkingHours(date) {
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Paris",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const parts = Object.fromEntries(dateParts.map(part => [part.type, part.value]));
+  const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[parts.weekday];
+  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+
+  if (day === 0 || day === 6) return false;
+  if (day === 5) return minutes >= 480 && minutes <= 780;
+  return minutes >= 480 && minutes <= 1020;
+}
+
+function isValidUserId(value) {
+  return (Number.isSafeInteger(value) && value > 0)
+    || (typeof value === "string" && value !== "");
+}
+
+function isProjectAdmin(project, membership, user) {
+  if (membership.chantierRole === "admin") return true;
+  if (!project) return false;
+  const isCompany = project.mode === "company"
+    || (project.mode !== "individual" && typeof project.companyId === "string");
+  if (!isCompany) {
+    return project.ownerId === membership.userUid || project.createdByUid === membership.userUid;
+  }
+  if (typeof project.companyId !== "string" || user.companyId !== project.companyId) return false;
+  if (user.companyRole === "company_admin") return true;
+  return user.companyRole === "conducteur_travaux"
+    && (project.ownerId === membership.userUid
+      || project.createdByUid === membership.userUid
+      || project.conductorId === membership.userUid
+      || (Array.isArray(project.conductorIds) && project.conductorIds.includes(membership.userUid))
+      || membership.chantierRole === "conducteur_travaux");
+}
+
+function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
+  targetUserUid, targetTeamId, scopeType, eventTime, memberships, usersByUid }) {
+  if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
+  if (tabName === "security"
+    && (typeof targetUserUid !== "string" || !targetUserUid.trim())) return [];
+  if (targetTeamId != null && (typeof targetTeamId !== "string" || !targetTeamId.trim())) return [];
+  if (scopeType === "team" && !targetTeamId) return [];
+
+  const values = Array.isArray(targetUserId) ? targetUserId : [targetUserId];
+  const all = values.includes("all");
+  const targets = new Set(values.filter(isValidUserId));
+  const sendAt = new Date(eventTime || Date.now());
+  const eligible = new Set();
+
+  memberships.forEach(membership => {
+    const uid = membership.userUid;
+    if (typeof uid !== "string" || !uid || membership.firestoreId !== `${uid}_${projectCode}`
+      || membership.projectCode !== projectCode || membership.status !== "approved"
+      || (targetTeamId != null && membership.teamId !== targetTeamId)) return;
+    const user = usersByUid.get(uid);
+    if (!user || user.status !== "approved") return;
+    if (targetUserUid != null) {
+      if (targetUserUid !== uid) return;
+    } else {
+      const memberUserId = isValidUserId(user.userIdNum) ? user.userIdNum : user.id;
+      // Firestore rules compare IDs with their original type.
+      if (!all && !targets.has(memberUserId)) return;
+    }
+
+    const permissionField = tabPermissions[tabName];
+    const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
+      || (tabName === "reclamations" && membership.canDispatchReclamations === true);
+    if (!isProjectAdmin(project, membership, user)
+      && permissionField && user[permissionField] !== true && !hasCapability) return;
+    if (user.notifTabs?.[tabName] === false) return;
+    if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(sendAt)) return;
+    eligible.add(uid);
+  });
+  return [...eligible];
+}
+
+module.exports = { selectEligibleRecipients, tabPermissions };

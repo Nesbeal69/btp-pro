@@ -4,6 +4,7 @@ const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
+const { selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -12,36 +13,10 @@ if (getApps().length === 0) {
 const db = getFirestore();
 const messaging = getMessaging();
 const region = "europe-west9";
-const tabPermissions = {
-  planning: "canViewPlanning",
-  requests: "canViewRequests",
-  reclamations: "canViewReclamations",
-  workers: "canViewWorkers",
-  tools: "canViewTools",
-  pointage: "canViewPointage",
-  security: null,
-};
 const invalidTokenCodes = new Set([
   "messaging/invalid-registration-token",
   "messaging/registration-token-not-registered",
 ]);
-
-function isWithinWorkingHours(date) {
-  const dateParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Europe/Paris",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const parts = Object.fromEntries(dateParts.map(part => [part.type, part.value]));
-  const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[parts.weekday];
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-
-  if (day === 0 || day === 6) return false;
-  if (day === 5) return minutes >= 480 && minutes <= 780;
-  return minutes >= 480 && minutes <= 1020;
-}
 
 function chunks(items, size) {
   const result = [];
@@ -60,14 +35,6 @@ function truncateUtf8(value, maxBytes) {
   return result;
 }
 
-function notificationTargets(targetUserId) {
-  const values = Array.isArray(targetUserId) ? targetUserId : [targetUserId];
-  return {
-    all: values.includes("all"),
-    userIds: new Set(values.filter(value => Number.isSafeInteger(value) && value > 0)),
-  };
-}
-
 async function getDocumentsInChunks(references, size = 100) {
   const snapshots = [];
   for (const referenceChunk of chunks(references, size)) {
@@ -82,19 +49,15 @@ async function getEligibleRecipients(
   targetUserId,
   eventTime,
   targetUserUid,
-  targetTeamId
+  targetTeamId,
+  scopeType
 ) {
   if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
-  const permissionField = tabPermissions[tabName];
-  if (tabName === "security"
-    && (typeof targetUserUid !== "string" || !targetUserUid.trim())) return [];
 
-  const targets = notificationTargets(targetUserId);
-  if (!targets.all && targets.userIds.size === 0) return [];
-
-  const membershipSnapshot = await db.collection("chantier_members")
-    .where("projectCode", "==", projectCode)
-    .get();
+  const [membershipSnapshot, projectSnapshot] = await Promise.all([
+    db.collection("chantier_members").where("projectCode", "==", projectCode).get(),
+    db.doc(`chantiers/${projectCode}`).get(),
+  ]);
   const memberships = membershipSnapshot.docs.filter(document => {
     const membership = document.data();
     const userUid = membership.userUid;
@@ -114,34 +77,12 @@ async function getEligibleRecipients(
       .filter(snapshot => snapshot.exists)
       .map(snapshot => [snapshot.id, snapshot.data()])
   );
-  const sendAt = new Date(eventTime || Date.now());
-  const eligibleUserIds = new Set();
-
-  memberships.forEach(membershipSnapshot => {
-    const membership = membershipSnapshot.data();
-    const user = usersByUid.get(membership.userUid);
-    if (!user || user.status !== "approved") return;
-    if (targetUserUid && membership.userUid !== targetUserUid) return;
-    if (tabName === "security"
-      && typeof targetTeamId === "string"
-      && membership.teamId !== targetTeamId) return;
-
-    const memberUserId = Number.isSafeInteger(user.userIdNum)
-      ? user.userIdNum
-      : membership.userIdNum;
-    if (!targets.all && !targets.userIds.has(memberUserId)) return;
-
-    const isProjectAdmin = membership.chantierRole === "admin";
-    const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
-      || (tabName === "reclamations" && membership.canDispatchReclamations === true);
-    if (!isProjectAdmin && permissionField && user[permissionField] !== true && !hasCapability) return;
-    if (user.notifTabs?.[tabName] === false) return;
-    if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(sendAt)) return;
-
-    eligibleUserIds.add(membership.userUid);
+  return selectEligibleRecipients({
+    projectCode,
+    project: projectSnapshot.exists ? projectSnapshot.data() : null,
+    tabName, targetUserId, targetUserUid, targetTeamId, scopeType, eventTime, usersByUid,
+    memberships: memberships.map(document => ({ ...document.data(), firestoreId: document.id })),
   });
-
-  return [...eligibleUserIds];
 }
 
 exports.createSecurityTalkNotifications = onDocumentCreated(
@@ -268,7 +209,8 @@ exports.sendNotificationPush = onDocumentCreated(
       notification.targetUserId,
       event.time,
       notification.targetUserUid,
-      notification.teamId
+      notification.teamId,
+      notification.scopeType
     );
     if (recipients.length === 0) {
       logger.info("No eligible push recipients", { notificationId: event.params.notificationId });

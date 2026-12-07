@@ -3,10 +3,9 @@ import {
   activerNotifications,
   desactiverNotifications,
   ecouterNotificationsPremierPlan,
+  VAPID_KEY,
 } from "../utils/notifications";
 import { useTranslation } from "../i18n/useTranslation";
-
-const VAPID_KEY = "BObEpIaa54lTV4WW9t0AUAZvf7Q4a4EAfmPZHNkx8In76ZF8I5_goElSEEQoCwJqThnOmLLoa8SSg9FrEJ3H09A";
 
 export default function BoutonNotifications({
   userId = null,
@@ -38,20 +37,6 @@ export default function BoutonNotifications({
       && "Notification" in window
       && Notification.permission === "granted"
       && window.localStorage.getItem(`btp:fcm-enabled:${userId}`) === "true";
-
-  useEffect(() => {
-    if (!notificationsActives || !userId) return;
-
-    activerNotifications({ vapidKey: VAPID_KEY, userId })
-      .then(result => {
-        if (!result.ok) {
-          console.error("Erreur de synchronisation du token push :", result.message);
-        }
-      })
-      .catch(error => {
-        console.error("Erreur de synchronisation du token push :", error);
-      });
-  }, [notificationsActives, userId]);
 
   useEffect(() => {
     let active = true;

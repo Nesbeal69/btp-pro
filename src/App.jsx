@@ -390,6 +390,7 @@ function AppContent() {
   const [firebaseError, setFirebaseError] = useState('');
   const [membershipVerificationFailed, setMembershipVerificationFailed] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState(null);
+  const logoutInProgressRef = useRef(false);
   const feedbackToastTimerRef = useRef(null);
   const showFeedbackToast = useCallback((message, tone = 'info') => {
     if (!message) return;
@@ -1529,8 +1530,14 @@ const canCreateChantiers = Boolean(
             const parsedLoginTimestamp = Number.parseInt(loginTimestamp || '', 10);
             if (Number.isFinite(parsedLoginTimestamp)
               && Date.now() - parsedLoginTimestamp > ONE_DAY_IN_MS) {
-              removeLocalStorage('loginTimestamp');
-              await signOut(auth);
+              const notifications = await import('./utils/notifications');
+              try {
+                await notifications.preparerDeconnexionNotifications(user.uid);
+                await signOut(auth);
+                removeLocalStorage('loginTimestamp');
+              } finally {
+                notifications.terminerDeconnexionNotifications();
+              }
               return;
             }
 
@@ -1579,6 +1586,22 @@ const canCreateChantiers = Boolean(
       unsubscribeAuth?.();
     };
   }, [firebaseReady]);
+
+  useEffect(() => {
+    if (!firebaseReady || !authenticatedUserId || authUserUid !== authenticatedUserId
+      || currentUser?.status !== 'approved') return undefined;
+    let active = true;
+    import('./utils/notifications').then(notifications => {
+      if (active) return notifications.synchroniserNotificationsSession(authenticatedUserId);
+      return undefined;
+    }).catch(error => {
+      if (active) {
+        console.error("Impossible de synchroniser les notifications de cet appareil :", error);
+        showFeedbackToast("Impossible de synchroniser les notifications de cet appareil.", 'error');
+      }
+    });
+    return () => { active = false; };
+  }, [firebaseReady, authenticatedUserId, authUserUid, currentUser?.status, showFeedbackToast]);
 
   useEffect(() => {
     const uid = String(authenticatedUserId || '').trim();
@@ -5138,18 +5161,38 @@ const handleSaveSerialModal = async (e) => {
   };
 
   const handleLogout = async () => {
-    removeLocalStorage('loginTimestamp');
-    setCurrentUser(null);
-    setAuthMode('login');
-    setLoginEmail('');
-    setLoginPassword('');
-    setResetSent(false);
+    if (logoutInProgressRef.current) return;
+    logoutInProgressRef.current = true;
+    let notifications;
+    let cleanedUserId;
     try {
-      if (auth) await signOut(auth);
+      if (auth?.currentUser) {
+        notifications = await import('./utils/notifications');
+        const userId = auth.currentUser.uid;
+        await notifications.preparerDeconnexionNotifications(userId);
+        cleanedUserId = userId;
+        await signOut(auth);
+      }
+      removeLocalStorage('loginTimestamp');
+      setCurrentUser(null);
+      setAuthMode('login');
+      setLoginEmail('');
+      setLoginPassword('');
+      setResetSent(false);
     } catch (error) {
       reportFirebaseError("Impossible de fermer complètement la session", error);
-      setAuthError("La déconnexion n'a pas pu être confirmée par Firebase. Rechargez la page avant de réessayer.");
-      setShowVitrine(false);
+      showFeedbackToast("Déconnexion impossible : vérifiez votre connexion et réessayez.", 'error');
+    } finally {
+      notifications?.terminerDeconnexionNotifications();
+      logoutInProgressRef.current = false;
+    }
+    if (cleanedUserId && auth?.currentUser?.uid === cleanedUserId) {
+      try {
+        await notifications.synchroniserNotificationsSession(cleanedUserId);
+      } catch (error) {
+        console.error("Impossible de rétablir les notifications après l'échec de déconnexion :", error);
+        showFeedbackToast("Déconnexion échouée : les notifications de cet appareil n'ont pas pu être rétablies.", 'error');
+      }
     }
   };
 

@@ -44,11 +44,13 @@ Une adhésion approuvée dont le document `users/{uid}` est absent produit un av
 
 Avant le déploiement :
 
-1. Dans Firebase Console, active Firebase Cloud Messaging et vérifie que la clé Web Push VAPID configurée dans `src/components/BoutonNotifications.jsx` appartient au projet `batirplus`.
+1. Dans Firebase Console, active Firebase Cloud Messaging et vérifie que la clé Web Push VAPID configurée dans `src/utils/notifications.js` appartient au projet `batirplus`.
 2. Active la facturation Firebase (plan Blaze) pour déployer Cloud Functions. Le runtime Functions est Node.js 22.
 3. Installe les dépendances serveur : `npm install --prefix functions`.
 4. Déploie les règles et la fonction : `firebase deploy --only firestore:rules,functions:sendNotificationPush`.
 5. Redéploie le build Vite sur l'hébergeur web du projet. Le fichier `/firebase-messaging-sw.js` doit rester accessible à la racine du domaine.
 6. Chaque utilisateur doit autoriser les notifications et activer les push sur chaque appareil/navigateur. Le site doit être servi en HTTPS; sur iOS, utiliser une app web ajoutée à l'écran d'accueil sur une version compatible.
 
-La fonction ne cible que les adhésions canoniques approuvées, respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit les horaires de l'application (heure de Paris : lundi-jeudi 8h-17h, vendredi 8h-13h).
+La fonction ne cible que les adhésions canoniques approuvées et, lorsqu'une équipe est indiquée, uniquement les membres de cette équipe, administrateurs compris. Les identifiants numériques et textuels sont comparés avec leur type Firestore ; `targetUserUid`, lorsqu'il est présent, désigne exclusivement le compte correspondant. La fonction respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit les horaires de l'application (heure de Paris : lundi-jeudi 8h-17h, vendredi 8h-13h).
+
+La déconnexion retire le token de l'utilisateur et révoque l'inscription de l'appareil avant de fermer la session ; en cas d'échec, la session reste ouverte pour permettre une nouvelle tentative. À la connexion, les push déjà activés par cet utilisateur sur cet appareil sont resynchronisés. Si un ancien token appartient à un autre compte, il est révoqué et remplacé, sans modifier son propriétaire dans Firestore ; son ancien document pourra être supprimé lors d'un prochain envoi rejeté par FCM.
