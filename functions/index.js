@@ -1,10 +1,14 @@
 const { getApps, initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
+const {
+  reminderConfig, reminderDateRange, planReminders, reclamationReminders, queueReminder, claimReminderPush,
+} = require("./scheduledReminders");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -190,13 +194,53 @@ async function removeInvalidTokens(tokenRecords, response) {
   await Promise.all(staleReferences);
 }
 
+exports.sendScheduledReminders = onSchedule(
+  { schedule: "* * * * *", timeZone: "Europe/Paris", region },
+  async () => {
+    const { enabled, leadMinutes } = reminderConfig();
+    if (!enabled) return;
+    const now = new Date();
+    const range = reminderDateRange(now, leadMinutes);
+    const sources = [
+      { collection: "plans", field: "date", kind: "plan", candidates: planReminders },
+      { collection: "reclamations", field: "rdvDate", kind: "reclamation", candidates: reclamationReminders },
+    ];
+    let queued = 0;
+    let failures = 0;
+    for (const source of sources) {
+      const documents = await db.collection(source.collection)
+        .where(source.field, ">=", range.start).where(source.field, "<=", range.end).get();
+      for (const documentsChunk of chunks(documents.docs, 20)) {
+        const results = await Promise.allSettled(documentsChunk.map(async document => {
+          const candidates = source.candidates(document.data(), document.id, now, leadMinutes);
+          for (const candidate of candidates) {
+            if (await queueReminder({
+              db, sourceRef: document.ref, candidateId: candidate.id, kind: source.kind, now, leadMinutes,
+            })) queued += 1;
+          }
+        }));
+        results.forEach((result, index) => {
+          if (result.status === "rejected") {
+            failures += 1;
+            logger.error("Unable to queue scheduled reminder", {
+              path: documentsChunk[index].ref.path, error: result.reason,
+            });
+          }
+        });
+      }
+    }
+    if (queued || failures) logger.info("Scheduled reminder run completed", { queued, failures });
+    if (failures) throw new Error(`Failed to queue reminders for ${failures} documents`);
+  }
+);
+
 exports.sendNotificationPush = onDocumentCreated(
   {
     document: "notifications/{notificationId}",
     region,
   },
   async event => {
-    const notification = event.data?.data();
+    let notification = event.data?.data();
     if (!notification || typeof notification.projectCode !== "string") return;
 
     const projectCode = notification.projectCode.trim();
@@ -241,6 +285,19 @@ exports.sendNotificationPush = onDocumentCreated(
       return;
     }
 
+    if (notification.scheduledReminder === true) {
+      const claimed = await claimReminderPush({
+        db, notificationRef: event.data.ref, now: new Date(), claimedAt: FieldValue.serverTimestamp(),
+      });
+      if (!claimed) {
+        logger.info("Scheduled reminder already attempted, expired, cancelled or changed", {
+          notificationId: event.params.notificationId,
+        });
+        return;
+      }
+      notification = { ...notification, ...claimed };
+    }
+
     const title = truncateUtf8(notification.title || "BÂTIR+ PRO", 240);
     const body = truncateUtf8(notification.message || "Vous avez une nouvelle notification.", 1200);
     const url = `/?pushTab=${encodeURIComponent(tabName)}&projectCode=${encodeURIComponent(projectCode)}`;
@@ -259,12 +316,17 @@ exports.sendNotificationPush = onDocumentCreated(
         data,
         webpush: {
           headers: {
-            TTL: "3600",
+            TTL: notification.scheduledReminder === true ? "300" : "3600",
             Urgency: "normal",
           },
         },
       });
       await removeInvalidTokens(tokenChunk, response);
+      if (notification.scheduledReminder === true && response.failureCount) {
+        logger.warn("Scheduled push delivery failed for some tokens", {
+          notificationId: event.params.notificationId, failureCount: response.failureCount,
+        });
+      }
       logger.info("Notification push processed", {
         notificationId: event.params.notificationId,
         successCount: response.successCount,

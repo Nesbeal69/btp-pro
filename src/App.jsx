@@ -4837,8 +4837,8 @@ const handleSaveSerialModal = async (e) => {
       targetUserIds,
       files: Array.isArray(plan.files) ? plan.files : [],
       tasksList: Array.isArray(plan.tasksList) && plan.tasksList.length > 0
-        ? plan.tasksList
-        : [{ slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title || '', description: plan.description || '' }]
+        ? plan.tasksList.map((task, index) => ({ ...task, reminderTaskId: task.reminderTaskId || `legacy-${index}` }))
+        : [{ reminderTaskId: 'legacy-0', slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title || '', description: plan.description || '' }]
     });
   };
 
@@ -10265,7 +10265,10 @@ const handleSaveSerialModal = async (e) => {
             // Une feuille par destinataire : les règles Firestore ne peuvent prouver une requête
             // `array-contains`, seul `targetUserId` est lisible côté ouvrier.
             const planBase = {
-              tasksList: newPlanData.tasksList,
+              tasksList: newPlanData.tasksList.map(task => ({
+                ...task,
+                reminderTaskId: task.reminderTaskId || doc(collection(db, 'plans')).id,
+              })),
               date: newPlanData.date,
               formattedDate: formatDateFr(newPlanData.date),
               files: newPlanData.files,
@@ -10498,6 +10501,7 @@ const handleSaveSerialModal = async (e) => {
                         placeholder="ex: 08h00 - 12h00"
                         className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
                       />
+                      <p className="mt-1 text-[10px] text-slate-500">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
                     </div>
                   </div>
 
@@ -10596,7 +10600,7 @@ const handleSaveSerialModal = async (e) => {
                 isGlobalAdminBroadcast: Boolean(isAll && !editingPlan.teamId),
                 createdByUid: String(authUserUid).trim(),
               };
-              const replacements = buildPlanAssignments(planBase, editingPlan.assignmentGroupId || doc(collection(db, 'plans')).id, targetUserIds, names, editingPlan.teamId ? t('planning.allTeam') : t('planning.allProject'));
+              const replacements = buildPlanAssignments(planBase, editingPlan.assignmentGroupId || editingPlan.firestoreId, targetUserIds, names, editingPlan.teamId ? t('planning.allTeam') : t('planning.allProject'));
               const oldIds = editingPlan.sourcePlanIds || [editingPlan.firestoreId];
               if (oldIds.length + replacements.length > 500) {
                 showFeedbackToast('Trop de feuilles pour une modification atomique.', 'error');
@@ -10679,7 +10683,7 @@ const handleSaveSerialModal = async (e) => {
                 <button
                   type="button"
                   onClick={() => {
-                    const updated = [...(editingPlan.tasksList || []), { slotType: 'Matin', timeLabel: '08h00 - 12h00', title: '', description: '' }];
+                    const updated = [...(editingPlan.tasksList || []), { reminderTaskId: doc(collection(db, 'plans')).id, slotType: 'Matin', timeLabel: '08h00 - 12h00', title: '', description: '' }];
                     setEditingPlan({...editingPlan, tasksList: updated});
                   }}
                   className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
@@ -10741,6 +10745,7 @@ const handleSaveSerialModal = async (e) => {
                         }}
                         className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
                       />
+                      <p className="mt-1 text-[10px] text-slate-500">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
                     </div>
                   </div>
 

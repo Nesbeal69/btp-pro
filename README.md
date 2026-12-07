@@ -54,3 +54,20 @@ Avant le déploiement :
 La fonction ne cible que les adhésions canoniques approuvées et, lorsqu'une équipe est indiquée, uniquement les membres de cette équipe, administrateurs compris. Les identifiants numériques et textuels sont comparés avec leur type Firestore ; `targetUserUid`, lorsqu'il est présent, désigne exclusivement le compte correspondant. La fonction respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit les horaires de l'application (heure de Paris : lundi-jeudi 8h-17h, vendredi 8h-13h).
 
 La déconnexion retire le token de l'utilisateur et révoque l'inscription de l'appareil avant de fermer la session ; en cas d'échec, la session reste ouverte pour permettre une nouvelle tentative. À la connexion, les push déjà activés par cet utilisateur sur cet appareil sont resynchronisés. Si un ancien token appartient à un autre compte, il est révoqué et remplacé, sans modifier son propriétaire dans Firestore ; son ancien document pourra être supprimé lors d'un prochain envoi rejeté par FCM.
+
+### Rappels du planning et des rendez-vous
+
+`sendScheduledReminders` s'exécute chaque minute en région `europe-west9`, fuseau `Europe/Paris`. Il vérifie les dates des feuilles `plans` et les dates de RDV des `reclamations` existantes, puis crée les notifications via une transaction avec une marque persistante par occurrence. Les tâches doivent commencer leur champ horaire par une heure lisible, par exemple `08h00 - 12h00`, `8h` ou `08:00`. Un RDV doit avoir une date et une heure ; les RDV supprimés, annulés, terminés ou archivés sont ignorés. Pour un RDV sans équipe, seul son auteur est ciblé ; sinon, seules les équipes indiquées le sont.
+
+Par défaut, les rappels sont activés à l'heure prévue. Pour les configurer, créer ou modifier `functions/.env`, puis redéployer les fonctions :
+
+```env
+SCHEDULED_REMINDERS_ENABLED=true
+SCHEDULED_REMINDER_LEAD_MINUTES=0
+```
+
+Le délai est un nombre entier de minutes de 0 à 1440 ; `false` désactive la création des rappels. Une exécution en retard rattrape seulement les cinq dernières minutes, afin de ne pas envoyer de vieux rappels après une panne. Les heures locales inexistantes au changement d'heure sont ignorées ; pour une heure répétée, la première occurrence est utilisée. Les préférences d'onglet et le mode repos s'appliquent aussi aux rappels, y compris si un délai les place hors horaires.
+
+La transaction empêche les créations concurrentes en double et une seule tentative FCM est réclamée par notification. Comme FCM n'offre pas de transaction avec Firestore, une panne après cette réclamation peut empêcher la livraison ; les échecs sont journalisés et ne sont pas automatiquement renvoyés. La vérification parcourt chaque minute les feuilles et RDV des dates concernées, ce qui entraîne des lectures Firestore proportionnelles à leur nombre.
+
+Déploiement : `firebase deploy --project batirplus --only functions:sendScheduledReminders,functions:sendNotificationPush`, puis redéployer le client web. Le déploiement planifié nécessite Cloud Scheduler et la facturation Firebase.
