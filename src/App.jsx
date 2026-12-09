@@ -1673,7 +1673,9 @@ const canCreateChantiers = Boolean(
     try {
       const notifications = await import('./utils/notifications');
       const result = await notifications.activerNotifications({ userId: authenticatedUserId });
-      if (!result?.ok) {
+      if (result?.ok) {
+        writeLocalStorage(`btp:fcm-enabled:${authenticatedUserId}`, 'true');
+      } else {
         showFeedbackToast(
           window.Notification?.permission === 'denied' ? t('pushPrompt.denied') : result?.message,
           'error'

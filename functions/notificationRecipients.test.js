@@ -44,6 +44,33 @@ test('team broadcasts include only approved canonical members of that team, incl
   assert.deepEqual(selectEligibleRecipients({ ...base, targetTeamId: 1 }), []);
 });
 
+test('team reclamation and tool notifications also reach authorised dispatchers and equipment managers only', () => {
+  const memberships = [
+    member('worker-a', 'a'), member('worker-b', 'b'),
+    member('office', null, { terrainRole: 'bureau_coordination', canDispatchReclamations: true }),
+    member('direction', null, { terrainRole: 'direction_chantier', canDispatchReclamations: true }),
+    member('office-no-dispatch', null, { terrainRole: 'bureau_coordination' }),
+    member('dispatcher-a', 'b', { canDispatchReclamations: true, allowedTeamIds: ['a'] }),
+    member('dispatcher-c', 'c', { canDispatchReclamations: true, allowedTeamIds: ['c'] }),
+    member('tools-manager', 'c', { canManageEquipment: true }),
+  ];
+  const usersByUid = new Map(memberships.map((item, index) => [item.userUid, profile(index + 1, {
+    canViewReclamations: true, canViewTools: true,
+  })]));
+  usersByUid.set('office', profile(3, { canViewReclamations: false }));
+  const run = (tabName, extra = {}) => selectEligibleRecipients({
+    ...base, memberships, usersByUid, tabName, targetTeamId: 'a', scopeType: 'team', ...extra,
+  });
+  assert.deepEqual(run('reclamations'), ['worker-a', 'office', 'direction', 'dispatcher-a']);
+  assert.deepEqual(run('tools'), ['worker-a', 'tools-manager']);
+  assert.deepEqual(run('planning'), ['worker-a']);
+  assert.deepEqual(run('reclamations', { scopeType: undefined }), ['worker-a']);
+  usersByUid.set('direction', profile(4, { canViewReclamations: true, notifTabs: { reclamations: false } }));
+  assert.deepEqual(run('reclamations'), ['worker-a', 'office', 'dispatcher-a']);
+  usersByUid.set('office', profile(3, { canViewReclamations: false, restModeEnabled: true }));
+  assert.deepEqual(run('reclamations', { eventTime: '2026-12-12T20:00:00Z' }), ['worker-a', 'dispatcher-a']);
+});
+
 test('supports string and numeric recipient IDs without changing Firestore type-sensitive authorization', () => {
   const usersByUid = new Map(base.usersByUid);
   usersByUid.set('worker-b', profile('2'));

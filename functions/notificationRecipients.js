@@ -48,6 +48,19 @@ function isProjectAdmin(project, membership, user) {
       || membership.chantierRole === "conducteur_travaux");
 }
 
+const NON_FIELD_TERRAIN_ROLES = ["bureau_coordination", "direction_chantier"];
+
+// Aligne le push sur les requêtes in-app : équipe propre, dispatch de réclamations, gestion d'outillage.
+function receivesTeamNotification(membership, tabName, targetTeamId, scopeType) {
+  if (membership.teamId === targetTeamId) return true;
+  if (scopeType !== "team") return false;
+  if (tabName === "reclamations" && membership.canDispatchReclamations === true) {
+    return NON_FIELD_TERRAIN_ROLES.includes(membership.terrainRole)
+      || (Array.isArray(membership.allowedTeamIds) && membership.allowedTeamIds.includes(targetTeamId));
+  }
+  return tabName === "tools" && membership.canManageEquipment === true;
+}
+
 function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
   targetUserUid, targetTeamId, scopeType, eventTime, memberships, usersByUid }) {
   if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
@@ -66,7 +79,8 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
     const uid = membership.userUid;
     if (typeof uid !== "string" || !uid || membership.firestoreId !== `${uid}_${projectCode}`
       || membership.projectCode !== projectCode || membership.status !== "approved"
-      || (targetTeamId != null && membership.teamId !== targetTeamId)) return;
+      || (targetTeamId != null
+        && !receivesTeamNotification(membership, tabName, targetTeamId, scopeType))) return;
     const user = usersByUid.get(uid);
     if (!user || user.status !== "approved") return;
     if (targetUserUid != null) {
