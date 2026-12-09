@@ -19,6 +19,13 @@ export const TERRAIN_ROLES = Object.freeze([
   'bureau_coordination',
 ]);
 
+export const NON_FIELD_TERRAIN_ROLES = Object.freeze([
+  'bureau_coordination',
+  'direction_chantier',
+]);
+
+export const isFieldWorkerRole = role => !NON_FIELD_TERRAIN_ROLES.includes(normalizeTerrainRole(role));
+
 export const TAB_PERMISSION_FIELDS = Object.freeze({
   planning: 'canViewPlanning',
   materiel: 'canViewRequests',
@@ -156,6 +163,11 @@ export function getTerrainRole(membership = {}, user = {}) {
 export function getProjectSpecialty(membership = {}, user = {}) {
   const m = asObject(membership);
   const u = asObject(user);
+  const terrainRole = getTerrainRole(m, u);
+  if (!isFieldWorkerRole(terrainRole)) {
+    const label = terrainRole === 'direction_chantier' ? 'Direction chantier' : 'Bureau / Coordination';
+    return String(m.specialty || u.specialty || label).trim().toLowerCase().replace(/\s+/g, ' ');
+  }
   return String(m.specialty || m.team || u.specialty || u.team || 'intervenant')
     .trim()
     .toLowerCase()

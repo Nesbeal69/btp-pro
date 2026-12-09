@@ -4,7 +4,8 @@ import {
   PROJECT_TEAM_COLLECTION,
   PROJECT_MODES,
   TERRAIN_ROLES,
-  buildProjectMembershipFields,
+  NON_FIELD_TERRAIN_ROLES,
+  isFieldWorkerRole,
   buildProjectScopeFields,
   buildProjectTeamFields,
   getPrivateProfileUids,
@@ -254,6 +255,21 @@ test('resolves a project specialty from membership and legacy profile fields', (
   assert.equal(getProjectSpecialty({ specialty: ' Plomberie ' }), 'plomberie');
   assert.equal(getProjectSpecialty({}, { team: 'Électricité' }), 'électricité');
   assert.equal(getProjectSpecialty(), 'intervenant');
+});
+
+test('non-field roles are excluded from the worker scope and never fall back to the legacy team', () => {
+  assert.deepEqual(NON_FIELD_TERRAIN_ROLES, ['bureau_coordination', 'direction_chantier']);
+  assert.equal(isFieldWorkerRole('bureau_coordination'), false);
+  assert.equal(isFieldWorkerRole('Direction chantier'), false);
+  assert.equal(isFieldWorkerRole('compagnon'), true);
+  assert.equal(isFieldWorkerRole('chef_equipe'), true);
+  assert.equal(isFieldWorkerRole(null), true);
+
+  const office = { terrainRole: 'bureau_coordination' };
+  assert.equal(getProjectSpecialty(office, { team: 'Ouvriers' }), 'bureau / coordination');
+  assert.equal(getProjectSpecialty({ terrainRole: 'direction_chantier' }, { team: 'Ouvriers' }), 'direction chantier');
+  assert.equal(getProjectSpecialty({ ...office, specialty: 'Méthodes' }, { team: 'Ouvriers' }), 'méthodes');
+  assert.equal(getProjectSpecialty({ terrainRole: 'compagnon' }, { team: 'Ouvriers' }), 'ouvriers');
 });
 
 test('builds simple project-scoped terrain metadata', () => {

@@ -39,6 +39,7 @@ import {
   getPrivateProfileUids,
   getReadableProjectMemberships,
   getTerrainRole,
+  isFieldWorkerRole,
   hasProjectTabPermission,
   normalizeProjectMembership,
   normalizeProjectScope,
@@ -218,6 +219,26 @@ const phoneRequestDocumentId = (projectCode, requesterUid, targetUid) =>
 
 let db;
 let auth;
+
+const PUSH_PROMPT_SNOOZE_KEY = 'batirplus_push_prompt_snooze_until';
+const PUSH_PROMPT_SNOOZE_MS = 24 * 60 * 60 * 1000;
+
+const getPushPromptMode = () => {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return null;
+  const userAgent = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isMobileDevice = window.matchMedia?.('(max-width: 768px)').matches
+    && (isIOS || /Android|Mobile/i.test(userAgent) || navigator.maxTouchPoints > 0);
+  if (!isMobileDevice) return null;
+  const snoozeUntil = Number.parseInt(readLocalStorage(PUSH_PROMPT_SNOOZE_KEY) || '', 10);
+  if (Number.isFinite(snoozeUntil) && Date.now() < snoozeUntil) return null;
+  const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches
+    || navigator.standalone === true;
+  if (isIOS && !isStandalone && !('Notification' in window)) return 'ios-install';
+  if ('Notification' in window && window.Notification.permission === 'default') return 'enable';
+  return null;
+};
 
 const readLocalStorage = key => {
   try {
@@ -654,6 +675,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [showAddReclamationModal, setShowAddReclamationModal] = useState(false);
   const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
   const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
+  const [dispatchDraft, setDispatchDraft] = useState({});
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
   const [reclamationSearch, setReclamationSearch] = useState('');
   const [reclamationView, setReclamationView] = useState('cards');
@@ -912,7 +934,28 @@ const myApprovedChantiers = useMemo(() => {
         .filter(Boolean))].sort()
       : []
   );
-  const allowedReclamationTeamIds = useMemo(() => JSON.parse(allowedReclamationTeamIdsKey), [allowedReclamationTeamIdsKey]);
+  const allowedReclamationTeamIdsFromMembership = useMemo(() => JSON.parse(allowedReclamationTeamIdsKey), [allowedReclamationTeamIdsKey]);
+  const dispatchesToAllProjectTeams = Boolean(
+    canDispatchReclamations
+    && ['direction_chantier', 'bureau_coordination'].includes(activeTerrainRole)
+  );
+  const allProjectTeamIdsKey = JSON.stringify(
+    dispatchesToAllProjectTeams
+      ? [...new Set(projectTeams
+        .filter(team =>
+          String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+          && String(team.status || 'active').trim().toLowerCase() === 'active')
+        .map(team => String(team.firestoreId || '').trim())
+        .filter(Boolean))].sort()
+      : []
+  );
+  // Direction et coordination dispatchent vers toutes les équipes actives du chantier, y compris les nouvelles.
+  const allowedReclamationTeamIds = useMemo(
+    () => dispatchesToAllProjectTeams
+      ? JSON.parse(allProjectTeamIdsKey)
+      : allowedReclamationTeamIdsFromMembership,
+    [dispatchesToAllProjectTeams, allProjectTeamIdsKey, allowedReclamationTeamIdsFromMembership]
+  );
   const hasEquipmentManagementCapability = Boolean(
     activeMembershipIsCanonical
     && activeMembership.canManageEquipment === true
@@ -921,6 +964,13 @@ const myApprovedChantiers = useMemo(() => {
     activeMembershipIsCanonical
     && !isAdmin
     && activeTerrainRole === 'chef_equipe'
+  );
+  // Lecture seule du planning complet du chantier pour les profils hors-terrain.
+  const canViewAllPlanning = Boolean(
+    activeMembershipIsCanonical
+    && !isAdmin
+    && !isTeamLead
+    && !isFieldWorkerRole(activeTerrainRole)
   );
   const notificationAccessReady = Boolean(
     firebaseReady
@@ -1603,6 +1653,41 @@ const canCreateChantiers = Boolean(
     return () => { active = false; };
   }, [firebaseReady, authenticatedUserId, authUserUid, currentUser?.status, showFeedbackToast]);
 
+  const [pushPromptMode, setPushPromptMode] = useState(null);
+  const [pushPromptBusy, setPushPromptBusy] = useState(false);
+
+  useEffect(() => {
+    const canPrompt = firebaseReady && authenticatedUserId && authUserUid === authenticatedUserId
+      && currentUser?.status === 'approved';
+    setPushPromptMode(canPrompt ? getPushPromptMode() : null);
+  }, [firebaseReady, authenticatedUserId, authUserUid, currentUser?.status]);
+
+  const snoozePushPrompt = () => {
+    writeLocalStorage(PUSH_PROMPT_SNOOZE_KEY, String(Date.now() + PUSH_PROMPT_SNOOZE_MS));
+    setPushPromptMode(null);
+  };
+
+  const handleEnablePushPrompt = async () => {
+    if (pushPromptBusy) return;
+    setPushPromptBusy(true);
+    try {
+      const notifications = await import('./utils/notifications');
+      const result = await notifications.activerNotifications({ userId: authenticatedUserId });
+      if (!result?.ok) {
+        showFeedbackToast(
+          window.Notification?.permission === 'denied' ? t('pushPrompt.denied') : result?.message,
+          'error'
+        );
+      }
+      setPushPromptMode(null);
+    } catch (error) {
+      console.error("Impossible d'activer les notifications :", error);
+      showFeedbackToast("Impossible d'activer les notifications.", 'error');
+    } finally {
+      setPushPromptBusy(false);
+    }
+  };
+
   useEffect(() => {
     const uid = String(authenticatedUserId || '').trim();
     const profileUid = String(currentUser?.uid || currentUser?.firestoreId || '').trim();
@@ -1723,7 +1808,7 @@ const canCreateChantiers = Boolean(
 
     const visibleTeamIds = [...new Set([
       activeTeamId,
-      ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
+      ...(canDispatchReclamations ? allowedReclamationTeamIdsFromMembership : []),
     ].filter(Boolean))];
     if (visibleTeamIds.length === 0) return undefined;
 
@@ -1748,7 +1833,7 @@ const canCreateChantiers = Boolean(
     hasAccess,
     hasProjectAccess,
     canDispatchReclamations,
-    allowedReclamationTeamIds,
+    allowedReclamationTeamIdsFromMembership,
     activeTeamId,
     authenticatedUserId,
     myProjectCode,
@@ -2050,7 +2135,7 @@ const canCreateChantiers = Boolean(
             where("teamId", "==", activeTeamId),
           ])
         : [];
-      const planQueries = isAdmin
+      const planQueries = isAdmin || canViewAllPlanning
         ? [projectQuery("plans")]
         : [
           ...buildPlanQueries('user', myId == null ? [] : [myId], personalPlanConstraints),
@@ -2242,6 +2327,7 @@ const canCreateChantiers = Boolean(
     hasEquipmentManagementCapability,
     projectTeamsQueryKey,
     canManageAllChatTeams,
+    canViewAllPlanning,
     reportFirebaseError,
   ]);
 
@@ -2499,16 +2585,27 @@ const canCreateChantiers = Boolean(
         projectMembership: membership || null,
         chantierRole: membership?.chantierRole || null,
         terrainRole: getTerrainRole(membership, user),
+        isFieldWorker: isFieldWorkerRole(getTerrainRole(membership, user)),
         specialty: getProjectSpecialty(membership, user),
       };
     });
   }, [approvedUsers, currentUser, memberships, myProjectCode]);
+  const fieldWorkers = useMemo(() => {
+    const nonFieldUids = new Set(projectRoster
+      .filter(member => !member.isFieldWorker)
+      .map(member => String(member.uid || member.firestoreId || '').trim()));
+    return approvedUsers.filter(user =>
+      !nonFieldUids.has(String(user.uid || user.firestoreId || '').trim())
+    );
+  }, [approvedUsers, projectRoster]);
+  const currentUserIsFieldWorker = isFieldWorkerRole(activeTerrainRole);
   const securityTalkAttendeeOptions = useMemo(() => projectRoster
     .filter(member => {
       const uid = String(member.uid || member.firestoreId || '').trim();
       const memberTeamId = String(member.teamId || '');
       const isApprovedCanonicalMember = Boolean(
-        uid
+        member.isFieldWorker
+        && uid
         && member.membershipStatus === 'approved'
         && member.membershipId === canonicalMembershipId(uid, myProjectCode)
       );
@@ -3108,19 +3205,21 @@ const canCreateChantiers = Boolean(
     );
   }, [projectRoster, myProjectCode]);
   const approvedProjectTeamCandidates = useMemo(
-    () => approvedProjectMembers.filter(member => member.chantierRole !== 'admin'),
+    () => approvedProjectMembers.filter(member => member.chantierRole !== 'admin' && member.isFieldWorker),
     [approvedProjectMembers]
   );
   const planningAssigneeCandidates = useMemo(() => {
     const selectedTeamId = String(newPlanData.teamId || '').trim();
     return approvedProjectMembers.filter(member =>
-      (!selectedTeamId || member.teamId === selectedTeamId)
+      member.isFieldWorker
+      && (!selectedTeamId || member.teamId === selectedTeamId)
       && Number.isSafeInteger(Number(member.userIdNum || member.id))
       && Number(member.userIdNum || member.id) > 0
     );
   }, [approvedProjectMembers, newPlanData.teamId]);
   const approvedEquipmentAssignees = useMemo(() => projectRoster.filter(member =>
-    member.membershipStatus === 'approved'
+    member.isFieldWorker
+    && member.membershipStatus === 'approved'
     && member.membershipId === canonicalMembershipId(member.uid || member.firestoreId, myProjectCode)
   ), [projectRoster, myProjectCode]);
   const filteredProjectTeamCandidates = useMemo(() => {
@@ -3372,7 +3471,7 @@ const canCreateChantiers = Boolean(
         const isGlobalAdminBroadcast = plan.scopeType === 'project'
           && plan.isGlobalAdminBroadcast === true
           && plan.teamId == null;
-        if (isAdmin || isTeamPlanForLead || isGlobalAdminBroadcast) return true;
+        if (isAdmin || canViewAllPlanning || isTeamPlanForLead || isGlobalAdminBroadcast) return true;
         const targets = [
           ...(plan.targetUserId == null ? [] : [plan.targetUserId]),
           ...(Array.isArray(plan.targetUserIds) ? plan.targetUserIds : []),
@@ -3391,7 +3490,7 @@ const canCreateChantiers = Boolean(
           }];
         return tasks.map(task => ({ ...task, plan }));
       });
-  }, [projectPlans, currentUser, isAdmin, isTeamLead, activeTeamId, today]);
+  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today]);
 
   const pendingRequestCount = useMemo(() => {
     const userId = String(currentUser?.userIdNum || currentUser?.id || '');
@@ -3480,7 +3579,12 @@ const canCreateChantiers = Boolean(
       ? requestedTeamIds
       : activeTeamId ? [activeTeamId] : [];
     if (canDispatchReclamations && !isAdmin && targetTeamIds.length === 0) {
-      showFeedbackToast(t('complaints.dispatchTeamRequired'), 'error');
+      showFeedbackToast(
+        t(reclamationTargetTeamOptions.length === 0
+          ? 'complaints.dispatchNoAllowedTeams'
+          : 'complaints.dispatchTeamRequired'),
+        'error'
+      );
       return;
     }
     const teamId = targetTeamIds[0] || (isAdmin ? null : activeTeamId || null);
@@ -4447,13 +4551,49 @@ const handleSaveSerialModal = async (e) => {
         .map(teamId => String(teamId || '').trim())
         .filter(teamId => validTeamIds.has(teamId)))];
     }
-    if (Object.keys(payload).length === 0) return;
+    if (Object.keys(payload).length === 0) return false;
+
+    const nextDispatch = payload.canDispatchReclamations ?? (membership.canDispatchReclamations === true);
+    const nextTeamIds = payload.allowedTeamIds
+      ?? (Array.isArray(membership.allowedTeamIds) ? membership.allowedTeamIds : []);
+    if (nextDispatch && nextTeamIds.length === 0) {
+      showFeedbackToast(t('accounts.dispatchTeamsRequired'), 'error');
+      return false;
+    }
 
     try {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), payload);
+      return true;
     } catch (error) {
       console.error("Erreur mise à jour des capacités du membre :", error);
       showFeedbackToast(t('accounts.capabilitiesUpdateFailed'), 'error');
+      return false;
+    }
+  };
+
+  const getDispatchDraft = (membership) => dispatchDraft[membership.firestoreId] || {
+    enabled: membership.canDispatchReclamations === true,
+    teamIds: Array.isArray(membership.allowedTeamIds) ? membership.allowedTeamIds : [],
+    dirty: false,
+  };
+
+  const updateDispatchDraft = (membership, changes) => {
+    setDispatchDraft(current => ({
+      ...current,
+      [membership.firestoreId]: { ...getDispatchDraft(membership), ...changes, dirty: true },
+    }));
+  };
+
+  const handleSaveDispatchDraft = async (membership) => {
+    const draft = getDispatchDraft(membership);
+    const saved = await handleUpdateMembershipCapabilities(membership, draft.enabled
+      ? { canDispatchReclamations: true, allowedTeamIds: draft.teamIds }
+      : { canDispatchReclamations: false });
+    if (saved) {
+      setDispatchDraft(current => {
+        const { [membership.firestoreId]: _saved, ...rest } = current;
+        return rest;
+      });
     }
   };
 
@@ -4866,7 +5006,7 @@ const handleSaveSerialModal = async (e) => {
     );
     
     let list = projectPlans;
-    if (!isAdmin) {
+    if (!isAdmin && !canViewAllPlanning) {
       list = filterProjectPlansForUser(projectPlans, {
         projectCode: myProjectCode,
         userId: myId,
@@ -4877,7 +5017,7 @@ const handleSaveSerialModal = async (e) => {
       list = projectPlans.filter(plan => isAssignedTo(plan, selectedWorkerFilter));
     }
 
-    if (isAdmin && planningTeamFilter !== 'all') {
+    if ((isAdmin || canViewAllPlanning) && planningTeamFilter !== 'all') {
       const teamMemberIds = approvedProjectMembers
         .filter(member => member.teamId === planningTeamFilter)
         .map(member => member.userIdNum || member.id)
@@ -4911,6 +5051,7 @@ const handleSaveSerialModal = async (e) => {
     projectPlans,
     currentUser,
     isAdmin,
+    canViewAllPlanning,
     isTeamLead,
     activeTeamId,
     selectedWorkerFilter,
@@ -6792,7 +6933,7 @@ const handleSaveSerialModal = async (e) => {
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-2xl"><Users className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full">{t('dashboard.activeCount', { count: approvedUsers.length })}</span>
+                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full">{t('dashboard.activeCount', { count: fieldWorkers.length })}</span>
                     </div>
                     <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-600">{t('nav.workers')}</h3>
                     <p className="text-xs text-slate-500 mt-1">{t('dashboard.workersDescription')}</p>
@@ -6916,7 +7057,7 @@ const handleSaveSerialModal = async (e) => {
                     className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
                   >
                     <option value="all" className="bg-slate-900">👥 {t('attendance.allWorkers')}</option>
-                    {approvedUsers.map(u => (
+                    {fieldWorkers.map(u => (
                       <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
                         👷‍♂️ {u.firstName} {u.name}
                       </option>
@@ -6958,7 +7099,7 @@ const handleSaveSerialModal = async (e) => {
                   {(() => {
                     const targetId = isAdmin && pointageUserFilter !== 'all' ? Number(pointageUserFilter) : (currentUser?.userIdNum || currentUser?.id);
                     const weekDates = currentWeekDays.map(d => d.dateStr);
-                    const teamUserIds = new Set(approvedUsers.map(user => String(user.userIdNum || user.id || '')));
+                    const teamUserIds = new Set(fieldWorkers.map(user => String(user.userIdNum || user.id || '')));
                     const records = projectPointages.filter(p =>
                       weekDates.includes(p.date)
                       && (isTeamLead
@@ -6972,7 +7113,11 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
 
-            {!isAdmin && !isTeamLead ? (
+            {!isAdmin && !isTeamLead && !currentUserIsFieldWorker ? (
+              <p className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-600">
+                {t('attendance.notFieldRole')}
+              </p>
+            ) : !isAdmin && !isTeamLead ? (
               <div className="space-y-4 max-w-3xl mx-auto">
                 {currentWeekDays.filter(d => !d.isWeekend).map(day => {
                   const myId = currentUser.userIdNum || currentUser.id;
@@ -7080,7 +7225,7 @@ const handleSaveSerialModal = async (e) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {approvedUsers.filter(u => pointageUserFilter === 'all' || String(u.userIdNum || u.id) === pointageUserFilter).map(worker => {
+                      {fieldWorkers.filter(u => pointageUserFilter === 'all' || String(u.userIdNum || u.id) === pointageUserFilter).map(worker => {
                         const wId = worker.userIdNum || worker.id;
                         const weekDates = currentWeekDays.filter(d => !d.isWeekend).map(d => d.dateStr);
                         const workerRecords = projectPointages.filter(p => String(p.userId ?? '') === String(wId) && weekDates.includes(p.date));
@@ -7969,14 +8114,14 @@ const handleSaveSerialModal = async (e) => {
                   className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
                 >
                   <option value="all" className="bg-slate-900">👥 {t('planning.allPlanning')}</option>
-                  {approvedProjectMembers.map(u => (
+                  {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
                     <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
                       👷‍♂️ {u.firstName} {u.name}
                     </option>
                   ))}
                 </select>
 
-                {isAdmin && activeProjectTeams.length > 0 && (
+                {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
                   <select
                     value={planningTeamFilter}
                     onChange={e => setPlanningTeamFilter(e.target.value)}
@@ -8064,7 +8209,7 @@ const handleSaveSerialModal = async (e) => {
 
             <div className="space-y-4 max-w-4xl mx-auto">
               {(() => {
-                const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin ? projectPlans : visiblePlans)
+                const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
                   .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
 
                 if (mergedPlans.length === 0) {
@@ -8263,6 +8408,8 @@ const handleSaveSerialModal = async (e) => {
               <p className="text-xs font-semibold text-slate-600" aria-live="polite">
                 {t('workers.activeMembers', { count: projectRoster.length })}
                 <span className="mx-2 text-slate-300">•</span>
+                {t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}
+                <span className="mx-2 text-slate-300">•</span>
                 {t('workers.results', { count: filteredWorkers.length })}
               </p>
               <div className="flex flex-wrap gap-2">
@@ -8428,32 +8575,30 @@ const handleSaveSerialModal = async (e) => {
                                 <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
                                   <input
                                     type="checkbox"
-                                    checked={membership.canDispatchReclamations === true}
-                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
-                                      canDispatchReclamations: event.target.checked,
+                                    checked={getDispatchDraft(membership).enabled}
+                                    onChange={event => updateDispatchDraft(membership, {
+                                      enabled: event.target.checked,
                                     })}
                                   />
                                   Peut dispatcher les réclamations
                                 </label>
-                                {membership.canDispatchReclamations === true && (
+                                {getDispatchDraft(membership).enabled && (
                                   <fieldset className="space-y-1 border-t border-indigo-100 pt-2">
                                     <legend className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
                                       Équipes autorisées
                                     </legend>
                                     {activeProjectTeams.map(team => {
-                                      const allowedTeamIds = Array.isArray(membership.allowedTeamIds)
-                                        ? membership.allowedTeamIds
-                                        : [];
-                                      const checked = allowedTeamIds.includes(team.firestoreId);
+                                      const draftTeamIds = getDispatchDraft(membership).teamIds;
+                                      const checked = draftTeamIds.includes(team.firestoreId);
                                       return (
                                         <label key={team.firestoreId} className="flex items-center gap-2 text-[11px] text-slate-700">
                                           <input
                                             type="checkbox"
                                             checked={checked}
-                                            onChange={event => handleUpdateMembershipCapabilities(membership, {
-                                              allowedTeamIds: event.target.checked
-                                                ? [...allowedTeamIds, team.firestoreId]
-                                                : allowedTeamIds.filter(teamId => teamId !== team.firestoreId),
+                                            onChange={event => updateDispatchDraft(membership, {
+                                              teamIds: event.target.checked
+                                                ? [...new Set([...draftTeamIds, team.firestoreId])]
+                                                : draftTeamIds.filter(teamId => teamId !== team.firestoreId),
                                             })}
                                           />
                                           {team.name}
@@ -8461,6 +8606,33 @@ const handleSaveSerialModal = async (e) => {
                                       );
                                     })}
                                   </fieldset>
+                                )}
+                                {getDispatchDraft(membership).enabled && getDispatchDraft(membership).teamIds.length === 0 && (
+                                  <p role="alert" className="text-[11px] font-semibold text-amber-700">
+                                    {t('accounts.dispatchTeamsRequired')}
+                                  </p>
+                                )}
+                                {getDispatchDraft(membership).dirty && (
+                                  <div className="flex gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={getDispatchDraft(membership).enabled && getDispatchDraft(membership).teamIds.length === 0}
+                                      onClick={() => handleSaveDispatchDraft(membership)}
+                                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                    >
+                                      {t('accounts.dispatchSave')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDispatchDraft(current => {
+                                        const { [membership.firestoreId]: _discarded, ...rest } = current;
+                                        return rest;
+                                      })}
+                                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600"
+                                    >
+                                      {t('accounts.dispatchCancel')}
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             </>
@@ -8657,7 +8829,7 @@ const handleSaveSerialModal = async (e) => {
         >
           <option value="all">{t('common.allWorkers')}</option>
           <option value="Dépôt Central">{t('tools.centralDepot')}</option>
-          {approvedUsers.map(u => {
+          {fieldWorkers.map(u => {
             const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
             return (
               <option key={u.firestoreId} value={fullName}>
@@ -9385,7 +9557,7 @@ const handleSaveSerialModal = async (e) => {
                     </label>
                   ))}
                   {reclamationTargetTeamOptions.length === 0 && (
-                    <p className="text-[11px] text-slate-500">Aucune équipe autorisée n'est disponible.</p>
+                    <p className="text-[11px] text-slate-500">{t('complaints.dispatchNoAllowedTeams')}</p>
                   )}
                 </div>
               </fieldset>
@@ -11346,6 +11518,39 @@ const handleSaveSerialModal = async (e) => {
     </div>
   </div>
 )}
+      {pushPromptMode && (
+        <div
+          role="dialog"
+          aria-label={t(pushPromptMode === 'enable' ? 'pushPrompt.title' : 'pushPrompt.iosTitle')}
+          className={`fixed left-4 right-4 z-[55] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl md:hidden ${feedbackToast ? 'bottom-36' : 'bottom-4'}`}
+        >
+          <p className="text-sm font-bold text-slate-900">
+            {t(pushPromptMode === 'enable' ? 'pushPrompt.title' : 'pushPrompt.iosTitle')}
+          </p>
+          <p className="mt-1 text-xs text-slate-600">
+            {t(pushPromptMode === 'enable' ? 'pushPrompt.body' : 'pushPrompt.iosBody')}
+          </p>
+          <div className="mt-3 flex gap-2">
+            {pushPromptMode === 'enable' && (
+              <button
+                type="button"
+                onClick={handleEnablePushPrompt}
+                disabled={pushPromptBusy}
+                className="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+              >
+                {t('pushPrompt.enable')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={snoozePushPrompt}
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+            >
+              {t('pushPrompt.later')}
+            </button>
+          </div>
+        </div>
+      )}
       {feedbackToast && (
         <div
           role={feedbackToast.tone === 'error' ? 'alert' : 'status'}

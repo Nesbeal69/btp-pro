@@ -1108,6 +1108,66 @@ test('project admins retain access to team records and legacy records', async ()
   await assertSucceeds(getDoc(doc(db, 'pointages', 'pointage-other-legacy')));
 });
 
+test('office and direction profiles read the whole project planning without write access', async () => {
+  const officeDb = testEnv.authenticatedContext('direction-office').firestore();
+  const plans = await assertSucceeds(getDocs(query(
+    collection(officeDb, 'plans'),
+    where('projectCode', '==', projectCode)
+  )));
+  assert.deepEqual(plans.docs.map(snapshot => snapshot.id).sort(), [
+    'plan-a',
+    'plan-a-targeted',
+    'plan-b',
+    'plan-global',
+    'plan-legacy',
+    'plan-user-all-invalid',
+    'plan-user-legacy',
+    'plan-user-targeted',
+  ]);
+  await assertSucceeds(getDoc(doc(officeDb, 'plans', 'plan-user-targeted')));
+  await assertFails(updateDoc(doc(officeDb, 'plans', 'plan-a'), { targetName: 'Office edit' }));
+  await assertFails(deleteDoc(doc(officeDb, 'plans', 'plan-a')));
+
+  const workerDb = testEnv.authenticatedContext('worker-b').firestore();
+  await assertFails(getDoc(doc(workerDb, 'plans', 'plan-user-targeted')));
+});
+
+test('office and direction dispatchers can target any active project team without allowedTeamIds', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'chantier_members', `direction-office_${projectCode}`), membership({
+      uid: 'direction-office',
+      userIdNum: 409,
+      terrainRole: 'bureau_coordination',
+      canDispatchReclamations: true,
+      allowedTeamIds: [],
+    }));
+    await setDoc(doc(context.firestore(), 'chantier_members', `worker-c_${projectCode}`), membership({
+      uid: 'worker-c',
+      userIdNum: 306,
+      teamId: 'team-c',
+      canDispatchReclamations: true,
+      allowedTeamIds: ['team-a'],
+    }));
+  });
+  const officeDb = testEnv.authenticatedContext('direction-office').firestore();
+  const payload = (teamId, targetTeamIds) => ({
+    projectCode,
+    teamId,
+    targetTeamIds,
+    scopeType: 'team',
+    createdByUid: 'direction-office',
+    createdBy: 'Bureau',
+  });
+  await assertSucceeds(setDoc(doc(officeDb, 'reclamations', 'office-dispatch'), payload('team-c', ['team-c', 'team-b'])));
+  await assertFails(setDoc(doc(officeDb, 'reclamations', 'office-unknown-team'), payload('team-c', ['team-c', 'unknown-team'])));
+
+  const workerDb = testEnv.authenticatedContext('worker-c').firestore();
+  await assertFails(setDoc(doc(workerDb, 'reclamations', 'worker-outside-list'), {
+    ...payload('team-c', ['team-c']),
+    createdByUid: 'worker-c',
+  }));
+});
+
 test('dispatchers can create and read only reclamations for authorized teams', async () => {
   const dispatcherDb = testEnv.authenticatedContext('dispatcher-a').firestore();
   await assertSucceeds(getDoc(doc(dispatcherDb, 'reclamations', 'reclamation-multi')));

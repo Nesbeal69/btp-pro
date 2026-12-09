@@ -683,12 +683,20 @@ service cloud.firestore {
         );
     }
 
+    // Lecture seule du planning complet du chantier pour les profils hors-terrain approuvés.
+    function isNonFieldPlanningViewer(projectCode) {
+      return hasProjectAccess(projectCode)
+        && get(membershipPath(request.auth.uid, projectCode)).data.get('terrainRole', '')
+          in ['bureau_coordination', 'direction_chantier'];
+    }
+
     function canReadPlan(data) {
         let projectCode = data.get('projectCode', '');
         return projectCode is string
           && canReadTab(projectCode, 'canViewPlanning')
           && (
             isProjectAdmin(projectCode)
+            || isNonFieldPlanningViewer(projectCode)
             || canReadNonAdminPlan(projectCode, data)
           );
     }
@@ -913,6 +921,20 @@ service cloud.firestore {
         && validProjectTeamId(projectCode, teamId);
     }
 
+    function dispatchesToAllProjectTeams(membership) {
+      return membership.get('terrainRole', '') in ['bureau_coordination', 'direction_chantier'];
+    }
+
+    // Direction/coordination: toute équipe active du chantier (max 5 cibles), sans liste allowedTeamIds.
+    function validAllTeamsDispatchTargets(projectCode, targetTeamIds) {
+      return targetTeamIds.size() <= 5
+        && validProjectTeamId(projectCode, targetTeamIds[0])
+        && (targetTeamIds.size() < 2 || validProjectTeamId(projectCode, targetTeamIds[1]))
+        && (targetTeamIds.size() < 3 || validProjectTeamId(projectCode, targetTeamIds[2]))
+        && (targetTeamIds.size() < 4 || validProjectTeamId(projectCode, targetTeamIds[3]))
+        && (targetTeamIds.size() < 5 || validProjectTeamId(projectCode, targetTeamIds[4]));
+    }
+
     function canDispatchReclamationToTeams(projectCode, data) {
       let membership = get(membershipPath(request.auth.uid, projectCode)).data;
       let allowedTeamIds = membership.get('allowedTeamIds', []);
@@ -921,13 +943,22 @@ service cloud.firestore {
       return data.get('scopeType', '') == 'team'
         && hasProjectAccess(projectCode)
         && membership.get('canDispatchReclamations', false) == true
-        && allowedTeamIds is list
         && targetTeamIds is list
         && targetTeamIds.size() > 0
         && targetTeamIds.size() <= 20
-        && targetTeamIds.hasOnly(allowedTeamIds)
+        && primaryTeamId is string
         && primaryTeamId in targetTeamIds
-        && validProjectTeamId(projectCode, primaryTeamId);
+        && validProjectTeamId(projectCode, primaryTeamId)
+        && (
+          (
+            dispatchesToAllProjectTeams(membership)
+            && validAllTeamsDispatchTargets(projectCode, targetTeamIds)
+          )
+          || (
+            allowedTeamIds is list
+            && targetTeamIds.hasOnly(allowedTeamIds)
+          )
+        );
     }
 
     function reclamationTargetsCurrentTeam(data) {
@@ -940,9 +971,9 @@ service cloud.firestore {
         );
     }
 
-    function canCreateReclamation(projectCode, data) {
+    function canCreateStandardReclamation(projectCode, data) {
       let targetTeamIds = data.get('targetTeamIds', []);
-      let standardScopedCreate = canCreateScopedProjectData(projectCode, data)
+      return canCreateScopedProjectData(projectCode, data)
         && targetTeamIds is list
         && (
           targetTeamIds.size() == 0
@@ -952,9 +983,12 @@ service cloud.firestore {
             && reclamationTargetsCurrentTeam(data)
           )
         );
-      return isProjectAdmin(projectCode)
-        || canDispatchReclamationToTeams(projectCode, data)
-        || standardScopedCreate;
+    }
+
+    function canCreateReclamation(projectCode, data) {
+      return canDispatchReclamationToTeams(projectCode, data)
+        || isProjectAdmin(projectCode)
+        || canCreateStandardReclamation(projectCode, data);
     }
 
     function canReadReclamation(data) {
@@ -1738,10 +1772,10 @@ service cloud.firestore {
         && canReadReclamation(resource.data);
       allow create: if canReadTab(request.resource.data.projectCode, 'canViewReclamations')
         && (
-          isProjectAdmin(request.resource.data.projectCode)
-          || get(userPath(request.auth.uid)).data.canAddReclamation == true
+          get(userPath(request.auth.uid)).data.canAddReclamation == true
           || get(membershipPath(request.auth.uid, request.resource.data.projectCode))
             .data.get('canDispatchReclamations', false) == true
+          || isProjectAdmin(request.resource.data.projectCode)
         )
         && request.resource.data.createdBy is string
         && request.resource.data.createdByUid == request.auth.uid
