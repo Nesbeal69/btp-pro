@@ -409,6 +409,12 @@ service cloud.firestore {
           && (!preferences.keys().hasAny(['security']) || preferences.security is bool);
       }
 
+      function validProfileRole(role) {
+        return role is string
+          && role.matches('(?s).*\\S.*')
+          && !role.matches('(?i)^\\s*admin\\s*$');
+      }
+
       function validModulePermissions(data) {
         return data.get('canViewPlanning', null) is bool
           && data.get('canViewRequests', null) is bool
@@ -568,7 +574,7 @@ service cloud.firestore {
         || (
           request.resource.data.status == resource.data.status
           && request.resource.data.projectCode == resource.data.projectCode
-          && !(request.resource.data.role in ['admin', 'Admin'])
+          && validProfileRole(request.resource.data.role)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'role', 'canViewPlanning',
@@ -590,13 +596,15 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'role', 'canViewPlanning', 'canViewRequests',
             'canViewReclamations', 'canViewWorkers', 'canViewTools',
-            'canViewPointage', 'canAddReclamation', 'notifTabs',
+            'canViewPointage', 'canAddReclamation', 'canAddRequest', 'notifTabs',
             'projectCode', 'activeChantierCode'
           ])
           && validModulePermissions(request.resource.data)
+          && (request.resource.data.canAddRequest == false
+            || resource.data.get('canAddRequest', false) == true)
           && validNotificationPreferences(request.resource.data.get('notifTabs', {}))
           && !(request.resource.data.keys().hasAny(['companyId', 'companyRole']))
-          && !(request.resource.data.role in ['admin', 'Admin'])
+          && validProfileRole(request.resource.data.role)
         )
       );
 

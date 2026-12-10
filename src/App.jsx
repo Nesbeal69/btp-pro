@@ -60,6 +60,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './utils/planningAssignments';
 import {
@@ -561,8 +562,7 @@ function AppContent() {
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [userToApprove, setUserToApprove] = useState(null);
   const [membershipToApprove, setMembershipToApprove] = useState(null);
-  const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('Employé');
-  const [customRoleInput, setCustomRoleInput] = useState('');
+  const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('Compagnon');
   const [approvePermissions, setApprovePermissions] = useState({
     canViewPlanning: true,
     canViewRequests: true,
@@ -4260,7 +4260,7 @@ const handleSaveSerialModal = async (e) => {
   ), [projectRoster]);
 
   const handleOpenUserModal = (userToEdit) => {
-    const standardRoles = ['Employé', 'Intérimaire', 'Chef d’équipe', 'Apprenti'];
+    const standardRoles = [...APPROVAL_ROLES.map(role => role.value), 'Employé', 'Intérimaire', 'Apprenti'];
     const currentRole = userToEdit.role || 'Employé';
     const isStandard = standardRoles.includes(currentRole);
 
@@ -4298,7 +4298,12 @@ const handleSaveSerialModal = async (e) => {
     e.preventDefault();
     if (!userModalData.firestoreId || !currentUser) return;
 
-    const finalRole = userModalData.role === 'Autre' ? (userModalData.customRole.trim() || 'Employé') : userModalData.role;
+    const canEditMemberPermissions = isAdmin && userModalData.firestoreId !== authenticatedUserId;
+    const finalRole = userModalData.role === 'Autre' ? userModalData.customRole.trim() : userModalData.role;
+    if (canEditMemberPermissions && !isAllowedProfileRole(finalRole)) {
+      showFeedbackToast(t('accounts.invalidProfileRole'), 'error');
+      return;
+    }
 
     try {
       const updatePayload = {
@@ -4310,7 +4315,7 @@ const handleSaveSerialModal = async (e) => {
         notifTabs: userModalData.notifTabs
       };
 
-      if (currentUser.role === 'admin') {
+      if (canEditMemberPermissions) {
         updatePayload.role = finalRole;
         updatePayload.canViewPlanning = userModalData.canViewPlanning;
         updatePayload.canViewRequests = userModalData.canViewRequests;
@@ -4653,16 +4658,9 @@ const handleSaveSerialModal = async (e) => {
   const handleOpenApproveModal = (user, membership = null) => {
     setUserToApprove(user);
     setMembershipToApprove(membership);
-    setSelectedRoleToAssign('Employé');
-    setCustomRoleInput('');
+    setSelectedRoleToAssign('Compagnon');
     setApprovePermissions({
-      canViewPlanning: true,
-      canViewRequests: true,
-      canViewReclamations: true,
-      canViewWorkers: true,
-      canViewTools: true,
-      canViewPointage: true,
-      canAddReclamation: false,
+      ...approvalAccessPreset('Compagnon'),
       notifTabs: {
         planning: true,
         requests: true,
@@ -4684,9 +4682,9 @@ const handleSaveSerialModal = async (e) => {
       return;
     }
 
-    const finalRole = selectedRoleToAssign === 'Autre' ? (customRoleInput.trim() || 'Employé') : selectedRoleToAssign;
-    if (finalRole.trim().toLowerCase() === 'admin') {
-      showFeedbackToast(t('accounts.globalAdminRoleDenied'), 'error');
+    const finalRole = selectedRoleToAssign;
+    if (!APPROVAL_ROLES.some(role => role.value === finalRole) || !isAllowedProfileRole(finalRole)) {
+      showFeedbackToast(t('accounts.invalidProfileRole'), 'error');
       return;
     }
 
@@ -9760,7 +9758,7 @@ const handleSaveSerialModal = async (e) => {
                 />
               </div>
 
-              {isAdmin && (
+              {isAdmin && userModalData.firestoreId !== authenticatedUserId && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Rôle</label>
                   <select 
@@ -9768,9 +9766,11 @@ const handleSaveSerialModal = async (e) => {
                     onChange={e => setUserModalData({...userModalData, role: e.target.value})}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
                   >
+                    {APPROVAL_ROLES.map(role => (
+                      <option key={role.value} value={role.value}>{t(role.label)}</option>
+                    ))}
                     <option value="Employé">👷‍♂️ Employé</option>
                     <option value="Intérimaire">⚡ Intérimaire</option>
-                    <option value="Chef d’équipe">👑 Chef d’équipe</option>
                     <option value="Apprenti">📘 Apprenti</option>
                     <option value="Autre">✍️ Autre (Personnalisé)</option>
                   </select>
@@ -9872,7 +9872,7 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               )}
 
-              {isAdmin && (
+              {isAdmin && userModalData.firestoreId !== authenticatedUserId && (
                 <div className="pt-3 border-t border-slate-100 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                     <Shield className="w-3.5 h-3.5 text-blue-600" />
@@ -9954,29 +9954,22 @@ const handleSaveSerialModal = async (e) => {
             </div>
             
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Rôle principal</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t('accounts.approvalProfileRole')}</label>
               <select 
                 value={selectedRoleToAssign} 
-                onChange={e => setSelectedRoleToAssign(e.target.value)}
+                onChange={e => {
+                  const role = e.target.value;
+                  setSelectedRoleToAssign(role);
+                  setApprovePermissions(current => ({ ...current, ...approvalAccessPreset(role) }));
+                }}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
               >
-                <option value="Employé">👷‍♂️ Employé</option>
-                <option value="Intérimaire">⚡ Intérimaire</option>
-                <option value="Chef d’équipe">👑 Chef d’équipe</option>
-                <option value="Apprenti">📘 Apprenti</option>
-                <option value="Autre">✍️ Autre (Saisir un rôle personnalisé)</option>
+                {APPROVAL_ROLES.map(role => (
+                  <option key={role.value} value={role.value}>{t(role.label)}</option>
+                ))}
               </select>
-
-              {selectedRoleToAssign === 'Autre' && (
-                <input 
-                  type="text" 
-                  required
-                  value={customRoleInput} 
-                  onChange={e => setCustomRoleInput(e.target.value)}
-                  placeholder="Tapez le rôle personnalisé..."
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold animate-fadeIn"
-                />
-              )}
+              <p className="text-xs text-slate-600">{t('accounts.approvalRoleHint')}</p>
+              <p className="mt-1 text-xs text-slate-600">{t('accounts.approvalPresetHint')}</p>
             </div>
 
             <div className="pt-2 border-t border-slate-100 space-y-2">

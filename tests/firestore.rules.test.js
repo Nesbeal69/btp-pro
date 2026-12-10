@@ -2173,8 +2173,16 @@ test('account approval batch is limited to project admins and valid pending pair
       await setDoc(doc(db, 'users', uid), profile);
       await setDoc(doc(db, 'chantier_members', `${uid}_${approverCode}`), member);
     }
-    for (const uid of ['marina', 'marina-2', 'marina-3', 'marina-4']) {
-      await setDoc(doc(db, 'users', uid), pendingProfile(uid));
+    for (const uid of ['marina', 'marina-2', 'marina-3', 'marina-4', 'legacy-missing',
+      'legacy-invalid', 'legacy-true', 'legacy-false', 'legacy-string-true', 'invalid-status',
+      'role-companion', 'role-interim', 'role-lead', 'role-intervenant', 'role-direction', 'role-office']) {
+      const profile = pendingProfile(uid);
+      if (uid === 'legacy-missing') delete profile.canAddRequest;
+      if (uid === 'legacy-invalid') profile.canAddRequest = 'invalid';
+      if (uid === 'legacy-true') profile.canAddRequest = true;
+      if (uid === 'legacy-string-true') profile.canAddRequest = 'true';
+      if (uid === 'invalid-status') profile.status = 'rejected';
+      await setDoc(doc(db, 'users', uid), profile);
       await setDoc(doc(db, 'chantier_members', `${uid}_${code}`), pendingMember(uid));
     }
   });
@@ -2217,8 +2225,52 @@ test('account approval batch is limited to project admins and valid pending pair
   await assertFails(approve('plain-member', 'marina-2'));
   await assertFails(approve('other-admin', 'marina-2'));
   await assertFails(approve('boss', 'marina-2', { userOverrides: { role: 'admin' } }));
+  await assertFails(approve('boss', 'marina-2', { userOverrides: { role: ' AdMiN ' } }));
+  await assertFails(approve('boss', 'marina-2', { userOverrides: { role: '' } }));
+  await assertFails(approve('boss', 'marina-2', { userOverrides: { role: 42 } }));
   await assertFails(approve('boss', 'marina-2', { userOverrides: { projectCode: 'CHANTIER-9999' } }));
   await assertFails(approve('boss', 'marina-3', { memberOverrides: { terrainRole: 'direction_chantier' } }));
   await assertFails(approve('boss', 'marina-4', { memberOverrides: { canDispatchReclamations: true } }));
+  await assertFails(approve('boss', 'invalid-status'));
   await assertSucceeds(approve('boss', 'marina-2'));
+
+  await assertFails(approve('boss', 'legacy-missing', { userOverrides: { canAddRequest: true } }));
+  await assertSucceeds(approve('boss', 'legacy-missing'));
+  await assertFails(approve('boss', 'legacy-invalid', { userOverrides: { canAddRequest: true } }));
+  await assertSucceeds(approve('boss', 'legacy-invalid'));
+  await assertFails(approve('boss', 'legacy-string-true', { userOverrides: { canAddRequest: true } }));
+  await assertSucceeds(approve('boss', 'legacy-string-true'));
+  await assertFails(approve('boss', 'legacy-false', { userOverrides: { canAddRequest: true } }));
+  await assertSucceeds(approve('boss', 'legacy-false'));
+  await assertSucceeds(approve('boss', 'legacy-true', { userOverrides: { canAddRequest: true } }));
+
+  for (const [uid, role] of [
+    ['role-companion', 'Compagnon'],
+    ['role-interim', 'Compagnon intérimaire'],
+    ['role-lead', 'Chef d’équipe'],
+    ['role-intervenant', 'Intervenant'],
+    ['role-direction', 'Direction chantier'],
+    ['role-office', 'Bureau / Coordination'],
+  ]) {
+    await assertSucceeds(approve('boss', uid, { userOverrides: { role } }));
+  }
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const member = (await getDoc(doc(db, 'chantier_members', `role-office_${code}`))).data();
+    assert.equal(member.terrainRole, 'compagnon');
+    assert.equal(member.chantierRole, 'member');
+    assert.equal(member.teamId, null);
+    assert.equal(member.canDispatchReclamations, false);
+    for (const uid of ['legacy-missing', 'legacy-invalid', 'legacy-false', 'legacy-string-true']) {
+      assert.equal((await getDoc(doc(db, 'users', uid))).data().canAddRequest, false);
+    }
+    assert.equal((await getDoc(doc(db, 'users', 'legacy-true'))).data().canAddRequest, true);
+  });
+
+  const bossDb = testEnv.authenticatedContext('boss').firestore();
+  await assertFails(updateDoc(doc(bossDb, 'users', 'role-office'), { role: ' ADMIN ' }));
+  await assertSucceeds(updateDoc(doc(bossDb, 'users', 'role-office'), { role: 'Bureau' }));
+  await assertFails(updateDoc(doc(bossDb, 'users', 'role-office'), { canAddRequest: true }));
+  const memberDb = testEnv.authenticatedContext('plain-member').firestore();
+  await assertFails(updateDoc(doc(memberDb, 'users', 'role-office'), { role: 'Bureau / Coordination' }));
 });
