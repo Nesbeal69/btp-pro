@@ -538,7 +538,8 @@ export function canManageProjectScope(project, user, membership = {}) {
   if (!approvedMembership) return false;
 
   const hasProjectAdminMembership = approvedMembership
-    && normalizeRoleToken(m.chantierRole) === 'admin';
+    && (normalizeRoleToken(m.chantierRole) === 'admin'
+      || normalizeTerrainRole(m.terrainRole) === 'direction_chantier');
 
   if (scope.mode === PROJECT_MODES.COMPANY) {
     const sameCompany = scope.companyId && cleanId(user.companyId) === scope.companyId;

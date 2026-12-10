@@ -913,9 +913,14 @@ const myApprovedChantiers = useMemo(() => {
     window.addEventListener('hashchange', openRehabLink);
     return () => window.removeEventListener('hashchange', openRehabLink);
   }, [rehabEnabled]);
-  const activeTeamId = activeMembershipIsCanonical
+  const membershipTeamId = activeMembershipIsCanonical
     ? getProjectTeamId(activeMembership)
     : null;
+  const activeTeamId = activeTerrainRole === 'chef_equipe' && !isAdmin
+    ? projectTeams.some(team => team.firestoreId === membershipTeamId
+      && String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+      && String(team.status || '').trim().toLowerCase() === 'active') ? membershipTeamId : null
+    : membershipTeamId;
   const canManageAllChatTeams = Boolean(
     activeMembershipIsCanonical
     && (
@@ -926,6 +931,7 @@ const myApprovedChantiers = useMemo(() => {
   const canDispatchReclamations = Boolean(
     activeMembershipIsCanonical
     && activeMembership.canDispatchReclamations === true
+    && (isAdmin || activeTerrainRole !== 'chef_equipe')
   );
   const allowedReclamationTeamIdsKey = JSON.stringify(
     canDispatchReclamations && Array.isArray(activeMembership?.allowedTeamIds)
@@ -960,6 +966,7 @@ const myApprovedChantiers = useMemo(() => {
   const hasEquipmentManagementCapability = Boolean(
     activeMembershipIsCanonical
     && activeMembership.canManageEquipment === true
+    && (isAdmin || activeTerrainRole !== 'chef_equipe')
   );
   const isTeamLead = Boolean(
     activeMembershipIsCanonical
@@ -995,6 +1002,10 @@ const myApprovedChantiers = useMemo(() => {
       return false;
     }
     if (isAdmin) return true;
+    if (isTeamLead) {
+      const teamIds = Array.isArray(item.targetTeamIds) ? item.targetTeamIds : [];
+      return Boolean(activeTeamId && (item.teamId === activeTeamId || teamIds.includes(activeTeamId)));
+    }
     if (!hasProjectTabPermission(currentUser, 'reclamations')) return false;
 
     const uid = String(authenticatedUserId || currentUser.uid || currentUser.firestoreId || '').trim();
@@ -1363,6 +1374,7 @@ const canCreateChantiers = Boolean(
     if (isAdmin) return true;
     if (!hasCurrentUser) return false;
     if (tabName === 'dashboard') return true;
+    if (isTeamLead && activeTeamId) return true;
     return hasProjectTabPermission(permissionProfile, tabName)
       || (tabName === 'tools' && hasEquipmentManagementCapability)
       || (tabName === 'reclamations' && canDispatchReclamations);
@@ -1373,8 +1385,10 @@ const canCreateChantiers = Boolean(
     permissionProfile,
     hasEquipmentManagementCapability,
     canDispatchReclamations,
+    isTeamLead,
+    activeTeamId,
   ]);
-  const canViewWorkers = hasProjectAccess && (isAdmin || currentUser?.canViewWorkers === true);
+  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || currentUser?.canViewWorkers === true);
 
   useEffect(() => {
     if (typeof window === 'undefined' || pushRouteHandlingRef.current) return;
@@ -1772,11 +1786,6 @@ const canCreateChantiers = Boolean(
       return undefined;
     }
 
-    if (isTeamLead && !activeTeamId) {
-      setProjectMembershipsLoaded(true);
-      return undefined;
-    }
-
     const projectMembershipsQuery = isAdmin
       ? query(
         collection(db, "chantier_members"),
@@ -1785,8 +1794,7 @@ const canCreateChantiers = Boolean(
       : query(
         collection(db, "chantier_members"),
         where("projectCode", "==", myProjectCode),
-        where("status", "==", "approved"),
-        ...(isTeamLead ? [where("teamId", "==", activeTeamId)] : [])
+        where("status", "==", "approved")
       );
     return subscribeToSnapshot(projectMembershipsQuery, (snapshot) => {
       setProjectMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
@@ -1799,11 +1807,14 @@ const canCreateChantiers = Boolean(
 
   useEffect(() => {
     setProjectTeams([]);
+  }, [authenticatedUserId, myProjectCode]);
+
+  useEffect(() => {
     if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
       return undefined;
     }
 
-    if (isAdmin || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools')) {
+    if (isAdmin || isTeamLead || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools')) {
       const teamsQuery = query(
         collection(db, PROJECT_TEAM_COLLECTION),
         where("projectCode", "==", myProjectCode)
@@ -1837,6 +1848,7 @@ const canCreateChantiers = Boolean(
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
   }, [
     isAdmin,
+    isTeamLead,
     canManageAllChatTeams,
     hasEquipmentManagementCapability,
     hasAccess,
@@ -1852,7 +1864,7 @@ const canCreateChantiers = Boolean(
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     getReadableProjectMemberships(projectMembershipRecords, {
-      projectCode: myProjectCode, isTeamLead, teamId: activeTeamId,
+      projectCode: myProjectCode,
     })
       .map(membership => String(membership.userUid || '').trim())
       .filter(uid => uid && uid !== String(authenticatedUserId || '').trim())
@@ -2093,7 +2105,7 @@ const canCreateChantiers = Boolean(
             projectQuery("equipment", where("teamId", "==", activeTeamId)),
             projectQuery("equipment", where("assignedTeamId", "==", activeTeamId)),
           ] : []),
-          ...(authenticatedUserId ? [
+          ...(!isTeamLead && authenticatedUserId ? [
             projectQuery("equipment", where("assignedUid", "==", authenticatedUserId)),
             projectQuery("equipment", where("assignedUserId", "==", authenticatedUserId)),
           ] : []),
@@ -2107,8 +2119,6 @@ const canCreateChantiers = Boolean(
         : isTeamLead
           ? [
             ...(activeTeamId ? [projectQuery("requests", where("teamId", "==", activeTeamId))] : []),
-            ...(myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))]),
-            ...(authenticatedUserId ? [projectQuery("requests", where("requesterUid", "==", authenticatedUserId))] : []),
           ]
         : myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))];
       subscribeMergedQueries(requestQueries, setRequests, "requests");
@@ -2167,7 +2177,10 @@ const canCreateChantiers = Boolean(
             where("targetTeamIds", "==", []), where("scopeType", "==", null)),
           ...reclamationTeamIds.map(teamId =>
             projectQuery("reclamations", where("teamId", "==", teamId))),
-          ...(authenticatedUserId
+          ...(isTeamLead && activeTeamId
+            ? [projectQuery("reclamations", where("targetTeamIds", "array-contains", activeTeamId))]
+            : []),
+          ...(!isTeamLead && authenticatedUserId
             ? [projectQuery("reclamations", where("createdByUid", "==", authenticatedUserId))]
             : []),
         ];
@@ -2420,12 +2433,7 @@ const canCreateChantiers = Boolean(
 
   const projectRequests = useMemo(() => {
     if (isTeamLead) {
-      return filterProjectTeamRecordsIncludingOwn(requests, {
-        projectCode: myProjectCode,
-        teamId: activeTeamId,
-        userUid: authenticatedUserId,
-        userId: currentUser?.userIdNum || currentUser?.id,
-      });
+      return filterProjectTeamRecords(requests, { projectCode: myProjectCode, teamId: activeTeamId });
     }
     return filterProjectRecordsForActiveScope(requests);
   }, [requests, filterProjectRecordsForActiveScope, isTeamLead, myProjectCode, activeTeamId, authenticatedUserId, currentUser]);
@@ -2444,21 +2452,6 @@ const canCreateChantiers = Boolean(
   const projectUsers = useMemo(() => {
     if (!myProjectCode) return [];
     const projectCode = String(myProjectCode).trim().toUpperCase();
-    if (isTeamLead) {
-      const scopedMemberUids = new Set(memberships
-        .filter(membership =>
-          String(membership.projectCode || '').trim().toUpperCase() === projectCode
-          && String(membership.status || '').trim().toLowerCase() === 'approved'
-          && getProjectTeamId(membership) === activeTeamId
-          && membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode)
-        )
-        .map(membership => String(membership.userUid || '').trim())
-        .filter(Boolean));
-      return users.filter(user =>
-        scopedMemberUids.has(String(user.uid || user.firestoreId || '').trim())
-      );
-    }
-
     return users.filter(user => {
       const uid = String(user.uid || user.firestoreId || '').trim();
       const userMemberships = memberships.filter(m =>
@@ -2605,10 +2598,13 @@ const canCreateChantiers = Boolean(
     const nonFieldUids = new Set(projectRoster
       .filter(member => !member.isFieldWorker)
       .map(member => String(member.uid || member.firestoreId || '').trim()));
-    return approvedUsers.filter(user =>
-      !nonFieldUids.has(String(user.uid || user.firestoreId || '').trim())
-    );
-  }, [approvedUsers, projectRoster]);
+    const teamUids = new Set(projectRoster.filter(member => member.teamId === activeTeamId)
+      .map(member => String(member.uid || member.firestoreId || '').trim()));
+    return approvedUsers.filter(user => {
+      const uid = String(user.uid || user.firestoreId || '').trim();
+      return !nonFieldUids.has(uid) && (!isTeamLead || (activeTeamId && teamUids.has(uid)));
+    });
+  }, [approvedUsers, projectRoster, isTeamLead, activeTeamId]);
   const currentUserIsFieldWorker = isFieldWorkerRole(activeTerrainRole);
   const securityTalkAttendeeOptions = useMemo(() => projectRoster
     .filter(member => {
@@ -3220,19 +3216,20 @@ const canCreateChantiers = Boolean(
     [approvedProjectMembers]
   );
   const planningAssigneeCandidates = useMemo(() => {
-    const selectedTeamId = String(newPlanData.teamId || '').trim();
+    const selectedTeamId = isTeamLead ? activeTeamId : String(newPlanData.teamId || '').trim();
     return approvedProjectMembers.filter(member =>
       member.isFieldWorker
       && (!selectedTeamId || member.teamId === selectedTeamId)
       && Number.isSafeInteger(Number(member.userIdNum || member.id))
       && Number(member.userIdNum || member.id) > 0
     );
-  }, [approvedProjectMembers, newPlanData.teamId]);
+  }, [approvedProjectMembers, newPlanData.teamId, isTeamLead, activeTeamId]);
   const approvedEquipmentAssignees = useMemo(() => projectRoster.filter(member =>
     member.isFieldWorker
     && member.membershipStatus === 'approved'
     && member.membershipId === canonicalMembershipId(member.uid || member.firestoreId, myProjectCode)
-  ), [projectRoster, myProjectCode]);
+    && (!isTeamLead || member.teamId === activeTeamId)
+  ), [projectRoster, myProjectCode, isTeamLead, activeTeamId]);
   const filteredProjectTeamCandidates = useMemo(() => {
     const search = projectTeamMemberSearch.trim().toLocaleLowerCase('fr');
     if (!search) return approvedProjectTeamCandidates;
@@ -3367,7 +3364,7 @@ const canCreateChantiers = Boolean(
 
   const handleAdminSavePointage = async (e) => {
     e.preventDefault();
-    if (!isAdmin || !editingPointageData || !myProjectCode) return;
+    if ((!isAdmin && !isTeamLead) || !editingPointageData || !myProjectCode) return;
 
     const docId = `${myProjectCode}_${editingPointageData.userId}_${editingPointageData.date}`;
     const targetUser = approvedUsers.find(user =>
@@ -3379,6 +3376,10 @@ const canCreateChantiers = Boolean(
       && String(membership.status || '').trim().toLowerCase() === 'approved'
     );
     const createdByUid = String(authUserUid).trim();
+    if (isTeamLead && (!activeTeamId || getProjectTeamId(targetMembership) !== activeTeamId)) {
+      showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
+      return;
+    }
     try {
       const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
       const pointageData = {
@@ -3401,11 +3402,17 @@ const canCreateChantiers = Boolean(
         pointageData.scopeType = teamId ? 'team' : 'project';
         pointageData.createdByUid = editingPointageData.createdByUid || createdByUid;
       }
+      if (isTeamLead) {
+        pointageData.userUid = String(targetUser?.uid || targetUser?.firestoreId || '').trim();
+        pointageData.teamId = activeTeamId;
+        pointageData.scopeType = 'team';
+      }
       await setDoc(doc(db, "pointages", docId), pointageData, { merge: true });
       setShowPointageEditModal(false);
       setEditingPointageData(null);
     } catch (e) {
-      console.error(e);
+      console.error("Erreur enregistrement pointage :", e);
+      showFeedbackToast(t('attendance.saveError'), 'error');
     }
   };
 
@@ -3983,7 +3990,7 @@ const handleSaveSerialModal = async (e) => {
 
   const handleCreateTool = async (e) => {
     e.preventDefault();
-    if (!isAdmin || !newToolData.name || !newToolData.id || !myProjectCode || !currentUser) return;
+    if ((!isAdmin && !isTeamLead) || !newToolData.name || !newToolData.id || !myProjectCode || !currentUser) return;
     try {
       const serialNumber = String(newToolData.id || '').trim();
       const normalizedSerial = serialNumber.toLocaleUpperCase('en-US');
@@ -3993,7 +4000,11 @@ const handleSaveSerialModal = async (e) => {
         showFeedbackToast(t('tools.serialNumberExists'), 'error');
         return;
       }
-      const teamId = String(newToolData.teamId || '').trim();
+      const teamId = isTeamLead ? activeTeamId : String(newToolData.teamId || '').trim();
+      if (isTeamLead && !teamId) {
+        showFeedbackToast(t('tools.teamUnavailable'), 'error');
+        return;
+      }
       if (teamId && !activeProjectTeams.some(team => team.firestoreId === teamId)) {
         showFeedbackToast(t('tools.teamNotInProject'), 'error');
         return;
@@ -4041,7 +4052,7 @@ const handleSaveSerialModal = async (e) => {
         '🔧 Nouveau Matériel / Machine',
         `${newToolData.name} (${newToolData.brand}) ajouté au parc.`,
         'all',
-        { isGlobalAdminBroadcast: true }
+        teamId ? { teamId } : { isGlobalAdminBroadcast: true }
       );
 
       setShowAddToolModal(false);
@@ -4244,6 +4255,7 @@ const handleSaveSerialModal = async (e) => {
   }, [projectRequests, currentUser, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
 
   const filteredWorkers = useMemo(() => {
+    const teamNames = new Map(activeProjectTeams.map(team => [team.firestoreId, team.name]));
     return projectRoster.filter(user => {
       const fullName = `${user.firstName || ''} ${user.name || ''}`.trim().toLocaleLowerCase('fr-FR');
       const matchesSearch = fullName.includes(workerSearch.trim().toLocaleLowerCase('fr-FR'));
@@ -4251,8 +4263,14 @@ const handleSaveSerialModal = async (e) => {
         || getProjectMembershipRoleKey(user) === workerRoleFilter;
       const matchesSpecialty = projectSpecialtyFilter === 'all' || user.specialty === projectSpecialtyFilter;
       return matchesSearch && matchesRole && matchesSpecialty;
+    }).sort((a, b) => {
+      if (!a.teamId && b.teamId) return 1;
+      if (a.teamId && !b.teamId) return -1;
+      const teamOrder = String(teamNames.get(a.teamId) || a.teamId || '')
+        .localeCompare(String(teamNames.get(b.teamId) || b.teamId || ''), 'fr');
+      return teamOrder || `${a.name || ''} ${a.firstName || ''}`.localeCompare(`${b.name || ''} ${b.firstName || ''}`, 'fr');
     });
-  }, [projectRoster, workerSearch, workerRoleFilter, projectSpecialtyFilter]);
+  }, [projectRoster, workerSearch, workerRoleFilter, projectSpecialtyFilter, activeProjectTeams]);
 
   const workerRoles = useMemo(() => (
     [...new Set(projectRoster.map(getProjectMembershipRoleKey).filter(Boolean))]
@@ -7261,11 +7279,11 @@ const handleSaveSerialModal = async (e) => {
                                 isPresent ? 'bg-emerald-100 text-emerald-800' :
                                 isAbsent ? 'bg-red-100 text-red-800' :
                                 'bg-slate-100 text-slate-400'
-                              } ${isAdmin ? 'transition-all' : ''}`;
+                              } ${isAdmin || isTeamLead ? 'transition-all' : ''}`;
 
                               return (
                                 <td key={day.dateStr} className="p-3 text-center">
-                                  {isAdmin ? (
+                                  {isAdmin || isTeamLead ? (
                                     <button
                                       onClick={() => {
                                         setEditingPointageData({
@@ -7705,7 +7723,7 @@ const handleSaveSerialModal = async (e) => {
                   </button>
                 </div>
 
-                 {(isAdmin || currentUser?.canAddReclamation || canDispatchReclamations) && (
+                 {(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations) && (
                   <button 
                     onClick={() => setShowAddReclamationModal(true)} 
                     className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
@@ -8154,8 +8172,8 @@ const handleSaveSerialModal = async (e) => {
                   </select>
                 )}
 
-                {isAdmin && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
+                {(isAdmin || (isTeamLead && activeTeamId)) && (
+                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'] })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
                     <Plus className="w-4 h-4" /> {t('planning.assignDay')}
                   </button>
                 )}
@@ -8561,16 +8579,22 @@ const handleSaveSerialModal = async (e) => {
                                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Rôle terrain</span>
                                   <select
                                     value={user.terrainRole || 'compagnon'}
-                                    onChange={event => handleUpdateMembershipTeam(
-                                      membership,
-                                      user.teamId || '',
-                                      event.target.value
-                                    )}
+                                    onChange={event => {
+                                      if (event.target.value === '__create_team__') {
+                                        resetProjectTeamDraft();
+                                        setNewProjectTeamLeadId(membership.firestoreId);
+                                        setNewProjectTeamMemberIds([membership.firestoreId]);
+                                        setShowCreateProjectTeamModal(true);
+                                      } else {
+                                        handleUpdateMembershipTeam(membership, user.teamId || '', event.target.value);
+                                      }
+                                    }}
                                     className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800"
                                   >
                                     <option value="compagnon">Compagnon</option>
                                     <option value="compagnon_interimaire">{t('scope.roles.interimCompanion')}</option>
                                     <option value="chef_equipe" disabled={!user.teamId}>Chef d'équipe</option>
+                                    {!user.teamId && <option value="__create_team__">Créer une équipe et nommer chef</option>}
                                     <option value="direction_chantier">{t('scope.roles.siteDirection')}</option>
                                     <option value="bureau_coordination">{t('scope.roles.officeCoordination')}</option>
                                     <option value="intervenant">{t('scope.roles.intervenant')}</option>
@@ -8742,10 +8766,10 @@ const handleSaveSerialModal = async (e) => {
         </div>
       </div>
 
-      {isAdmin && (
+      {(isAdmin || (isTeamLead && activeTeamId)) && (
         <button
           type="button"
-          onClick={() => setShowAddToolModal(true)}
+          onClick={() => { if (isTeamLead) setNewToolData(prev => ({ ...prev, teamId: activeTeamId, assignedUid: '' })); setShowAddToolModal(true); }}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-400 sm:w-auto"
         >
           <Plus className="w-4 h-4" /> {t('tools.addTool')}
@@ -10349,12 +10373,12 @@ const handleSaveSerialModal = async (e) => {
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form onSubmit={async (e) => {
             e.preventDefault();
-            if (!myProjectCode) return;
+            if (!myProjectCode || (!isAdmin && (!isTeamLead || !activeTeamId))) return;
 
             const selectedIds = Array.isArray(newPlanData.targetUserIds)
               ? newPlanData.targetUserIds
               : ['all'];
-            const selectedTeamId = String(newPlanData.teamId || '').trim();
+            const selectedTeamId = isTeamLead ? activeTeamId : String(newPlanData.teamId || '').trim();
             const creatorUid = String(authUserUid).trim();
             if (!creatorUid) return;
             const selectedTeam = selectedTeamId
@@ -10465,10 +10489,19 @@ const handleSaveSerialModal = async (e) => {
             const recipientNames = recipientMembers.map(member =>
               `${member.firstName || ''} ${member.name || ''}`.trim() || String(member.userIdNum || member.id)
             );
-            const planWrites = buildPlanAssignments(
+            let planWrites = buildPlanAssignments(
               planBase, doc(collection(db, 'plans')).id,
               isAllRecipients ? ['all'] : numericRecipientIds, recipientNames, targetNameStr
             );
+            if (isTeamLead && !isAllRecipients) {
+              planWrites = planWrites.map((plan, index) => ({
+                ...plan,
+                assignmentGroupId: `${plan.assignmentGroupId}_${recipientMembers[index].uid || recipientMembers[index].firestoreId}`,
+                targetUserUid: String(recipientMembers[index].uid || recipientMembers[index].firestoreId),
+                assignedUserIds: [numericRecipientIds[index]],
+                assignedUserNames: [recipientNames[index]],
+              }));
+            }
             if (planWrites.length > 500) {
               showFeedbackToast('Trop de compagnons pour une assignation atomique.', 'error');
               return;
@@ -11257,6 +11290,7 @@ const handleSaveSerialModal = async (e) => {
                 Affecter à une équipe
                 <select
                   value={newToolData.teamId}
+                  disabled={isTeamLead}
                   onChange={e => {
                     const teamId = e.target.value;
                     const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';

@@ -188,6 +188,15 @@ test('requires an approved project membership for project management', () => {
   }
 });
 
+test('direction manages only the project of its approved membership', () => {
+  const user = { uid: 'director', status: 'approved' };
+  const member = { userUid: 'director', projectCode: 'SITE-1', status: 'approved', terrainRole: 'direction_chantier' };
+  assert.equal(canManageProjectScope({ code: 'SITE-1' }, user, member), true);
+  assert.equal(canManageProjectScope({ code: 'SITE-2' }, user, member), false);
+  assert.equal(canManageProjectScope({ code: 'SITE-1' }, user, { ...member, status: 'pending' }), false);
+  assert.equal(canManageProjectScope({ code: 'SITE-1' }, user, { ...member, terrainRole: 'bureau_coordination' }), false);
+});
+
 test('preserves legacy project-admin management and individual ownership', () => {
   const project = { code: 'LEGACY', createdByUid: 'owner-a' };
   const approvedUser = { uid: 'owner-a', status: 'approved' };

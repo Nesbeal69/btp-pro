@@ -252,6 +252,7 @@ export const translations = {
       phoneRequestAlreadySent: 'Une demande est déjà en attente pour ce numéro.',
     },
     attendance: {
+      saveError: 'Impossible d’enregistrer le pointage. Vérifiez le chantier et l’équipe.',
       title: 'Pointage & Suivi des Heures',
       description: 'Semaine type de 37h (lun-jeu : 8h / ven : 5h). Validation rapide ou gestion admin.',
       allWorkers: 'Tous les compagnons', totalHours: 'Total heures semaine :', notFieldRole: 'Votre rôle (bureau / direction) ne comporte pas de pointage personnel.',
@@ -668,6 +669,7 @@ export const translations = {
       phoneRequestAlreadySent: 'A request for this phone number is already pending.',
     },
     attendance: {
+      saveError: 'Unable to save the time entry. Check the site and team.',
       title: 'Time tracking & hours',
       description: 'Typical 37-hour week (Mon-Thu: 8h / Fri: 5h). Quick submission or admin management.',
       allWorkers: 'All team members', totalHours: 'Weekly total:', notFieldRole: 'Your role (office / management) has no personal time sheet.',
@@ -1089,6 +1091,7 @@ export const translations = {
       phoneRequestAlreadySent: 'Já existe um pedido pendente para este número.',
     },
     attendance: {
+      saveError: 'Não foi possível guardar o registo. Verifique a obra e a equipa.',
       title: 'Registo de horas e acompanhamento',
       description: 'Semana padrão de 37h (seg.-qui.: 8h / sex.: 5h). Registo rápido ou gestão administrativa.',
       allWorkers: 'Todos os colaboradores', totalHours: 'Total de horas da semana:', notFieldRole: 'A sua função (escritório / direção) não tem registo de ponto pessoal.',
@@ -1513,6 +1516,7 @@ export const translations = {
       phoneRequestAlreadySent: 'Există deja o solicitare în așteptare pentru acest număr.',
     },
     attendance: {
+      saveError: 'Pontajul nu a putut fi salvat. Verificați șantierul și echipa.',
       title: 'Pontaj și urmărirea orelor',
       description: 'Săptămână standard de 37h (lun.-joi: 8h / vin.: 5h). Înregistrare rapidă sau administrare.',
       allWorkers: 'Toți membrii echipei', totalHours: 'Total ore săptămânale:', notFieldRole: 'Rolul dvs. (birou / conducere) nu are pontaj personal.',

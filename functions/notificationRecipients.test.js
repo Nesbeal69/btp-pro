@@ -86,16 +86,18 @@ test('project administrators get permissions only within their approved project 
     member('company-admin', 'a'),
     member('other-company', 'a'),
     member('project-admin', 'a', { chantierRole: 'admin' }),
+    member('direction', 'a', { terrainRole: 'direction_chantier' }),
     member('conductor', 'a', { chantierRole: 'conducteur_travaux' }),
   ];
   const usersByUid = new Map([
     ['company-admin', profile(10, { canViewPlanning: false, companyId: 'company-a', companyRole: 'company_admin' })],
     ['other-company', profile(11, { canViewPlanning: false, companyId: 'company-b', companyRole: 'company_admin' })],
     ['project-admin', profile(12, { canViewPlanning: false })],
+    ['direction', profile(14, { canViewPlanning: false })],
     ['conductor', profile(13, { canViewPlanning: false, companyId: 'company-a', companyRole: 'conducteur_travaux' })],
   ]);
   assert.deepEqual(selectEligibleRecipients({ ...base, memberships, usersByUid, targetTeamId: 'a' }),
-    ['company-admin', 'project-admin', 'conductor']);
+    ['company-admin', 'project-admin', 'direction', 'conductor']);
 });
 
 test('respects user preferences and working hours', () => {

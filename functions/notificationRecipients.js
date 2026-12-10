@@ -31,7 +31,7 @@ function isValidUserId(value) {
 }
 
 function isProjectAdmin(project, membership, user) {
-  if (membership.chantierRole === "admin") return true;
+  if (membership.chantierRole === "admin" || membership.terrainRole === "direction_chantier") return true;
   if (!project) return false;
   const isCompany = project.mode === "company"
     || (project.mode !== "individual" && typeof project.companyId === "string");

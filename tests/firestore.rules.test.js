@@ -630,7 +630,7 @@ test('a team lead can read only their team records and explicit project broadcas
   assert.deepEqual((await assertSucceeds(getDocs(teamRequests))).docs.map(snapshot => snapshot.id), ['request-a']);
   assert.deepEqual((await assertSucceeds(getDocs(teamEquipment))).docs.map(snapshot => snapshot.id), ['tool-a']);
   await assertFails(getDocs(otherTeamEquipment));
-  assert.deepEqual((await assertSucceeds(getDocs(ownLegacyRequests))).docs.map(snapshot => snapshot.id), ['request-own-legacy']);
+  await assertFails(getDocs(ownLegacyRequests));
   assert.deepEqual((await assertSucceeds(getDocs(teamPlans))).docs.map(snapshot => snapshot.id).sort(), ['plan-a', 'plan-a-targeted']);
   assert.deepEqual((await assertSucceeds(getDocs(ownLegacyPlan))).docs.map(snapshot => snapshot.id), ['plan-user-legacy']);
   assert.deepEqual((await assertSucceeds(getDocs(teamReclamations))).docs.map(snapshot => snapshot.id).sort(), [
@@ -817,7 +817,7 @@ test('new member profiles and private contact documents are created atomically w
     name: 'Member',
     firstName: 'New',
     sharePhone: true,
-    role: 'EmployÃ©',
+    role: 'Employé',
     team: 'Ouvriers',
     status: 'pending',
     projectCode,
@@ -842,10 +842,12 @@ test('new member profiles and private contact documents are created atomically w
     { companyId: 'company-a' },
     { companyRole: 'company_admin' },
     { role: 'Admin' },
+    { role: 'EmployÃ©' },
     { phone: '0612345678' },
     { email: 'public@example.com' },
     { canViewPlanning: 'true' },
     { canViewPlanning: true },
+    { canAddRequest: true },
   ];
   for (const [index, fields] of invalidFields.entries()) {
     const invalidUid = `invalid-member-${index}`;
@@ -962,7 +964,7 @@ test('member profile and private contact reads respect project, team and explici
   await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'pending-member')));
   await assertSucceeds(getDoc(doc(lead, 'users', 'worker-a')));
   await assertSucceeds(getDoc(doc(lead, 'userPrivateContacts', 'worker-a')));
-  await assertFails(getDoc(doc(lead, 'users', 'worker-b')));
+  await assertSucceeds(getDoc(doc(lead, 'users', 'worker-b')));
   await assertFails(getDoc(doc(lead, 'userPrivateContacts', 'worker-b')));
   await assertFails(getDoc(doc(outsider, 'users', 'worker-a')));
   await assertFails(getDoc(doc(outsider, 'userPrivateContacts', 'worker-a')));
@@ -1092,7 +1094,9 @@ test('project admins retain access to team records and legacy records', async ()
     'plan-b',
     'plan-global',
     'plan-legacy',
+    'plan-user-all-invalid',
     'plan-user-legacy',
+    'plan-user-targeted',
   ]);
   assert.deepEqual(reclamations.docs.map(snapshot => snapshot.id).sort(), [
     'reclamation-a',
@@ -1262,7 +1266,7 @@ test('project memberships roster listeners handle approved members and legacy fi
   assert.ok(liveRoster.docs.some(snapshot => snapshot.id === `worker-a_${projectCode}`));
   await assertFails(getDocs(roster('worker-a')));
   await assertFails(getDocs(roster('company-admin-other')));
-  await assertFails(getDocs(roster('lead-a', ...approved, where('teamId', '==', 'team-b'))));
+  await assertSucceeds(getDocs(roster('lead-a', ...approved, where('teamId', '==', 'team-b'))));
   await assertFails(getDocs(query(
     collection(testEnv.authenticatedContext('worker-a').firestore(), 'chantier_members'),
     where('projectCode', '==', 'SITE-2'), ...approved
@@ -1283,10 +1287,10 @@ test('project memberships roster listeners handle approved members and legacy fi
   await assertFails(getDocs(roster('lead-a', ...approved, where('teamId', '==', 'team-a'))));
 });
 
-test('team leads can see only profiles and memberships from their assigned team', async () => {
+test('team leads can see approved profiles and memberships across the site', async () => {
   const db = testEnv.authenticatedContext('lead-a').firestore();
   await assertSucceeds(getDoc(doc(db, 'users', 'worker-a')));
-  await assertFails(getDoc(doc(db, 'users', 'worker-b')));
+  await assertSucceeds(getDoc(doc(db, 'users', 'worker-b')));
 
   const teamMemberships = query(
     collection(db, 'chantier_members'),
@@ -1304,10 +1308,90 @@ test('team leads can see only profiles and memberships from their assigned team'
   ]);
 });
 
+test('team leads can operate on their team but not another team', async () => {
+  const db = testEnv.authenticatedContext('lead-a').firestore();
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const disabledDb = context.firestore();
+    await updateDoc(doc(disabledDb, 'users', 'lead-a'), {
+      canViewPlanning: false, canViewPointage: false, canViewRequests: false,
+      canViewReclamations: false, canViewTools: false, canViewWorkers: false,
+    });
+    await setDoc(doc(disabledDb, 'userPrivateContacts', 'worker-a'), { phone: '0612345678' });
+    await setDoc(doc(disabledDb, 'userPrivateContacts', 'worker-b'), { phone: '0699999999' });
+  });
+  await assertSucceeds(getDoc(doc(db, 'userPrivateContacts', 'worker-a')));
+  await assertFails(getDoc(doc(db, 'userPrivateContacts', 'worker-b')));
+  const otherLead = testEnv.authenticatedContext('lead-b').firestore();
+  const multiTeamClaims = query(collection(otherLead, 'reclamations'),
+    where('projectCode', '==', projectCode), where('targetTeamIds', 'array-contains', 'team-b'));
+  assert.ok((await assertSucceeds(getDocs(multiTeamClaims))).docs
+    .some(snapshot => snapshot.id === 'reclamation-multi'));
+  const plan = {
+    projectCode, teamId: 'team-a', scopeType: 'team', createdByUid: 'lead-a',
+    targetUserId: 301, targetUserIds: [301], assignedUserIds: [301], targetUserUid: 'worker-a',
+  };
+  await assertSucceeds(setDoc(doc(db, 'plans', 'lead-plan'), plan));
+  await assertFails(setDoc(doc(db, 'plans', 'lead-plan-other'), {
+    ...plan, targetUserId: 302, targetUserIds: [302], assignedUserIds: [302], targetUserUid: 'worker-b',
+  }));
+  await assertSucceeds(setDoc(doc(db, 'equipment', 'lead-tool'), {
+    projectCode, teamId: 'team-a', assignedUid: 'worker-a', id: 'tool-lead', createdByUid: 'lead-a',
+  }));
+  await assertFails(setDoc(doc(db, 'equipment', 'lead-tool-other'), {
+    projectCode, teamId: 'team-b', assignedUid: 'worker-b', id: 'tool-other', createdByUid: 'lead-a',
+  }));
+  const pointage = { projectCode, teamId: 'team-a', scopeType: 'team', createdByUid: 'lead-a',
+    userUid: 'worker-a', userId: 301, hours: 8, isValidated: true };
+  await assertSucceeds(setDoc(doc(db, 'pointages', 'lead-pointage'), pointage));
+  await assertFails(setDoc(doc(db, 'pointages', 'lead-pointage-other'), {
+    ...pointage, userUid: 'worker-b', userId: 302,
+  }));
+  await assertSucceeds(updateDoc(doc(db, 'pointages', 'pointage-a'), { hours: 8 }));
+  await assertFails(updateDoc(doc(db, 'pointages', 'pointage-b'), { hours: 8 }));
+  const claim = { projectCode, teamId: 'team-a', targetTeamIds: ['team-a'], scopeType: 'team',
+    createdByUid: 'lead-a', createdBy: 'Chef' };
+  await assertSucceeds(setDoc(doc(db, 'reclamations', 'lead-claim'), claim));
+  await assertFails(setDoc(doc(db, 'reclamations', 'lead-claim-other'), {
+    ...claim, targetTeamIds: ['team-a', 'team-b'],
+  }));
+  await assertSucceeds(setDoc(doc(db, 'requests', 'lead-request'), {
+    projectCode, teamId: 'team-a', scopeType: 'team', createdByUid: 'lead-a',
+    requesterUid: 'lead-a', requesterId: 201, status: 'En attente',
+  }));
+  await assertSucceeds(updateDoc(doc(db, 'reclamations', 'reclamation-a'), { observation: 'Corrigé' }));
+  await assertFails(updateDoc(doc(db, 'reclamations', 'reclamation-b'), { observation: 'Hors équipe' }));
+  await assertSucceeds(updateDoc(doc(db, 'reclamations', 'reclamation-legacy'), { status: 'Fait' }));
+  await assertFails(updateDoc(doc(db, 'reclamations', 'reclamation-legacy'), { observation: 'Non autorisé' }));
+  await assertSucceeds(getDoc(doc(db, 'requests', 'request-a')));
+  await assertFails(getDoc(doc(db, 'requests', 'request-b')));
+});
+
+test('direction is a project administrator only for approved memberships', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await updateDoc(doc(db, 'chantier_members', `worker-a_${projectCode}`), { terrainRole: 'direction_chantier' });
+  });
+  const db = testEnv.authenticatedContext('worker-a').firestore();
+  await assertSucceeds(getDoc(doc(db, 'requests', 'request-b')));
+  await assertSucceeds(updateDoc(doc(db, 'chantier_members', `worker-b_${projectCode}`), {
+    teamId: 'team-a',
+  }));
+  await assertFails(getDoc(doc(db, 'equipment', 'tool-site-2')));
+});
+
+test('nominating a team lead requires an active team on the same project', async () => {
+  const db = testEnv.authenticatedContext('admin-a').firestore();
+  const member = doc(db, 'chantier_members', `worker-c_${projectCode}`);
+  await assertFails(updateDoc(member, { terrainRole: 'chef_equipe', teamId: null }));
+  await assertFails(updateDoc(member, { terrainRole: 'chef_equipe', teamId: 'missing-team' }));
+  await assertSucceeds(updateDoc(member, { terrainRole: 'chef_equipe', teamId: 'team-a' }));
+  await assertFails(updateDoc(member, { teamId: null }));
+});
+
 test('only project admins can manage teams and assign team roles', async () => {
   const adminDb = testEnv.authenticatedContext('admin-a').firestore();
   const leadDb = testEnv.authenticatedContext('lead-a').firestore();
-  const adminTeamRef = doc(adminDb, 'chantier_teams', 'team-c');
+  const adminTeamRef = doc(adminDb, 'chantier_teams', 'team-created');
   await assertSucceeds(setDoc(adminTeamRef, {
     projectCode,
     name: 'Ã‰quipe C',
@@ -1372,12 +1456,11 @@ test('only project admins can manage teams and assign team roles', async () => {
   }));
 });
 
-test('new terrain roles do not grant administrative or capability-based access', async () => {
+test('other terrain roles do not grant administrative or capability-based access', async () => {
   const adminDb = testEnv.authenticatedContext('admin-a').firestore();
   const workerDb = testEnv.authenticatedContext('worker-c').firestore();
   const newRoles = [
     'compagnon_interimaire',
-    'direction_chantier',
     'bureau_coordination',
   ];
 
@@ -1610,18 +1693,40 @@ test('legacy migration is dry-run by default, scoped to the chantier and idempot
   const run = promisify(execFile);
   const args = [migration, '--project', projectId, '--chantier', projectCode];
   const readResult = async extra => JSON.parse((await run(process.execPath, [...args, ...extra])).stdout);
-  assert.equal((await readResult([])).eligible, 1);
   await testEnv.withSecurityRulesDisabled(async context => {
-    const snapshot = await getDoc(doc(context.firestore(), 'reclamations', 'reclamation-legacy'));
+    const db = context.firestore();
+    await setDoc(doc(db, 'reclamations', 'legacy-empty-team'), {
+      projectCode, teamId: '', createdBy: 'Ancien',
+    });
+    await setDoc(doc(db, 'reclamations', 'legacy-another-site'), {
+      projectCode: 'SITE-2', createdBy: 'Ancien',
+    });
+    const snapshot = await getDoc(doc(db, 'reclamations', 'reclamation-legacy'));
     assert.equal('teamId' in snapshot.data(), false);
   });
-  assert.equal((await readResult(['--apply'])).updated, 1);
-  assert.equal((await readResult(['--apply'])).updated, 0);
   const worker = testEnv.authenticatedContext('worker-a').firestore();
-  const result = await assertSucceeds(getDocs(query(collection(worker, 'reclamations'),
+  const lead = testEnv.authenticatedContext('lead-b').firestore();
+  const legacyQuery = db => query(collection(db, 'reclamations'),
     where('projectCode', '==', projectCode), where('teamId', '==', null),
-    where('targetTeamIds', '==', []), where('scopeType', '==', null))));
-  assert.deepEqual(result.docs.map(snapshot => snapshot.id), ['reclamation-legacy']);
+    where('targetTeamIds', '==', []), where('scopeType', '==', null));
+  assert.equal((await assertSucceeds(getDocs(legacyQuery(worker)))).size, 0);
+  assert.equal((await readResult([])).eligible, 2);
+  assert.equal((await readResult(['--apply'])).updated, 2);
+  assert.equal((await readResult(['--apply'])).updated, 0);
+  const expected = ['legacy-empty-team', 'reclamation-legacy'];
+  for (const db of [worker, lead]) {
+    const result = await assertSucceeds(getDocs(legacyQuery(db)));
+    assert.deepEqual(result.docs.map(snapshot => snapshot.id).sort(), expected);
+    await assertFails(getDoc(doc(db, 'reclamations', 'reclamation-c')));
+    await assertFails(getDoc(doc(db, 'reclamations', 'legacy-another-site')));
+  }
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const otherSite = await getDoc(doc(db, 'reclamations', 'legacy-another-site'));
+    const otherTeam = await getDoc(doc(db, 'reclamations', 'reclamation-c'));
+    assert.equal('teamId' in otherSite.data(), false);
+    assert.equal(otherTeam.data().teamId, 'team-c');
+  });
 });
 
 test('only project managers can modify equipment, including legacy unscoped tools', async () => {
@@ -2173,6 +2278,11 @@ test('account approval batch is limited to project admins and valid pending pair
       await setDoc(doc(db, 'users', uid), profile);
       await setDoc(doc(db, 'chantier_members', `${uid}_${approverCode}`), member);
     }
+    const [directorProfile, directorMember] = approver('director', 'member');
+    await setDoc(doc(db, 'users', 'director'), directorProfile);
+    await setDoc(doc(db, 'chantier_members', `director_${code}`), {
+      ...directorMember, terrainRole: 'direction_chantier',
+    });
     for (const uid of ['marina', 'marina-2', 'marina-3', 'marina-4', 'legacy-missing',
       'legacy-invalid', 'legacy-true', 'legacy-false', 'legacy-string-true', 'invalid-status',
       'role-companion', 'role-interim', 'role-lead', 'role-intervenant', 'role-direction', 'role-office']) {
@@ -2230,6 +2340,7 @@ test('account approval batch is limited to project admins and valid pending pair
   await assertFails(approve('boss', 'marina-2', { userOverrides: { role: 42 } }));
   await assertFails(approve('boss', 'marina-2', { userOverrides: { projectCode: 'CHANTIER-9999' } }));
   await assertFails(approve('boss', 'marina-3', { memberOverrides: { terrainRole: 'direction_chantier' } }));
+  await assertSucceeds(approve('director', 'marina-3'));
   await assertFails(approve('boss', 'marina-4', { memberOverrides: { canDispatchReclamations: true } }));
   await assertFails(approve('boss', 'invalid-status'));
   await assertSucceeds(approve('boss', 'marina-2'));

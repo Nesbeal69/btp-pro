@@ -31,12 +31,12 @@ Les anciennes réclamations sans équipe, liste cible ni portée sont partagées
 
 Firestore ne renvoie pas les documents dont les champs filtrés sont absents. Avant de mettre en service le client, normalisez ces anciens documents **chantier par chantier**, avec des identifiants Application Default Credentials disposant des droits Firestore :
 
-1. Sauvegardez les données, puis simulez : `npm --prefix functions run migrate:legacy-reclamations -- --project batirplus --chantier CHANTIER-1433`
+1. Sauvegardez les données, puis simulez sans écriture : `npm --prefix functions run migrate:legacy-reclamations -- --project batirplus --chantier CHANTIER-1433`
 2. Vérifiez le nombre `eligible`, puis appliquez : `npm --prefix functions run migrate:legacy-reclamations -- --project batirplus --chantier CHANTIER-1433 --apply`
 3. Répétez pour chaque chantier concerné. Le script est réexécutable et ne modifie pas les réclamations affectées ou à portée explicite.
 4. Déployez règles et index : `firebase deploy --project batirplus --only firestore:rules,firestore:indexes`. Attendez que l'index soit prêt, puis redéployez le client web.
 
-Sans migration, les documents aux champs absents ne peuvent pas apparaître dans la liste des membres non administrateurs.
+Sans migration, les documents aux champs absents ne peuvent pas apparaître dans la liste des membres non administrateurs. La migration n'est jamais exécutée automatiquement ; l'option `--apply` modifie les documents du chantier indiqué et doit être lancée uniquement après validation.
 
 ## Migration des coordonnées privées
 
