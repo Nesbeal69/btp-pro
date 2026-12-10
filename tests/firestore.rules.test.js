@@ -2129,3 +2129,96 @@ test('security talks enforce approved project and team visibility and immutable 
   }));
   await assertFails(deleteDoc(talkRef(workerADb, 'security-all')));
 });
+
+test('account approval batch is limited to project admins and valid pending pairs', async () => {
+  const code = 'CHANTIER-1433';
+  const pendingProfile = uid => ({
+    uid,
+    status: 'pending',
+    role: 'Employe',
+    userIdNum: 900,
+    projectCode: code,
+    activeChantierCode: code,
+    canAddRequest: false,
+    canAddReclamation: false,
+    canViewPlanning: false,
+    canViewRequests: false,
+    canViewReclamations: false,
+    canViewWorkers: false,
+    canViewTools: false,
+    canViewPointage: false,
+  });
+  const pendingMember = uid => ({
+    userUid: uid,
+    projectCode: code,
+    status: 'pending',
+    chantierRole: 'member',
+    approvedAt: null,
+  });
+  const approver = (uid, chantierRole, projectCodeValue = code) => ([
+    { uid, status: 'approved', role: chantierRole === 'admin' ? 'admin' : 'Employe', accountTier: 'creator',
+      projectCode: projectCodeValue, activeChantierCode: projectCodeValue, userIdNum: 1 },
+    { userUid: uid, projectCode: projectCodeValue, status: 'approved', chantierRole },
+  ]);
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'chantiers', code), { code, createdByUid: 'boss' });
+    for (const [uid, chantierRole, approverCode] of [
+      ['boss', 'admin', code],
+      ['plain-member', 'member', code],
+      ['other-admin', 'admin', 'CHANTIER-9999'],
+    ]) {
+      const [profile, member] = approver(uid, chantierRole, approverCode);
+      await setDoc(doc(db, 'users', uid), profile);
+      await setDoc(doc(db, 'chantier_members', `${uid}_${approverCode}`), member);
+    }
+    for (const uid of ['marina', 'marina-2', 'marina-3', 'marina-4']) {
+      await setDoc(doc(db, 'users', uid), pendingProfile(uid));
+      await setDoc(doc(db, 'chantier_members', `${uid}_${code}`), pendingMember(uid));
+    }
+  });
+
+  const approve = (authUid, uid, { memberOverrides = {}, userOverrides = {} } = {}) => {
+    const db = testEnv.authenticatedContext(authUid).firestore();
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'chantier_members', `${uid}_${code}`), {
+      status: 'approved',
+      chantierRole: 'member',
+      teamId: null,
+      terrainRole: 'compagnon',
+      canManageEquipment: false,
+      canDispatchReclamations: false,
+      allowedTeamIds: [],
+      approvedAt: '2026-12-10T10:00:00.000Z',
+      approvedBy: authUid,
+      ...memberOverrides,
+    });
+    batch.update(doc(db, 'users', uid), {
+      status: 'approved',
+      role: 'Employe',
+      canViewPlanning: true,
+      canViewRequests: false,
+      canViewReclamations: true,
+      canViewWorkers: false,
+      canViewTools: false,
+      canViewPointage: true,
+      canAddReclamation: false,
+      notifTabs: { planning: true, reclamations: true },
+      projectCode: code,
+      activeChantierCode: code,
+      canAddRequest: false,
+      ...userOverrides,
+    });
+    return batch.commit();
+  };
+
+  await assertSucceeds(approve('boss', 'marina'));
+  await assertFails(approve('plain-member', 'marina-2'));
+  await assertFails(approve('other-admin', 'marina-2'));
+  await assertFails(approve('boss', 'marina-2', { userOverrides: { role: 'admin' } }));
+  await assertFails(approve('boss', 'marina-2', { userOverrides: { projectCode: 'CHANTIER-9999' } }));
+  await assertFails(approve('boss', 'marina-3', { memberOverrides: { terrainRole: 'direction_chantier' } }));
+  await assertFails(approve('boss', 'marina-4', { memberOverrides: { canDispatchReclamations: true } }));
+  await assertSucceeds(approve('boss', 'marina-2'));
+});

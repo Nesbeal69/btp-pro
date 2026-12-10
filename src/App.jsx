@@ -4704,8 +4704,16 @@ const handleSaveSerialModal = async (e) => {
         canViewTools: approvePermissions.canViewTools,
         canViewPointage: approvePermissions.canViewPointage,
         canAddReclamation: approvePermissions.canAddReclamation,
-        notifTabs: approvePermissions.notifTabs
+        notifTabs: approvePermissions.notifTabs,
+        canAddRequest: userToApprove.canAddRequest === true
       };
+
+      const profileProjectCode = String(userToApprove.projectCode || '').trim().toUpperCase();
+      const profileActiveCode = String(userToApprove.activeChantierCode || userToApprove.projectCode || '').trim().toUpperCase();
+      if (!activeProjectCode || profileProjectCode !== activeProjectCode || profileActiveCode !== activeProjectCode) {
+        showFeedbackToast(t('accounts.requestNoLongerPending'), 'error');
+        return;
+      }
 
       if (membershipToApprove) {
         const userUid = String(userToApprove.uid || userToApprove.firestoreId).trim();
@@ -5577,7 +5585,7 @@ const handleSaveSerialModal = async (e) => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
       <header className={`relative bg-white border-b border-slate-200 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'px-3 sm:px-4 md:px-6' : 'px-6'}`}>
         <div className={`flex min-w-0 items-center cursor-pointer ${activeTab === 'dashboard' ? 'gap-2 md:gap-3' : 'gap-3'}`} onClick={() => { setActiveTab('dashboard'); setMobileNavOpen(false); }}>
           <div className="flex items-center">
@@ -9938,8 +9946,8 @@ const handleSaveSerialModal = async (e) => {
       )}
 
       {showApproveModal && userToApprove && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleConfirmApprove} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto dark:bg-white">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center overflow-x-clip p-4 z-50">
+          <form onSubmit={handleConfirmApprove} className="bg-white p-6 rounded-3xl w-full max-w-md min-w-0 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto overflow-x-clip dark:bg-white">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Approuver {userToApprove.firstName} {userToApprove.name}</h3>
               <p className="text-xs text-slate-500 mt-0.5">Définissez son rôle, ses accès et ses notifications par onglet.</p>

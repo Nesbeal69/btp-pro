@@ -452,14 +452,15 @@ service cloud.firestore {
       }
 
       function accountApprovalIsPaired(uid, projectCode) {
+        let after = getAfter(membershipPath(uid, projectCode)).data;
         return projectCode is string
-          && isProjectAdmin(projectCode)
           && resource.data.status == 'pending'
           && request.resource.data.status == 'approved'
           && existsAfter(membershipPath(uid, projectCode))
-          && getAfter(membershipPath(uid, projectCode)).data.userUid == uid
-          && getAfter(membershipPath(uid, projectCode)).data.projectCode == projectCode
-          && getAfter(membershipPath(uid, projectCode)).data.status == 'approved';
+          && after.userUid == uid
+          && after.projectCode == projectCode
+          && after.status == 'approved'
+          && isProjectAdmin(projectCode);
       }
 
       allow get: if signedIn() && (
@@ -565,25 +566,27 @@ service cloud.firestore {
           )
         )
         || (
-          canManageProfile(uid, resource.data)
-          && request.resource.data.status == resource.data.status
+          request.resource.data.status == resource.data.status
           && request.resource.data.projectCode == resource.data.projectCode
           && !(request.resource.data.role in ['admin', 'Admin'])
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
-            || request.resource.data.sharePhone is bool)
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
-            || validNotificationPreferences(request.resource.data.notifTabs))
-          && validChangedModulePermissions(resource.data, request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'role', 'canViewPlanning',
             'canViewRequests', 'canViewReclamations', 'canViewWorkers',
             'canViewTools', 'canViewPointage', 'canAddReclamation'
           ])
+          && canManageProfile(uid, resource.data)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
+            || request.resource.data.sharePhone is bool)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
+            || validNotificationPreferences(request.resource.data.notifTabs))
+          && validChangedModulePermissions(resource.data, request.resource.data)
         )
         || (
           resource.data.projectCode is string
           && accountApprovalIsPaired(uid, resource.data.projectCode)
+          && request.resource.data.projectCode == resource.data.projectCode
+          && request.resource.data.activeChantierCode == resource.data.projectCode
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'role', 'canViewPlanning', 'canViewRequests',
             'canViewReclamations', 'canViewWorkers', 'canViewTools',
@@ -870,10 +873,12 @@ service cloud.firestore {
             && (
               request.resource.data.status != 'approved'
               || (
-                accountApproved(resource.data.userUid)
-                || (
-                  existsAfter(userPath(resource.data.userUid))
-                  && getAfter(userPath(resource.data.userUid)).data.status == 'approved'
+                (
+                  accountApproved(resource.data.userUid)
+                  || (
+                    existsAfter(userPath(resource.data.userUid))
+                    && getAfter(userPath(resource.data.userUid)).data.status == 'approved'
+                  )
                 )
                 && request.resource.data.get('teamId', null) == null
                 && request.resource.data.get('terrainRole', 'compagnon') == 'compagnon'
