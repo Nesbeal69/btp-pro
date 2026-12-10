@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import {
   assertFails,
   assertSucceeds,
@@ -654,7 +657,7 @@ test('a team lead can read only their team records and explicit project broadcas
   await assertFails(getDoc(doc(db, 'notifications', 'notification-b')));
   await assertFails(getDoc(doc(db, 'notifications', 'notification-reclamation-b')));
   await assertFails(getDoc(doc(db, 'plans', 'plan-legacy')));
-  await assertFails(getDoc(doc(db, 'reclamations', 'reclamation-legacy')));
+  await assertSucceeds(getDoc(doc(db, 'reclamations', 'reclamation-legacy')));
   const teamBDb = testEnv.authenticatedContext('lead-b').firestore();
   await assertSucceeds(getDoc(doc(teamBDb, 'reclamations', 'reclamation-multi')));
   await assertFails(getDoc(doc(teamBDb, 'reclamations', 'reclamation-c')));
@@ -1554,12 +1557,71 @@ test('reclamation updates require admin, same-team authority, creator ownership,
   await assertFails(updateDoc(doc(otherWorkerDb, 'reclamations', 'reclamation-a'), {
     status: 'Fait',
   }));
-  await assertFails(updateDoc(doc(workerDb, 'reclamations', 'reclamation-legacy'), {
+  await assertSucceeds(updateDoc(doc(workerDb, 'reclamations', 'reclamation-legacy'), {
     status: 'Fait',
   }));
   await assertSucceeds(updateDoc(doc(adminDb, 'reclamations', 'reclamation-legacy'), {
     status: 'Fait',
   }));
+});
+
+test('legacy unassigned reclamations are queryable and only status updates are shared within the project', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'reclamations', 'legacy-normalized'), {
+      projectCode, teamId: null, targetTeamIds: [], scopeType: null, createdBy: 'Ancien',
+    });
+    await setDoc(doc(db, 'reclamations', 'private-unassigned'), {
+      projectCode, teamId: null, targetTeamIds: [], scopeType: 'user', createdByUid: 'admin-a',
+    });
+    await setDoc(doc(db, 'reclamations', 'targeted-no-primary'), {
+      projectCode, teamId: null, targetTeamIds: ['team-b'], scopeType: null,
+    });
+    await setDoc(doc(db, 'reclamations', 'legacy-other-site'), {
+      projectCode: 'SITE-2', teamId: null, targetTeamIds: [], scopeType: null,
+    });
+    await updateDoc(doc(db, 'users', 'worker-c'), { canViewReclamations: false });
+  });
+  const worker = testEnv.authenticatedContext('worker-a').firestore();
+  const lead = testEnv.authenticatedContext('lead-b').firestore();
+  const noPermission = testEnv.authenticatedContext('worker-c').firestore();
+  const pending = testEnv.authenticatedContext('pending-member').firestore();
+  const legacyQuery = query(collection(worker, 'reclamations'),
+    where('projectCode', '==', projectCode), where('teamId', '==', null),
+    where('targetTeamIds', '==', []), where('scopeType', '==', null));
+  assert.deepEqual((await assertSucceeds(getDocs(legacyQuery))).docs.map(snapshot => snapshot.id), ['legacy-normalized']);
+  await assertSucceeds(updateDoc(doc(worker, 'reclamations', 'legacy-normalized'), {
+    status: 'Fait', passages: [{ status: 'Fait' }],
+  }));
+  await assertSucceeds(updateDoc(doc(lead, 'reclamations', 'reclamation-legacy'), { status: 'À faire' }));
+  await assertFails(updateDoc(doc(worker, 'reclamations', 'legacy-normalized'), { observation: 'non autorisé' }));
+  await assertFails(updateDoc(doc(worker, 'reclamations', 'legacy-normalized'), { teamId: 'team-a' }));
+  await assertFails(getDoc(doc(worker, 'reclamations', 'private-unassigned')));
+  await assertFails(getDoc(doc(worker, 'reclamations', 'targeted-no-primary')));
+  await assertFails(getDoc(doc(worker, 'reclamations', 'legacy-other-site')));
+  await assertFails(getDoc(doc(noPermission, 'reclamations', 'legacy-normalized')));
+  await assertFails(updateDoc(doc(noPermission, 'reclamations', 'legacy-normalized'), { status: 'Fait' }));
+  await assertFails(getDoc(doc(pending, 'reclamations', 'legacy-normalized')));
+  await assertFails(getDocs(query(collection(worker, 'reclamations'), where('projectCode', '==', projectCode))));
+});
+
+test('legacy migration is dry-run by default, scoped to the chantier and idempotent', async () => {
+  const migration = fileURLToPath(new URL('../functions/migrateLegacyReclamations.js', import.meta.url));
+  const run = promisify(execFile);
+  const args = [migration, '--project', projectId, '--chantier', projectCode];
+  const readResult = async extra => JSON.parse((await run(process.execPath, [...args, ...extra])).stdout);
+  assert.equal((await readResult([])).eligible, 1);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const snapshot = await getDoc(doc(context.firestore(), 'reclamations', 'reclamation-legacy'));
+    assert.equal('teamId' in snapshot.data(), false);
+  });
+  assert.equal((await readResult(['--apply'])).updated, 1);
+  assert.equal((await readResult(['--apply'])).updated, 0);
+  const worker = testEnv.authenticatedContext('worker-a').firestore();
+  const result = await assertSucceeds(getDocs(query(collection(worker, 'reclamations'),
+    where('projectCode', '==', projectCode), where('teamId', '==', null),
+    where('targetTeamIds', '==', []), where('scopeType', '==', null))));
+  assert.deepEqual(result.docs.map(snapshot => snapshot.id), ['reclamation-legacy']);
 });
 
 test('only project managers can modify equipment, including legacy unscoped tools', async () => {

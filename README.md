@@ -25,6 +25,19 @@ L’interface propose le français (`fr`, langue par défaut et de repli), l’a
 
 Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/translations.js`, puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, complétez `supportedLanguages`, `languageNames`, `dateLocales` et `translations`. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
 
+## Réclamations historiques sans équipe
+
+Les anciennes réclamations sans équipe, liste cible ni portée sont partagées avec les membres approuvés autorisés à consulter les réclamations du chantier. Ils peuvent enregistrer un statut et un passage ; les autres modifications restent soumises aux droits habituels. Les réclamations explicitement personnelles ou affectées à une équipe ne sont pas concernées.
+
+Firestore ne renvoie pas les documents dont les champs filtrés sont absents. Avant de mettre en service le client, normalisez ces anciens documents **chantier par chantier**, avec des identifiants Application Default Credentials disposant des droits Firestore :
+
+1. Sauvegardez les données, puis simulez : `npm --prefix functions run migrate:legacy-reclamations -- --project batirplus --chantier CHANTIER-1433`
+2. Vérifiez le nombre `eligible`, puis appliquez : `npm --prefix functions run migrate:legacy-reclamations -- --project batirplus --chantier CHANTIER-1433 --apply`
+3. Répétez pour chaque chantier concerné. Le script est réexécutable et ne modifie pas les réclamations affectées ou à portée explicite.
+4. Déployez règles et index : `firebase deploy --project batirplus --only firestore:rules,firestore:indexes`. Attendez que l'index soit prêt, puis redéployez le client web.
+
+Sans migration, les documents aux champs absents ne peuvent pas apparaître dans la liste des membres non administrateurs.
+
 ## Migration des coordonnées privées
 
 Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :

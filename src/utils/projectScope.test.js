@@ -7,6 +7,7 @@ import {
   NON_FIELD_TERRAIN_ROLES,
   isFieldWorkerRole,
   buildProjectScopeFields,
+  buildProjectMembershipFields,
   buildProjectTeamFields,
   getPrivateProfileUids,
   getReadableProjectMemberships,
@@ -379,18 +380,21 @@ test('filters multi-team reclamations to authorized teams and owned reports', ()
     { projectCode: 'SITE-1', teamId: 'team-c', targetTeamIds: ['team-c'], id: 'other-team' },
     { projectCode: 'SITE-1', createdByUid: 'dispatcher-a', id: 'own-legacy' },
     { projectCode: 'SITE-1', createdByUid: 'worker-b', id: 'other-legacy' },
+    { projectCode: 'SITE-1', teamId: null, targetTeamIds: [], scopeType: null, id: 'normalized' },
+    { projectCode: 'SITE-1', teamId: null, targetTeamIds: [], scopeType: 'user', id: 'private' },
+    { projectCode: 'SITE-1', teamId: null, targetTeamIds: ['team-c'], id: 'targeted' },
     { projectCode: 'SITE-2', targetTeamIds: ['team-a'], id: 'other-project' },
   ];
 
   assert.deepEqual(filterProjectReclamationsForTeams(records, {
     projectCode: 'SITE-1',
     teamIds: ['team-b'],
-  }).map(record => record.id), ['multi-team']);
+  }).map(record => record.id), ['multi-team', 'own-legacy', 'other-legacy', 'normalized']);
   assert.deepEqual(filterProjectReclamationsForTeams(records, {
     projectCode: 'SITE-1',
     teamIds: ['team-b'],
     creatorUid: 'dispatcher-a',
-  }).map(record => record.id), ['multi-team', 'own-legacy']);
+  }).map(record => record.id), ['multi-team', 'own-legacy', 'other-legacy', 'normalized']);
 });
 
 test('filters team requests and attendance to the active team plus the current user', () => {

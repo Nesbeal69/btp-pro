@@ -254,6 +254,13 @@ export function filterProjectTeamRecords(records, {
   });
 }
 
+export function isUnassignedLegacyReclamation(record) {
+  const value = asObject(record);
+  return (value.teamId == null || value.teamId === '')
+    && (value.targetTeamIds == null || (Array.isArray(value.targetTeamIds) && value.targetTeamIds.length === 0))
+    && value.scopeType == null;
+}
+
 export function filterProjectReclamationsForTeams(records, {
   projectCode,
   teamIds = [],
@@ -267,6 +274,7 @@ export function filterProjectReclamationsForTeams(records, {
   return (Array.isArray(records) ? records : []).filter(record => {
     const value = asObject(record);
     if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+    if (isUnassignedLegacyReclamation(value)) return true;
     if (normalizedCreatorUid && cleanId(value.createdByUid) === normalizedCreatorUid) return true;
 
     const recordTeamIds = [

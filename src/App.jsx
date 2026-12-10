@@ -40,6 +40,7 @@ import {
   getReadableProjectMemberships,
   getTerrainRole,
   isFieldWorkerRole,
+  isUnassignedLegacyReclamation,
   hasProjectTabPermission,
   normalizeProjectMembership,
   normalizeProjectScope,
@@ -1012,6 +1013,12 @@ const myApprovedChantiers = useMemo(() => {
       || currentUser.canAddReclamation === true
     ));
   };
+  const canUpdateReclamationStatus = item => canUpdateReclamation(item)
+    || Boolean(
+      item && hasProjectAccess && hasAccess('reclamations')
+      && String(item.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+      && isUnassignedLegacyReclamation(item)
+    );
   const activeRoleKey = companyRole || (isAdmin ? 'admin' : activeTerrainRole);
   const activeRoleLabel = {
     admin: t('accounts.adminRole'),
@@ -2156,6 +2163,8 @@ const canCreateChantiers = Boolean(
       const reclamationQueries = isAdmin
         ? [projectQuery("reclamations")]
         : [
+          projectQuery("reclamations", where("teamId", "==", null),
+            where("targetTeamIds", "==", []), where("scopeType", "==", null)),
           ...reclamationTeamIds.map(teamId =>
             projectQuery("reclamations", where("teamId", "==", teamId))),
           ...(authenticatedUserId
@@ -3661,7 +3670,7 @@ const canCreateChantiers = Boolean(
 
   const handleConfirmResolveReclamation = async (e) => {
     e.preventDefault();
-    if (!canUpdateReclamation(resolvingReclamation)) return;
+    if (!canUpdateReclamationStatus(resolvingReclamation)) return;
     const statusEl = document.getElementById('interventionStatus');
     const newStatus = statusEl ? statusEl.value : 'Fait';
 
@@ -7852,7 +7861,7 @@ const handleSaveSerialModal = async (e) => {
                             </div>
                             <p className="text-xs text-slate-700 whitespace-pre-wrap">{appointment.observation}</p>
                             <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
-                              {canUpdateReclamation(appointment) && (
+                              {canUpdateReclamationStatus(appointment) && (
                                 <button
                                   type="button"
                                   onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
@@ -7999,7 +8008,7 @@ const handleSaveSerialModal = async (e) => {
                                   <div className="flex flex-wrap items-center justify-end gap-1.5">
                                     {reclamationView === 'cards' ? (
                                       <>
-                                        {canUpdateReclamation(sig) && (
+                                        {canUpdateReclamationStatus(sig) && (
                                           <button
                                             onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
                                             className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"

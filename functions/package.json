@@ -6,7 +6,8 @@
     "node": "22"
   },
   "scripts": {
-    "migrate:private-contacts": "node migratePrivateContacts.js"
+    "migrate:private-contacts": "node migratePrivateContacts.js",
+    "migrate:legacy-reclamations": "node migrateLegacyReclamations.js"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",
