@@ -2,10 +2,11 @@ const { getApps, initializeApp } = require("firebase-admin/app");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
-const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
+const { buildTransferNotifications } = require("./reclamationTransfers");
 const {
   reminderConfig, reminderDateRange, planReminders, reclamationReminders, queueReminder, claimReminderPush,
 } = require("./scheduledReminders");
@@ -21,6 +22,26 @@ const invalidTokenCodes = new Set([
   "messaging/invalid-registration-token",
   "messaging/registration-token-not-registered",
 ]);
+
+exports.notifyReclamationTransfer = onDocumentUpdated(
+  { document: "reclamations/{reclamationId}", region, retry: true },
+  async event => {
+    const notifications = buildTransferNotifications({
+      before: event.data?.before.data(),
+      after: event.data?.after.data(),
+      eventId: event.id,
+      eventTime: event.time,
+      reclamationId: event.params.reclamationId,
+    });
+    for (const notification of notifications) {
+      try {
+        await db.collection("notifications").doc(notification.id).create(notification.data);
+      } catch (error) {
+        if (error.code !== 6 && error.code !== "already-exists") throw error;
+      }
+    }
+  }
+);
 
 function chunks(items, size) {
   const result = [];

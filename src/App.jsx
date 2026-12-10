@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, query, where, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -688,6 +688,7 @@ const [toolModalForm, setToolModalForm] = useState({
   const [resolutionText, setResolutionText] = useState('');
   
   const [editingSignalement, setEditingSignalement] = useState(null);
+  const [editReclamationTeamIds, setEditReclamationTeamIds] = useState([]);
   const [editSignalementText, setEditSignalementText] = useState('');
 
   const [workerSearch, setWorkerSearch] = useState('');
@@ -1006,7 +1007,7 @@ const myApprovedChantiers = useMemo(() => {
       const teamIds = Array.isArray(item.targetTeamIds) ? item.targetTeamIds : [];
       return Boolean(activeTeamId && (item.teamId === activeTeamId || teamIds.includes(activeTeamId)));
     }
-    if (!hasProjectTabPermission(currentUser, 'reclamations')) return false;
+    if (!hasProjectTabPermission(currentUser, 'reclamations') && !canDispatchReclamations) return false;
 
     const uid = String(authenticatedUserId || currentUser.uid || currentUser.firestoreId || '').trim();
     if (uid && String(item.createdByUid || '').trim() === uid) return true;
@@ -1027,6 +1028,7 @@ const myApprovedChantiers = useMemo(() => {
   const canUpdateReclamationStatus = item => canUpdateReclamation(item)
     || Boolean(
       item && hasProjectAccess && hasAccess('reclamations')
+      && !isTeamLead
       && String(item.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
       && isUnassignedLegacyReclamation(item)
     );
@@ -2173,13 +2175,12 @@ const canCreateChantiers = Boolean(
       const reclamationQueries = isAdmin
         ? [projectQuery("reclamations")]
         : [
-          projectQuery("reclamations", where("teamId", "==", null),
-            where("targetTeamIds", "==", []), where("scopeType", "==", null)),
+          ...(!isTeamLead ? [projectQuery("reclamations", where("teamId", "==", null),
+            where("targetTeamIds", "==", []), where("scopeType", "==", null))] : []),
           ...reclamationTeamIds.map(teamId =>
             projectQuery("reclamations", where("teamId", "==", teamId))),
-          ...(isTeamLead && activeTeamId
-            ? [projectQuery("reclamations", where("targetTeamIds", "array-contains", activeTeamId))]
-            : []),
+          ...reclamationTeamIds.map(teamId =>
+            projectQuery("reclamations", where("targetTeamIds", "array-contains", teamId))),
           ...(!isTeamLead && authenticatedUserId
             ? [projectQuery("reclamations", where("createdByUid", "==", authenticatedUserId))]
             : []),
@@ -2510,6 +2511,7 @@ const canCreateChantiers = Boolean(
           ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
         ])],
         creatorUid: authenticatedUserId,
+        strictTeam: isTeamLead,
       });
     }
     return filterProjectRecordsForActiveScope(reclamations);
@@ -2517,6 +2519,7 @@ const canCreateChantiers = Boolean(
     reclamations,
     filterProjectRecordsForActiveScope,
     isAdmin,
+    isTeamLead,
     activeTeamId,
     canDispatchReclamations,
     allowedReclamationTeamIds,
@@ -3171,6 +3174,22 @@ const canCreateChantiers = Boolean(
   const reclamationTargetTeamOptions = activeProjectTeams.filter(team =>
     isAdmin || allowedReclamationTeamIds.includes(team.firestoreId)
   );
+  const reclamationTeamIds = item => [...new Set([
+    ...(item?.teamId ? [item.teamId] : []),
+    ...(Array.isArray(item?.targetTeamIds) ? item.targetTeamIds : []),
+  ].filter(Boolean))];
+  const canTransferReclamation = item => {
+    if (!canUpdateReclamation(item)) return false;
+    if (isAdmin || isTeamLead) return true;
+    const teams = reclamationTeamIds(item);
+    return canDispatchReclamations && item.scopeType === 'team' && teams.length > 0
+      && teams.every(teamId => allowedReclamationTeamIds.includes(teamId));
+  };
+  const openReclamationEditor = item => {
+    setEditingSignalement(item);
+    setEditSignalementText(item.observation);
+    setEditReclamationTeamIds(reclamationTeamIds(item));
+  };
   const getApprovedProjectUserById = assignedUserId => {
     const assignedId = String(assignedUserId || '').trim();
     if (!assignedId) return null;
@@ -3711,18 +3730,46 @@ const canCreateChantiers = Boolean(
       showFeedbackToast(t('complaints.appointmentDateTimeRequired'), 'error');
       return;
     }
+    const oldTeamIds = reclamationTeamIds(editingSignalement);
+    const changingTeams = oldTeamIds.length !== editReclamationTeamIds.length
+      || oldTeamIds.some(teamId => !editReclamationTeamIds.includes(teamId));
+    if (changingTeams && (!canTransferReclamation(editingSignalement)
+      || editReclamationTeamIds.length < 1 || editReclamationTeamIds.length > 5
+      || editReclamationTeamIds.some(teamId => !activeProjectTeams.some(team => team.firestoreId === teamId)))) {
+      showFeedbackToast('Sélectionnez entre une et cinq équipes actives autorisées.', 'error');
+      return;
+    }
     try {
-      await updateDoc(doc(db, "reclamations", editingSignalement.firestoreId), {
+      const recRef = doc(db, "reclamations", editingSignalement.firestoreId);
+      const changes = {
         observation: editSignalementText.trim(),
         hasRdv: Boolean(editingSignalement.hasRdv),
         rdvDate: editingSignalement.hasRdv ? editingSignalement.rdvDate : '',
         rdvTime: editingSignalement.hasRdv ? editingSignalement.rdvTime : ''
-      });
+      };
+      if (changingTeams) {
+        await runTransaction(db, async transaction => {
+          const snapshot = await transaction.get(recRef);
+          if (!snapshot.exists()
+            || JSON.stringify(reclamationTeamIds(snapshot.data()).sort()) !== JSON.stringify([...oldTeamIds].sort())) {
+            throw new Error("L'affectation a changé. Fermez la fenêtre et réessayez.");
+          }
+          transaction.update(recRef, {
+            ...changes,
+            teamId: editReclamationTeamIds[0],
+            targetTeamIds: editReclamationTeamIds,
+            scopeType: 'team',
+          });
+        });
+      } else {
+        await updateDoc(recRef, changes);
+      }
       setEditingSignalement(null);
       setEditSignalementText('');
     } catch (e) {
       console.error('Erreur modification réclamation :', e);
-      showFeedbackToast(t('complaints.updateError'), 'error');
+      showFeedbackToast(e.message?.startsWith("L'affectation a changé")
+        ? e.message : t('complaints.updateError'), 'error');
     }
   };
 
@@ -7897,7 +7944,7 @@ const handleSaveSerialModal = async (e) => {
                               {canUpdateReclamation(appointment) && (
                                 <button
                                   type="button"
-                                  onClick={() => { setEditingSignalement(appointment); setEditSignalementText(appointment.observation); }}
+                                  onClick={() => openReclamationEditor(appointment)}
                                   className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-bold"
                                 >
                                   {t('complaints.editAppointment')}
@@ -8044,7 +8091,7 @@ const handleSaveSerialModal = async (e) => {
 
                                         {canUpdateReclamation(sig) && (
                                           <button
-                                            onClick={() => { setEditingSignalement(sig); setEditSignalementText(sig.observation); }}
+                                            onClick={() => openReclamationEditor(sig)}
                                             className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
                                             title="Modifier le contenu du signalement"
                                           >
@@ -9439,7 +9486,7 @@ const handleSaveSerialModal = async (e) => {
 
       {editingSignalement && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSaveEditSignalement} className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
+          <form onSubmit={handleSaveEditSignalement} className="bg-white rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100 dark:bg-white">
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le signalement</h3>
@@ -9449,6 +9496,28 @@ const handleSaveSerialModal = async (e) => {
             </div>
 
             <div className="p-6 space-y-4">
+              {canTransferReclamation(editingSignalement) && (
+                <fieldset className="p-3.5 border border-slate-200 rounded-xl space-y-2">
+                  <legend className="text-xs font-bold text-slate-800">Équipes affectées (5 maximum)</legend>
+                  {isTeamLead && <p className="text-xs text-slate-500">Les autres équipes déjà affectées sont conservées.</p>}
+                  {activeProjectTeams.filter(team =>
+                    isAdmin || isTeamLead || allowedReclamationTeamIds.includes(team.firestoreId)
+                  ).map(team => {
+                    const teamId = team.firestoreId;
+                    const locked = isTeamLead && teamId !== activeTeamId
+                      && reclamationTeamIds(editingSignalement).includes(teamId);
+                    return (
+                      <label key={teamId} className="flex items-center gap-2 text-xs text-slate-700">
+                        <input type="checkbox" checked={editReclamationTeamIds.includes(teamId)} disabled={locked}
+                          onChange={event => setEditReclamationTeamIds(previous => event.target.checked
+                            ? [...previous, teamId]
+                            : previous.filter(id => id !== teamId))} />
+                        {team.name}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Contenu de la réclamation *</label>
                 <textarea

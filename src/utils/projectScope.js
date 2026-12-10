@@ -265,6 +265,7 @@ export function filterProjectReclamationsForTeams(records, {
   projectCode,
   teamIds = [],
   creatorUid,
+  strictTeam = false,
 } = {}) {
   const normalizedProjectCode = normalizeProjectCode(projectCode);
   const normalizedTeamIds = new Set(uniqueIds(teamIds));
@@ -274,8 +275,8 @@ export function filterProjectReclamationsForTeams(records, {
   return (Array.isArray(records) ? records : []).filter(record => {
     const value = asObject(record);
     if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
-    if (isUnassignedLegacyReclamation(value)) return true;
-    if (normalizedCreatorUid && cleanId(value.createdByUid) === normalizedCreatorUid) return true;
+    if (!strictTeam && isUnassignedLegacyReclamation(value)) return true;
+    if (!strictTeam && normalizedCreatorUid && cleanId(value.createdByUid) === normalizedCreatorUid) return true;
 
     const recordTeamIds = [
       value.teamId,

@@ -404,6 +404,12 @@ test('filters multi-team reclamations to authorized teams and owned reports', ()
     teamIds: ['team-b'],
     creatorUid: 'dispatcher-a',
   }).map(record => record.id), ['multi-team', 'own-legacy', 'other-legacy', 'normalized']);
+  assert.deepEqual(filterProjectReclamationsForTeams([
+    ...records,
+    { projectCode: 'SITE-1', teamId: 'team-a', createdByUid: 'lead-b', id: 'transferred' },
+  ], {
+    projectCode: 'SITE-1', teamIds: ['team-b'], creatorUid: 'lead-b', strictTeam: true,
+  }).map(record => record.id), ['multi-team']);
 });
 
 test('filters team requests and attendance to the active team plus the current user', () => {

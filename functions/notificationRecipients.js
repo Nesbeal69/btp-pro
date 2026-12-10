@@ -54,7 +54,8 @@ const NON_FIELD_TERRAIN_ROLES = ["bureau_coordination", "direction_chantier"];
 function receivesTeamNotification(membership, tabName, targetTeamId, scopeType) {
   if (membership.teamId === targetTeamId) return true;
   if (scopeType !== "team") return false;
-  if (tabName === "reclamations" && membership.canDispatchReclamations === true) {
+  if (tabName === "reclamations" && membership.canDispatchReclamations === true
+    && !(membership.terrainRole === "chef_equipe" && membership.chantierRole !== "admin")) {
     return NON_FIELD_TERRAIN_ROLES.includes(membership.terrainRole)
       || (Array.isArray(membership.allowedTeamIds) && membership.allowedTeamIds.includes(targetTeamId));
   }
@@ -93,7 +94,11 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
 
     const permissionField = tabPermissions[tabName];
     const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
-      || (tabName === "reclamations" && membership.canDispatchReclamations === true);
+      || (tabName === "reclamations" && (
+        (membership.canDispatchReclamations === true
+          && !(membership.terrainRole === "chef_equipe" && membership.chantierRole !== "admin"))
+        || (membership.terrainRole === "chef_equipe" && membership.teamId === targetTeamId)
+      ));
     if (!isProjectAdmin(project, membership, user)
       && permissionField && user[permissionField] !== true && !hasCapability) return;
     if (user.notifTabs?.[tabName] === false) return;

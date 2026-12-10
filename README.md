@@ -27,7 +27,9 @@ Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i1
 
 ## Réclamations historiques sans équipe
 
-Les anciennes réclamations sans équipe, liste cible ni portée sont partagées avec les membres approuvés autorisés à consulter les réclamations du chantier. Ils peuvent enregistrer un statut et un passage ; les autres modifications restent soumises aux droits habituels. Les réclamations explicitement personnelles ou affectées à une équipe ne sont pas concernées.
+Les anciennes réclamations sans équipe, liste cible ni portée sont partagées avec les membres approuvés autorisés à consulter les réclamations du chantier, à l'exception des chefs d'équipe qui ne voient que les réclamations affectées à leur équipe. Les membres autorisés peuvent enregistrer un statut et un passage ; les autres modifications restent soumises aux droits habituels.
+
+Le re-dispatch accepte une à cinq équipes actives du chantier. Un chef d'équipe conserve obligatoirement les autres équipes déjà affectées ; après transfert, il perd l'accès si son équipe n'est plus ciblée. Le statut et les passages restent inchangés. La fonction `notifyReclamationTransfer` crée une notification par nouvelle équipe ; elle doit être déployée avec les règles et utilise le pipeline de notifications existant.
 
 Firestore ne renvoie pas les documents dont les champs filtrés sont absents. Avant de mettre en service le client, normalisez ces anciens documents **chantier par chantier**, avec des identifiants Application Default Credentials disposant des droits Firestore :
 
@@ -36,7 +38,7 @@ Firestore ne renvoie pas les documents dont les champs filtrés sont absents. Av
 3. Répétez pour chaque chantier concerné. Le script est réexécutable et ne modifie pas les réclamations affectées ou à portée explicite.
 4. Déployez règles et index : `firebase deploy --project batirplus --only firestore:rules,firestore:indexes`. Attendez que l'index soit prêt, puis redéployez le client web.
 
-Sans migration, les documents aux champs absents ne peuvent pas apparaître dans la liste des membres non administrateurs. La migration n'est jamais exécutée automatiquement ; l'option `--apply` modifie les documents du chantier indiqué et doit être lancée uniquement après validation.
+Sans migration, les documents aux champs absents ne peuvent pas apparaître dans la liste des membres non administrateurs. La migration ne leur affecte pas d'équipe et ne les rend donc pas visibles aux chefs d'équipe. Elle n'est jamais exécutée automatiquement ; l'option `--apply` modifie les documents du chantier indiqué et doit être lancée uniquement après validation.
 
 ## Migration des coordonnées privées
 

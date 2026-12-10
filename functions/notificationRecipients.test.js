@@ -109,3 +109,15 @@ test('respects user preferences and working hours', () => {
   usersByUid.set('worker-a', profile(1, { notifTabs: { planning: false } }));
   assert.deepEqual(selectEligibleRecipients({ ...base, usersByUid, targetTeamId: 'a' }), []);
 });
+
+test('team leads receive reclamation push for their team without an explicit tab flag', () => {
+  const memberships = [member('lead', 'a', {
+    terrainRole: 'chef_equipe', canDispatchReclamations: true, allowedTeamIds: ['b'],
+  })];
+  const usersByUid = new Map([['lead', profile(1, { canViewReclamations: false })]]);
+  const input = { ...base, memberships, usersByUid, tabName: 'reclamations', targetTeamId: 'a', scopeType: 'team' };
+  assert.deepEqual(selectEligibleRecipients(input), ['lead']);
+  assert.deepEqual(selectEligibleRecipients({ ...input, targetTeamId: 'b' }), []);
+  usersByUid.set('lead', profile(1, { notifTabs: { reclamations: false } }));
+  assert.deepEqual(selectEligibleRecipients(input), []);
+});

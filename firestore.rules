@@ -1656,6 +1656,65 @@ service cloud.firestore {
           && (targetTeamIds.size() < 5 || validProjectTeamId(projectCode, targetTeamIds[4]));
       }
 
+      function reclamationTeamSet(data) {
+        let targets = data.get('targetTeamIds', []);
+        let primary = data.get('teamId', null);
+        return (targets is list ? targets : []).toSet()
+          .union((primary is string && primary != '' ? [primary] : []).toSet());
+      }
+
+      function activeTransferTeam(projectCode, teamId) {
+        return teamId is string
+          && teamId != ''
+          && get(teamPath(teamId)).data.projectCode == projectCode
+          && get(teamPath(teamId)).data.status == 'active';
+      }
+
+      function canTransferReclamation(before, after) {
+        let projectCode = before.projectCode;
+        let targets = after.get('targetTeamIds', []);
+        let membership = get(membershipPath(request.auth.uid, projectCode)).data;
+        let oldTeams = reclamationTeamSet(before);
+        let allowedTeams = membership.get('allowedTeamIds', []);
+        let leadTeam = currentProjectTeamId(projectCode);
+        return targets is list
+          && targets.size() > 0
+          && targets.size() <= 5
+          && targets.toSet().size() == targets.size()
+          && !targets.hasAny([null])
+          && after.get('teamId', null) == targets[0]
+          && after.get('scopeType', '') == 'team'
+          && activeTransferTeam(projectCode, targets[0])
+          && (targets.size() < 2 || activeTransferTeam(projectCode, targets[1]))
+          && (targets.size() < 3 || activeTransferTeam(projectCode, targets[2]))
+          && (targets.size() < 4 || activeTransferTeam(projectCode, targets[3]))
+          && (targets.size() < 5 || activeTransferTeam(projectCode, targets[4]))
+          && (
+            membership.get('chantierRole', '') == 'admin'
+            || membership.get('terrainRole', '') == 'direction_chantier'
+            || (
+              isTeamLeadMembership(projectCode)
+              && reclamationTargetsCurrentTeam(before)
+              && targets.toSet().hasAll(oldTeams.difference([leadTeam].toSet()))
+            )
+            || (
+              !isTeamLeadMembership(projectCode)
+              && membership.get('canDispatchReclamations', false) == true
+              && before.get('scopeType', '') == 'team'
+              && oldTeams.size() > 0
+              && (
+                membership.get('terrainRole', '') == 'bureau_coordination'
+                || (
+                  allowedTeams is list
+                  && oldTeams.hasOnly(allowedTeams.toSet())
+                  && targets.hasOnly(allowedTeams)
+                )
+              )
+            )
+            || isProjectAdmin(projectCode)
+          );
+      }
+
       function canDispatchReclamationToTeams(projectCode, data) {
         let membership = get(membershipPath(request.auth.uid, projectCode)).data;
         let allowedTeamIds = membership.get('allowedTeamIds', []);
@@ -1719,10 +1778,12 @@ service cloud.firestore {
               data.get('createdByUid', '') == request.auth.uid
               || (
               membership.get('canDispatchReclamations', false) == true
-              && allowedTeamIds is list
               && (
-                data.get('teamId', null) in allowedTeamIds
-                || (targetTeamIds is list && targetTeamIds.hasAny(allowedTeamIds))
+                membership.get('terrainRole', '') == 'bureau_coordination'
+                || (allowedTeamIds is list && (
+                  data.get('teamId', null) in allowedTeamIds
+                  || (targetTeamIds is list && targetTeamIds.hasAny(allowedTeamIds))
+                ))
               )
             )
             )
@@ -1730,23 +1791,35 @@ service cloud.firestore {
       }
 
       allow get: if canReadTab(resource.data.projectCode, 'canViewReclamations')
-        && (isUnassignedLegacyReclamation(resource.data) || canReadReclamation(resource.data));
-      allow list: if (
-          canReadTab(resource.data.projectCode, 'canViewReclamations')
-          && resource.data.teamId == null
-          && resource.data.targetTeamIds == []
-          && resource.data.scopeType == null
-        )
-        || (
-          isTeamLeadMembership(resource.data.projectCode)
-          && accountApproved(request.auth.uid)
-          && hasProjectTeamMembership(request.auth.uid, resource.data.projectCode,
-            currentProjectTeamId(resource.data.projectCode))
-          && resource.data.targetTeamIds.hasAny([currentProjectTeamId(resource.data.projectCode)])
-        )
-        || (
-          canReadTab(resource.data.projectCode, 'canViewReclamations')
-          && canReadReclamation(resource.data)
+        && ((isUnassignedLegacyReclamation(resource.data)
+            && !isTeamLeadMembership(resource.data.projectCode))
+          || canReadReclamation(resource.data));
+      allow list: if canReadTab(resource.data.projectCode, 'canViewReclamations')
+        && (
+          isProjectAdmin(resource.data.projectCode)
+          || (
+            currentProjectTeamId(resource.data.projectCode) is string
+            && (
+              resource.data.teamId == currentProjectTeamId(resource.data.projectCode)
+              || resource.data.targetTeamIds.hasAny([currentProjectTeamId(resource.data.projectCode)])
+            )
+            && validProjectTeamId(resource.data.projectCode, currentProjectTeamId(resource.data.projectCode))
+          )
+          || (
+            !isTeamLeadMembership(resource.data.projectCode)
+            && (
+              resource.data.createdByUid == request.auth.uid
+              || (resource.data.teamId == null && resource.data.targetTeamIds == [] && resource.data.scopeType == null)
+              || (
+                get(membershipPath(request.auth.uid, resource.data.projectCode)).data.get('canDispatchReclamations', false) == true
+                && (
+                  get(membershipPath(request.auth.uid, resource.data.projectCode)).data.get('terrainRole', '') == 'bureau_coordination'
+                  || resource.data.teamId in get(membershipPath(request.auth.uid, resource.data.projectCode)).data.get('allowedTeamIds', [])
+                  || resource.data.targetTeamIds.hasAny(get(membershipPath(request.auth.uid, resource.data.projectCode)).data.get('allowedTeamIds', []))
+                )
+              )
+            )
+          )
         );
       allow create: if request.resource.data.createdBy is string
         && request.resource.data.createdByUid == request.auth.uid
@@ -1774,24 +1847,35 @@ service cloud.firestore {
           )
         );
       allow update: if canReadTab(resource.data.projectCode, 'canViewReclamations')
-        && (
-          (
-            isUnassignedLegacyReclamation(resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'passages'])
-          )
-          || canUpdateReclamation(resource.data)
-        )
         && request.resource.data.projectCode == resource.data.projectCode
         && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'passages', 'observation', 'hasRdv', 'rdvDate', 'rdvTime'
-          ])
-          || (
-            isProjectAdmin(resource.data.projectCode)
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasAny(['teamId', 'targetTeamIds', 'scopeType'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'status', 'passages', 'observation', 'hasRdv', 'rdvDate',
-              'rdvTime', 'archivedAt', 'archivedBy', 'isArchived'
+              'teamId', 'targetTeamIds', 'scopeType',
+              'observation', 'hasRdv', 'rdvDate', 'rdvTime'
             ])
+            && canTransferReclamation(resource.data, request.resource.data)
+          )
+          || (
+            (
+              (isUnassignedLegacyReclamation(resource.data)
+                && !isTeamLeadMembership(resource.data.projectCode)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'passages']))
+              || canUpdateReclamation(resource.data)
+            )
+            && (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'passages', 'observation', 'hasRdv', 'rdvDate', 'rdvTime'
+              ])
+              || (
+                isProjectAdmin(resource.data.projectCode)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'passages', 'observation', 'hasRdv', 'rdvDate',
+                  'rdvTime', 'archivedAt', 'archivedBy', 'isArchived'
+                ])
+              )
+            )
           )
         );
       allow delete: if false;
