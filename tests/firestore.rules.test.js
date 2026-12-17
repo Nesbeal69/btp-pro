@@ -2481,3 +2481,142 @@ test('account approval batch is limited to project admins and valid pending pair
   const memberDb = testEnv.authenticatedContext('plain-member').firestore();
   await assertFails(updateDoc(doc(memberDb, 'users', 'role-office'), { role: 'Bureau / Coordination' }));
 });
+
+const utcDate = offsetDays => new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000)
+  .toISOString()
+  .slice(0, 10);
+
+const workerPointage = (date, overrides = {}) => ({
+  userId: 301,
+  userName: 'A',
+  projectCode,
+  date,
+  status: 'Présent',
+  hours: 8,
+  absenceReason: '',
+  startTime: '08:00',
+  endTime: '17:00',
+  state: 'submitted',
+  isValidated: false,
+  submittedAt: '2026-12-17T08:00:00.000Z',
+  updatedAt: '2026-12-17T08:00:00.000Z',
+  reviewedByUid: null,
+  reviewedAt: null,
+  rejectReason: null,
+  changeRequest: null,
+  userUid: 'worker-a',
+  teamId: 'team-a',
+  scopeType: 'team',
+  createdByUid: 'worker-a',
+  ...overrides,
+});
+
+test('pointage: a worker submits only valid days in the last 7 days and never validates', async () => {
+  const db = testEnv.authenticatedContext('worker-a').firestore();
+  const today = utcDate(0);
+  await assertSucceeds(setDoc(doc(db, 'pointages', `${projectCode}_301_${today}`), workerPointage(today)));
+  await assertSucceeds(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(-6)}`), workerPointage(utcDate(-6), {
+    status: 'Absence', hours: 0, absenceReason: '', startTime: '', endTime: '',
+  })));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(2)}`), workerPointage(utcDate(2))));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(-10)}`), workerPointage(utcDate(-10))));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(-1)}`), workerPointage(utcDate(-1), {
+    state: 'validated', isValidated: true,
+  })));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(-2)}`), workerPointage(utcDate(-2), {
+    status: 'Maladie', hours: 0,
+  })));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(-3)}`), workerPointage(utcDate(-3), {
+    hours: 0,
+  })));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_301_${utcDate(-4)}`), workerPointage(utcDate(-4), {
+    status: 'Absence', hours: 8,
+  })));
+  await assertSucceeds(updateDoc(doc(db, 'pointages', `${projectCode}_301_${today}`), {
+    hours: 7.5, updatedAt: '2026-12-17T09:00:00.000Z',
+  }));
+});
+
+test('pointage: a validated day is locked for the worker except for a correction request', async () => {
+  const today = utcDate(0);
+  const id = `${projectCode}_301_${today}`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'pointages', id), workerPointage(today, {
+      state: 'validated', isValidated: true, reviewedByUid: 'lead-a', reviewedAt: '2026-12-17T10:00:00.000Z',
+    }));
+    const { state: _state, ...legacyValidated } = workerPointage(today);
+    await setDoc(doc(context.firestore(), 'pointages', 'legacy-validated'), {
+      ...legacyValidated, isValidated: true,
+    });
+  });
+  const db = testEnv.authenticatedContext('worker-a').firestore();
+  await assertFails(updateDoc(doc(db, 'pointages', id), {
+    hours: 10, state: 'submitted', isValidated: false, reviewedByUid: null, reviewedAt: null,
+  }));
+  await assertFails(updateDoc(doc(db, 'pointages', id), { hours: 10 }));
+  const changeRequest = {
+    status: 'Présent', hours: 9, startTime: '08:00', endTime: '18:00', absenceReason: '',
+    reason: 'Oubli d’une heure', requestedAt: '2026-12-17T11:00:00.000Z',
+  };
+  await assertSucceeds(updateDoc(doc(db, 'pointages', id), { changeRequest, updatedAt: '2026-12-17T11:00:00.000Z' }));
+  await assertFails(updateDoc(doc(db, 'pointages', id), { changeRequest: { ...changeRequest, reason: '' } }));
+  await assertFails(updateDoc(doc(db, 'pointages', id), { changeRequest: { ...changeRequest, hours: 30 } }));
+  await assertSucceeds(updateDoc(doc(db, 'pointages', id), { changeRequest: null }));
+  await assertFails(updateDoc(doc(db, 'pointages', 'legacy-validated'), { status: 'DemandeModification', isValidated: false }));
+});
+
+test('pointage: team leads and admins validate, reject and correct within their scope', async () => {
+  const today = utcDate(0);
+  const id = `${projectCode}_301_${today}`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'pointages', id), workerPointage(today));
+    await setDoc(doc(context.firestore(), 'pointages', 'worker-b-day'), workerPointage(today, {
+      userId: 302, userUid: 'worker-b', teamId: 'team-b', createdByUid: 'worker-b',
+    }));
+  });
+  const leadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const validation = {
+    state: 'validated', isValidated: true, reviewedByUid: 'lead-a', reviewedAt: '2026-12-17T12:00:00.000Z',
+    rejectReason: null, updatedAt: '2026-12-17T12:00:00.000Z',
+  };
+  await assertFails(updateDoc(doc(leadDb, 'pointages', id), { state: 'validated', isValidated: false }));
+  await assertSucceeds(updateDoc(doc(leadDb, 'pointages', id), validation));
+  await assertFails(updateDoc(doc(leadDb, 'pointages', 'worker-b-day'), validation));
+  await assertSucceeds(updateDoc(doc(leadDb, 'pointages', id), {
+    state: 'rejected', isValidated: false, rejectReason: 'Heures à revoir',
+  }));
+
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  await assertSucceeds(updateDoc(doc(adminDb, 'pointages', 'worker-b-day'), {
+    ...validation, reviewedByUid: 'admin-a', hours: 7.5,
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'pointages', 'worker-b-day'), { userId: 999 }));
+
+  const workerDb = testEnv.authenticatedContext('worker-a').firestore();
+  await assertSucceeds(setDoc(doc(workerDb, 'pointages', id), {
+    status: 'Présent', hours: 8, absenceReason: '', startTime: '08:00', endTime: '17:00',
+    state: 'submitted', isValidated: false, submittedAt: '2026-12-17T13:00:00.000Z',
+    updatedAt: '2026-12-17T13:00:00.000Z', reviewedByUid: null, reviewedAt: null,
+    rejectReason: null, changeRequest: null, userId: 301, userName: 'A', projectCode, date: today,
+  }, { merge: true }));
+});
+
+test('pointage: a worker without team submits a user-scoped day and an admin fills a missing day', async () => {
+  const today = utcDate(0);
+  const soloDb = testEnv.authenticatedContext('conductor-b').firestore();
+  await assertSucceeds(setDoc(doc(soloDb, 'pointages', `${projectCode}_403_${today}`), workerPointage(today, {
+    userId: 403, userUid: 'conductor-b', createdByUid: 'conductor-b', teamId: null, scopeType: 'user',
+  })));
+  await assertFails(setDoc(doc(soloDb, 'pointages', `${projectCode}_403_${utcDate(-1)}`), workerPointage(utcDate(-1), {
+    userId: 403, userUid: 'conductor-b', createdByUid: 'conductor-b', teamId: null, scopeType: 'team',
+  })));
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  await assertSucceeds(setDoc(doc(adminDb, 'pointages', `${projectCode}_302_${utcDate(-20)}`), workerPointage(utcDate(-20), {
+    userId: 302, userUid: 'worker-b', teamId: 'team-b', createdByUid: 'admin-a',
+    state: 'validated', isValidated: true, reviewedByUid: 'admin-a', reviewedAt: '2026-12-17T12:00:00.000Z',
+  })));
+  await assertFails(setDoc(doc(adminDb, 'pointages', `${projectCode}_302_${utcDate(-21)}`), workerPointage(utcDate(-21), {
+    userId: 302, userUid: 'worker-b', teamId: 'team-b', createdByUid: 'admin-a',
+    state: 'validated', isValidated: false,
+  })));
+});

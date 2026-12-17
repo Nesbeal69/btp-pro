@@ -1908,6 +1908,71 @@ service cloud.firestore {
             : hasProjectTeamMembership(ownerUid, data.projectCode, teamId));
       }
 
+      // Une journée validée (nouveau champ state ou ancien isValidated) est verrouillée pour le compagnon.
+      function pointageLocked(data) {
+        return data.get('isValidated', false) == true
+          || data.get('state', '') == 'validated';
+      }
+
+      function validPointageDay(data) {
+        let status = data.get('status', '');
+        let hours = data.get('hours', null);
+        return status in ['Présent', 'Congés', 'Absence']
+          && hours is number
+          && (status == 'Présent' ? hours > 0 && hours <= 24 : hours == 0)
+          && data.get('absenceReason', '') is string
+          && data.get('absenceReason', '').size() <= 300;
+      }
+
+      // Jour même ou 7 derniers jours, jamais plus tard (marge de 4 h pour les fuseaux UTC+1 à UTC+3).
+      function pointageDateInWorkerWindow(data) {
+        let date = data.get('date', '');
+        let parts = date.split('-');
+        return date is string
+          && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]))
+            <= request.time + duration.value(4, 'h')
+          && timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]))
+            >= request.time - duration.value(8, 'd');
+      }
+
+      function workerPointageSubmission(data) {
+        return data.get('state', '') == 'submitted'
+          && data.isValidated == false
+          && data.get('changeRequest', null) == null
+          && data.get('reviewedByUid', null) == null
+          && data.get('reviewedAt', null) == null
+          && data.get('rejectReason', null) == null
+          && validPointageDay(data)
+          && pointageDateInWorkerWindow(data);
+      }
+
+      function validChangeRequest(changeRequest) {
+        return changeRequest == null
+          || (
+            changeRequest is map
+            && changeRequest.keys().hasOnly([
+              'status', 'hours', 'startTime', 'endTime', 'absenceReason', 'reason', 'requestedAt'
+            ])
+            && changeRequest.status in ['Présent', 'Congés', 'Absence']
+            && changeRequest.hours is number
+            && changeRequest.hours >= 0
+            && changeRequest.hours <= 24
+            && changeRequest.reason is string
+            && changeRequest.reason.size() > 0
+            && changeRequest.reason.size() <= 300
+          );
+      }
+
+      function validReviewState(data) {
+        return !('state' in data)
+          || (
+            data.state in ['submitted', 'validated', 'rejected']
+            && (data.state == 'validated') == (data.get('isValidated', false) == true)
+            && validChangeRequest(data.get('changeRequest', null))
+          );
+      }
+
       allow get, list: if canReadTab(resource.data.projectCode, 'canViewPointage')
         && (
           ownsNumericUserIdForRead(resource.data.userId)
@@ -1920,58 +1985,83 @@ service cloud.firestore {
           )
           || isProjectAdmin(resource.data.projectCode)
         );
+      // Ordre voulu : le chemin compagnon (le plus fréquent) passe avant les contrôles
+      // administrateur, plus coûteux, pour rester sous la limite d'expressions évaluées.
       allow create: if request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.projectCode is string
         && pointageOwnerMatchesProject(request.resource.data)
         && (
           (
-            isTeamLeadMembership(request.resource.data.projectCode)
-            && accountApproved(request.auth.uid)
+            request.resource.data.userUid == request.auth.uid
+            && workerPointageSubmission(request.resource.data)
+            && (
+              request.resource.data.get('teamId', null) == null
+                ? request.resource.data.get('scopeType', '') == 'user'
+                : request.resource.data.get('scopeType', '') == 'team'
+            )
+            && canReadTab(request.resource.data.projectCode, 'canViewPointage')
+          )
+          || (
+            validReviewState(request.resource.data)
+            && isTeamLeadMembership(request.resource.data.projectCode)
             && request.resource.data.scopeType == 'team'
             && currentUserTeamMatchesDocument(request.resource.data)
           )
           || (
-            canReadTab(request.resource.data.projectCode, 'canViewPointage')
+            validReviewState(request.resource.data)
+            && isProjectAdmin(request.resource.data.projectCode)
             && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data)
-            && (
-              isProjectAdmin(request.resource.data.projectCode)
-              || (
-                request.resource.data.userUid == request.auth.uid
-                && ownsNumericUserId(request.resource.data.userId)
-                && request.resource.data.isValidated == false
-              )
-            )
           )
-        )
-        && request.resource.data.projectCode is string;
+        );
       allow update: if hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && (
           (
-            isTeamLeadMembership(resource.data.projectCode)
-            && currentUserTeamMatchesDocument(request.resource.data)
+            // Le compagnon : modifier une journée non validée dans sa fenêtre de saisie,
+            // ou seulement demander/annuler une correction sur une journée validée.
+            request.resource.data.userId == resource.data.userId
+            && ownsNumericUserId(resource.data.userId)
+            && (
+              (
+                !pointageLocked(resource.data)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'userName', 'status', 'hours', 'absenceReason', 'startTime',
+                  'endTime', 'isValidated', 'updatedAt',
+                  'state', 'submittedAt', 'reviewedByUid', 'reviewedAt', 'rejectReason', 'changeRequest'
+                ])
+                && workerPointageSubmission(request.resource.data)
+              )
+              || (
+                pointageLocked(resource.data)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'changeRequest', 'updatedAt'
+                ])
+                && validChangeRequest(request.resource.data.get('changeRequest', null))
+              )
+            )
+          )
+          || (
+            validReviewState(request.resource.data)
+            && isTeamLeadMembership(resource.data.projectCode)
             && request.resource.data.scopeType == 'team'
-            && pointageOwnerMatchesProject(request.resource.data)
             && resource.data.get('userUid', null) in [null, request.resource.data.userUid]
             && resource.data.get('teamId', null) in [null, request.resource.data.teamId]
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'userName', 'status', 'hours', 'absenceReason', 'startTime',
-              'endTime', 'isValidated', 'updatedAt', 'userUid', 'teamId', 'scopeType'
+              'endTime', 'isValidated', 'updatedAt', 'userUid', 'teamId', 'scopeType',
+              'state', 'submittedAt', 'reviewedByUid', 'reviewedAt', 'rejectReason', 'changeRequest'
             ])
+            && currentUserTeamMatchesDocument(request.resource.data)
+            && pointageOwnerMatchesProject(request.resource.data)
           )
           || (
-            (!isTeamLeadMembership(resource.data.projectCode) || isProjectAdmin(resource.data.projectCode))
-            && (
-              isProjectAdmin(resource.data.projectCode)
-              || (
-                ownsNumericUserId(resource.data.userId)
-                && request.resource.data.userId == resource.data.userId
-                && request.resource.data.isValidated == false
-              )
-            )
+            validReviewState(request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'userName', 'status', 'hours', 'absenceReason', 'startTime',
-              'endTime', 'isValidated', 'updatedAt'
+              'endTime', 'isValidated', 'updatedAt',
+              'state', 'submittedAt', 'reviewedByUid', 'reviewedAt', 'rejectReason', 'changeRequest'
             ])
+            && isProjectAdmin(resource.data.projectCode)
           )
         );
       allow delete: if false;

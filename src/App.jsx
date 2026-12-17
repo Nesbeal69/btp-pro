@@ -63,6 +63,21 @@ import {
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
 import { HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
+import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
+import PointageTab from './components/pointage/PointageTab';
+import {
+  STATES as POINTAGE_STATES,
+  buildAcceptChange,
+  buildCancelChangeRequest,
+  buildChangeRequest,
+  buildCorrection,
+  buildRejectChange,
+  buildRejection,
+  buildValidation,
+  buildWorkerSubmission,
+  countPendingReviews,
+  normalizePointage,
+} from './components/pointage/pointageModel';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './utils/planningAssignments';
@@ -96,7 +111,6 @@ import {
   Archive,
   AlertTriangle,
   CheckCircle2,
-  CheckCircle,
   History,
   Home,
   Edit3,
@@ -123,22 +137,11 @@ const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
-function getWeekNumber(date) {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
-}
-
 function getTodayPlanningSelection() {
-  const today = parseDateOnly(getTodayDateString());
-  const day = today.getUTCDay();
-  return {
-    year: today.getUTCFullYear(),
-    week: getWeekNumber(today),
-    day: day === 0 ? 7 : day
-  };
+  const today = getTodayDateString();
+  const { year, week } = isoWeekOf(today);
+  const day = parseDateOnly(today).getUTCDay();
+  return { year, week, day: day === 0 ? 7 : day };
 }
 
 function getToolStatusStyles(status) {
@@ -478,6 +481,7 @@ function AppContent() {
   const navigateToTab = (tab) => {
     setShowNotifPanel(false);
     if (tab === 'planning') goToTodayPlanning();
+    if (tab === 'pointage') setPointageWeek(isoWeekOf(getTodayDateString()));
     if (tab === 'reclamations') {
       setReclamationView('cards');
       setReclamationStatusFilter('À faire');
@@ -604,12 +608,9 @@ function AppContent() {
   const [reclamations, setReclamations] = useState([]);
   const [pointages, setPointages] = useState([]);
 
-  const [selectedYear, setSelectedYear] = useState(
-    () => parseDateOnly(getTodayDateString()).getUTCFullYear()
-  );
-  const [selectedWeek, setSelectedWeek] = useState(
-    () => getWeekNumber(parseDateOnly(getTodayDateString()))
-  );
+  const [selectedYear, setSelectedYear] = useState(() => isoWeekOf(getTodayDateString()).year);
+  const [selectedWeek, setSelectedWeek] = useState(() => isoWeekOf(getTodayDateString()).week);
+  const [pointageWeek, setPointageWeek] = useState(() => isoWeekOf(getTodayDateString()));
   const [selectedDayOfWeek, setSelectedDayOfWeek] = useState(() => {
     const d = parseDateOnly(getTodayDateString());
     let dayNum = d.getUTCDay();
@@ -629,9 +630,6 @@ const [toolModalForm, setToolModalForm] = useState({
   imageURL: '',
   newNote: ''
 });
-  const [pointageUserFilter, setPointageUserFilter] = useState('all');
-  const [showPointageEditModal, setShowPointageEditModal] = useState(false);
-  const [editingPointageData, setEditingPointageData] = useState(null);
 
   const [toolSearch, setToolSearch] = useState('');
   const [toolStatusFilter, setToolStatusFilter] = useState('all');
@@ -1530,12 +1528,6 @@ const canCreateChantiers = Boolean(
       case 'Journée complète': return t('planning.fullDay');
       default: return slotType;
     }
-  };
-
-  const translateAttendanceStatus = (status) => {
-    if (status === 'Présent') return t('attendance.present');
-    if (status === 'Absent') return t('attendance.absent');
-    return status;
   };
 
   const translateReclamationStatus = (status) => {
@@ -2573,11 +2565,9 @@ const canCreateChantiers = Boolean(
     if (!isAdmin && !isTeamLead && currentUser) {
       const myId = currentUser.userIdNum || currentUser.id;
       list = list.filter(p => String(p.userId ?? '') === String(myId));
-    } else if (isAdmin && pointageUserFilter !== 'all') {
-      list = list.filter(p => p.userId === Number(pointageUserFilter) || p.userId?.toString() === pointageUserFilter.toString());
     }
     return list;
-  }, [pointages, filterProjectRecordsForActiveScope, currentUser, authenticatedUserId, myProjectCode, activeTeamId, isAdmin, isTeamLead, pointageUserFilter]);
+  }, [pointages, filterProjectRecordsForActiveScope, currentUser, authenticatedUserId, myProjectCode, activeTeamId, isAdmin, isTeamLead]);
 
   const approvedUsers = useMemo(() => projectUsers.filter(user => {
     if (user.status !== 'approved') return false;
@@ -3337,126 +3327,214 @@ const canCreateChantiers = Boolean(
     return phoneRequests.filter(req => (req.targetUserId === myId || req.targetUserId?.toString() === myId?.toString()) && req.status === 'pending');
   }, [phoneRequests, currentUser]);
 
-  const currentWeekDays = useMemo(() => {
-    const simple = new Date(Date.UTC(selectedYear, 0, 1 + (selectedWeek - 1) * 7, 12));
-    const dow = simple.getUTCDay();
-    const ISOweekStart = new Date(simple);
-    if (dow <= 4) {
-      ISOweekStart.setUTCDate(simple.getUTCDate() - simple.getUTCDay() + 1);
-    } else {
-      ISOweekStart.setUTCDate(simple.getUTCDate() + 8 - simple.getUTCDay());
-    }
+  const currentWeekDays = useMemo(() => isoWeekDates(selectedYear, selectedWeek).map((dateStr, index) => {
+    const date = new Date(`${dateStr}T12:00:00Z`);
+    return {
+      dayIndex: index + 1,
+      name: date.toLocaleDateString(dateLocale, { weekday: 'long', timeZone: 'UTC' }),
+      dateStr,
+      isWeekend: index >= 5,
+      isFriday: index === 4,
+      formattedShort: date.toLocaleDateString(dateLocale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+    };
+  }), [selectedWeek, selectedYear, dateLocale]);
 
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const nextDate = new Date(ISOweekStart);
-      nextDate.setUTCDate(ISOweekStart.getUTCDate() + i);
-      const dateStr = formatUtcDateString(nextDate);
-      const isWeekend = i >= 5;
-      const isFriday = i === 4;
-      days.push({
-        dayIndex: i + 1,
-        name: nextDate.toLocaleDateString(dateLocale, { weekday: 'long' }),
-        dateStr,
-        isWeekend,
-        isFriday,
-        formattedShort: nextDate.toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' })
+  // ---- Pointage : saisie du compagnon et circuit de validation ----
+  const pointageMode = isAdmin || isTeamLead ? 'team' : currentUserIsFieldWorker ? 'worker' : 'none';
+
+  const pointageWorkers = useMemo(() => {
+    const teamByUid = new Map(projectRoster.map(member => [
+      String(member.uid || member.firestoreId || '').trim(),
+      member.teamId || '',
+    ]));
+    return fieldWorkers
+      .map(user => {
+        const userId = user.userIdNum || user.id;
+        const uid = String(user.uid || user.firestoreId || '').trim();
+        return {
+          key: String(userId ?? ''),
+          userId,
+          uid,
+          name: `${user.firstName || ''} ${user.name || ''}`.trim() || String(userId ?? ''),
+          teamId: teamByUid.get(uid) || '',
+        };
+      })
+      .filter(worker => worker.key)
+      .sort((a, b) => a.name.localeCompare(b.name, dateLocale));
+  }, [fieldWorkers, projectRoster, dateLocale]);
+
+  const pointageTeams = useMemo(
+    () => activeProjectTeams.map(team => ({ id: team.firestoreId, name: team.name })),
+    [activeProjectTeams]
+  );
+
+  const pointageBadge = useMemo(() => {
+    if (pointageMode === 'team') return countPendingReviews(projectPointages);
+    if (pointageMode === 'worker') {
+      return projectPointages.filter(record => normalizePointage(record).state === POINTAGE_STATES.REJECTED).length;
+    }
+    return 0;
+  }, [pointageMode, projectPointages]);
+
+  const reportPointageError = error => {
+    console.error('Erreur pointage :', error);
+    showFeedbackToast(t(error?.code === 'permission-denied' ? 'attendance.toast.denied' : 'attendance.toast.error'), 'error');
+    return false;
+  };
+
+  const pointageDocRef = (userId, date) => doc(db, 'pointages', `${myProjectCode}_${userId}_${date}`);
+
+  const handlePointageSubmit = async (date, value, existing) => {
+    if (!db || !currentUser || !myProjectCode) return reportPointageError(new Error('missing-project'));
+    const myId = currentUser.userIdNum || currentUser.id;
+    const userUid = String(authUserUid || '').trim();
+    if (myId == null || !userUid) return reportPointageError(new Error('missing-identity'));
+    const now = new Date().toISOString();
+    const payload = {
+      userId: myId,
+      userName: `${currentUser.firstName || ''} ${currentUser.name || ''}`.trim(),
+      projectCode: myProjectCode,
+      date,
+      ...buildWorkerSubmission(value, now),
+    };
+    if (!existing) {
+      Object.assign(payload, {
+        userUid,
+        teamId: activeTeamId || null,
+        scopeType: activeTeamId ? 'team' : 'user',
+        createdByUid: userUid,
       });
     }
-    return days;
-  }, [selectedWeek, selectedYear, dateLocale]);
-
-  const handleQuickPointDay = async (day, status, hours, reason = '', startTime = '08:00', endTime = day.isFriday ? '13:00' : '17:00') => {
-    if (!currentUser || !myProjectCode) return;
-    if (isTeamLead && !activeTeamId) return;
-    const myId = currentUser.userIdNum || currentUser.id;
-    const userUid = String(authUserUid).trim();
-    if (!userUid) return;
-    const docId = `${myProjectCode}_${myId}_${day.dateStr}`;
-    const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
-
     try {
-      const pointageData = {
-        userId: myId,
-        userName: currentUser.name,
-        projectCode: myProjectCode,
-        date: day.dateStr,
-        status,
-        hours,
-        absenceReason: reason,
-        startTime,
-        endTime,
-        isValidated: false,
-        updatedAt: new Date().toISOString()
-      };
-      if (!existingPointage) {
-        pointageData.userUid = userUid;
-        pointageData.teamId = activeTeamId || null;
-        pointageData.scopeType = activeTeamId ? 'team' : isAdmin ? 'project' : 'user';
-        pointageData.createdByUid = userUid;
-      }
-      await setDoc(doc(db, "pointages", docId), pointageData, { merge: true });
-
-      if (status === 'DemandeModification') {
-        await triggerNotification('pointage', '⚠️ Demande de modification d\'heure', `${currentUser.firstName} ${currentUser.name} demande une correction pour le ${day.dateStr}.`, 'all');
-      }
-    } catch (e) {
-      console.error(e);
+      const ref = existing ? doc(db, 'pointages', existing.firestoreId) : pointageDocRef(myId, date);
+      await setDoc(ref, payload, { merge: true });
+      showFeedbackToast(t('attendance.toast.submitted'), 'success');
+      return true;
+    } catch (error) {
+      return reportPointageError(error);
     }
   };
 
-  const handleAdminSavePointage = async (e) => {
-    e.preventDefault();
-    if ((!isAdmin && !isTeamLead) || !editingPointageData || !myProjectCode) return;
-
-    const docId = `${myProjectCode}_${editingPointageData.userId}_${editingPointageData.date}`;
-    const targetUser = approvedUsers.find(user =>
-      String(user.userIdNum || user.id) === String(editingPointageData.userId)
-    );
-    const targetMembership = memberships.find(membership =>
-      String(membership.userUid || '').trim() === String(targetUser?.uid || targetUser?.firestoreId || '').trim()
-      && String(membership.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-      && String(membership.status || '').trim().toLowerCase() === 'approved'
-    );
-    const createdByUid = String(authUserUid).trim();
-    if (isTeamLead && (!activeTeamId || getProjectTeamId(targetMembership) !== activeTeamId)) {
-      showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
-      return;
-    }
+  const updateOwnPointage = async (record, patch, successKey) => {
+    if (!db || !record?.firestoreId) return reportPointageError(new Error('missing-record'));
     try {
-      const existingPointage = pointages.find(pointage => pointage.firestoreId === docId);
-      const pointageData = {
-        userId: editingPointageData.userId,
-        userName: editingPointageData.userName,
-        projectCode: myProjectCode,
-        date: editingPointageData.date,
-        status: editingPointageData.status,
-        hours: Number(editingPointageData.hours),
-        absenceReason: editingPointageData.reason || '',
-        startTime: editingPointageData.startTime || '08:00',
-        endTime: editingPointageData.endTime || '17:00',
-        isValidated: true,
-        updatedAt: new Date().toISOString()
-      };
-      if (!existingPointage) {
-        pointageData.userUid = String(targetUser?.uid || targetUser?.firestoreId || '').trim() || null;
-        const teamId = editingPointageData.teamId || getProjectTeamId(targetMembership) || '';
-        pointageData.teamId = teamId || null;
-        pointageData.scopeType = teamId ? 'team' : 'project';
-        pointageData.createdByUid = editingPointageData.createdByUid || createdByUid;
-      }
-      if (isTeamLead) {
-        pointageData.userUid = String(targetUser?.uid || targetUser?.firestoreId || '').trim();
-        pointageData.teamId = activeTeamId;
-        pointageData.scopeType = 'team';
-      }
-      await setDoc(doc(db, "pointages", docId), pointageData, { merge: true });
-      setShowPointageEditModal(false);
-      setEditingPointageData(null);
-    } catch (e) {
-      console.error("Erreur enregistrement pointage :", e);
-      showFeedbackToast(t('attendance.saveError'), 'error');
+      await updateDoc(doc(db, 'pointages', record.firestoreId), patch);
+      showFeedbackToast(t(successKey), 'success');
+      return true;
+    } catch (error) {
+      return reportPointageError(error);
     }
+  };
+
+  const pointageWorkerTeamId = worker => {
+    const membership = memberships.find(item =>
+      String(item.userUid || '').trim() === worker.uid
+      && String(item.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
+      && String(item.status || '').trim().toLowerCase() === 'approved'
+    );
+    return getProjectTeamId(membership) || worker.teamId || '';
+  };
+
+  // Le chef d'équipe écrit toujours le périmètre de son équipe (exigé par les règles Firestore).
+  const withReviewerScope = (data, record, worker) => (isTeamLead
+    ? { ...data, userUid: record?.userUid || worker.uid, teamId: activeTeamId, scopeType: 'team' }
+    : data);
+
+  const reviewerCanHandle = worker => {
+    if (isAdmin) return true;
+    return Boolean(isTeamLead && activeTeamId && pointageWorkerTeamId(worker) === activeTeamId);
+  };
+
+  const writeReviewedPointage = async (worker, date, buildPatch, existing, successKey) => {
+    if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
+    if (!reviewerCanHandle(worker)) {
+      showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
+      return false;
+    }
+    const reviewerUid = String(authUserUid || '').trim();
+    const now = new Date().toISOString();
+    const patch = buildPatch(reviewerUid, now);
+    if (!patch) return reportPointageError(new Error('empty-patch'));
+    try {
+      if (existing?.firestoreId) {
+        await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
+      } else {
+        const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
+        await setDoc(pointageDocRef(worker.userId, date), {
+          userId: worker.userId,
+          userName: worker.name,
+          projectCode: myProjectCode,
+          date,
+          userUid: worker.uid || null,
+          teamId,
+          scopeType: teamId ? 'team' : 'project',
+          createdByUid: reviewerUid,
+          submittedAt: null,
+          ...patch,
+        });
+      }
+      showFeedbackToast(t(successKey), 'success');
+      return true;
+    } catch (error) {
+      return reportPointageError(error);
+    }
+  };
+
+  // Validation groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
+  // ce qui dépasserait la limite de lectures d'un lot unique).
+  const handlePointageValidateMany = async items => {
+    const allowed = items.filter(({ worker }) => reviewerCanHandle(worker));
+    if (!allowed.length) {
+      showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
+      return false;
+    }
+    const reviewerUid = String(authUserUid || '').trim();
+    const now = new Date().toISOString();
+    const results = await Promise.allSettled(allowed.map(({ record, worker }) => updateDoc(
+      doc(db, 'pointages', record.firestoreId),
+      withReviewerScope(buildValidation(record, reviewerUid, now), record, worker)
+    )));
+    const failed = results.filter(result => result.status === 'rejected');
+    if (failed.length) {
+      console.error('Erreur validation groupée du pointage :', failed.map(result => result.reason));
+      showFeedbackToast(t('attendance.toast.partialValidation', {
+        done: results.length - failed.length,
+        total: results.length,
+      }), 'error');
+      return false;
+    }
+    showFeedbackToast(t('attendance.toast.validatedMany', { count: results.length }), 'success');
+    return true;
+  };
+
+  const pointageActions = {
+    submitDay: handlePointageSubmit,
+    requestChange: (record, value, reason) => updateOwnPointage(
+      record,
+      buildChangeRequest(value, reason, new Date().toISOString()),
+      'attendance.toast.changeRequested'
+    ),
+    cancelChange: record => updateOwnPointage(
+      record,
+      buildCancelChangeRequest(new Date().toISOString()),
+      'attendance.toast.changeCancelled'
+    ),
+    validate: (record, worker) => writeReviewedPointage(
+      worker, record.date, (uid, now) => buildValidation(record, uid, now), record, 'attendance.toast.validated'
+    ),
+    reject: (record, worker, reason) => writeReviewedPointage(
+      worker, record.date, (uid, now) => buildRejection(reason, uid, now), record, 'attendance.toast.rejected'
+    ),
+    correct: (worker, date, value, record) => writeReviewedPointage(
+      worker, date, (uid, now) => buildCorrection(value, uid, now), record, 'attendance.toast.corrected'
+    ),
+    acceptChange: (record, worker) => writeReviewedPointage(
+      worker, record.date, (uid, now) => buildAcceptChange(record, uid, now), record, 'attendance.toast.changeAccepted'
+    ),
+    rejectChange: (record, worker, reason) => writeReviewedPointage(
+      worker, record.date, (uid, now) => buildRejectChange(record, reason, uid, now), record, 'attendance.toast.changeRefused'
+    ),
+    validateMany: handlePointageValidateMany,
   };
 
   const filteredGroupedReclamations = useMemo(() => {
@@ -5135,13 +5213,7 @@ const handleSaveSerialModal = async (e) => {
       });
     }
 
-    list = list.filter(p => {
-      if (!p.date) return false;
-      const d = parseDateOnly(p.date);
-      const w = getWeekNumber(d);
-      const y = d.getUTCFullYear();
-      return w === selectedWeek && y === selectedYear;
-    });
+    list = list.filter(p => p.date && sameIsoWeek(p.date, { year: selectedYear, week: selectedWeek }));
 
     if (selectedDayOfWeek !== null) {
       list = list.filter(p => {
@@ -5705,7 +5777,7 @@ const handleSaveSerialModal = async (e) => {
     { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, activeClass: 'text-cyan-700', visible: hasAccess('planning') },
     { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, activeClass: 'text-red-700', visible: hasAccess('reclamations') },
     { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, activeClass: 'text-amber-700', visible: hasAccess('requests') },
-    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, activeClass: 'text-blue-700', visible: hasAccess('pointage') },
+    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, activeClass: 'text-blue-700', visible: hasAccess('pointage') },
     { tab: 'workers', label: t('nav.workers'), Icon: Users, activeClass: 'text-emerald-700', visible: hasAccess('workers') },
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
@@ -6743,15 +6815,7 @@ const handleSaveSerialModal = async (e) => {
 
             <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')}>
               {hasAccess('planning') && (
-                <div onClick={() => { 
-                  const todayIndex = (() => {
-                    let dayNum = parseDateOnly(getTodayDateString()).getUTCDay();
-                    if (dayNum === 0) dayNum = 7;
-                    return dayNum <= 5 ? dayNum : 1;
-                  })();
-                  setSelectedDayOfWeek(todayIndex); 
-                  setActiveTab('planning'); 
-                }} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-cyan-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
+                <div onClick={() => navigateToTab('planning')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-cyan-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-cyan-50 text-cyan-600 rounded-2xl"><CalendarIcon className="w-6 h-6" /></div>
@@ -6874,7 +6938,7 @@ const handleSaveSerialModal = async (e) => {
               )}
 
               {hasAccess('pointage') && (
-                <div onClick={() => setActiveTab('pointage')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-blue-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
+                <div onClick={() => navigateToTab('pointage')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-blue-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
                     <div className="flex justify-between items-start mb-4">
                       <div className="p-3.5 bg-blue-50 text-blue-600 rounded-2xl"><Clock className="w-6 h-6" /></div>
@@ -6922,258 +6986,20 @@ const handleSaveSerialModal = async (e) => {
         )}
 
         {activeTab === 'pointage' && hasAccess('pointage') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-blue-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-blue-600/20 border border-blue-400/30 rounded-2xl">
-                  <Clock className="w-7 h-7 text-blue-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('attendance.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('attendance.description')}</p>
-                </div>
-              </div>
-
-              {isAdmin && (
-                <div className="flex items-center gap-3 w-full sm:w-auto">
-                  <select 
-                    value={pointageUserFilter} 
-                    onChange={e => setPointageUserFilter(e.target.value)}
-                    className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                  >
-                    <option value="all" className="bg-slate-900">👥 {t('attendance.allWorkers')}</option>
-                    {fieldWorkers.map(u => (
-                      <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
-                        👷‍♂️ {u.firstName} {u.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 dark:bg-white dark:border-slate-200">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => {
-                    if (selectedWeek > 1) setSelectedWeek(selectedWeek - 1);
-                    else { setSelectedWeek(52); setSelectedYear(selectedYear - 1); }
-                  }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
-                >
-                  <ChevronLeft className="w-4 h-4" /> {t('common.previousWeek')}
-                </button>
-
-                <div className="px-4 py-2 bg-blue-50 text-blue-800 border border-blue-200 rounded-2xl text-xs font-black uppercase tracking-wider">
-                  📅 {t('common.week')} {selectedWeek} ({selectedYear})
-                </div>
-
-                <button
-                  onClick={() => {
-                    if (selectedWeek < 52) setSelectedWeek(selectedWeek + 1);
-                    else { setSelectedWeek(1); setSelectedYear(selectedYear + 1); }
-                  }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
-                >
-                  {t('common.nextWeek')} <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="text-xs font-bold text-slate-500">
-                {t('attendance.totalHours')} <span className="text-blue-600 font-black text-sm">
-                  {(() => {
-                    const targetId = isAdmin && pointageUserFilter !== 'all' ? Number(pointageUserFilter) : (currentUser?.userIdNum || currentUser?.id);
-                    const weekDates = currentWeekDays.map(d => d.dateStr);
-                    const teamUserIds = new Set(fieldWorkers.map(user => String(user.userIdNum || user.id || '')));
-                    const records = projectPointages.filter(p =>
-                      weekDates.includes(p.date)
-                      && (isTeamLead
-                        ? teamUserIds.has(String(p.userId ?? ''))
-                        : String(p.userId ?? '') === String(targetId ?? ''))
-                    );
-                    const total = records.reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
-                    return total;
-                  })()}h / 37h
-                </span>
-              </div>
-            </div>
-
-            {!isAdmin && !isTeamLead && !currentUserIsFieldWorker ? (
-              <p className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-600">
-                {t('attendance.notFieldRole')}
-              </p>
-            ) : !isAdmin && !isTeamLead ? (
-              <div className="space-y-4 max-w-3xl mx-auto">
-                {currentWeekDays.filter(d => !d.isWeekend).map(day => {
-                  const myId = currentUser.userIdNum || currentUser.id;
-                  const record = projectPointages.find(p => String(p.userId ?? '') === String(myId) && p.date === day.dateStr);
-                  const isToday = day.dateStr === getTodayDateString();
-                  const defaultHours = day.isFriday ? 5 : 8;
-
-                  const isLocked = record && record.isValidated === true;
-                  const isPendingChange = record && record.status === 'DemandeModification';
-
-                  return (
-                    <div key={day.dateStr} className={`bg-white border rounded-3xl p-5 shadow-sm transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 dark:bg-white ${isToday ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/10' : 'border-slate-200/80'}`}>
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold ${isToday ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
-                            {day.name}
-                          </span>
-                          <span className="text-xs text-slate-400 font-medium">{day.formattedShort}</span>
-                        </div>
-                        <div className="text-xs text-slate-600 font-semibold pt-1">
-                          {record ? (
-                            <span className={record.status === 'Présent' ? 'text-emerald-600 font-bold' : 'text-amber-600 font-bold'}>
-                              {record.status === 'Présent' ? `✅ ${t('attendance.worked', { hours: record.hours })} (${record.startTime} - ${record.endTime})` : `⚠️ ${translateAttendanceStatus(record.status)} (${record.absenceReason || t('attendance.absence')})`}
-                              {isLocked && <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 rounded-full text-[10px]">🔒 {t('attendance.locked')}</span>}
-                              {isPendingChange && <span className="ml-2 px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[10px]">⏳ {t('attendance.changeRequested')}</span>}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic">{t('attendance.notEntered', { hours: defaultHours })}</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                        {isLocked ? (
-                          <button
-                            onClick={() => {
-                              const motif = prompt(t('attendance.correctionPrompt'));
-                              if (motif) {
-                                handleQuickPointDay(day, 'DemandeModification', record.hours, motif, record.startTime, record.endTime);
-                              }
-                            }}
-                            className="px-4 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
-                          >
-                            ⚠️ {t('attendance.requestChange')}
-                          </button>
-                        ) : (
-                          <>
-                            <button
-                              onClick={() => handleQuickPointDay(day, 'Présent', defaultHours, '', '08:00', day.isFriday ? '13:00' : '17:00')}
-                              className="flex-1 sm:flex-none px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
-                            >
-                              <CheckCircle className="w-3.5 h-3.5" /> {t('attendance.submit', { hours: defaultHours })}
-                            </button>
-
-                            <button
-                              onClick={() => {
-                                const customH = prompt(t('attendance.hoursPrompt'), defaultHours);
-                                if (customH !== null) {
-                                  handleQuickPointDay(day, 'Présent', Number(customH), '', '08:00', '17:00');
-                                }
-                              }}
-                              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
-                              title={t('attendance.editHoursTitle')}
-                            >
-                              ⏱️ {t('attendance.extraHours')}
-                            </button>
-
-                            <button
-                              onClick={() => {
-                                const reason = prompt(t('attendance.absencePrompt'), t('attendance.leave'));
-                                if (reason !== null) {
-                                  handleQuickPointDay(day, 'Absent', 0, reason, '00:00', '00:00');
-                                }
-                              }}
-                              className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors"
-                              title={t('attendance.reportAbsence')}
-                            >
-                              🚫 {t('attendance.absent')}
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
-                <div className="p-4 bg-slate-50 border-b border-slate-200/80 flex justify-between items-center text-xs font-bold text-slate-700">
-                  <span>{t('attendance.teamTable')}</span>
-                  <span>{t('common.week')} {selectedWeek}</span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100/80 text-slate-600 border-b border-slate-200">
-                        <th className="p-3.5 font-bold">{t('common.worker')}</th>
-                        {currentWeekDays.filter(d => !d.isWeekend).map(d => (
-                          <th key={d.dateStr} className="p-3.5 font-bold text-center">
-                            {d.name.substring(0, 3)}<br/><span className="text-[9px] text-slate-400 font-normal">{d.formattedShort}</span>
-                          </th>
-                        ))}
-                        <th className="p-3.5 font-bold text-center">{t('attendance.totalWeek')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {fieldWorkers.filter(u => pointageUserFilter === 'all' || String(u.userIdNum || u.id) === pointageUserFilter).map(worker => {
-                        const wId = worker.userIdNum || worker.id;
-                        const weekDates = currentWeekDays.filter(d => !d.isWeekend).map(d => d.dateStr);
-                        const workerRecords = projectPointages.filter(p => String(p.userId ?? '') === String(wId) && weekDates.includes(p.date));
-                        const totalW = workerRecords.reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
-
-                        return (
-                          <tr key={worker.firestoreId} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="p-3.5 font-bold text-slate-900 flex items-center gap-2">
-                              👷‍♂️ {worker.firstName} {worker.name}
-                            </td>
-                            {currentWeekDays.filter(d => !d.isWeekend).map(day => {
-                              const rec = workerRecords.find(r => r.date === day.dateStr);
-                              const isPresent = rec && rec.status === 'Présent';
-                              const isAbsent = rec && rec.status !== 'Présent';
-                              const cellClass = `inline-flex px-2.5 py-1.5 rounded-xl font-bold text-[11px] ${
-                                isPresent ? 'bg-emerald-100 text-emerald-800' :
-                                isAbsent ? 'bg-red-100 text-red-800' :
-                                'bg-slate-100 text-slate-400'
-                              } ${isAdmin || isTeamLead ? 'transition-all' : ''}`;
-
-                              return (
-                                <td key={day.dateStr} className="p-3 text-center">
-                                  {isAdmin || isTeamLead ? (
-                                    <button
-                                      onClick={() => {
-                                        setEditingPointageData({
-                                          userId: wId,
-                                          userName: `${worker.firstName || ''} ${worker.name}`,
-                                          date: day.dateStr,
-                                          status: rec ? rec.status : 'Présent',
-                                          hours: rec ? rec.hours : (day.isFriday ? 5 : 8),
-                                          reason: rec ? rec.absenceReason : '',
-                                          startTime: rec ? rec.startTime : '08:00',
-                                          endTime: rec ? rec.endTime : (day.isFriday ? '13:00' : '17:00'),
-                                          isValidated: true
-                                        });
-                                        setShowPointageEditModal(true);
-                                      }}
-                                      className={`${cellClass} ${isPresent ? 'hover:bg-emerald-200' : isAbsent ? 'hover:bg-red-200' : ''}`}
-                                      title="Cliquer pour modifier"
-                                    >
-                                      {rec ? `${rec.hours}h` : '-'}
-                                    </button>
-                                  ) : (
-                                    <span className={cellClass}>
-                                      {rec ? `${rec.hours}h` : '-'}
-                                    </span>
-                                  )}
-                                </td>
-                              );
-                            })}
-                            <td className="p-3.5 text-center font-black text-blue-600 text-sm">
-                              {totalW}h
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
+          <PointageTab
+            t={t}
+            locale={dateLocale}
+            today={today}
+            week={pointageWeek}
+            onWeekChange={setPointageWeek}
+            mode={pointageMode}
+            records={projectPointages}
+            draftScope={`${myProjectCode}:${currentUser?.userIdNum || currentUser?.id || ''}`}
+            workers={pointageWorkers}
+            teams={pointageTeams}
+            showTeamFilter={isAdmin}
+            actions={pointageActions}
+          />
         )}
 
         {activeTab === 'requests' && hasAccess('requests') && (
@@ -8034,8 +7860,9 @@ const handleSaveSerialModal = async (e) => {
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => {
-                    if (selectedWeek > 1) setSelectedWeek(selectedWeek - 1);
-                    else { setSelectedWeek(52); setSelectedYear(selectedYear - 1); }
+                    const previousWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, -1);
+                    setSelectedYear(previousWeek.year);
+                    setSelectedWeek(previousWeek.week);
                     setSelectedDayOfWeek(null);
                   }}
                   className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
@@ -8049,8 +7876,9 @@ const handleSaveSerialModal = async (e) => {
 
                 <button
                   onClick={() => {
-                    if (selectedWeek < 52) setSelectedWeek(selectedWeek + 1);
-                    else { setSelectedWeek(1); setSelectedYear(selectedYear + 1); }
+                    const nextWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, 1);
+                    setSelectedYear(nextWeek.year);
+                    setSelectedWeek(nextWeek.week);
                     setSelectedDayOfWeek(null);
                   }}
                   className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
@@ -9171,74 +8999,6 @@ const handleSaveSerialModal = async (e) => {
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {showPointageEditModal && editingPointageData && isAdmin && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleAdminSavePointage} className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-900">Modifier le pointage de {editingPointageData.userName}</h3>
-              <button type="button" onClick={() => setShowPointageEditModal(false)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Date :</label>
-                <input type="date" value={editingPointageData.date} disabled className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold" />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Statut :</label>
-                <select 
-                  value={editingPointageData.status} 
-                  onChange={e => setEditingPointageData({...editingPointageData, status: e.target.value})}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold outline-none"
-                >
-                  <option value="Présent">🟢 Présent</option>
-                  <option value="Congés">🏖️ Congés</option>
-                  <option value="Maladie">🤒 Maladie</option>
-                  <option value="Férié">🎉 Férié</option>
-                  <option value="Absence injustifiée">❌ Absence injustifiée</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nombre d'heures :</label>
-                <input 
-                  type="number" 
-                  step="0.5"
-                  min="0"
-                  max="24"
-                  value={editingPointageData.hours} 
-                  onChange={e => setEditingPointageData({...editingPointageData, hours: e.target.value})}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold outline-none"
-                  required 
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Heure début :</label>
-                  <input type="time" value={editingPointageData.startTime} onChange={e => setEditingPointageData({...editingPointageData, startTime: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Heure fin :</label>
-                  <input type="time" value={editingPointageData.endTime} onChange={e => setEditingPointageData({...editingPointageData, endTime: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Motif / Commentaire (optionnel) :</label>
-                <input type="text" value={editingPointageData.reason} onChange={e => setEditingPointageData({...editingPointageData, reason: e.target.value})} placeholder="Précision..." className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none" />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowPointageEditModal(false)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Annuler</button>
-                <button type="submit" className="px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-lg shadow-blue-600/20 transition-all">Enregistrer</button>
-              </div>
-            </div>
-          </form>
         </div>
       )}
 
@@ -10409,9 +10169,9 @@ const handleSaveSerialModal = async (e) => {
               }
             }
 
-            const targetDateObj = parseDateOnly(newPlanData.date);
-            setSelectedWeek(getWeekNumber(targetDateObj));
-            setSelectedYear(targetDateObj.getUTCFullYear());
+            const targetWeek = isoWeekOf(newPlanData.date);
+            setSelectedWeek(targetWeek.week);
+            setSelectedYear(targetWeek.year);
             setSelectedDayOfWeek(null);
 
             setShowAddPlanModal(false);
@@ -10700,9 +10460,9 @@ const handleSaveSerialModal = async (e) => {
               oldIds.filter(Boolean).forEach(id => batch.delete(doc(db, 'plans', id)));
               replacements.forEach(plan => batch.set(doc(collection(db, 'plans')), plan));
               await batch.commit();
-              const targetDateObj = parseDateOnly(editingPlan.date);
-              setSelectedWeek(getWeekNumber(targetDateObj));
-              setSelectedYear(targetDateObj.getUTCFullYear());
+              const targetWeek = isoWeekOf(editingPlan.date);
+              setSelectedWeek(targetWeek.week);
+              setSelectedYear(targetWeek.year);
               setSelectedDayOfWeek(null);
               setEditingPlan(null);
             } catch (err) {
