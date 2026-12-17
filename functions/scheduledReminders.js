@@ -188,13 +188,14 @@ function scopeInclude(notification) {
 }
 
 /** Destinataires de chaque portée d'un rappel, sans doublon (la première portée l'emporte). */
-function reminderRecipients({ candidate, project, memberships, usersByUid }) {
+function reminderRecipients({ candidate, project, memberships, usersByUid, activeTeamIds = null }) {
   const seen = new Set();
   const result = [];
   candidate.notifications.forEach(notification => {
     selectRecipients({
       projectCode: notification.projectCode, project, memberships, usersByUid,
       tabName: notification.tabName, include: scopeInclude(notification), teamId: notification.teamId ?? null,
+      activeTeamIds,
     }).forEach(recipient => {
       if (seen.has(recipient.uid)) return;
       seen.add(recipient.uid);
@@ -215,9 +216,10 @@ async function queueReminder({ db, sourceRef, candidateId, kind, now, leadMinute
     const candidate = candidates.find(item => item.id === candidateId);
     if (!candidate) return false;
     const projectCode = candidate.notifications[0].projectCode;
-    const [membershipSnapshot, projectSnapshot] = await Promise.all([
+    const [membershipSnapshot, projectSnapshot, teamSnapshot] = await Promise.all([
       transaction.get(db.collection("chantier_members").where("projectCode", "==", projectCode).where("status", "==", "approved")),
       transaction.get(db.doc(`chantiers/${projectCode}`)),
+      transaction.get(db.collection("chantier_teams").where("projectCode", "==", projectCode).where("status", "==", "active")),
     ]);
     const memberships = membershipSnapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }));
     const userRefs = [...new Set(memberships.map(membership => membership.userUid).filter(uid => typeof uid === "string" && uid))]
@@ -226,6 +228,7 @@ async function queueReminder({ db, sourceRef, candidateId, kind, now, leadMinute
     const usersByUid = new Map(userSnapshots.filter(snapshot => snapshot.exists).map(snapshot => [snapshot.id, snapshot.data()]));
     const targets = reminderRecipients({
       candidate, project: projectSnapshot.exists ? projectSnapshot.data() : null, memberships, usersByUid,
+      activeTeamIds: new Set(teamSnapshot.docs.map(document => document.id)),
     });
 
     transaction.create(eventRef, {

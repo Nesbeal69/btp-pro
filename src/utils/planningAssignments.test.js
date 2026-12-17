@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './planningAssignments.js';
+import {
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
+  teamLeadAssignment,
+} from './planningAssignments.js';
 
 test('one personal document per recipient retains the shared team and grouping', () => {
   const docs = buildPlanAssignments({ date: '2026-03-01' }, 'group-1', [1, 2], ['Ilyes GUENAOUI', 'Samir BOURIDJ'], '');
@@ -29,4 +32,27 @@ test('broadcasts and accent-insensitive member search preserve their semantics',
   ];
   assert.deepEqual(searchPlanningMembers(members, 'i').map(member => member.firstName), ['Samir', 'Ilyes', 'Émile', 'Karim']);
   assert.deepEqual(searchPlanningMembers(members, 'emile').map(member => member.firstName), ['Émile']);
+});
+
+test('a team lead manages only the team plans he created, administrators manage every plan', () => {
+  const own = { scopeType: 'team', teamId: 'team-a', createdByUid: 'lead-a' };
+  const lead = { isTeamLead: true, teamId: 'team-a', uid: 'lead-a' };
+  assert.equal(canManagePlan(own, lead), true);
+  assert.equal(canManagePlan({ ...own, createdByUid: 'admin' }, lead), false);
+  assert.equal(canManagePlan({ ...own, teamId: 'team-b' }, lead), false);
+  assert.equal(canManagePlan({ ...own, scopeType: 'project', teamId: null }, lead), false);
+  assert.equal(canManagePlan(own, { ...lead, teamId: null }), false);
+  assert.equal(canManagePlan(own, { uid: 'lead-a' }), false);
+  assert.equal(canManagePlan({ scopeType: 'project' }, { isAdmin: true }), true);
+  assert.equal(canManagePlan(null, { isAdmin: true }), false);
+});
+
+test('team lead personal sheets keep one group per recipient and carry the recipient UID', () => {
+  const [sheet] = buildPlanAssignments({ teamId: 'team-a' }, 'group-1', [301], ['Ilyes'], '');
+  const first = teamLeadAssignment(sheet, { uid: 'uid-301', legacyId: 301, name: 'Ilyes' });
+  assert.equal(first.assignmentGroupId, 'group-1_uid-301');
+  assert.equal(first.targetUserUid, 'uid-301');
+  assert.deepEqual(first.assignedUserIds, [301]);
+  assert.deepEqual(first.assignedUserNames, ['Ilyes']);
+  assert.equal(teamLeadAssignment(first, { uid: 'uid-301', legacyId: 301, name: 'Ilyes' }).assignmentGroupId, 'group-1_uid-301');
 });

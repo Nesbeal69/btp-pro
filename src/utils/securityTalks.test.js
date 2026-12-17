@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildSecurityTalkQueryScopes,
+  canPublishSecurityTalkToProject,
   canSignSecurityTalk,
   countPendingSecurityTalkSignatures,
   filterSecurityTalks,
+  effectiveSecurityTalkScope,
   securityAuthorName,
 } from './securityTalks.js';
 
@@ -102,4 +104,20 @@ test('pending security signature count excludes inaccessible and already signed 
       isAdmin: true,
     }
   ), 3);
+});
+
+test('only administrators, office roles and team leads broadcast a talk to the whole site', () => {
+  assert.equal(canPublishSecurityTalkToProject({ isAdmin: true }), true);
+  assert.equal(canPublishSecurityTalkToProject({ isTeamLead: true }), true);
+  assert.equal(canPublishSecurityTalkToProject({ canManageAllChatTeams: true }), true);
+  assert.equal(canPublishSecurityTalkToProject({}), false);
+  const teams = [{ firestoreId: 'team-a' }];
+  assert.deepEqual(effectiveSecurityTalkScope({ shareScope: 'all', teamId: '' }, { canPublishToProject: true, teamOptions: teams }),
+    { shareScope: 'all', teamId: '' });
+  assert.deepEqual(effectiveSecurityTalkScope({ shareScope: 'all', teamId: '' }, { canPublishToProject: false, teamOptions: teams }),
+    { shareScope: 'team', teamId: 'team-a' });
+  assert.deepEqual(effectiveSecurityTalkScope({ shareScope: 'team', teamId: 'team-z' }, { canPublishToProject: false, teamOptions: teams }),
+    { shareScope: 'team', teamId: 'team-a' });
+  assert.deepEqual(effectiveSecurityTalkScope({ shareScope: 'all' }, { canPublishToProject: false, teamOptions: [] }),
+    { shareScope: 'team', teamId: '' });
 });

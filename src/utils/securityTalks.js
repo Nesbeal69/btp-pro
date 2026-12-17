@@ -73,3 +73,19 @@ export function countPendingSecurityTalkSignatures(
       && !signatures.some(signature => signature.signerUid === context?.uid);
   }).length;
 }
+
+/**
+ * Diffusion d'une causerie à tout le chantier : administrateurs, bureau/coordination (et direction,
+ * conducteur de travaux) et chefs d'équipe. Les autres membres publient pour leur équipe.
+ */
+export function canPublishSecurityTalkToProject({ isAdmin = false, isTeamLead = false, canManageAllChatTeams = false } = {}) {
+  return Boolean(isAdmin || isTeamLead || canManageAllChatTeams);
+}
+
+/** Portée réellement retenue pour le formulaire : « tout le chantier » seulement si le rôle le permet. */
+export function effectiveSecurityTalkScope(form, { canPublishToProject = false, teamOptions = [] } = {}) {
+  if (canPublishToProject && form?.shareScope !== 'team') return { shareScope: 'all', teamId: '' };
+  const teamIds = (Array.isArray(teamOptions) ? teamOptions : []).map(team => team.firestoreId).filter(Boolean);
+  const teamId = teamIds.includes(form?.teamId) ? form.teamId : teamIds[0] || '';
+  return { shareScope: 'team', teamId };
+}

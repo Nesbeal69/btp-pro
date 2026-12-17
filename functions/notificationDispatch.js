@@ -10,9 +10,10 @@ function chunks(items, size) {
 
 /** Membres approuvés (adhésion canonique), profils et fiche chantier d'un projet. */
 async function loadProjectAudience(db, projectCode) {
-  const [membershipSnapshot, projectSnapshot] = await Promise.all([
+  const [membershipSnapshot, projectSnapshot, teamSnapshot] = await Promise.all([
     db.collection("chantier_members").where("projectCode", "==", projectCode).where("status", "==", "approved").get(),
     db.doc(`chantiers/${projectCode}`).get(),
+    db.collection("chantier_teams").where("projectCode", "==", projectCode).where("status", "==", "active").get(),
   ]);
   const memberships = membershipSnapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }));
   const refs = [...new Set(memberships.map(membership => membership.userUid).filter(uid => typeof uid === "string" && uid))]
@@ -23,7 +24,11 @@ async function loadProjectAudience(db, projectCode) {
       if (snapshot.exists) usersByUid.set(snapshot.id, snapshot.data());
     });
   }
-  return { memberships, usersByUid, project: projectSnapshot.exists ? projectSnapshot.data() : null };
+  return {
+    memberships, usersByUid,
+    project: projectSnapshot.exists ? projectSnapshot.data() : null,
+    activeTeamIds: new Set(teamSnapshot.docs.map(document => document.id)),
+  };
 }
 
 /** Nom d'une équipe active du chantier, ou chaîne vide. */
@@ -90,7 +95,7 @@ async function dispatchIntent(db, intent, audience) {
   const recipients = selectRecipients({
     projectCode: intent.projectCode, project: context.project, memberships: context.memberships,
     usersByUid: context.usersByUid, tabName: intent.tabName, include: intent.include,
-    excludeUids: intent.excludeUids || [], teamId: intent.teamId || null,
+    excludeUids: intent.excludeUids || [], teamId: intent.teamId || null, activeTeamIds: context.activeTeamIds || null,
   });
   if (recipients.length === 0) return { recipients: 0, written: 0 };
   const name = intent.teamNameFor ? await teamName(db, intent.projectCode, intent.teamNameFor) : "";

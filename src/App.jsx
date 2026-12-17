@@ -106,11 +106,17 @@ import {
 } from './components/pointage/pointageModel';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
-import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './utils/planningAssignments';
+import {
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
+  teamLeadAssignment,
+} from './utils/planningAssignments';
+import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
 import {
   buildSecurityTalkQueryScopes,
+  canPublishSecurityTalkToProject,
   canSignSecurityTalk,
   countPendingSecurityTalkSignatures,
+  effectiveSecurityTalkScope,
   filterSecurityTalks,
   securityAuthorName,
 } from './utils/securityTalks';
@@ -2015,7 +2021,10 @@ const canCreateChantiers = Boolean(
           ? [
             ...(activeTeamId ? [projectQuery("requests", where("teamId", "==", activeTeamId))] : []),
           ]
-        : myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))];
+        : [
+          ...(authenticatedUserId ? [projectQuery("requests", where("requesterUid", "==", authenticatedUserId))] : []),
+          ...(myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))]),
+        ];
       subscribeMergedQueries(requestQueries, setRequests, "requests");
     }
 
@@ -2273,6 +2282,12 @@ const canCreateChantiers = Boolean(
     || canManageAllChatTeams
     || String(team.firestoreId || '') === String(activeTeamId || '')
   ), [activeProjectTeams, isAdmin, canManageAllChatTeams, activeTeamId]);
+  // Diffusion « tout le chantier » réservée aux administrateurs, bureau/coordination et chefs d'équipe.
+  const canPublishSecurityToProject = canPublishSecurityTalkToProject({ isAdmin, isTeamLead, canManageAllChatTeams });
+  const securityTalkScope = effectiveSecurityTalkScope(securityTalkForm, {
+    canPublishToProject: canPublishSecurityToProject,
+    teamOptions: securityTalkTeamOptions,
+  });
 
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
@@ -2505,8 +2520,8 @@ const canCreateChantiers = Boolean(
         && member.membershipStatus === 'approved'
         && member.membershipId === canonicalMembershipId(uid, myProjectCode)
       );
-      const matchesSelectedTeam = securityTalkForm.shareScope !== 'team'
-        || memberTeamId === securityTalkForm.teamId;
+      const matchesSelectedTeam = securityTalkScope.shareScope !== 'team'
+        || memberTeamId === securityTalkScope.teamId;
       return isApprovedCanonicalMember && matchesSelectedTeam;
     })
     .map(member => ({
@@ -2520,8 +2535,8 @@ const canCreateChantiers = Boolean(
   [
     projectRoster,
     myProjectCode,
-    securityTalkForm.shareScope,
-    securityTalkForm.teamId,
+    securityTalkScope.shareScope,
+    securityTalkScope.teamId,
   ]);
   const securityTalkTeamIdsKey = JSON.stringify(securityTalkTeamOptions.map(team => team.firestoreId).sort());
   const securityTalkQueryKey = JSON.stringify([
@@ -2753,9 +2768,9 @@ const canCreateChantiers = Boolean(
     const title = securityTalkForm.title.trim();
     const meetingDate = securityTalkForm.meetingDate;
     const summary = securityTalkForm.summary.trim();
-    const shareScope = securityTalkForm.shareScope;
+    const { shareScope } = securityTalkScope;
     const selectedTeam = securityTalkTeamOptions.find(team =>
-      team.firestoreId === securityTalkForm.teamId
+      team.firestoreId === securityTalkScope.teamId
     );
     if (!title || !meetingDate || !summary) {
       setSecurityTalkFormError(t('security.requiredFields'));
@@ -3480,16 +3495,16 @@ const canCreateChantiers = Boolean(
   }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today]);
 
   const pendingRequestCount = useMemo(() => {
-    const userId = String(currentUser?.userIdNum || currentUser?.id || '');
+    const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
     return projectRequests.filter(request =>
       request.status === 'En attente'
       && (
         isAdmin
         || (isTeamLead && activeTeamId && request.teamId === activeTeamId)
-        || String(request.requesterId || '') === userId
+        || isOwnRequest(request, owner)
       )
     ).length;
-  }, [projectRequests, currentUser, isAdmin, isTeamLead, activeTeamId]);
+  }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
 
   const reclamationRdvSummary = useMemo(() => {
     const activeAppointments = projectActiveReclamations.filter(rec =>
@@ -3976,7 +3991,7 @@ const canCreateChantiers = Boolean(
         createdByUid: requesterUid,
         requesterUid,
         requester: requesterFullName,
-        requesterId: currentUser.userIdNum || currentUser.id,
+        requesterId: legacyRequesterId(currentUser),
         status: 'En attente',
         createdAt: getTodayDateString(),
         receivedDate: null
@@ -4033,10 +4048,10 @@ const canCreateChantiers = Boolean(
 
   const filteredRequests = useMemo(() => {
     if (!currentUser) return [];
-    const myId = String(currentUser.userIdNum || currentUser.id || '');
+    const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
     let list = isAdmin || isTeamLead
       ? projectRequests
-      : projectRequests.filter(request => String(request.requesterId || '') === myId);
+      : projectRequests.filter(request => isOwnRequest(request, owner));
 
     if (requestStatusFilter === 'received') {
       list = list.filter(r => Boolean(r.receivedDate) || r.status === 'Reçu au dépôt');
@@ -4045,7 +4060,9 @@ const canCreateChantiers = Boolean(
     }
 
     if (isAdmin && requestWorkerFilter !== 'all') {
-      list = list.filter(r => String(r.requesterId) === requestWorkerFilter);
+      const worker = approvedUsers.find(user => user.firestoreId === requestWorkerFilter);
+      const workerOwner = { uid: requestWorkerFilter, legacyId: legacyRequesterId(worker) };
+      list = list.filter(r => isOwnRequest(r, workerOwner));
     }
 
     if (requestSearch.trim()) {
@@ -4061,7 +4078,7 @@ const canCreateChantiers = Boolean(
     }
 
     return [...list].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [projectRequests, currentUser, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
+  }, [projectRequests, currentUser, authUserUid, approvedUsers, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
 
   const filteredWorkers = useMemo(() => {
     const teamNames = new Map(activeProjectTeams.map(team => [team.firestoreId, team.name]));
@@ -4814,7 +4831,10 @@ const canCreateChantiers = Boolean(
     });
   };
 
+  const planManagementContext = { isAdmin, isTeamLead, teamId: activeTeamId, uid: String(authUserUid || '').trim() };
+
   const handleDeletePlan = async (plan) => {
+    if (!canManagePlan(plan, planManagementContext)) return;
     try {
       const ids = plan.sourcePlanIds || [plan.firestoreId];
       if (ids.length > 500) throw new Error('Trop de feuilles pour une suppression atomique.');
@@ -6115,7 +6135,7 @@ const canCreateChantiers = Boolean(
                   </label>
                   <select
                     id="security-talk-scope"
-                    value={securityTalkForm.shareScope}
+                    value={securityTalkScope.shareScope}
                     onChange={event => setSecurityTalkForm(form => ({
                       ...form,
                       shareScope: event.target.value,
@@ -6124,11 +6144,14 @@ const canCreateChantiers = Boolean(
                     }))}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
                   >
-                    <option value="all">{t('security.allProject')}</option>
+                    {canPublishSecurityToProject && <option value="all">{t('security.allProject')}</option>}
                     <option value="team" disabled={securityTalkTeamOptions.length === 0}>{t('security.team')}</option>
                   </select>
+                  {!canPublishSecurityToProject && (
+                    <p className="mt-1 text-xs text-slate-500">{t('security.projectScopeRestricted')}</p>
+                  )}
                 </div>
-                {securityTalkForm.shareScope === 'team' && (
+                {securityTalkScope.shareScope === 'team' && (
                   <div>
                     <label htmlFor="security-talk-team" className="mb-1 block text-xs font-semibold text-slate-700">
                       {t('security.selectTeam')}
@@ -6136,7 +6159,7 @@ const canCreateChantiers = Boolean(
                     <select
                       id="security-talk-team"
                       required
-                      value={securityTalkForm.teamId}
+                      value={securityTalkScope.teamId}
                       onChange={event => setSecurityTalkForm(form => ({
                         ...form,
                         teamId: event.target.value,
@@ -6702,7 +6725,7 @@ const canCreateChantiers = Boolean(
                 >
                   <option value="all">👷‍♂️ {t('common.allWorkers')}</option>
                   {approvedUsers.map(u => (
-                    <option key={u.firestoreId} value={String(u.userIdNum || u.id)}>👷‍♂️ {u.firstName} {u.name}</option>
+                    <option key={u.firestoreId} value={u.firestoreId}>👷‍♂️ {u.firstName} {u.name}</option>
                   ))}
                 </select>
               )}
@@ -7658,7 +7681,7 @@ const canCreateChantiers = Boolean(
                           <p className="text-xs text-slate-400 italic">{t('planning.noDocument')}</p>
                         )}
 
-                        {isAdmin && (
+                        {canManagePlan(plan, planManagementContext) && (
                           <div className="pt-2 border-t border-slate-200/60 flex justify-end gap-2">
                             <button 
                               onClick={() => handleOpenEditPlan(plan)} 
@@ -9409,12 +9432,10 @@ const canCreateChantiers = Boolean(
               isAllRecipients ? ['all'] : numericRecipientIds, recipientNames, targetNameStr
             );
             if (isTeamLead && !isAllRecipients) {
-              planWrites = planWrites.map((plan, index) => ({
-                ...plan,
-                assignmentGroupId: `${plan.assignmentGroupId}_${recipientMembers[index].uid || recipientMembers[index].firestoreId}`,
-                targetUserUid: String(recipientMembers[index].uid || recipientMembers[index].firestoreId),
-                assignedUserIds: [numericRecipientIds[index]],
-                assignedUserNames: [recipientNames[index]],
+              planWrites = planWrites.map((plan, index) => teamLeadAssignment(plan, {
+                uid: recipientMembers[index].uid || recipientMembers[index].firestoreId,
+                legacyId: numericRecipientIds[index],
+                name: recipientNames[index],
               }));
             }
             if (planWrites.length > 500) {
@@ -9671,7 +9692,7 @@ const canCreateChantiers = Boolean(
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form onSubmit={async (e) => {
             e.preventDefault();
-            if (!editingPlan.firestoreId) return;
+            if (!editingPlan.firestoreId || !canManagePlan(editingPlan, planManagementContext)) return;
             try {
               const selectedIds = editingPlan.targetUserIds || ['all'];
               const isAll = selectedIds.includes('all');
@@ -9712,7 +9733,15 @@ const canCreateChantiers = Boolean(
                 isGlobalAdminBroadcast: Boolean(isAll && !editingPlan.teamId),
                 createdByUid: String(authUserUid).trim(),
               };
-              const replacements = buildPlanAssignments(planBase, editingPlan.assignmentGroupId || editingPlan.firestoreId, targetUserIds, names, editingPlan.teamId ? t('planning.allTeam') : t('planning.allProject'));
+              const assignments = buildPlanAssignments(planBase, editingPlan.assignmentGroupId || editingPlan.firestoreId, targetUserIds, names, editingPlan.teamId ? t('planning.allTeam') : t('planning.allProject'));
+              // Feuilles personnelles d'un chef d'équipe : une par destinataire, visée par son UID (comme à la création).
+              const replacements = isTeamLead && !isAll
+                ? assignments.map((plan, index) => teamLeadAssignment(plan, {
+                  uid: members[index].uid || members[index].firestoreId,
+                  legacyId: targetUserIds[index],
+                  name: names[index],
+                }))
+                : assignments;
               const oldIds = editingPlan.sourcePlanIds || [editingPlan.firestoreId];
               if (oldIds.length + replacements.length > 500) {
                 showFeedbackToast('Trop de feuilles pour une modification atomique.', 'error');

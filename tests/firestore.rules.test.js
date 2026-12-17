@@ -2370,7 +2370,7 @@ test('security talks enforce approved project and team visibility and immutable 
   ));
   await assertSucceeds(setDoc(
     talkRef(workerADb, 'security-author-valid'),
-    { ...talkData('worker-a'), authorName: 'Worker A' }
+    { ...talkData('worker-a', 'team', 'team-a'), authorName: 'Worker A' }
   ));
   await assertFails(setDoc(
     signatureRef(workerBDb, 'security-team-a', 'worker-b'),
@@ -2500,7 +2500,11 @@ test('security talks enforce approved project and team visibility and immutable 
     where('targetUserId', '==', 301)
   )));
 
-  await assertSucceeds(setDoc(talkRef(workerADb, 'security-new-all'), talkData('worker-a')));
+  // Diffusion à tout le chantier : administrateurs, bureau/coordination et chefs d'équipe, pas les compagnons.
+  await assertFails(setDoc(talkRef(workerADb, 'security-new-all'), talkData('worker-a')));
+  await assertSucceeds(setDoc(talkRef(teamLeadDb, 'security-lead-all'), talkData('lead-a')));
+  await assertSucceeds(setDoc(talkRef(directionDb, 'security-office-all'), talkData('direction-office')));
+  await assertSucceeds(setDoc(talkRef(adminDb, 'security-admin-all'), talkData('admin-a')));
   await assertSucceeds(setDoc(
     talkRef(workerADb, 'security-new-team-a'),
     talkData('worker-a', 'team', 'team-a')
@@ -2907,4 +2911,73 @@ test('notifications: created by Cloud Functions only, personal documents read by
   assert.deepEqual(stored.readBy, ['worker-a', 'lead-a']);
   assert.equal(stored.read, false);
   assert.ok(stored.expireAt instanceof Object);
+});
+
+test('team leads edit and delete only the team plans they created, administrators keep every plan', async () => {
+  const leadADb = testEnv.authenticatedContext('lead-a').firestore();
+  const leadBDb = testEnv.authenticatedContext('lead-b').firestore();
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const teamPlan = (createdByUid, teamId) => ({
+    projectCode, teamId, scopeType: 'team', createdByUid, isGlobalAdminBroadcast: false,
+    targetUserId: 'all', targetUserIds: ['all'], date: '2026-03-02', formattedDate: '02/03/2026',
+    tasksList: [{ title: 'Pose', timeLabel: '08h00 - 17h00' }], files: [],
+  });
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'plans', 'plan-lead-own'), teamPlan('lead-a', 'team-a'));
+    await setDoc(doc(db, 'plans', 'plan-lead-own-2'), teamPlan('lead-a', 'team-a'));
+    await setDoc(doc(db, 'plans', 'plan-lead-old-team'), teamPlan('lead-a', 'team-b'));
+    await setDoc(doc(db, 'plans', 'plan-admin-team-a'), teamPlan('admin-a', 'team-a'));
+    await setDoc(doc(db, 'plans', 'plan-admin-team-b'), teamPlan('admin-a', 'team-b'));
+  });
+
+  await assertSucceeds(updateDoc(doc(leadADb, 'plans', 'plan-lead-own'), { date: '2026-03-03', formattedDate: '03/03/2026' }));
+  await assertFails(updateDoc(doc(leadADb, 'plans', 'plan-lead-own'), { targetUserId: 302, targetUserIds: [302] }));
+  await assertFails(updateDoc(doc(leadADb, 'plans', 'plan-lead-own'), { teamId: 'team-b' }));
+  await assertFails(updateDoc(doc(leadADb, 'plans', 'plan-admin-team-a'), { date: '2026-03-03' }));
+  await assertFails(deleteDoc(doc(leadADb, 'plans', 'plan-admin-team-a')));
+  await assertFails(deleteDoc(doc(leadADb, 'plans', 'plan-lead-old-team')));
+  await assertFails(deleteDoc(doc(leadBDb, 'plans', 'plan-lead-own')));
+  await assertFails(deleteDoc(doc(workerADb, 'plans', 'plan-lead-own')));
+  await assertSucceeds(deleteDoc(doc(leadADb, 'plans', 'plan-lead-own')));
+  // Modification par remplacement (suppression puis recréation), comme dans l'application.
+  const replace = writeBatch(leadADb);
+  replace.delete(doc(leadADb, 'plans', 'plan-lead-own-2'));
+  replace.set(doc(leadADb, 'plans', 'plan-lead-own-2-new'), teamPlan('lead-a', 'team-a'));
+  await assertSucceeds(replace.commit());
+  await assertSucceeds(updateDoc(doc(adminDb, 'plans', 'plan-admin-team-b'), { targetName: 'Équipe B' }));
+  await assertSucceeds(deleteDoc(doc(adminDb, 'plans', 'plan-lead-old-team')));
+});
+
+test('a material request needs only the requester UID, and a legacy id when given must be his own', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'uid-only'), {
+      uid: 'uid-only', status: 'approved', activeChantierCode: projectCode,
+      canViewPlanning: true, canViewRequests: true, canViewReclamations: true,
+      canViewWorkers: true, canViewTools: true, canViewPointage: true,
+    });
+    const { userIdNum: _legacyId, ...uidOnlyMembership } = membership({ uid: 'uid-only', teamId: 'team-a' });
+    await setDoc(doc(db, 'chantier_members', `uid-only_${projectCode}`), uidOnlyMembership);
+  });
+  const uidOnlyDb = testEnv.authenticatedContext('uid-only').firestore();
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const request = (requesterUid, requesterId) => ({
+    projectCode, items: 'Vis 6x60', quantity: 3, urgency: 'Normal', description: '',
+    teamId: 'team-a', scopeType: 'team', createdByUid: requesterUid, requesterUid,
+    requester: requesterUid, requesterId, status: 'En attente', createdAt: '2026-12-18', receivedDate: null,
+  });
+  await assertSucceeds(setDoc(doc(uidOnlyDb, 'requests', 'request-uid-only'), request('uid-only', null)));
+  await assertFails(setDoc(doc(uidOnlyDb, 'requests', 'request-uid-only-spoof'), request('uid-only', 301)));
+  await assertSucceeds(setDoc(doc(workerADb, 'requests', 'request-legacy-own'), request('worker-a', 301)));
+  await assertSucceeds(setDoc(doc(workerADb, 'requests', 'request-legacy-null'), request('worker-a', null)));
+  await assertFails(setDoc(doc(workerADb, 'requests', 'request-legacy-spoof'), request('worker-a', 302)));
+  await assertFails(setDoc(doc(workerADb, 'requests', 'request-other-uid'), request('uid-only', null)));
+  const own = await assertSucceeds(getDocs(query(
+    collection(uidOnlyDb, 'requests'),
+    where('projectCode', '==', projectCode),
+    where('requesterUid', '==', 'uid-only')
+  )));
+  assert.deepEqual(own.docs.map(document => document.id), ['request-uid-only']);
 });

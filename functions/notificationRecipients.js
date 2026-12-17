@@ -62,9 +62,20 @@ function receivesTeamNotification(membership, tabName, targetTeamId, scopeType) 
   return tabName === "tools" && membership.canManageEquipment === true;
 }
 
-// Accès d'un membre à un onglet : administrateur, permission explicite ou capacité de son adhésion.
-function hasTabAccess({ project, membership, user, tabName, teamId = null }) {
+// Chef d'équipe rattaché à une équipe active : il accède à tous les onglets de son équipe,
+// sans case cochée, comme dans l'interface et les règles Firestore (canReadTab).
+// `activeTeamIds` (équipes actives du chantier) est fourni par les chargements d'audience ;
+// en son absence, l'équipe renseignée sur l'adhésion suffit.
+function isTeamLeadWithTeam(membership, activeTeamIds) {
+  const teamId = typeof membership.teamId === "string" ? membership.teamId : "";
+  return membership.terrainRole === "chef_equipe" && membership.chantierRole !== "admin"
+    && teamId !== "" && (!activeTeamIds || activeTeamIds.has(teamId));
+}
+
+// Accès d'un membre à un onglet : administrateur, chef d'équipe, permission explicite ou capacité de son adhésion.
+function hasTabAccess({ project, membership, user, tabName, teamId = null, activeTeamIds = null }) {
   if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return false;
+  if (isTeamLeadWithTeam(membership, activeTeamIds)) return true;
   const permissionField = tabPermissions[tabName];
   const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
     || (tabName === "reclamations" && (

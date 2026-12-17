@@ -24,7 +24,9 @@ const legacyUserId = user => user.userIdNum ?? user.id;
  * les gestionnaires d'outillage ou les chefs de certaines équipes.
  * Chaque destinataire doit aussi avoir accès à l'onglet et ne pas l'avoir coupé dans ses préférences.
  */
-function selectRecipients({ projectCode, project, memberships, usersByUid, tabName, include = {}, excludeUids = [], teamId = null }) {
+function selectRecipients({
+  projectCode, project, memberships, usersByUid, tabName, include = {}, excludeUids = [], teamId = null, activeTeamIds = null,
+}) {
   const teamIds = new Set((include.teamIds || []).filter(id => typeof id === "string" && id));
   const leadTeamIds = new Set((include.teamLeadsOf || []).filter(id => typeof id === "string" && id));
   const uids = new Set((include.uids || []).filter(uid => typeof uid === "string" && uid));
@@ -51,7 +53,7 @@ function selectRecipients({ projectCode, project, memberships, usersByUid, tabNa
     if (!concerned) return;
 
     const contextTeamId = teamId || (teamIds.has(membership.teamId) ? membership.teamId : null);
-    if (!hasTabAccess({ project, membership, user, tabName, teamId: contextTeamId })) return;
+    if (!hasTabAccess({ project, membership, user, tabName, teamId: contextTeamId, activeTeamIds })) return;
     if (user.notifTabs?.[tabName] === false) return;
     recipients.set(uid, { uid, language: notificationLanguage(user) });
   });

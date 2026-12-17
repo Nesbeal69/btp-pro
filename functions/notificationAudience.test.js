@@ -90,3 +90,32 @@ test('grouped tool assignments add each tool once and re-render the text', () =>
   assert.equal(merged.title, '2 tools assigned');
   assert.equal(mergeAssignedTool(existing, { name: 'Perfo', serial: 'P-1' }), null);
 });
+
+test('a team lead receives his active team notifications even when the tab boxes are not ticked', () => {
+  const leadContext = {
+    projectCode: 'SITE-1',
+    project: { mode: 'company', companyId: 'company-a' },
+    memberships: [
+      member('lead-unticked', 'a', { terrainRole: 'chef_equipe' }),
+      member('lead-inactive', 'old', { terrainRole: 'chef_equipe' }),
+      member('lead-no-team', null, { terrainRole: 'chef_equipe' }),
+      member('worker-unticked', 'a'),
+    ],
+    usersByUid: new Map([
+      ['lead-unticked', { status: 'approved', canViewPlanning: false }],
+      ['lead-inactive', { status: 'approved' }],
+      ['lead-no-team', { status: 'approved' }],
+      ['worker-unticked', { status: 'approved' }],
+    ]),
+    activeTeamIds: new Set(['a']),
+  };
+  assert.deepEqual(uids(selectRecipients({ ...leadContext, tabName: 'planning', include: { teamIds: ['a', 'old'] } })),
+    ['lead-unticked']);
+  assert.deepEqual(uids(selectRecipients({ ...leadContext, tabName: 'requests', include: { admins: true, teamLeadsOf: ['a', 'old'] } })),
+    ['lead-unticked']);
+  assert.deepEqual(uids(selectRecipients({ ...leadContext, tabName: 'tools', include: { everyone: true } })), ['lead-unticked']);
+  // Le choix explicite de couper l'onglet dans ses préférences reste respecté.
+  const muted = new Map(leadContext.usersByUid);
+  muted.set('lead-unticked', { status: 'approved', notifTabs: { requests: false } });
+  assert.deepEqual(uids(selectRecipients({ ...leadContext, usersByUid: muted, tabName: 'requests', include: { teamLeadsOf: ['a'] } })), []);
+});

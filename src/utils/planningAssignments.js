@@ -53,3 +53,30 @@ export function searchPlanningMembers(members, search) {
     .sort((a, b) => Number(b.starts) - Number(a.starts) || a.index - b.index)
     .map(item => item.member);
 }
+
+/**
+ * Modification et suppression d'une feuille : l'administrateur pour toutes, le chef d'équipe pour
+ * les feuilles d'équipe qu'il a créées lui-même dans son équipe (même contrôle que les règles Firestore).
+ */
+export function canManagePlan(plan, { isAdmin = false, isTeamLead = false, teamId = null, uid = '' } = {}) {
+  if (!plan) return false;
+  if (isAdmin) return true;
+  return Boolean(isTeamLead && teamId && uid
+    && plan.scopeType === 'team' && plan.teamId === teamId && plan.createdByUid === uid);
+}
+
+/**
+ * Feuille personnelle créée par un chef d'équipe : regroupement propre au destinataire, visé par son UID
+ * (exigé par les règles). Un regroupement déjà suffixé par ce destinataire est conservé tel quel.
+ */
+export function teamLeadAssignment(plan, { uid, legacyId, name }) {
+  const suffix = `_${uid}`;
+  const groupId = String(plan.assignmentGroupId || '');
+  return {
+    ...plan,
+    assignmentGroupId: groupId.endsWith(suffix) ? groupId : `${groupId}${suffix}`,
+    targetUserUid: String(uid),
+    assignedUserIds: [legacyId],
+    assignedUserNames: [name],
+  };
+}

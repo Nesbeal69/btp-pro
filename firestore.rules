@@ -1312,7 +1312,15 @@ service cloud.firestore {
           && request.resource.data.authorUid == request.auth.uid
           && request.resource.data.createdAt == request.time
           && (
-            (request.resource.data.shareScope == 'all' && hasProjectAccess(projectCode))
+            (
+              request.resource.data.shareScope == 'all'
+              && hasProjectAccess(projectCode)
+              && (
+                isTeamLeadMembership(projectCode)
+                || isProjectChatManagerMembership(projectCode)
+                || isProjectAdmin(projectCode)
+              )
+            )
             || (request.resource.data.shareScope == 'team'
               && canReadSecurityTalkTeam(projectCode, request.resource.data.teamId))
           )
@@ -1573,8 +1581,11 @@ service cloud.firestore {
           || isProjectAdmin(resource.data.projectCode)
         );
       allow create: if canReadTab(request.resource.data.projectCode, 'canViewRequests')
-        && request.resource.data.requesterId == currentNumericUserId()
         && request.resource.data.requesterUid == request.auth.uid
+        && (
+          request.resource.data.get('requesterId', null) == null
+          || request.resource.data.requesterId == currentNumericUserId()
+        )
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.status == 'En attente'
         && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data);
@@ -1715,13 +1726,32 @@ service cloud.firestore {
             && request.resource.data.get('isGlobalAdminBroadcast', false) == false
           )
         );
-      allow update: if isProjectAdmin(resource.data.projectCode)
-        && request.resource.data.projectCode == resource.data.projectCode
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'tasksList', 'date', 'formattedDate', 'files',
-          'targetUserId', 'targetUserIds', 'targetName'
-        ]);
-      allow delete: if isProjectAdmin(resource.data.projectCode);
+      // Feuille d'équipe créée par le chef d'équipe lui-même, toujours dans son équipe.
+      function isOwnTeamLeadPlan(data) {
+        return data.get('createdByUid', '') == request.auth.uid
+          && data.get('scopeType', '') == 'team'
+          && data.projectCode is string
+          && isTeamLeadMembership(data.projectCode)
+          && currentUserTeamMatchesDocument(data);
+      }
+
+      allow update: if request.resource.data.projectCode == resource.data.projectCode
+        && (
+          (
+            isOwnTeamLeadPlan(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'tasksList', 'date', 'formattedDate', 'files'
+            ])
+          )
+          || (
+            isProjectAdmin(resource.data.projectCode)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'tasksList', 'date', 'formattedDate', 'files',
+              'targetUserId', 'targetUserIds', 'targetName'
+            ])
+          )
+        );
+      allow delete: if isOwnTeamLeadPlan(resource.data) || isProjectAdmin(resource.data.projectCode);
     }
 
     match /reclamations/{documentId} {
