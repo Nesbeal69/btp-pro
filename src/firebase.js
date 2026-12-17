@@ -1,6 +1,5 @@
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
-import { getAnalytics, isSupported as isAnalyticsSupported } from "firebase/analytics";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getMessaging, isSupported as isMessagingSupported } from "firebase/messaging";
@@ -32,15 +31,16 @@ export const appCheck =
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
+// Google Analytics n'est plus chargé automatiquement : il dépose des traceurs soumis
+// au consentement préalable (CNIL). N'appeler enableAnalytics() qu'après un accord
+// explicite recueilli par un bandeau de consentement.
 export let analytics = null;
-if (typeof window !== "undefined") {
-  isAnalyticsSupported()
-    .then((supported) => {
-      if (supported) {
-        analytics = getAnalytics(app);
-      }
-    })
-    .catch(() => {});
+export async function enableAnalytics() {
+  if (typeof window === "undefined" || analytics) return analytics;
+  const { getAnalytics, isSupported } = await import("firebase/analytics");
+  const supported = await isSupported().catch(() => false);
+  if (supported) analytics = getAnalytics(app);
+  return analytics;
 }
 
 export async function getMessagingInstance() {

@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
+import { openLegalDocument } from './components/legalDocuments';
 import DashboardModules from './components/DashboardModules';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
@@ -490,6 +491,7 @@ function AppContent() {
   const [regPhone, setRegPhone] = useState('');
   const [regSharePhone, setRegSharePhone] = useState(true);
   const [regPassword, setRegPassword] = useState('');
+  const [regAcceptTerms, setRegAcceptTerms] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   
   const [registrationType, setRegistrationType] = useState('join');
@@ -5235,6 +5237,10 @@ const handleSaveSerialModal = async (e) => {
       setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
       return;
     }
+    if (!regAcceptTerms) {
+      setAuthError(t('auth.termsRequired'));
+      return;
+    }
 
     const assignedProjectCode = isCreateMode
       ? normalizeProjectCode(`CH-${Math.random().toString(36).substring(2, 8).toUpperCase()}`)
@@ -5617,6 +5623,27 @@ const handleSaveSerialModal = async (e) => {
                           className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white focus:outline-none"
                         >
                           {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="bg-black/30 p-3 rounded-xl border border-white/10">
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={regAcceptTerms}
+                          onChange={e => setRegAcceptTerms(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 shrink-0 rounded text-blue-600 bg-black/40 border-slate-700 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <span className="text-xs font-semibold text-white">{t('auth.acceptTerms')}</span>
+                      </label>
+                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 pl-6">
+                        <button type="button" onClick={() => openLegalDocument('cgu')} className="text-[11px] font-medium text-blue-300 underline underline-offset-2 hover:text-white">
+                          {t('auth.readTerms')}
+                        </button>
+                        <button type="button" onClick={() => openLegalDocument('privacy')} className="text-[11px] font-medium text-blue-300 underline underline-offset-2 hover:text-white">
+                          {t('auth.readPrivacy')}
                         </button>
                       </div>
                     </div>

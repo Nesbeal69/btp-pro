@@ -1,6 +1,29 @@
-import React, { useState } from 'react';
-import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale, Database, Cookie, Clock } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
+import { LEGAL_TABS, OPEN_LEGAL_EVENT } from './legalDocuments';
+
+const CONTACT_EMAIL = 'contact@batirpluspro.com';
+
+function MailLink() {
+  return (
+    <a href={`mailto:${CONTACT_EMAIL}`} className="text-blue-600 font-medium hover:underline">
+      {CONTACT_EMAIL}
+    </a>
+  );
+}
+
+function Section({ title, icon: Icon, highlighted = false, children }) {
+  return (
+    <section className={`space-y-2 ${highlighted ? 'bg-slate-50 p-4 rounded-lg border border-slate-200' : ''}`}>
+      <div className="flex items-center gap-2 text-slate-900">
+        {Icon && <Icon className="w-4 h-4 shrink-0 text-blue-600" />}
+        <h3 className="text-base font-semibold">{title}</h3>
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export default function PrivacyFooter({ showLogo = false }) {
   const { t } = useTranslation();
@@ -11,6 +34,16 @@ export default function PrivacyFooter({ showLogo = false }) {
     setActiveTab(tab);
     setIsOpen(true);
   };
+
+  useEffect(() => {
+    const handleOpen = event => {
+      const tab = LEGAL_TABS.includes(event.detail) ? event.detail : 'privacy';
+      setActiveTab(tab);
+      setIsOpen(true);
+    };
+    window.addEventListener(OPEN_LEGAL_EVENT, handleOpen);
+    return () => window.removeEventListener(OPEN_LEGAL_EVENT, handleOpen);
+  }, []);
 
   const brandName = showLogo ? 'BÂTIR+ PRO' : 'Bâtir+ Pro';
   const tabMeta = {
@@ -29,6 +62,11 @@ export default function PrivacyFooter({ showLogo = false }) {
   };
 
   const CurrentIcon = tabMeta[activeTab]?.icon || ShieldCheck;
+  const tabClass = tab => `px-3.5 py-2 text-xs sm:text-sm font-medium rounded-t-lg transition-colors cursor-pointer ${
+    activeTab === tab
+      ? 'bg-white text-blue-700 border-t border-x border-slate-200 -mb-px'
+      : 'text-slate-600 hover:text-slate-900'
+  }`;
 
   return (
     <>
@@ -47,27 +85,16 @@ export default function PrivacyFooter({ showLogo = false }) {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <button
-              type="button"
-              onClick={() => openModalWithTab('mentions')}
-              className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
-            >
-              {t('footer.legal')}
-            </button>
-            <button
-              type="button"
-              onClick={() => openModalWithTab('privacy')}
-              className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
-            >
-              {t('footer.privacy')}
-            </button>
-            <button
-              type="button"
-              onClick={() => openModalWithTab('cgu')}
-              className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
-            >
-              {t('footer.terms')}
-            </button>
+            {LEGAL_TABS.map(tab => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => openModalWithTab(tab)}
+                className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
+              >
+                {t(tab === 'mentions' ? 'footer.legal' : tab === 'privacy' ? 'footer.privacy' : 'footer.terms')}
+              </button>
+            ))}
           </div>
         </div>
       </footer>
@@ -106,37 +133,13 @@ export default function PrivacyFooter({ showLogo = false }) {
 
             {/* Barre d'onglets */}
             <div className="flex flex-wrap gap-1 px-6 pt-2.5 bg-slate-50/70 border-b border-slate-200">
-              <button
-                type="button"
-                onClick={() => setActiveTab('mentions')}
-                className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-t-lg transition-colors cursor-pointer ${
-                  activeTab === 'mentions'
-                    ? 'bg-white text-blue-700 border-t border-x border-slate-200 -mb-px'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
+              <button type="button" onClick={() => setActiveTab('mentions')} className={tabClass('mentions')}>
                 {t('footer.legal')}
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('privacy')}
-                className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-t-lg transition-colors cursor-pointer ${
-                  activeTab === 'privacy'
-                    ? 'bg-white text-blue-700 border-t border-x border-slate-200 -mb-px'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
+              <button type="button" onClick={() => setActiveTab('privacy')} className={tabClass('privacy')}>
                 {t('footer.privacy')}
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('cgu')}
-                className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-t-lg transition-colors cursor-pointer ${
-                  activeTab === 'cgu'
-                    ? 'bg-white text-blue-700 border-t border-x border-slate-200 -mb-px'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
+              <button type="button" onClick={() => setActiveTab('cgu')} className={tabClass('cgu')}>
                 {t('footer.terms')}
               </button>
             </div>
@@ -145,293 +148,243 @@ export default function PrivacyFooter({ showLogo = false }) {
             <div className="p-6 overflow-y-auto space-y-6 text-sm text-slate-700 leading-relaxed">
               {activeTab === 'mentions' && (
                 <div className="space-y-5">
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      1. Édition et Administration
-                    </h3>
-                    <p>
-                      L&apos;application web <strong>{brandName}</strong> est une solution numérique indépendante
-                      dédiée à la coordination opérationnelle sur le terrain, au suivi des plannings et à la
-                      gestion des réserves de chantier, actuellement en phase de déploiement et de structuration.
-                    </p>
-                    <p>
-                      Contact officiel :{' '}
-                      <a
-                        href="mailto:contact@batirpluspro.com"
-                        className="text-blue-600 font-medium hover:underline"
-                      >
-                        contact@batirpluspro.com
-                      </a>
-                      .
-                    </p>
-                  </section>
+                  <Section title="1. Éditeur" icon={FileText}>
+                    <ul className="space-y-1">
+                      <li>Le site et l&apos;application <strong>BÂTIR+ PRO</strong> sont édités par <strong>BÂTIR+ PRO</strong>.</li>
+                      <li>Adresse : Allée de Lisbonne, 84300 Cavaillon, France.</li>
+                      <li>SIRET : en cours d&apos;attribution.</li>
+                      <li>Contact : <MailLink /></li>
+                    </ul>
+                  </Section>
 
-                  <section className="space-y-2 bg-slate-50 p-4 rounded-lg border border-slate-200">
-                    <div className="flex items-center gap-2 text-slate-900 font-semibold text-base">
-                      <Server className="w-4 h-4 text-blue-600" />
-                      <h3>2. Hébergement et Infrastructures</h3>
-                    </div>
+                  <Section title="2. Hébergement" icon={Server} highlighted>
                     <ul className="list-disc pl-5 space-y-1">
                       <li>
-                        <strong>Interface web (Frontend) :</strong> Assurée par <strong>Vercel</strong>, garantissant le
-                        chiffrement systématique des échanges (protocoles HTTPS / TLS).
+                        <strong>Site et interface :</strong> Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723,
+                        États-Unis.
                       </li>
                       <li>
-                        <strong>Base de données et Authentification (Backend) :</strong> Assurées par{' '}
-                        <strong>Google Firebase (Google Cloud)</strong>, offrant le chiffrement des données en transit
-                        et au repos ainsi qu&apos;un cloisonnement strict des accès.
+                        <strong>Base de données, authentification, fonctions serveur et notifications :</strong> Google
+                        Firebase, fourni par Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irlande.
+                        La base de données et les fonctions serveur de l&apos;application sont situées en France
+                        (région Google Cloud de Paris, europe-west9).
                       </li>
                     </ul>
-                  </section>
+                  </Section>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      3. Propriété Intellectuelle
-                    </h3>
+                  <Section title="3. Propriété intellectuelle" icon={Scale}>
                     <p>
                       La dénomination <strong>BÂTIR+ PRO</strong>, l&apos;identité visuelle, le logo, l&apos;interface,
                       les textes et les composants logiciels associés sont protégés au titre de la propriété
                       intellectuelle. Toute reproduction, extraction ou diffusion non autorisée est interdite.
                     </p>
-                  </section>
+                  </Section>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      4. Disponibilité et Responsabilité
-                    </h3>
+                  <Section title="4. Disponibilité" icon={Clock}>
                     <p>
                       L&apos;éditeur s&apos;efforce d&apos;assurer un accès fiable au service, tout en se réservant le
                       droit de faire évoluer les fonctionnalités, d&apos;effectuer des opérations de maintenance ou de
                       suspendre temporairement l&apos;accès.
                     </p>
-                  </section>
+                  </Section>
                 </div>
               )}
 
               {activeTab === 'privacy' && (
                 <div className="space-y-6">
                   <p className="text-slate-600">
-                    La présente Politique de Confidentialité informe les utilisateurs de l&apos;application web{' '}
-                    <strong>{brandName}</strong> (ci-après « l&apos;Application ») sur la manière dont leurs données
-                    personnelles sont collectées, traitées et protégées, conformément au Règlement (UE) 2016/679
-                    (Règlement Général sur la Protection des Données, dit « RGPD ») et à la loi « Informatique et
-                    Libertés ».
+                    Cette politique explique quelles données <strong>{brandName}</strong> traite, pourquoi, et comment
+                    exercer vos droits, conformément au Règlement général sur la protection des données (RGPD) et à la
+                    loi « Informatique et Libertés ».
                   </p>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      1. Objet et Champ d&apos;Application
-                    </h3>
+                  <Section title="1. Qui est responsable de vos données ?" icon={UserCheck}>
                     <p>
-                      <strong>{brandName}</strong> est une solution numérique indépendante dédiée à la coordination
-                      opérationnelle sur le terrain, au suivi des plannings et à la gestion des réserves de chantier.
-                      L&apos;accès à l&apos;Application est strictement réservé aux collaborateurs, compagnons et
-                      intervenants habilités travaillant sur les chantiers concernés.
+                      Pour la création et la gestion de votre compte, ainsi que pour la page de présentation, le
+                      responsable est <strong>BÂTIR+ PRO</strong> (voir les mentions légales).
                     </p>
-                  </section>
+                    <p>
+                      Pour les données de chantier (planning, pointage, absences, réclamations, causeries sécurité,
+                      tchat), le responsable est <strong>l&apos;entreprise qui administre le chantier</strong>.
+                      BÂTIR+ PRO les traite uniquement pour son compte et selon ses instructions, en tant que
+                      sous-traitant.
+                    </p>
+                  </Section>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      2. Édition et Administration de l&apos;Application
-                    </h3>
+                  <Section title="2. Quelles données ?" icon={Database}>
                     <ul className="list-disc pl-5 space-y-1">
                       <li>
-                        <strong>Éditeur et Administrateur :</strong> L&apos;Application <strong>{brandName}</strong> est
-                        une plateforme indépendante conçue, développée et administrée pour l&apos;optimisation de la
-                        gestion de chantier.
+                        <strong>Compte :</strong> nom, prénom, e-mail, numéro de téléphone (obligatoire, visible des
+                        autres membres uniquement si vous l&apos;autorisez ou acceptez une demande), photo de profil
+                        (facultative), langue, rôle, équipe et chantiers rejoints.
                       </li>
                       <li>
-                        <strong>Contact dédié :</strong> Pour toute question relative au fonctionnement de
-                        l&apos;Application ou à la gestion des données, l&apos;administrateur est joignable à
-                        l&apos;adresse :{' '}
-                        <a
-                          href="mailto:contact@batirpluspro.com"
-                          className="text-blue-600 font-medium hover:underline"
-                        >
-                          contact@batirpluspro.com
-                        </a>
-                        .
+                        <strong>Activité de chantier :</strong> tâches et fichiers du planning, demandes de matériel et
+                        pièces jointes, réclamations (logement, observation, nom de l&apos;occupant, rendez-vous),
+                        heures et absences, signatures des causeries sécurité, messages du tchat, outillage affecté.
+                      </li>
+                      <li>
+                        <strong>Données techniques :</strong> identifiant de notification et type de navigateur pour
+                        les notifications push, données de vérification anti-robot (Google reCAPTCHA), préférences
+                        enregistrées dans votre navigateur (langue, session).
                       </li>
                     </ul>
-                  </section>
-
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      3. Données Collectées et Finalités
-                    </h3>
-                    <p>
-                      Conformément au principe de <strong>minimisation des données</strong>, seules les informations
-                      strictement nécessaires à la bonne exécution des travaux et au suivi technique sont recueillies :
+                    <p className="text-slate-600">
+                      Merci de ne saisir aucune donnée de santé : pour une absence, indiquez seulement son type
+                      (congés, absence justifiée, intempéries), sans détail médical.
                     </p>
-                    <ul className="list-disc pl-5 space-y-1">
-                      <li>
-                        <strong>Données d&apos;identification :</strong> Nom, prénom et adresse électronique
-                        professionnelle nécessaires à la création et à la sécurisation du compte d&apos;accès.
-                      </li>
-                      <li>
-                        <strong>Données opérationnelles de chantier :</strong> Numéros de lots ou d&apos;appartements,
-                        noms de famille des occupants concernés par les interventions, et signalements de réserves
-                        techniques.
-                      </li>
-                      <li>
-                        <strong>Données sensibles :</strong> Aucune donnée à caractère personnel dite « sensible »
-                        (origine, opinions, santé, etc.) n&apos;est collectée ni sollicitée via l&apos;Application.
-                      </li>
-                      <li>
-                        <strong>Base légale :</strong> Le traitement repose sur l&apos;intérêt légitime d&apos;optimiser
-                        la coordination opérationnelle des équipes et d&apos;assurer un suivi rigoureux des chantiers.
-                      </li>
-                    </ul>
-                  </section>
+                  </Section>
 
-                  <section className="space-y-2 bg-slate-50 p-4 rounded-lg border border-slate-200">
-                    <div className="flex items-center gap-2 text-slate-900 font-semibold text-base">
-                      <Server className="w-4 h-4 text-blue-600" />
-                      <h3>4. Hébergement, Sécurité et Transferts</h3>
-                    </div>
+                  <Section title="3. Pourquoi et sur quelle base ?" icon={Scale}>
+                    <ul className="list-disc pl-5 space-y-1">
+                      <li>Faire fonctionner le service et votre compte (exécution du contrat).</li>
+                      <li>
+                        Permettre à l&apos;entreprise de coordonner ses chantiers, de suivre les heures et la sécurité
+                        (obligations et intérêt légitime de l&apos;employeur).
+                      </li>
+                      <li>Vous envoyer des notifications (votre accord, donné dans le navigateur).</li>
+                      <li>Sécuriser l&apos;accès au service (intérêt légitime).</li>
+                    </ul>
+                  </Section>
+
+                  <Section title="4. Qui y a accès ?" icon={Lock} highlighted>
                     <p>
-                      Pour garantir la confidentialité, l&apos;intégrité et la disponibilité des données,{' '}
-                      <strong>{brandName}</strong> s&apos;appuie sur des prestataires Cloud répondant aux plus hauts
-                      standards :
+                      Seuls les membres validés du chantier, selon les droits attribués par son administrateur, ainsi
+                      que nos prestataires techniques :
                     </p>
                     <ul className="list-disc pl-5 space-y-1">
                       <li>
-                        <strong>Hébergement de l&apos;interface (Frontend) :</strong> Assuré par <strong>Vercel</strong>,
-                        garantissant le chiffrement systématique des échanges (protocoles HTTPS / SSL).
+                        <strong>Google Ireland Limited</strong> (Firebase) : base de données et fonctions serveur
+                        situées en France, authentification, notifications push, vérification anti-robot (reCAPTCHA).
                       </li>
-                      <li>
-                        <strong>Base de données et Authentification (Backend) :</strong> Assurées par{' '}
-                        <strong>Google Firebase (Google Cloud)</strong>, offrant un chiffrement des données de pointe
-                        (en transit et au repos) ainsi qu&apos;un cloisonnement strict par code projet unique.
-                      </li>
-                      <li>
-                        <strong>Transferts internationaux :</strong> Lorsque des infrastructures ou sous-traitants
-                        techniques interviennent hors de l&apos;Union européenne, ces transferts sont encadrés par des
-                        mécanismes conformes au RGPD.
-                      </li>
+                      <li><strong>Vercel Inc.</strong> : hébergement du site et de l&apos;interface.</li>
+                      <li><strong>Unsplash</strong> : image d&apos;illustration de l&apos;écran de connexion.</li>
                     </ul>
-                  </section>
-
-                  <section className="space-y-2">
-                    <div className="flex items-center gap-2 text-slate-900 font-semibold text-base">
-                      <UserCheck className="w-4 h-4 text-emerald-600" />
-                      <h3>5. Contrôle et Révocation des Accès</h3>
-                    </div>
-                    <ul className="list-disc pl-5 space-y-1">
-                      <li>
-                        <strong>Validation manuelle :</strong> Aucune inscription n&apos;est validée automatiquement.
-                        Chaque demande de compte fait l&apos;objet d&apos;une vérification manuelle par
-                        l&apos;administrateur.
-                      </li>
-                      <li>
-                        <strong>Gestion des départs :</strong> Dès qu&apos;un compagnon ou un intervenant quitte un
-                        chantier, son accès est immédiatement révoqué ou supprimé, lui retirant tout droit de
-                        consultation.
-                      </li>
-                      <li>
-                        <strong>Sécurité des sessions :</strong> Il est demandé à chaque utilisateur de fermer sa
-                        session après utilisation sur le terrain.
-                      </li>
-                    </ul>
-                  </section>
-
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      6. Destinataires et Conservation des Données
-                    </h3>
-                    <ul className="list-disc pl-5 space-y-1">
-                      <li>
-                        <strong>Usage strictement interne :</strong> Les données sont exclusivement accessibles aux
-                        utilisateurs habilités rattachés au chantier concerné.
-                      </li>
-                      <li>
-                        <strong>Absence d&apos;exploitation commerciale :</strong> Aucune donnée personnelle n&apos;est
-                        vendue, louée, échangée ou transmise à des tiers ou à des agences publicitaires.
-                      </li>
-                      <li>
-                        <strong>Durée de conservation :</strong> Les données de chantier sont conservées pendant la
-                        durée des travaux et de la levée des réserves, puis supprimées ou archivées de manière
-                        sécurisée. Les comptes inactifs ou clôturés sont supprimés ou désactivés selon le même
-                        principe.
-                      </li>
-                    </ul>
-                  </section>
-
-                  <section className="space-y-2">
-                    <div className="flex items-center gap-2 text-slate-900 font-semibold text-base">
-                      <Lock className="w-4 h-4 text-slate-700" />
-                      <h3>7. Vos Droits Informatique et Libertés</h3>
-                    </div>
                     <p>
-                      Conformément à la loi « Informatique et Libertés » et au RGPD, vous disposez d&apos;un droit
-                      d&apos;accès, de rectification, de limitation, d&apos;opposition, de portabilité et
-                      d&apos;effacement concernant vos données personnelles.
+                      Certains de ces prestataires peuvent traiter des données hors de l&apos;Union européenne, dans le
+                      cadre du Data Privacy Framework UE–États-Unis ou de clauses contractuelles types de la Commission
+                      européenne. Aucune donnée n&apos;est vendue.
                     </p>
-                    <div className="flex items-center gap-2 pt-1 text-slate-800 font-medium">
-                      <Mail className="w-4 h-4 text-blue-600" />
-                      <span>
-                        Exercer vos droits :{' '}
-                        <a
-                          href="mailto:contact@batirpluspro.com"
-                          className="text-blue-600 hover:underline"
-                        >
-                          contact@batirpluspro.com
-                        </a>
-                      </span>
-                    </div>
+                  </Section>
+
+                  <Section title="5. Cookies et traceurs" icon={Cookie}>
+                    <p>
+                      Seuls les éléments strictement nécessaires au fonctionnement (session, langue, sécurité) sont
+                      utilisés. Aucun outil de mesure d&apos;audience ni outil publicitaire n&apos;est activé à ce
+                      jour. S&apos;ils l&apos;étaient, ils ne seraient chargés qu&apos;après votre accord, que vous
+                      pourriez retirer à tout moment.
+                    </p>
+                  </Section>
+
+                  <Section title="6. Combien de temps ?" icon={Clock}>
+                    <ul className="list-disc pl-5 space-y-1">
+                      <li>
+                        <strong>Compte :</strong> tant qu&apos;il est actif, puis suppression dans les 30 jours suivant
+                        votre demande, ou après 3 ans d&apos;inactivité.
+                      </li>
+                      <li>
+                        <strong>Données de chantier :</strong> durée fixée par l&apos;entreprise cliente, dans la limite
+                        de ses obligations légales, puis suppression ou restitution à la fin du contrat.
+                      </li>
+                      <li>
+                        <strong>Identifiants de notification :</strong> supprimés à la déconnexion ou dès qu&apos;ils
+                        ne sont plus valides.
+                      </li>
+                    </ul>
+                  </Section>
+
+                  <Section title="7. Vos droits" icon={Mail}>
+                    <p>
+                      Vous disposez d&apos;un droit d&apos;accès, de rectification, d&apos;effacement,
+                      d&apos;opposition, de limitation et de portabilité. Écrivez à <MailLink />. Nous répondons sous
+                      un mois. Pour les données de chantier, nous transmettons votre demande à l&apos;entreprise
+                      concernée.
+                    </p>
                     <p className="text-xs text-slate-500">
-                      Vous disposez également du droit d&apos;introduire une réclamation auprès de la CNIL
-                      (www.cnil.fr).
+                      Vous pouvez également introduire une réclamation auprès de la CNIL (www.cnil.fr).
                     </p>
-                  </section>
+                  </Section>
                 </div>
               )}
 
               {activeTab === 'cgu' && (
                 <div className="space-y-5">
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      1. Acceptation des CGU
-                    </h3>
+                  <Section title="1. Objet">
                     <p>
-                      L&apos;accès et l&apos;utilisation de <strong>{brandName}</strong> impliquent l&apos;acceptation
-                      pleine et entière des présentes Conditions Générales d&apos;Utilisation par tout utilisateur
-                      disposant d&apos;un compte.
+                      <strong>BÂTIR+ PRO</strong> est un logiciel en ligne de coordination de chantier destiné aux
+                      professionnels du bâtiment : entreprises, conducteurs de travaux, chefs d&apos;équipe,
+                      compagnons et intervenants. Les présentes conditions encadrent son utilisation.
                     </p>
-                  </section>
+                  </Section>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      2. Accès et Sécurité des Comptes
-                    </h3>
+                  <Section title="2. Acceptation">
                     <p>
-                      L&apos;accès est réservé aux personnes autorisées. Chaque utilisateur doit garder ses
-                      identifiants confidentiels, ne pas partager son compte et ne consulter que les chantiers ou
-                      données relevant de son périmètre. Tout accès peut être suspendu ou supprimé en cas d&apos;usage
-                      non conforme ou de fin d&apos;intervention.
+                      La création d&apos;un compte suppose l&apos;acceptation des présentes conditions et de la
+                      politique de confidentialité, exprimée en cochant la case prévue à cet effet lors de
+                      l&apos;inscription.
                     </p>
-                  </section>
+                  </Section>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      3. Bon Usage et Responsabilité
-                    </h3>
+                  <Section title="3. Comptes et chantiers">
                     <p>
-                      L&apos;Application doit être utilisée de manière loyale, professionnelle et conforme aux règles de
-                      sécurité et de confidentialité des chantiers. Chaque utilisateur demeure responsable de
-                      l&apos;exactitude des informations, remarques ou réserves qu&apos;il saisit.
+                      Le créateur d&apos;un chantier en devient l&apos;administrateur. Il valide les demandes
+                      d&apos;accès, attribue les rôles et retire les accès des personnes qui quittent le chantier.
+                      Chaque utilisateur garde ses identifiants confidentiels et ne partage pas son compte.
                     </p>
-                  </section>
+                  </Section>
 
-                  <section className="space-y-2">
-                    <h3 className="text-base font-semibold text-slate-900">
-                      4. Évolution du Service
-                    </h3>
+                  <Section title="4. Contenus">
                     <p>
-                      L&apos;Application peut évoluer à tout moment afin d&apos;améliorer la sécurité, la stabilité
-                      ou les fonctionnalités opérationnelles.
+                      L&apos;entreprise et les utilisateurs sont responsables des informations qu&apos;ils saisissent
+                      (tâches, réserves, heures, documents). Elles doivent être exactes et licites, sans donnée de
+                      santé ni contenu inutilement personnel. L&apos;entreprise informe ses salariés et les occupants
+                      concernés.
                     </p>
-                  </section>
+                  </Section>
+
+                  <Section title="5. Tarifs">
+                    <p>
+                      L&apos;accès est gratuit pendant la phase de lancement. Les offres Multi-chantiers et
+                      Sur-mesure font l&apos;objet de conditions communiquées sur devis.
+                    </p>
+                  </Section>
+
+                  <Section title="6. Disponibilité">
+                    <p>
+                      Nous faisons nos meilleurs efforts pour assurer l&apos;accès au service 24h/24, hors maintenance
+                      et incidents des prestataires techniques. BÂTIR+ PRO est un outil d&apos;aide à
+                      l&apos;organisation : il ne remplace pas les documents et obligations réglementaires du chantier.
+                    </p>
+                  </Section>
+
+                  <Section title="7. Responsabilité">
+                    <p>
+                      Notre responsabilité est limitée aux dommages directs prouvés et ne couvre pas l&apos;usage fait
+                      des informations par les utilisateurs.
+                    </p>
+                  </Section>
+
+                  <Section title="8. Suspension et fin">
+                    <p>
+                      Un accès peut être suspendu en cas d&apos;usage non conforme. Vous pouvez demander à tout moment
+                      la suppression de votre compte à <MailLink />. L&apos;entreprise peut obtenir l&apos;export de
+                      ses données avant leur suppression.
+                    </p>
+                  </Section>
+
+                  <Section title="9. Évolution">
+                    <p>
+                      Les présentes conditions peuvent évoluer. Toute modification importante est signalée dans
+                      l&apos;application.
+                    </p>
+                  </Section>
+
+                  <Section title="10. Droit applicable">
+                    <p>
+                      Les présentes conditions sont soumises au droit français. Les tribunaux compétents sont ceux du
+                      ressort du siège de l&apos;éditeur.
+                    </p>
+                  </Section>
                 </div>
               )}
             </div>
