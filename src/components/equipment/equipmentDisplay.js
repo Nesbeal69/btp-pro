@@ -26,6 +26,20 @@ export function formatEventDate(time, locale) {
   return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** Détail d'une modification de fiche (« Marque : BOSCH → Bosch »). */
+export function describeChange(t, change) {
+  if (change.field === 'photo') {
+    if (!change.from) return t('tools.change.photoAdded');
+    if (!change.to) return t('tools.change.photoRemoved');
+    return t('tools.change.photoReplaced');
+  }
+  return t('tools.change.line', {
+    field: t(`tools.change.field.${change.field}`),
+    from: change.from || t('tools.change.empty'),
+    to: change.to || t('tools.change.empty'),
+  });
+}
+
 /** Texte d'une entrée d'historique : les anciennes notes sont affichées telles qu'enregistrées. */
 export function describeEvent(t, entry) {
   const from = entry.from || t('tools.holder.depot');
@@ -36,7 +50,9 @@ export function describeEvent(t, entry) {
     case EVENT_TYPES.RETURNED: return t('tools.event.returned', { from });
     case EVENT_TYPES.CONDITION: return t('tools.event.condition', { condition: t(`tools.condition.${entry.condition || CONDITIONS.OK}`) });
     case EVENT_TYPES.NOTE: return t('tools.event.note');
-    case EVENT_TYPES.EDITED: return t('tools.event.edited');
+    case EVENT_TYPES.EDITED: return Array.isArray(entry.changes) && entry.changes.length > 0
+      ? t('tools.event.editedFields', { fields: entry.changes.map(change => t(`tools.change.field.${change.field}`)).join(', ') })
+      : t('tools.event.edited');
     case EVENT_TYPES.ARCHIVED: return t('tools.event.archived');
     case EVENT_TYPES.RESTORED: return t('tools.event.restored');
     default: return entry.text || t('tools.event.legacy');

@@ -1981,6 +1981,31 @@ test('equipment: leads use their team and the depot, managers see everything, wo
     archivedAt: null, archivedBy: null, category: 'Électroportatif', condition: 'repair', updatedAt: at,
     notes: arrayUnion(event('admin-a', 'restored')),
   }));
+
+  // Modification de fiche (unitaire ou groupée) : administrateur uniquement, tracée dans l'historique
+  const sheetEdit = (uid, fields) => ({
+    ...fields, updatedAt: at,
+    notes: arrayUnion(event(uid, 'edited', { changes: [{ field: 'category', from: 'Électroportatif', to: 'Batteries' }] })),
+  });
+  for (const id of ['eq-team-a', 'eq-team-b']) {
+    await assertSucceeds(updateDoc(doc(adminDb, 'equipment', id), sheetEdit('admin-a', {
+      brand: 'Bosch', name: 'Batterie 18V', id: `${id.toUpperCase()}-2`, category: 'Batteries', imageURL: 'data:image/jpeg;base64,AAAA',
+    })));
+  }
+  await assertFails(updateDoc(doc(managerDb, 'equipment', 'eq-team-b'), sheetEdit('equipment-manager', { category: 'Autre' })));
+  await assertFails(updateDoc(doc(managerDb, 'equipment', 'eq-team-b'), sheetEdit('equipment-manager', { brand: 'Makita' })));
+  await assertFails(updateDoc(doc(leadDb, 'equipment', 'eq-depot'), sheetEdit('lead-a', { brand: 'Makita', name: 'Perceuse' })));
+  await assertFails(updateDoc(doc(workerDb, 'equipment', 'eq-depot'), sheetEdit('worker-a', { category: 'Autre' })));
+  await assertFails(updateDoc(doc(workerDb, 'equipment', 'eq-depot'), {
+    updatedAt: at, notes: arrayUnion(event('worker-a', 'note', { changes: [{ field: 'brand', from: 'BOSCH', to: 'X' }] })),
+  }));
+  let edited = null;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    edited = (await getDoc(doc(context.firestore(), 'equipment', 'eq-team-b'))).data();
+  });
+  assert.equal(edited.category, 'Batteries');
+  assert.equal(edited.id, 'EQ-TEAM-B-2');
+  assert.deepEqual(edited.notes.at(-1).changes, [{ field: 'category', from: 'Électroportatif', to: 'Batteries' }]);
 });
 
 test('chat messages are realtime-readable and writable only within approved channel scope', async () => {

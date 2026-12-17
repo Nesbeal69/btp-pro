@@ -62,6 +62,7 @@ import {
   canEditTool,
   canReportTool,
   conditionFields as equipmentConditionFields,
+  editChanges as equipmentEditChanges,
   isProblem as isEquipmentProblem,
   sameHolder as sameEquipmentHolder,
 } from './components/equipment/equipmentModel';
@@ -3940,14 +3941,53 @@ const canCreateChantiers = Boolean(
     return true;
   };
 
+  // Modification de fiche (une ou plusieurs unités) : seuls les champs réellement changés sont écrits et tracés.
+  const handleEquipmentEdit = async (units, patch) => {
+    if (!equipmentContext.isAdmin) return false;
+    const now = new Date();
+    const actor = equipmentActor();
+    const writes = units
+      .filter(unit => canEditTool(unit, equipmentContext))
+      .map(unit => {
+        const { fields, changes } = equipmentEditChanges(unit.tool, patch);
+        if (changes.length === 0) return null;
+        const text = t('tools.event.editedFields', {
+          fields: changes.map(change => t(`tools.change.field.${change.field}`)).join(', '),
+        });
+        return {
+          unit,
+          fields: { ...fields, updatedAt: now.toISOString() },
+          event: buildEquipmentEvent({ type: EQUIPMENT_EVENTS.EDITED, actor, now, text, changes }),
+        };
+      })
+      .filter(Boolean);
+    if (writes.length === 0) {
+      showFeedbackToast(t('tools.toast.nothingChanged'), 'info');
+      return true;
+    }
+    const { done, failures } = await writeEquipmentEvents(writes);
+    if (failures.length > 0 && done === 0) {
+      reportEquipmentFailure(failures[0]);
+      return false;
+    }
+    if (failures.length > 0) {
+      console.error("Erreur outillage :", failures);
+      showFeedbackToast(t('tools.toast.partial', { done, total: writes.length }), 'error');
+      return false;
+    }
+    showFeedbackToast(units.length === 1 ? t('tools.toast.saved') : t('tools.toast.bulkSaved', { count: done }), 'success');
+    return true;
+  };
+
   const equipmentActions = {
     assign: handleEquipmentAssign,
     setCondition: handleEquipmentCondition,
     addNote: handleEquipmentNote,
     create: handleEquipmentCreate,
-    edit: (unit, draft) => handleEquipmentAdminUpdate(unit, {
-      id: draft.serial, name: draft.name, brand: draft.brand, category: draft.category, imageURL: draft.imageURL || '',
-    }, EQUIPMENT_EVENTS.EDITED, 'tools.toast.saved'),
+    edit: (unit, draft) => handleEquipmentEdit([unit], {
+      brand: draft.brand, name: draft.name, serial: draft.serial, category: draft.category, photo: draft.imageURL || '',
+    }),
+    bulkEdit: handleEquipmentEdit,
     archive: unit => handleEquipmentAdminUpdate(unit, {
       archivedAt: new Date().toISOString(), archivedBy: String(authUserUid || '').trim(),
     }, EQUIPMENT_EVENTS.ARCHIVED, 'tools.toast.archived'),

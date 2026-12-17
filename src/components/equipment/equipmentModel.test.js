@@ -11,9 +11,12 @@ import {
   buildDirectory,
   buildEvent,
   canAssignTool,
+  canEditTool,
+  commonValue,
   conditionFields,
   describeTool,
   duplicateSerials,
+  editChanges,
   filterOptions,
   groupUnits,
   hasActiveFilters,
@@ -148,4 +151,29 @@ test('tool drafts require brand, model and a unique serial, but tolerate legacy 
   assert.deepEqual(validateToolDraft({ brand: 'REMS', name: 'Sertisseuse', serial: 'rem-01' }, { tools }), { serial: 'duplicate' });
   assert.deepEqual(validateToolDraft({ brand: 'B', name: 'N', serial: '(a rentrer)' }, { tools, editingId: 'a', originalSerial: '(a rentrer)' }), {});
   assert.deepEqual(duplicateSerials(tools), new Set(['(a rentrer)']));
+});
+
+test('sheet edits keep only real changes, trace them, and never store the photo in the history', () => {
+  const current = tool('a', { category: 'Électroportatif', imageURL: 'data:image/jpeg;base64,OLD' });
+  const { fields, changes } = editChanges(current, {
+    brand: ' Bosch ', name: 'Batterie', serial: 'A', category: 'Batteries', photo: 'data:image/jpeg;base64,NEW',
+  });
+  assert.deepEqual(fields, { brand: 'Bosch', category: 'Batteries', imageURL: 'data:image/jpeg;base64,NEW' });
+  assert.deepEqual(changes, [
+    { field: 'brand', from: 'BOSCH', to: 'Bosch' },
+    { field: 'category', from: 'Électroportatif', to: 'Batteries' },
+    { field: 'photo', from: 'set', to: 'set' },
+  ]);
+  assert.deepEqual(editChanges(current, { photo: '' }).changes, [{ field: 'photo', from: 'set', to: '' }]);
+  assert.deepEqual(editChanges(current, { serial: 'NEW-01' }).fields, { id: 'NEW-01' });
+  assert.deepEqual(editChanges(current, { brand: 'BOSCH' }), { fields: {}, changes: [] });
+
+  const event = buildEvent({ type: EVENT_TYPES.EDITED, actor: { name: 'Admin', uid: 'admin' }, now: new Date('2026-12-17T10:00:00Z'), text: 'x', changes });
+  assert.equal(event.changes.length, 3);
+  assert.equal('changes' in buildEvent({ type: EVENT_TYPES.EDITED, actor: { name: 'Admin', uid: 'admin' }, now: new Date(), text: 'x', changes: [] }), false);
+
+  assert.equal(commonValue([tool('a', { category: 'X' }), tool('b', { category: ' X ' })], 'category'), 'X');
+  assert.equal(commonValue([tool('a', { category: 'X' }), tool('b')], 'category'), null);
+  assert.equal(canEditTool(describe([current])[0], { isAdmin: true }), true);
+  assert.equal(canEditTool(describe([current])[0], { canManageAll: true }), false);
 });

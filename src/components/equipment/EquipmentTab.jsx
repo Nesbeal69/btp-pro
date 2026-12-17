@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, History, Plus, Search, SlidersHorizontal, Undo2,
+  AlertTriangle, CheckCircle2, ChevronDown, History, Pencil, Plus, Search, SlidersHorizontal, Undo2,
   UserCheck, Users, Warehouse, Wrench, X,
 } from 'lucide-react';
 import {
@@ -9,7 +9,7 @@ import {
   matchesFilters,
 } from './equipmentModel';
 import { formatEventDate, holderLabel, holderTeamLabel } from './equipmentDisplay';
-import { AssignSheet, ConditionBadge, ConditionSheet, ConfirmSheet, ToolFormSheet, UnitSheet } from './EquipmentSheets';
+import { AssignSheet, BulkEditSheet, ConditionBadge, ConditionSheet, ConfirmSheet, ToolFormSheet, UnitSheet } from './EquipmentSheets';
 
 const selectClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
 
@@ -427,6 +427,11 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
           >
             <Undo2 className="h-4 w-4" aria-hidden="true" /> {t('tools.selection.return')}
           </button>
+          {context.isAdmin && (
+            <button type="button" onClick={() => setSheet({ type: 'bulkEdit', unitIds: selectedUnits.map(unit => unit.id) })} className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold hover:bg-white/20">
+              <Pencil className="h-4 w-4" aria-hidden="true" /> {t('tools.selection.edit')}
+            </button>
+          )}
           <button type="button" onClick={clearSelection} className="rounded-xl p-2 hover:bg-white/10" aria-label={t('tools.selection.clear')}>
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -458,6 +463,17 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
           confirmLabel={t('tools.actions.return')}
           onClose={closeSheet}
           onConfirm={() => assignUnits(sheetUnits, { kind: HOLDER_KINDS.DEPOT }, '')}
+        />
+      )}
+      {sheet?.type === 'bulkEdit' && context.isAdmin && sheetUnits.length > 0 && (
+        <BulkEditSheet
+          t={t}
+          units={sheetUnits}
+          brands={options.brands}
+          categories={options.categories}
+          onClose={closeSheet}
+          onError={actions.notifyError}
+          onConfirm={actions.bulkEdit}
         />
       )}
       {sheet?.type === 'report' && sheetUnit && (

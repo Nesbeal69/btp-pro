@@ -236,7 +236,8 @@ export const translations = {
         "count": "{{count}} sélectionné(s)",
         "assign": "Attribuer…",
         "return": "Rendre au dépôt",
-        "clear": "Désélectionner"
+        "clear": "Désélectionner",
+        "edit": "Modifier…"
       },
       "assign": {
         "title": "Attribuer l’outil",
@@ -314,7 +315,8 @@ export const translations = {
         "archived": "Retiré du parc",
         "restored": "Remis dans le parc",
         "by": "par {{author}}",
-        "legacy": "Note"
+        "legacy": "Note",
+        "editedFields": "Fiche modifiée : {{fields}}"
       },
       "toast": {
         "created": "Outil ajouté au parc.",
@@ -331,7 +333,9 @@ export const translations = {
         "denied": "Action refusée : vous n’avez pas les droits sur cet outil.",
         "failed": "L’enregistrement a échoué. Vérifiez la connexion et réessayez.",
         "photoUnreadable": "Cette image ne peut pas être lue.",
-        "photoTooLarge": "Photo trop lourde, même après compression."
+        "photoTooLarge": "Photo trop lourde, même après compression.",
+        "bulkSaved": "{{count}} fiche(s) modifiée(s).",
+        "nothingChanged": "Aucune modification à enregistrer."
       },
       "notify": {
         "createdTitle": "Nouvel outil",
@@ -345,6 +349,29 @@ export const translations = {
         "body": "Modifiez la recherche ou effacez les filtres.",
         "none": "Aucun outil dans le parc pour le moment.",
         "noneWorker": "Aucun outil ne vous est confié pour le moment."
+      },
+      "bulk": {
+        "title": "Modifier {{count}} outil(s)",
+        "hint": "Cochez uniquement les champs à changer : les autres restent tels quels sur chaque fiche. Chaque modification est tracée dans l’historique de l’outil.",
+        "change": "Modifier : {{field}}",
+        "mixed": "Valeurs différentes",
+        "apply": "Appliquer à {{count}} outil(s)",
+        "photoReplace": "Cette photo remplacera celle de chaque outil sélectionné.",
+        "photoRemove": "Sans nouvelle photo, la photo actuelle sera retirée."
+      },
+      "change": {
+        "field": {
+          "brand": "Marque",
+          "name": "Modèle / type",
+          "serial": "N° de série",
+          "category": "Catégorie",
+          "photo": "Photo"
+        },
+        "line": "{{field}} : {{from}} → {{to}}",
+        "empty": "(vide)",
+        "photoAdded": "Photo ajoutée",
+        "photoRemoved": "Photo retirée",
+        "photoReplaced": "Photo remplacée"
       }
     },
     requests: {
@@ -993,7 +1020,8 @@ export const translations = {
         "count": "{{count}} selected",
         "assign": "Assign…",
         "return": "Return to depot",
-        "clear": "Clear selection"
+        "clear": "Clear selection",
+        "edit": "Edit…"
       },
       "assign": {
         "title": "Assign tool",
@@ -1071,7 +1099,8 @@ export const translations = {
         "archived": "Retired",
         "restored": "Put back in service",
         "by": "by {{author}}",
-        "legacy": "Note"
+        "legacy": "Note",
+        "editedFields": "Record edited: {{fields}}"
       },
       "toast": {
         "created": "Tool added to the inventory.",
@@ -1088,7 +1117,9 @@ export const translations = {
         "denied": "Action denied: you do not have rights on this tool.",
         "failed": "Saving failed. Check your connection and try again.",
         "photoUnreadable": "This image cannot be read.",
-        "photoTooLarge": "Photo too large, even after compression."
+        "photoTooLarge": "Photo too large, even after compression.",
+        "bulkSaved": "{{count}} record(s) updated.",
+        "nothingChanged": "No changes to save."
       },
       "notify": {
         "createdTitle": "New tool",
@@ -1102,6 +1133,29 @@ export const translations = {
         "body": "Change the search or clear the filters.",
         "none": "No tools in the inventory yet.",
         "noneWorker": "No tools are assigned to you yet."
+      },
+      "bulk": {
+        "title": "Edit {{count}} tool(s)",
+        "hint": "Tick only the fields to change: the others stay as they are on each record. Every change is logged in the tool’s history.",
+        "change": "Change: {{field}}",
+        "mixed": "Mixed values",
+        "apply": "Apply to {{count}} tool(s)",
+        "photoReplace": "This photo will replace the one on every selected tool.",
+        "photoRemove": "Without a new photo, the current photo will be removed."
+      },
+      "change": {
+        "field": {
+          "brand": "Brand",
+          "name": "Model / type",
+          "serial": "Serial no.",
+          "category": "Category",
+          "photo": "Photo"
+        },
+        "line": "{{field}}: {{from}} → {{to}}",
+        "empty": "(empty)",
+        "photoAdded": "Photo added",
+        "photoRemoved": "Photo removed",
+        "photoReplaced": "Photo replaced"
       }
     },
     requests: {
@@ -1751,7 +1805,8 @@ export const translations = {
         "count": "{{count}} selecionada(s)",
         "assign": "Atribuir…",
         "return": "Devolver ao depósito",
-        "clear": "Limpar seleção"
+        "clear": "Limpar seleção",
+        "edit": "Editar…"
       },
       "assign": {
         "title": "Atribuir ferramenta",
@@ -1829,7 +1884,8 @@ export const translations = {
         "archived": "Retirada do inventário",
         "restored": "Reposta no inventário",
         "by": "por {{author}}",
-        "legacy": "Nota"
+        "legacy": "Nota",
+        "editedFields": "Ficha editada: {{fields}}"
       },
       "toast": {
         "created": "Ferramenta adicionada ao inventário.",
@@ -1846,7 +1902,9 @@ export const translations = {
         "denied": "Ação recusada: não tem direitos sobre esta ferramenta.",
         "failed": "Não foi possível guardar. Verifique a ligação e tente novamente.",
         "photoUnreadable": "Não é possível ler esta imagem.",
-        "photoTooLarge": "Foto demasiado pesada, mesmo após compressão."
+        "photoTooLarge": "Foto demasiado pesada, mesmo após compressão.",
+        "bulkSaved": "{{count}} ficha(s) atualizada(s).",
+        "nothingChanged": "Nenhuma alteração a guardar."
       },
       "notify": {
         "createdTitle": "Nova ferramenta",
@@ -1860,6 +1918,29 @@ export const translations = {
         "body": "Altere a pesquisa ou limpe os filtros.",
         "none": "Ainda não há ferramentas no inventário.",
         "noneWorker": "Ainda não tem ferramentas atribuídas."
+      },
+      "bulk": {
+        "title": "Editar {{count}} ferramenta(s)",
+        "hint": "Marque apenas os campos a alterar: os outros ficam iguais em cada ficha. Cada alteração fica registada no histórico da ferramenta.",
+        "change": "Alterar: {{field}}",
+        "mixed": "Valores diferentes",
+        "apply": "Aplicar a {{count}} ferramenta(s)",
+        "photoReplace": "Esta foto vai substituir a de cada ferramenta selecionada.",
+        "photoRemove": "Sem nova foto, a foto atual será removida."
+      },
+      "change": {
+        "field": {
+          "brand": "Marca",
+          "name": "Modelo / tipo",
+          "serial": "N.º de série",
+          "category": "Categoria",
+          "photo": "Foto"
+        },
+        "line": "{{field}}: {{from}} → {{to}}",
+        "empty": "(vazio)",
+        "photoAdded": "Foto adicionada",
+        "photoRemoved": "Foto removida",
+        "photoReplaced": "Foto substituída"
       }
     },
     requests: {
@@ -2511,7 +2592,8 @@ export const translations = {
         "count": "{{count}} selectată(e)",
         "assign": "Atribuie…",
         "return": "Returnează la depozit",
-        "clear": "Deselectează"
+        "clear": "Deselectează",
+        "edit": "Modifică…"
       },
       "assign": {
         "title": "Atribuie unealta",
@@ -2589,7 +2671,8 @@ export const translations = {
         "archived": "Scoasă din inventar",
         "restored": "Readusă în inventar",
         "by": "de {{author}}",
-        "legacy": "Notă"
+        "legacy": "Notă",
+        "editedFields": "Fișă modificată: {{fields}}"
       },
       "toast": {
         "created": "Unealtă adăugată în inventar.",
@@ -2606,7 +2689,9 @@ export const translations = {
         "denied": "Acțiune refuzată: nu aveți drepturi asupra acestei unelte.",
         "failed": "Salvarea a eșuat. Verificați conexiunea și reîncercați.",
         "photoUnreadable": "Această imagine nu poate fi citită.",
-        "photoTooLarge": "Fotografie prea mare, chiar și după comprimare."
+        "photoTooLarge": "Fotografie prea mare, chiar și după comprimare.",
+        "bulkSaved": "{{count}} fișă(e) actualizată(e).",
+        "nothingChanged": "Nicio modificare de salvat."
       },
       "notify": {
         "createdTitle": "Unealtă nouă",
@@ -2620,6 +2705,29 @@ export const translations = {
         "body": "Modificați căutarea sau ștergeți filtrele.",
         "none": "Încă nu există unelte în inventar.",
         "noneWorker": "Încă nu aveți unelte atribuite."
+      },
+      "bulk": {
+        "title": "Modifică {{count}} unealtă(e)",
+        "hint": "Bifați doar câmpurile de schimbat: celelalte rămân neschimbate pe fiecare fișă. Fiecare modificare este înregistrată în istoricul uneltei.",
+        "change": "Modifică: {{field}}",
+        "mixed": "Valori diferite",
+        "apply": "Aplică la {{count}} unealtă(e)",
+        "photoReplace": "Această fotografie o va înlocui pe cea a fiecărei unelte selectate.",
+        "photoRemove": "Fără o fotografie nouă, fotografia actuală va fi eliminată."
+      },
+      "change": {
+        "field": {
+          "brand": "Marcă",
+          "name": "Model / tip",
+          "serial": "Nr. de serie",
+          "category": "Categorie",
+          "photo": "Fotografie"
+        },
+        "line": "{{field}}: {{from}} → {{to}}",
+        "empty": "(gol)",
+        "photoAdded": "Fotografie adăugată",
+        "photoRemoved": "Fotografie eliminată",
+        "photoReplaced": "Fotografie înlocuită"
       }
     },
     requests: {

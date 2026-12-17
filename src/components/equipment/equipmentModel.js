@@ -342,7 +342,7 @@ export function legacyStatusFor(holderKind, condition) {
 const trimNote = value => String(value ?? '').trim().slice(0, MAX_NOTE_LENGTH);
 
 /** Entrée d'historique structurée, lisible aussi par les anciennes versions grâce à `text`. */
-export function buildEvent({ type, actor, now, text = '', from = null, to = null, condition = null, note = '' }) {
+export function buildEvent({ type, actor, now, text = '', from = null, to = null, condition = null, note = '', changes = null }) {
   const at = now.toISOString();
   const entry = {
     id: `${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -358,6 +358,7 @@ export function buildEvent({ type, actor, now, text = '', from = null, to = null
   if (condition) entry.condition = condition;
   const cleanNote = trimNote(note);
   if (cleanNote) entry.note = cleanNote;
+  if (Array.isArray(changes) && changes.length > 0) entry.changes = changes;
   return entry;
 }
 
@@ -398,4 +399,44 @@ export function validateToolDraft(draft, { tools = [], editingId = null, origina
   if (!serial) errors.serial = 'required';
   else if (serial !== normalizeText(originalSerial) && tools.some(tool => tool.firestoreId !== editingId && normalizeText(tool.id) === serial)) errors.serial = 'duplicate';
   return errors;
+}
+
+// ---------- Modification de fiche (admin) ----------
+
+/** Champs de la fiche modifiables par l'administrateur, avec leur nom dans le document. */
+export const EDITABLE_FIELDS = Object.freeze([
+  { key: 'brand', field: 'brand' },
+  { key: 'name', field: 'name' },
+  { key: 'serial', field: 'id' },
+  { key: 'category', field: 'category' },
+  { key: 'photo', field: 'imageURL' },
+]);
+
+const currentValue = (tool, field) => String(tool?.[field] ?? '').trim();
+
+/**
+ * Différences entre la fiche et le brouillon. `patch` ne contient que les champs à modifier
+ * (clés brand, name, serial, category, photo) ; une valeur absente laisse le champ inchangé.
+ * La photo est tracée sans copier l'image dans l'historique.
+ */
+export function editChanges(tool, patch) {
+  const fields = {};
+  const changes = [];
+  EDITABLE_FIELDS.forEach(({ key, field }) => {
+    if (patch[key] === undefined) return;
+    const next = key === 'photo' ? String(patch[key] || '') : String(patch[key]).trim();
+    const previous = currentValue(tool, field);
+    if (next === previous) return;
+    fields[field] = next;
+    changes.push(key === 'photo'
+      ? { field: key, from: previous ? 'set' : '', to: next ? 'set' : '' }
+      : { field: key, from: previous.slice(0, 120), to: next.slice(0, 120) });
+  });
+  return { fields, changes };
+}
+
+/** Valeur commune d'un champ sur plusieurs outils, ou null si elles diffèrent. */
+export function commonValue(tools, field) {
+  const values = new Set(tools.map(tool => currentValue(tool, field)));
+  return values.size === 1 ? [...values][0] : null;
 }

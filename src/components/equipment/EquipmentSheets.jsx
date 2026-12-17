@@ -5,10 +5,10 @@ import {
 } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import {
-  CONDITIONS, HOLDER_KINDS, MAX_NOTE_LENGTH, PROBLEM_CONDITIONS, memberName, memberUid, normalizeText,
+  CONDITIONS, HOLDER_KINDS, MAX_NOTE_LENGTH, PROBLEM_CONDITIONS, commonValue, memberName, memberUid, normalizeText,
   sameHolder, toolHistory, validateToolDraft,
 } from './equipmentModel';
-import { CONDITION_STYLES, describeEvent, formatEventDate, holderLabel, holderTeamLabel } from './equipmentDisplay';
+import { CONDITION_STYLES, describeChange, describeEvent, formatEventDate, holderLabel, holderTeamLabel } from './equipmentDisplay';
 import { compressToolPhoto } from './equipmentPhoto';
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-50';
@@ -160,6 +160,11 @@ export function UnitSheet({ t, locale, unit, permissions, onClose, onAction, onA
                 <span className="absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-indigo-400" aria-hidden="true" />
                 <p className="text-sm font-semibold text-slate-800">{describeEvent(t, entry)}</p>
                 {entry.type && entry.note && <p className="mt-0.5 whitespace-pre-line text-sm text-slate-600">{entry.note}</p>}
+                {Array.isArray(entry.changes) && entry.changes.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
+                    {entry.changes.map((change, index) => <li key={`${change.field}-${index}`}>{describeChange(t, change)}</li>)}
+                  </ul>
+                )}
                 <p className="mt-0.5 text-[11px] text-slate-400">
                   {[formatEventDate(entry.time, locale), entry.author ? t('tools.event.by', { author: entry.author }) : ''].filter(Boolean).join(' · ')}
                 </p>
@@ -426,6 +431,138 @@ export function ToolFormSheet({ t, mode, unit, tools, categories, brands, target
           </div>
         </div>
       </form>
+    </Sheet>
+  );
+}
+
+// ---------- Modification groupée (admin) ----------
+
+const BULK_FIELDS = [
+  { key: 'brand', field: 'brand', listKey: 'brands', required: true },
+  { key: 'name', field: 'name', listKey: null, required: true },
+  { key: 'category', field: 'category', listKey: 'categories', required: false },
+];
+
+export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm, onError }) {
+  const tools = useMemo(() => units.map(unit => unit.tool), [units]);
+  const [enabled, setEnabled] = useState({ brand: false, name: false, category: false, photo: false });
+  const [values, setValues] = useState(() => Object.fromEntries(
+    BULK_FIELDS.map(({ key, field }) => [key, commonValue(tools, field) ?? ''])
+  ));
+  const [photo, setPhoto] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const ids = { brand: useId(), name: useId(), category: useId(), brandList: useId(), categoryList: useId(), photo: useId() };
+  const lists = { brands, categories };
+  const anyEnabled = Object.values(enabled).some(Boolean);
+
+  const pickPhoto = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      setPhoto(await compressToolPhoto(file));
+    } catch (error) {
+      onError(error?.message === 'image-too-large' ? 'tools.toast.photoTooLarge' : 'tools.toast.photoUnreadable');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    const nextErrors = {};
+    BULK_FIELDS.forEach(({ key, required }) => {
+      if (enabled[key] && required && !values[key].trim()) nextErrors[key] = true;
+    });
+    setErrors(nextErrors);
+    if (!anyEnabled || Object.keys(nextErrors).length > 0) return;
+    const patch = {};
+    BULK_FIELDS.forEach(({ key }) => { if (enabled[key]) patch[key] = values[key].trim(); });
+    if (enabled.photo) patch.photo = photo;
+    setBusy(true);
+    const ok = await onConfirm(units, patch);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Sheet
+      title={t('tools.bulk.title', { count: units.length })}
+      subtitle={units.map(unit => unit.serial || t('tools.unit.noSerial')).slice(0, 8).join(', ') + (units.length > 8 ? '…' : '')}
+      onClose={onClose}
+      closeLabel={t('tools.actions.close')}
+      footer={(
+        <Footer>
+          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton Icon={Check} busy={busy} disabled={!anyEnabled || photoBusy} onClick={confirm}>{t('tools.bulk.apply', { count: units.length })}</SheetButton>
+        </Footer>
+      )}
+    >
+      <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">{t('tools.bulk.hint')}</p>
+      {BULK_FIELDS.map(({ key, field, listKey }) => {
+        const mixed = commonValue(tools, field) === null;
+        return (
+          <div key={key} className={`rounded-2xl border p-3 transition ${enabled[key] ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-indigo-600"
+                checked={enabled[key]}
+                onChange={event => setEnabled(previous => ({ ...previous, [key]: event.target.checked }))}
+              />
+              {t('tools.bulk.change', { field: t(`tools.change.field.${key}`) })}
+            </label>
+            <label htmlFor={ids[key]} className="sr-only">{t(`tools.change.field.${key}`)}</label>
+            <input
+              id={ids[key]}
+              value={values[key]}
+              disabled={!enabled[key]}
+              list={listKey ? ids[listKey === 'brands' ? 'brandList' : 'categoryList'] : undefined}
+              placeholder={mixed ? t('tools.bulk.mixed') : ''}
+              autoComplete="off"
+              onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))}
+              aria-invalid={Boolean(errors[key])}
+              className={`${inputClass} mt-2 ${errors[key] ? 'border-red-400' : ''}`}
+            />
+            {errors[key] && <p className="mt-1 text-xs font-semibold text-red-600">{t('tools.form.required')}</p>}
+            {listKey && (
+              <datalist id={ids[listKey === 'brands' ? 'brandList' : 'categoryList']}>
+                {lists[listKey].map(option => <option key={option.value} value={option.label} />)}
+              </datalist>
+            )}
+          </div>
+        );
+      })}
+      <div className={`rounded-2xl border p-3 transition ${enabled.photo ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-indigo-600"
+            checked={enabled.photo}
+            onChange={event => setEnabled(previous => ({ ...previous, photo: event.target.checked }))}
+          />
+          {t('tools.bulk.change', { field: t('tools.change.field.photo') })}
+        </label>
+        {enabled.photo && (
+          <div className="mt-2 flex items-center gap-3">
+            {photo ? (
+              <img src={photo} alt="" className="h-14 w-14 rounded-xl border border-slate-200 object-cover" />
+            ) : (
+              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100 text-slate-400"><ImagePlus className="h-5 w-5" aria-hidden="true" /></div>
+            )}
+            <div className="flex flex-col items-start gap-1">
+              <label htmlFor={ids.photo} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                {photoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />}
+                {photoBusy ? t('tools.form.compressing') : photo ? t('tools.form.photoChange') : t('tools.form.photoAdd')}
+              </label>
+              <input id={ids.photo} type="file" accept="image/*" className="sr-only" onChange={pickPhoto} disabled={photoBusy} />
+              <span className="text-[11px] text-slate-500">{photo ? t('tools.bulk.photoReplace') : t('tools.bulk.photoRemove')}</span>
+            </div>
+          </div>
+        )}
+      </div>
     </Sheet>
   );
 }
