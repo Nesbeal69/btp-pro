@@ -282,7 +282,7 @@ export const translations = {
         "category": "Catégorie (facultatif)",
         "categoryPlaceholder": "Ex. : Sertissage",
         "holder": "Affectation de départ",
-        "photo": "Photo (facultatif)",
+        "photo": "Photo de cet appareil (facultatif)",
         "photoAdd": "Ajouter une photo",
         "photoChange": "Changer la photo",
         "photoRemove": "Retirer la photo",
@@ -335,7 +335,9 @@ export const translations = {
         "photoUnreadable": "Cette image ne peut pas être lue.",
         "photoTooLarge": "Photo trop lourde, même après compression.",
         "bulkSaved": "{{count}} fiche(s) modifiée(s).",
-        "nothingChanged": "Aucune modification à enregistrer."
+        "nothingChanged": "Aucune modification à enregistrer.",
+        "modelPhotoSaved": "Photo du modèle enregistrée.",
+        "modelPhotoRemoved": "Photo du modèle retirée."
       },
       "notify": {
         "createdTitle": "Nouvel outil",
@@ -365,13 +367,32 @@ export const translations = {
           "name": "Modèle / type",
           "serial": "N° de série",
           "category": "Catégorie",
-          "photo": "Photo"
+          "photo": "Photo de l’appareil"
         },
         "line": "{{field}} : {{from}} → {{to}}",
         "empty": "(vide)",
         "photoAdded": "Photo ajoutée",
         "photoRemoved": "Photo retirée",
         "photoReplaced": "Photo remplacée"
+      },
+      "modelPhoto": {
+        "button": "Photo du modèle",
+        "title": "Photo du modèle",
+        "hint": "Affichée sur la carte du groupe (marque + modèle). Les photos propres à chaque appareil restent dans sa fiche.",
+        "none": "Aucune photo pour ce modèle",
+        "add": "Ajouter une photo",
+        "change": "Changer la photo",
+        "remove": "Retirer la photo",
+        "reuse": "Reprendre la photo d’un appareil",
+        "reuseFrom": "Utiliser la photo de l’appareil {{serial}}",
+        "alt": "Photo du modèle {{name}}"
+      },
+      "unitPhoto": {
+        "show": "Voir la photo",
+        "hide": "Masquer la photo",
+        "title": "Photo de l’appareil",
+        "aria": "Voir la photo de l’appareil {{serial}}",
+        "alt": "Photo de l’appareil {{serial}}"
       }
     },
     requests: {
@@ -1066,7 +1087,7 @@ export const translations = {
         "category": "Category (optional)",
         "categoryPlaceholder": "E.g. Pressing",
         "holder": "Initial assignment",
-        "photo": "Photo (optional)",
+        "photo": "Photo of this unit (optional)",
         "photoAdd": "Add a photo",
         "photoChange": "Change photo",
         "photoRemove": "Remove photo",
@@ -1119,7 +1140,9 @@ export const translations = {
         "photoUnreadable": "This image cannot be read.",
         "photoTooLarge": "Photo too large, even after compression.",
         "bulkSaved": "{{count}} record(s) updated.",
-        "nothingChanged": "No changes to save."
+        "nothingChanged": "No changes to save.",
+        "modelPhotoSaved": "Model photo saved.",
+        "modelPhotoRemoved": "Model photo removed."
       },
       "notify": {
         "createdTitle": "New tool",
@@ -1149,13 +1172,32 @@ export const translations = {
           "name": "Model / type",
           "serial": "Serial no.",
           "category": "Category",
-          "photo": "Photo"
+          "photo": "Unit photo"
         },
         "line": "{{field}}: {{from}} → {{to}}",
         "empty": "(empty)",
         "photoAdded": "Photo added",
         "photoRemoved": "Photo removed",
         "photoReplaced": "Photo replaced"
+      },
+      "modelPhoto": {
+        "button": "Model photo",
+        "title": "Model photo",
+        "hint": "Shown on the group card (brand + model). Each unit keeps its own photos on its record.",
+        "none": "No photo for this model",
+        "add": "Add a photo",
+        "change": "Change photo",
+        "remove": "Remove photo",
+        "reuse": "Reuse a unit’s photo",
+        "reuseFrom": "Use the photo of unit {{serial}}",
+        "alt": "Photo of model {{name}}"
+      },
+      "unitPhoto": {
+        "show": "View photo",
+        "hide": "Hide photo",
+        "title": "Unit photo",
+        "aria": "View the photo of unit {{serial}}",
+        "alt": "Photo of unit {{serial}}"
       }
     },
     requests: {
@@ -1851,7 +1893,7 @@ export const translations = {
         "category": "Categoria (opcional)",
         "categoryPlaceholder": "Ex.: Prensagem",
         "holder": "Atribuição inicial",
-        "photo": "Foto (opcional)",
+        "photo": "Foto deste aparelho (opcional)",
         "photoAdd": "Adicionar foto",
         "photoChange": "Alterar foto",
         "photoRemove": "Remover foto",
@@ -1904,7 +1946,9 @@ export const translations = {
         "photoUnreadable": "Não é possível ler esta imagem.",
         "photoTooLarge": "Foto demasiado pesada, mesmo após compressão.",
         "bulkSaved": "{{count}} ficha(s) atualizada(s).",
-        "nothingChanged": "Nenhuma alteração a guardar."
+        "nothingChanged": "Nenhuma alteração a guardar.",
+        "modelPhotoSaved": "Foto do modelo guardada.",
+        "modelPhotoRemoved": "Foto do modelo removida."
       },
       "notify": {
         "createdTitle": "Nova ferramenta",
@@ -1934,13 +1978,32 @@ export const translations = {
           "name": "Modelo / tipo",
           "serial": "N.º de série",
           "category": "Categoria",
-          "photo": "Foto"
+          "photo": "Foto do aparelho"
         },
         "line": "{{field}}: {{from}} → {{to}}",
         "empty": "(vazio)",
         "photoAdded": "Foto adicionada",
         "photoRemoved": "Foto removida",
         "photoReplaced": "Foto substituída"
+      },
+      "modelPhoto": {
+        "button": "Foto do modelo",
+        "title": "Foto do modelo",
+        "hint": "Mostrada no cartão do grupo (marca + modelo). As fotos de cada aparelho ficam na respetiva ficha.",
+        "none": "Sem foto para este modelo",
+        "add": "Adicionar foto",
+        "change": "Alterar foto",
+        "remove": "Remover foto",
+        "reuse": "Reutilizar a foto de um aparelho",
+        "reuseFrom": "Usar a foto do aparelho {{serial}}",
+        "alt": "Foto do modelo {{name}}"
+      },
+      "unitPhoto": {
+        "show": "Ver foto",
+        "hide": "Ocultar foto",
+        "title": "Foto do aparelho",
+        "aria": "Ver a foto do aparelho {{serial}}",
+        "alt": "Foto do aparelho {{serial}}"
       }
     },
     requests: {
@@ -2638,7 +2701,7 @@ export const translations = {
         "category": "Categorie (opțional)",
         "categoryPlaceholder": "Ex.: Presare",
         "holder": "Atribuire inițială",
-        "photo": "Fotografie (opțional)",
+        "photo": "Fotografia acestui aparat (opțional)",
         "photoAdd": "Adaugă o fotografie",
         "photoChange": "Schimbă fotografia",
         "photoRemove": "Elimină fotografia",
@@ -2691,7 +2754,9 @@ export const translations = {
         "photoUnreadable": "Această imagine nu poate fi citită.",
         "photoTooLarge": "Fotografie prea mare, chiar și după comprimare.",
         "bulkSaved": "{{count}} fișă(e) actualizată(e).",
-        "nothingChanged": "Nicio modificare de salvat."
+        "nothingChanged": "Nicio modificare de salvat.",
+        "modelPhotoSaved": "Fotografia modelului a fost salvată.",
+        "modelPhotoRemoved": "Fotografia modelului a fost eliminată."
       },
       "notify": {
         "createdTitle": "Unealtă nouă",
@@ -2721,13 +2786,32 @@ export const translations = {
           "name": "Model / tip",
           "serial": "Nr. de serie",
           "category": "Categorie",
-          "photo": "Fotografie"
+          "photo": "Fotografia aparatului"
         },
         "line": "{{field}}: {{from}} → {{to}}",
         "empty": "(gol)",
         "photoAdded": "Fotografie adăugată",
         "photoRemoved": "Fotografie eliminată",
         "photoReplaced": "Fotografie înlocuită"
+      },
+      "modelPhoto": {
+        "button": "Fotografia modelului",
+        "title": "Fotografia modelului",
+        "hint": "Afișată pe cardul grupului (marcă + model). Fotografiile fiecărui aparat rămân în fișa acestuia.",
+        "none": "Nicio fotografie pentru acest model",
+        "add": "Adaugă o fotografie",
+        "change": "Schimbă fotografia",
+        "remove": "Elimină fotografia",
+        "reuse": "Preia fotografia unui aparat",
+        "reuseFrom": "Folosește fotografia aparatului {{serial}}",
+        "alt": "Fotografia modelului {{name}}"
+      },
+      "unitPhoto": {
+        "show": "Vezi fotografia",
+        "hide": "Ascunde fotografia",
+        "title": "Fotografia aparatului",
+        "aria": "Vezi fotografia aparatului {{serial}}",
+        "alt": "Fotografia aparatului {{serial}}"
       }
     },
     requests: {

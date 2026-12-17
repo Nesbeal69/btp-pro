@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Archive, ArchiveRestore, Check, History, ImagePlus, Loader2, PackageCheck, Pencil,
-  Search, Undo2, UserCheck, Users, Warehouse, Wrench,
+  AlertTriangle, Archive, ArchiveRestore, Camera, Check, EyeOff, History, ImagePlus, Loader2, PackageCheck, Pencil,
+  Search, Trash2, Undo2, UserCheck, Users, Warehouse, Wrench,
 } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import {
@@ -65,9 +65,12 @@ function Footer({ children }) {
 
 // ---------- Fiche et historique d'une unité ----------
 
-export function UnitSheet({ t, locale, unit, permissions, onClose, onAction, onAddNote }) {
+export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto = false, permissions, onClose, onAction, onAddNote }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const unitPhoto = unit.tool.imageURL || '';
+  const [showPhoto, setShowPhoto] = useState(Boolean(initialShowPhoto && unitPhoto));
+  const serialLabel = unit.serial || t('tools.unit.noSerial');
   const history = useMemo(() => toolHistory(unit.tool), [unit.tool]);
   const teamLabel = holderTeamLabel(t, unit.holder);
 
@@ -90,8 +93,8 @@ export function UnitSheet({ t, locale, unit, permissions, onClose, onAction, onA
         <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">{t('tools.unit.archived')}</p>
       )}
       <div className="flex gap-3">
-        {unit.tool.imageURL ? (
-          <img src={unit.tool.imageURL} alt="" className="h-20 w-20 shrink-0 rounded-2xl border border-slate-200 object-cover" />
+        {modelPhoto ? (
+          <img src={modelPhoto} alt="" className="h-20 w-20 shrink-0 rounded-2xl border border-slate-200 object-cover" />
         ) : (
           <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-500"><Wrench className="h-7 w-7" aria-hidden="true" /></div>
         )}
@@ -105,8 +108,27 @@ export function UnitSheet({ t, locale, unit, permissions, onClose, onAction, onA
             {unit.category && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{unit.category}</span>}
             {unit.duplicateSerial && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-700">{t('tools.unit.duplicateSerial')}</span>}
           </div>
+          {unitPhoto && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowPhoto(value => !value)}
+                aria-expanded={showPhoto}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+              >
+                {showPhoto ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Camera className="h-3.5 w-3.5" aria-hidden="true" />}
+                {showPhoto ? t('tools.unitPhoto.hide') : t('tools.unitPhoto.show')}
+              </button>
+            </div>
+          )}
         </dl>
       </div>
+      {unitPhoto && showPhoto && (
+        <figure className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+          <img src={unitPhoto} alt={t('tools.unitPhoto.alt', { serial: serialLabel })} className="mx-auto max-h-[60vh] w-full object-contain" />
+          <figcaption className="px-3 py-2 text-xs font-semibold text-slate-500">{t('tools.unitPhoto.title')} · {serialLabel}</figcaption>
+        </figure>
+      )}
 
       {!unit.archived && (
         <div className="grid grid-cols-2 gap-2">
@@ -563,6 +585,107 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
           </div>
         )}
       </div>
+    </Sheet>
+  );
+}
+
+// ---------- Photo du modèle (regroupement marque + modèle) ----------
+
+export function ModelPhotoSheet({ t, group, onClose, onConfirm, onError }) {
+  const [photo, setPhoto] = useState(group.imageURL || '');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inputId = useId();
+  const unitPhotos = useMemo(() => {
+    const seen = new Set();
+    return group.units
+      .filter(unit => unit.tool.imageURL && !seen.has(unit.tool.imageURL) && seen.add(unit.tool.imageURL))
+      .slice(0, 8);
+  }, [group.units]);
+  const label = [group.brand, group.name].filter(Boolean).join(' ') || t('tools.group.noName');
+
+  const pickPhoto = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      setPhoto(await compressToolPhoto(file));
+    } catch (error) {
+      onError(error?.message === 'image-too-large' ? 'tools.toast.photoTooLarge' : 'tools.toast.photoUnreadable');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+  const save = async () => {
+    setBusy(true);
+    const ok = await onConfirm(group, photo);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Sheet
+      title={t('tools.modelPhoto.title')}
+      subtitle={label}
+      onClose={onClose}
+      closeLabel={t('tools.actions.close')}
+      footer={(
+        <Footer>
+          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton Icon={Check} busy={busy} disabled={photoBusy || photo === (group.imageURL || '')} onClick={save}>{t('tools.actions.save')}</SheetButton>
+        </Footer>
+      )}
+    >
+      <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">{t('tools.modelPhoto.hint')}</p>
+      <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 p-4">
+        {photo ? (
+          <img src={photo} alt={t('tools.modelPhoto.alt', { name: label })} className="h-40 w-40 rounded-2xl border border-slate-200 object-cover" />
+        ) : (
+          <div className="flex h-40 w-40 flex-col items-center justify-center gap-2 rounded-2xl bg-indigo-50 text-center text-xs font-semibold text-indigo-500">
+            <Wrench className="h-8 w-8" aria-hidden="true" />
+            {t('tools.modelPhoto.none')}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <label htmlFor={inputId} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+            {photoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />}
+            {photoBusy ? t('tools.form.compressing') : photo ? t('tools.modelPhoto.change') : t('tools.modelPhoto.add')}
+          </label>
+          <input id={inputId} type="file" accept="image/*" className="sr-only" onChange={pickPhoto} disabled={photoBusy} />
+          {photo && (
+            <button type="button" onClick={() => setPhoto('')} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50">
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.modelPhoto.remove')}
+            </button>
+          )}
+        </div>
+      </div>
+      {unitPhotos.length > 0 && (
+        <section aria-label={t('tools.modelPhoto.reuse')}>
+          <h4 className="mb-2 text-xs font-black uppercase tracking-wider text-slate-500">{t('tools.modelPhoto.reuse')}</h4>
+          <ul className="flex flex-wrap gap-2">
+            {unitPhotos.map(unit => {
+              const serial = unit.serial || t('tools.unit.noSerial');
+              const active = photo === unit.tool.imageURL;
+              return (
+                <li key={unit.id}>
+                  <button
+                    type="button"
+                    onClick={() => setPhoto(unit.tool.imageURL)}
+                    aria-pressed={active}
+                    title={serial}
+                    aria-label={t('tools.modelPhoto.reuseFrom', { serial })}
+                    className={`flex w-20 flex-col items-center gap-1 rounded-xl border p-1 text-[10px] font-bold ${active ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600 hover:border-indigo-300'}`}
+                  >
+                    <img src={unit.tool.imageURL} alt="" className="h-16 w-16 rounded-lg object-cover" />
+                    <span className="w-full truncate text-center font-mono">{serial}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </Sheet>
   );
 }

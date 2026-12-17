@@ -18,9 +18,12 @@ import {
   duplicateSerials,
   editChanges,
   filterOptions,
+  groupKey,
   groupUnits,
   hasActiveFilters,
   matchesFilters,
+  modelDocId,
+  modelPhotosByKey,
   resolveHolder,
   toolCondition,
   toolHistory,
@@ -176,4 +179,33 @@ test('sheet edits keep only real changes, trace them, and never store the photo 
   assert.equal(commonValue([tool('a', { category: 'X' }), tool('b')], 'category'), null);
   assert.equal(canEditTool(describe([current])[0], { isAdmin: true }), true);
   assert.equal(canEditTool(describe([current])[0], { canManageAll: true }), false);
+});
+
+test('group cards use the model photo, never the photo of an isolated unit', () => {
+  const units = describe([
+    tool('a', { imageURL: 'data:image/jpeg;base64,UNIT-A' }),
+    tool('b'),
+    tool('c', { brand: 'HILTI', name: 'Perfo', imageURL: 'data:image/jpeg;base64,UNIT-C' }),
+  ]);
+  const batteryKey = groupKey(units[0]);
+  assert.deepEqual(groupUnits(units).map(group => group.imageURL), ['', '']);
+
+  const models = [
+    { key: batteryKey, imageURL: 'data:image/jpeg;base64,OLD', updatedAt: '2026-12-01T10:00:00.000Z' },
+    { key: batteryKey, imageURL: 'data:image/jpeg;base64,MODEL', updatedAt: '2026-12-17T10:00:00.000Z' },
+    { key: groupKey(units[2]), imageURL: '', updatedAt: '2026-12-17T10:00:00.000Z' },
+    { imageURL: 'data:image/jpeg;base64,NO-KEY' },
+  ];
+  const photos = modelPhotosByKey(models);
+  assert.deepEqual([...photos], [[batteryKey, 'data:image/jpeg;base64,MODEL']]);
+  const groups = groupUnits(units, photos);
+  assert.equal(groups.find(group => group.key === batteryKey).imageURL, 'data:image/jpeg;base64,MODEL');
+  assert.equal(groups.find(group => group.key !== batteryKey).imageURL, '');
+  assert.equal(units[0].tool.imageURL, 'data:image/jpeg;base64,UNIT-A');
+
+  const id = modelDocId('CHANTIER-1433', batteryKey);
+  assert.equal(id, modelDocId('CHANTIER-1433', batteryKey));
+  assert.notEqual(id, modelDocId('CHANTIER-1433', groupKey(units[2])));
+  assert.equal(id.split('~')[0], 'CHANTIER-1433');
+  assert.match(id, /^[^/]+$/);
 });

@@ -1,15 +1,17 @@
 import { useId, useMemo, useState } from 'react';
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, History, Pencil, Plus, Search, SlidersHorizontal, Undo2,
+  AlertTriangle, Camera, CheckCircle2, ChevronDown, History, ImagePlus, Pencil, Plus, Search, SlidersHorizontal, Undo2,
   UserCheck, Users, Warehouse, Wrench, X,
 } from 'lucide-react';
 import {
   EMPTY_FILTERS, HOLDER_KINDS, assignmentTargets, buildDirectory, canAssignTool, canCreateTool, canEditTool,
-  canReportTool, countUnits, describeTool, duplicateSerials, filterOptions, groupUnits, hasActiveFilters,
-  matchesFilters,
+  canReportTool, countUnits, describeTool, duplicateSerials, filterOptions, groupKey, groupUnits, hasActiveFilters,
+  matchesFilters, modelPhotosByKey,
 } from './equipmentModel';
 import { formatEventDate, holderLabel, holderTeamLabel } from './equipmentDisplay';
-import { AssignSheet, BulkEditSheet, ConditionBadge, ConditionSheet, ConfirmSheet, ToolFormSheet, UnitSheet } from './EquipmentSheets';
+import {
+  AssignSheet, BulkEditSheet, ConditionBadge, ConditionSheet, ConfirmSheet, ModelPhotoSheet, ToolFormSheet, UnitSheet,
+} from './EquipmentSheets';
 
 const selectClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
 
@@ -103,6 +105,20 @@ function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions,
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {unit.problem ? t('tools.actions.updateConditionShort') : t('tools.actions.report')}
           </button>
         )}
+        {unit.tool.imageURL && (
+          <button
+            type="button"
+            onClick={() => onAction('photo', unit)}
+            className="inline-flex items-center rounded-lg px-2 py-1.5 text-indigo-700 hover:bg-indigo-50"
+            aria-label={t('tools.unitPhoto.aria', { serial: unit.serial || t('tools.unit.noSerial') })}
+            title={t('tools.unitPhoto.show')}
+          >
+            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        {!unit.tool.imageURL && (
+          <span className="hidden px-2 py-1.5 sm:invisible sm:inline-flex" aria-hidden="true"><Camera className="h-3.5 w-3.5" /></span>
+        )}
         <button
           type="button"
           onClick={() => onAction('details', unit)}
@@ -116,7 +132,7 @@ function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions,
   );
 }
 
-export default function EquipmentTab({ t, locale, tools, members, assignees, teams, context, actions }) {
+export default function EquipmentTab({ t, locale, tools, models = [], members, assignees, teams, context, actions }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expanded, setExpanded] = useState(() => new Set());
@@ -140,7 +156,12 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
     () => allUnits.filter(unit => matchesFilters(unit, filters, { currentUid: context.uid })),
     [allUnits, filters, context.uid]
   );
-  const groups = useMemo(() => groupUnits(visibleUnits), [visibleUnits]);
+  const modelPhotos = useMemo(() => modelPhotosByKey(models), [models]);
+  const groups = useMemo(() => groupUnits(visibleUnits, modelPhotos), [visibleUnits, modelPhotos]);
+  const allGroupsByKey = useMemo(
+    () => new Map(groupUnits(activeUnits, modelPhotos).map(group => [group.key, group])),
+    [activeUnits, modelPhotos]
+  );
   const targets = useMemo(() => assignmentTargets({ members: assignees, teams }, context), [assignees, teams, context]);
   const createTargets = useMemo(() => (
     context.isAdmin ? targets : { ...targets, depot: false }
@@ -185,8 +206,13 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
       setSheet({ type: 'confirmReturn', unitIds: [unit.id] });
       return;
     }
+    if (type === 'photo') {
+      setSheet({ type: 'details', unitIds: [unit.id], showPhoto: true });
+      return;
+    }
     setSheet({ type, unitIds: unit ? [unit.id] : [] });
   };
+  const sheetGroup = sheet?.type === 'modelPhoto' ? allGroupsByKey.get(sheet.groupKey) : null;
   const closeSheet = () => setSheet(null);
   const sheetUnits = (sheet?.unitIds || []).map(id => unitsById.get(id)).filter(Boolean);
   const sheetUnit = sheetUnits[0] || null;
@@ -373,12 +399,23 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
               </button>
               {open && (
                 <div id={panelId} className="border-t border-slate-100">
-                  {assignable.length > 1 && (
-                    <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 text-xs md:px-4">
-                      <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-600">
-                        <input type="checkbox" checked={allSelected} onChange={() => toggleGroupSelection(group)} className="h-4 w-4 accent-indigo-600" />
-                        {t('tools.group.selectAll', { count: assignable.length })}
-                      </label>
+                  {(assignable.length > 1 || context.isAdmin) && (
+                    <div className="flex flex-wrap items-center gap-2 bg-slate-50 px-3 py-2 text-xs md:px-4">
+                      {assignable.length > 1 && (
+                        <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-600">
+                          <input type="checkbox" checked={allSelected} onChange={() => toggleGroupSelection(group)} className="h-4 w-4 accent-indigo-600" />
+                          {t('tools.group.selectAll', { count: assignable.length })}
+                        </label>
+                      )}
+                      {context.isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setSheet({ type: 'modelPhoto', unitIds: [], groupKey: group.key })}
+                          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.modelPhoto.button')}
+                        </button>
+                      )}
                     </div>
                   )}
                   <ul className="divide-y divide-slate-100">
@@ -440,9 +477,12 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
 
       {sheet?.type === 'details' && sheetUnit && (
         <UnitSheet
+          key={`${sheetUnit.id}-${sheet.showPhoto ? 'photo' : 'details'}`}
           t={t}
           locale={locale}
           unit={sheetUnit}
+          modelPhoto={modelPhotos.get(groupKey(sheetUnit)) || ''}
+          initialShowPhoto={Boolean(sheet.showPhoto)}
           permissions={permissionsFor(sheetUnit)}
           onClose={closeSheet}
           onAction={openAction}
@@ -475,6 +515,9 @@ export default function EquipmentTab({ t, locale, tools, members, assignees, tea
           onError={actions.notifyError}
           onConfirm={actions.bulkEdit}
         />
+      )}
+      {sheet?.type === 'modelPhoto' && context.isAdmin && sheetGroup && (
+        <ModelPhotoSheet t={t} group={sheetGroup} onClose={closeSheet} onError={actions.notifyError} onConfirm={actions.setModelPhoto} />
       )}
       {sheet?.type === 'report' && sheetUnit && (
         <ConditionSheet t={t} unit={sheetUnit} onClose={closeSheet} onConfirm={actions.setCondition} />

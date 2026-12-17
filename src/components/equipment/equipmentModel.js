@@ -220,16 +220,42 @@ export const groupKey = unit => `${normalizeText(unit.brand)}__${normalizeText(u
 
 const compareSerials = (a, b) => a.serial.localeCompare(b.serial, 'fr', { numeric: true, sensitivity: 'base' });
 
-/** Regroupe les unités par marque + modèle, avec leurs compteurs. */
-export function groupUnits(units) {
+/**
+ * Identifiant Firestore de la fiche « modèle » (marque + modèle) d'un chantier :
+ * déterministe, sans caractère interdit, préfixé par le code chantier (vérifié par les règles).
+ */
+export function modelDocId(projectCode, key) {
+  let hash = 0x811c9dc5;
+  for (const char of String(key)) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${projectCode}~${hash.toString(36)}${String(key).length.toString(36)}`;
+}
+
+/** Photos de regroupement par clé marque + modèle ; la plus récente l'emporte en cas de doublon. */
+export function modelPhotosByKey(models = []) {
+  const latest = new Map();
+  models.forEach(model => {
+    if (typeof model?.key !== 'string') return;
+    const previous = latest.get(model.key);
+    if (!previous || String(model.updatedAt || '') >= String(previous.updatedAt || '')) latest.set(model.key, model);
+  });
+  return new Map([...latest].filter(([, model]) => model.imageURL).map(([key, model]) => [key, model.imageURL]));
+}
+
+/**
+ * Regroupe les unités par marque + modèle, avec leurs compteurs.
+ * La photo du groupe est celle du modèle, jamais celle d'une unité isolée.
+ */
+export function groupUnits(units, modelPhotos = new Map()) {
   const groups = new Map();
   units.forEach(unit => {
     const key = groupKey(unit);
     if (!groups.has(key)) {
-      groups.set(key, { key, name: unit.name, brand: unit.brand, category: unit.category, imageURL: '', units: [] });
+      groups.set(key, { key, name: unit.name, brand: unit.brand, category: unit.category, imageURL: modelPhotos.get(key) || '', units: [] });
     }
     const group = groups.get(key);
-    if (!group.imageURL && unit.tool.imageURL) group.imageURL = unit.tool.imageURL;
     if (!group.category && unit.category) group.category = unit.category;
     group.units.push(unit);
   });

@@ -2008,6 +2008,38 @@ test('equipment: leads use their team and the depot, managers see everything, wo
   assert.deepEqual(edited.notes.at(-1).changes, [{ field: 'category', from: 'Électroportatif', to: 'Batteries' }]);
 });
 
+test('equipment models: the group photo is readable by tool viewers and set only by the project admin', async () => {
+  const modelId = `${projectCode}~abc12`;
+  const model = uid => ({
+    projectCode, key: 'bosch__batterie', brand: 'BOSCH', name: 'Batterie',
+    imageURL: 'data:image/jpeg;base64,AAAA', updatedAt: '2026-12-17T09:00:00.000Z', updatedBy: uid,
+  });
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const managerDb = testEnv.authenticatedContext('equipment-manager').firestore();
+  const leadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const workerDb = testEnv.authenticatedContext('worker-a').firestore();
+  const noToolsDb = testEnv.authenticatedContext('chat-member').firestore();
+  const modelsQuery = db => query(collection(db, 'equipment_models'), where('projectCode', '==', projectCode));
+
+  await assertFails(setDoc(doc(managerDb, 'equipment_models', modelId), model('equipment-manager')));
+  await assertFails(setDoc(doc(leadDb, 'equipment_models', modelId), model('lead-a')));
+  await assertFails(setDoc(doc(workerDb, 'equipment_models', modelId), model('worker-a')));
+  await assertFails(setDoc(doc(adminDb, 'equipment_models', 'OTHER-SITE~abc12'), model('admin-a')));
+  await assertFails(setDoc(doc(adminDb, 'equipment_models', modelId), model('someone-else')));
+  await assertFails(setDoc(doc(adminDb, 'equipment_models', modelId), { ...model('admin-a'), imageURL: 'javascript:alert(1)' }));
+  await assertFails(setDoc(doc(adminDb, 'equipment_models', modelId), { ...model('admin-a'), extra: true }));
+  await assertSucceeds(setDoc(doc(adminDb, 'equipment_models', modelId), model('admin-a')));
+
+  const seen = await assertSucceeds(getDocs(modelsQuery(workerDb)));
+  assert.deepEqual(seen.docs.map(snapshot => snapshot.data().imageURL), ['data:image/jpeg;base64,AAAA']);
+  await assertSucceeds(getDocs(modelsQuery(leadDb)));
+  await assertFails(getDocs(modelsQuery(noToolsDb)));
+
+  await assertSucceeds(setDoc(doc(adminDb, 'equipment_models', modelId), { ...model('admin-a'), imageURL: '' }));
+  await assertFails(setDoc(doc(adminDb, 'equipment_models', modelId), { ...model('admin-a'), key: 'hilti__perfo' }));
+  await assertFails(updateDoc(doc(managerDb, 'equipment_models', modelId), { imageURL: '', updatedBy: 'equipment-manager' }));
+});
+
 test('chat messages are realtime-readable and writable only within approved channel scope', async () => {
   const channelRef = (db, channelId) =>
     doc(db, 'chantiers', projectCode, 'chatChannels', channelId);

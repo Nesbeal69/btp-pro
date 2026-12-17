@@ -63,6 +63,7 @@ import {
   canReportTool,
   conditionFields as equipmentConditionFields,
   editChanges as equipmentEditChanges,
+  modelDocId as equipmentModelDocId,
   isProblem as isEquipmentProblem,
   sameHolder as sameEquipmentHolder,
 } from './components/equipment/equipmentModel';
@@ -568,6 +569,7 @@ function AppContent() {
   const [privateEmailsByUid, setPrivateEmailsByUid] = useState({});
   const [archivedUsers, setArchivedUsers] = useState([]);
   const [equipment, setEquipment] = useState([]);
+  const [equipmentModels, setEquipmentModels] = useState([]);
   const [requests, setRequests] = useState([]);
   const [plans, setPlans] = useState([]);
   const [reclamations, setReclamations] = useState([]);
@@ -1945,6 +1947,7 @@ const canCreateChantiers = Boolean(
   useEffect(() => {
     if (!authenticatedUserId) {
       setEquipment([]);
+      setEquipmentModels([]);
       setRequests([]);
       setPlans([]);
       setReclamations([]);
@@ -1956,6 +1959,7 @@ const canCreateChantiers = Boolean(
     }
 
     setEquipment([]);
+    setEquipmentModels([]);
     setRequests([]);
     setPlans([]);
     setReclamations([]);
@@ -1969,6 +1973,7 @@ const canCreateChantiers = Boolean(
   useEffect(() => {
     if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
       setEquipment([]);
+      setEquipmentModels([]);
       setRequests([]);
       setPlans([]);
       setReclamations([]);
@@ -1980,6 +1985,7 @@ const canCreateChantiers = Boolean(
     }
 
     setEquipment([]);
+    setEquipmentModels([]);
     setRequests([]);
     setPlans([]);
     setReclamations([]);
@@ -2039,6 +2045,15 @@ const canCreateChantiers = Boolean(
           ] : []),
         ];
       subscribeMergedQueries(equipmentQueries, setEquipment, "matériel");
+      // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
+      unsubscribers.push(subscribeToSnapshot(
+        projectQuery("equipment_models"),
+        snapshot => setEquipmentModels(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }))),
+        error => {
+          console.error("Photos des modèles d'outils indisponibles :", error);
+          setEquipmentModels([]);
+        }
+      ));
     }
 
     if (hasAccess('requests')) {
@@ -2353,6 +2368,10 @@ const canCreateChantiers = Boolean(
     }
   };
 
+  const projectEquipmentModels = useMemo(
+    () => (myProjectCode ? equipmentModels.filter(model => model.projectCode === myProjectCode) : []),
+    [equipmentModels, myProjectCode]
+  );
   const projectEquipment = useMemo(() => {
     if (!myProjectCode) return [];
     return equipment.filter(t => t.projectCode === myProjectCode);
@@ -3979,6 +3998,26 @@ const canCreateChantiers = Boolean(
     return true;
   };
 
+  const handleEquipmentModelPhoto = async (group, imageURL) => {
+    if (!equipmentContext.isAdmin || !myProjectCode) return false;
+    try {
+      await setDoc(doc(db, "equipment_models", equipmentModelDocId(myProjectCode, group.key)), {
+        projectCode: myProjectCode,
+        key: group.key,
+        brand: String(group.brand || '').slice(0, 200),
+        name: String(group.name || '').slice(0, 200),
+        imageURL: imageURL || '',
+        updatedAt: new Date().toISOString(),
+        updatedBy: authenticatedUserId,
+      });
+      showFeedbackToast(t(imageURL ? 'tools.toast.modelPhotoSaved' : 'tools.toast.modelPhotoRemoved'), 'success');
+      return true;
+    } catch (error) {
+      reportEquipmentFailure(error);
+      return false;
+    }
+  };
+
   const equipmentActions = {
     assign: handleEquipmentAssign,
     setCondition: handleEquipmentCondition,
@@ -3988,6 +4027,7 @@ const canCreateChantiers = Boolean(
       brand: draft.brand, name: draft.name, serial: draft.serial, category: draft.category, photo: draft.imageURL || '',
     }),
     bulkEdit: handleEquipmentEdit,
+    setModelPhoto: handleEquipmentModelPhoto,
     archive: unit => handleEquipmentAdminUpdate(unit, {
       archivedAt: new Date().toISOString(), archivedBy: String(authUserUid || '').trim(),
     }, EQUIPMENT_EVENTS.ARCHIVED, 'tools.toast.archived'),
@@ -8136,6 +8176,7 @@ const canCreateChantiers = Boolean(
             t={t}
             locale={dateLocale}
             tools={projectEquipment}
+            models={projectEquipmentModels}
             members={projectRoster}
             assignees={approvedEquipmentAssignees}
             teams={activeProjectTeams}

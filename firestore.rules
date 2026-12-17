@@ -1532,6 +1532,32 @@ service cloud.firestore {
       allow delete: if isProjectAdmin(resource.data.projectCode);
     }
 
+    // Photo de regroupement (marque + modèle) d'un chantier, distincte des photos de chaque appareil.
+    match /equipment_models/{modelId} {
+      function validEquipmentModel(data) {
+        return data.keys().hasOnly(['projectCode', 'key', 'brand', 'name', 'imageURL', 'updatedAt', 'updatedBy'])
+          && data.keys().hasAll(['projectCode', 'key', 'imageURL', 'updatedBy'])
+          && data.projectCode is string
+          && modelId.split('~')[0] == data.projectCode
+          && data.key is string && data.key.size() > 0 && data.key.size() <= 400
+          && data.get('brand', '') is string && data.get('brand', '').size() <= 200
+          && data.get('name', '') is string && data.get('name', '').size() <= 200
+          && data.imageURL is string && data.imageURL.size() <= 300000
+          && (data.imageURL == '' || data.imageURL.matches('^(data:image/[a-z+]+;base64,|https://).*'))
+          && data.updatedBy == request.auth.uid;
+      }
+
+      allow get, list: if resource.data.projectCode is string
+        && canReadTab(resource.data.projectCode, 'canViewTools');
+      allow create: if validEquipmentModel(request.resource.data)
+        && isProjectAdmin(request.resource.data.projectCode);
+      allow update: if validEquipmentModel(request.resource.data)
+        && request.resource.data.projectCode == resource.data.projectCode
+        && request.resource.data.key == resource.data.key
+        && isProjectAdmin(resource.data.projectCode);
+      allow delete: if isProjectAdmin(resource.data.projectCode);
+    }
+
     match /requests/{documentId} {
       allow get, list: if canReadTab(resource.data.projectCode, 'canViewRequests')
         && (
