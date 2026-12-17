@@ -2418,60 +2418,78 @@ service cloud.firestore {
           );
       }
 
+      // Champs autorisés, tailles bornées, lecture vierge et expiration (TTL) obligatoire.
+      function validNewNotification(data) {
+        return data.keys().hasOnly([
+            'projectCode', 'targetUserId', 'tabName', 'title', 'message', 'teamId', 'scopeType',
+            'isGlobalAdminBroadcast', 'createdByUid', 'createdAt', 'read', 'readBy', 'expireAt'
+          ])
+          && data.keys().hasAll(['projectCode', 'tabName', 'title', 'message', 'createdAt', 'readBy', 'expireAt'])
+          && data.title is string && data.title.size() <= 200
+          && data.message is string && data.message.size() <= 1000
+          && data.createdAt is string && data.createdAt.size() <= 40
+          && data.read == false
+          && data.readBy == []
+          && data.expireAt is timestamp
+          && data.expireAt > request.time
+          && data.expireAt <= request.time + duration.value(90, 'd');
+      }
+
       // Reads require the matching project, tab and recipient/all query constraints.
       allow get, list: if canReadNotification(resource.data);
+      // Cas courant d'abord (membre de l'équipe ciblée), rôle administrateur en dernier :
+      // isProjectAdmin est coûteux et l'ancienne règle dépassait le budget de 1000 expressions.
+      function canCreateNotification(data) {
+        let projectCode = data.projectCode;
+        let scopeType = data.get('scopeType', null);
+        let teamId = data.get('teamId', null);
+        return (
+            scopeType == 'team'
+            && teamId is string
+            && (data.targetUserId == 'all' || data.targetUserId == currentNumericUserId())
+            && (
+              hasProjectTeamMembership(request.auth.uid, projectCode, teamId)
+              || (data.tabName == 'reclamations' && canDispatchReclamationToTeam(projectCode, teamId))
+              || (
+                data.tabName == 'tools'
+                && canUpdateEquipment({ 'projectCode': projectCode })
+                && validProjectTeamId(projectCode, teamId)
+              )
+            )
+            && canReadNotificationTab(data)
+          )
+          || (
+            (teamId == null ? scopeType in ['project', 'user'] : scopeType == 'team')
+            && isProjectAdmin(projectCode)
+            && validProjectTeamId(projectCode, teamId)
+          );
+      }
+
       allow create: if request.resource.data.tabName != 'security'
-        && hasProjectAccess(request.resource.data.projectCode)
-        && canReadNotificationTab(request.resource.data)
-            && request.resource.data.read == false
-            && request.resource.data.targetUserId != null
-            && request.resource.data.createdByUid == request.auth.uid
-            && (
-              isProjectAdmin(request.resource.data.projectCode)
-              || request.resource.data.targetUserId == 'all'
-              || request.resource.data.targetUserId == currentNumericUserId()
-            )
-            && (
-              canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data)
-              || (
-                request.resource.data.tabName == 'reclamations'
-                && request.resource.data.scopeType == 'team'
-                && canDispatchReclamationToTeam(
-                  request.resource.data.projectCode,
-                  request.resource.data.get('teamId', null)
-                )
-              )
-              || (
-                request.resource.data.tabName == 'tools'
-                && request.resource.data.scopeType == 'team'
-                && canUpdateEquipment({ 'projectCode': request.resource.data.projectCode })
-                && validProjectTeamId(
-                  request.resource.data.projectCode,
-                  request.resource.data.get('teamId', null)
-                )
-              )
-            )
-            && (
-              request.resource.data.scopeType != 'project'
-              || isGlobalAdminBroadcast(request.resource.data)
-            )
-            && (
-              request.resource.data.scopeType != 'team'
-              || request.resource.data.get('isGlobalAdminBroadcast', false) == false
-            )
-            && (
-              request.resource.data.scopeType != 'user'
-              || request.resource.data.targetUserId != 'all'
-            )
-            && (
-              isProjectAdmin(request.resource.data.projectCode)
-              || request.resource.data.scopeType == 'team'
-            );
-      allow update: if hasProjectAccess(resource.data.projectCode)
-        && request.resource.data.projectCode == resource.data.projectCode
+        && validNewNotification(request.resource.data)
+        && request.resource.data.projectCode is string
+        && request.resource.data.targetUserId != null
+        && request.resource.data.createdByUid == request.auth.uid
+        && (
+          request.resource.data.get('scopeType', null) != 'project'
+          || isGlobalAdminBroadcast(request.resource.data)
+        )
+        && (
+          request.resource.data.get('scopeType', null) != 'team'
+          || request.resource.data.get('isGlobalAdminBroadcast', false) == false
+        )
+        && (
+          request.resource.data.get('scopeType', null) != 'user'
+          || request.resource.data.targetUserId != 'all'
+        )
+        && canCreateNotification(request.resource.data);
+      // Lecture propre à chaque destinataire : on ne peut que s'ajouter soi-même à `readBy`.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
+        && !(request.auth.uid in resource.data.get('readBy', []))
+        && request.resource.data.readBy == resource.data.get('readBy', []).concat([request.auth.uid])
+        && request.resource.data.readBy.size() <= 1000
         && notificationIsForCurrentUser(resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-        && request.resource.data.read == true;
+        && hasProjectAccess(resource.data.projectCode);
       allow delete: if false;
     }
 

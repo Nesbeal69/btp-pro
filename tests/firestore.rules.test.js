@@ -24,6 +24,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -2459,13 +2460,17 @@ test('security talks enforce approved project and team visibility and immutable 
   assert.deepEqual(workerBGlobalNotifications.docs.map(snapshot => snapshot.id), [
     'security-security-all-worker-b',
   ]);
-  await assertSucceeds(updateDoc(
+  await assertFails(updateDoc(
     doc(workerADb, 'notifications', 'security-security-all-worker-a'),
     { read: true }
   ));
+  await assertSucceeds(updateDoc(
+    doc(workerADb, 'notifications', 'security-security-all-worker-a'),
+    { readBy: arrayUnion('worker-a') }
+  ));
   assert.equal((await getDoc(
     doc(workerBDb, 'notifications', 'security-security-all-worker-b')
-  )).data().read, false);
+  )).data().readBy, undefined);
   const teamSecurityNotifications = query(
     collection(workerADb, 'notifications'),
     where('projectCode', '==', projectCode),
@@ -2814,4 +2819,65 @@ test('pointage: a worker without team submits a user-scoped day and an admin fil
     userId: 302, userUid: 'worker-b', teamId: 'team-b', createdByUid: 'admin-a',
     state: 'validated', isValidated: false,
   })));
+});
+
+test('notifications: bounded creation with expiry, and a read state that belongs to each recipient', async () => {
+  const leadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const workerADb = testEnv.authenticatedContext('worker-a').firestore();
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const inDays = days => Timestamp.fromDate(new Date(Date.now() + days * 86400000));
+  const teamNotification = (extra = {}) => ({
+    projectCode, targetUserId: 'all', tabName: 'planning', title: 'Nouvelle feuille de route',
+    message: 'Planning mis à jour', teamId: 'team-a', scopeType: 'team', isGlobalAdminBroadcast: false,
+    createdByUid: 'lead-a', createdAt: new Date().toISOString(), read: false, readBy: [], expireAt: inDays(60),
+    ...extra,
+  });
+  const create = (db, id, data) => setDoc(doc(db, 'notifications', id), data);
+
+  // Création : champs autorisés, tailles bornées, lecture vierge et expiration obligatoire
+  await assertFails(create(leadDb, 'n-no-expiry', (({ expireAt, ...rest }) => rest)(teamNotification())));
+  await assertFails(create(leadDb, 'n-far-expiry', teamNotification({ expireAt: inDays(400) })));
+  await assertFails(create(leadDb, 'n-past-expiry', teamNotification({ expireAt: inDays(-1) })));
+  await assertFails(create(leadDb, 'n-extra', teamNotification({ url: 'https://example.com' })));
+  await assertFails(create(leadDb, 'n-long-title', teamNotification({ title: 'x'.repeat(201) })));
+  await assertFails(create(leadDb, 'n-long-message', teamNotification({ message: 'x'.repeat(1001) })));
+  await assertFails(create(leadDb, 'n-pre-read', teamNotification({ readBy: ['worker-a'] })));
+  await assertFails(create(leadDb, 'n-read', teamNotification({ read: true })));
+  await assertFails(create(leadDb, 'n-other-team', teamNotification({ teamId: 'team-b' })));
+  await assertSucceeds(create(leadDb, 'n-team-a', teamNotification()));
+  await assertFails(create(workerBDb, 'n-worker-b-other-team', teamNotification({ createdByUid: 'worker-b' })));
+  await assertSucceeds(create(workerBDb, 'n-worker-b-team', teamNotification({ createdByUid: 'worker-b', teamId: 'team-b', tabName: 'requests' })));
+  await assertFails(create(workerBDb, 'n-worker-b-project', teamNotification({
+    createdByUid: 'worker-b', teamId: null, scopeType: 'project', isGlobalAdminBroadcast: true,
+  })));
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  await assertSucceeds(create(adminDb, 'n-admin-project', teamNotification({
+    createdByUid: 'admin-a', teamId: null, scopeType: 'project', isGlobalAdminBroadcast: true,
+  })));
+  await assertSucceeds(create(adminDb, 'n-admin-user', teamNotification({
+    createdByUid: 'admin-a', teamId: null, scopeType: 'user', targetUserId: 301,
+  })));
+  await assertFails(create(adminDb, 'n-admin-user-all', teamNotification({
+    createdByUid: 'admin-a', teamId: null, scopeType: 'user', targetUserId: 'all',
+  })));
+
+  // Lecture : chacun ne s'ajoute que lui-même, sans changer l'état des autres
+  const ref = db => doc(db, 'notifications', 'n-team-a');
+  await assertFails(updateDoc(ref(workerADb), { read: true }));
+  await assertFails(updateDoc(ref(workerADb), { readBy: arrayUnion('lead-a') }));
+  await assertFails(updateDoc(ref(workerADb), { readBy: ['worker-a', 'lead-a'] }));
+  await assertSucceeds(updateDoc(ref(workerADb), { readBy: arrayUnion('worker-a') }));
+  await assertFails(updateDoc(ref(workerADb), { readBy: arrayUnion('worker-a') }));
+  await assertFails(updateDoc(ref(leadDb), { readBy: [] }));
+  await assertSucceeds(updateDoc(ref(leadDb), { readBy: arrayUnion('lead-a') }));
+  await assertFails(updateDoc(ref(leadDb), { readBy: arrayUnion('lead-a'), title: 'Modifié' }));
+  await assertFails(deleteDoc(ref(leadDb)));
+
+  let stored = null;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    stored = (await getDoc(doc(context.firestore(), 'notifications', 'n-team-a'))).data();
+  });
+  assert.deepEqual(stored.readBy, ['worker-a', 'lead-a']);
+  assert.equal(stored.read, false);
+  assert.ok(stored.expireAt instanceof Object);
 });

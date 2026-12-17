@@ -1,3 +1,5 @@
+const { notificationLifecycle } = require("./notificationExpiry");
+
 const notificationCopy = {
   fr: ['Nouvelle causerie sécurité', title => `Nouvelle causerie à consulter : ${title}`],
   en: ['New safety briefing', title => `New briefing to review: ${title}`],
@@ -67,7 +69,7 @@ function buildSecurityTalkNotifications({
         securityTalkId: talkId,
         createdByUid: talk.authorUid,
         createdAt,
-        read: false,
+        ...notificationLifecycle(createdAt),
       },
     });
   });

@@ -8,7 +8,8 @@
   "scripts": {
     "migrate:private-contacts": "node migratePrivateContacts.js",
     "migrate:legacy-reclamations": "node migrateLegacyReclamations.js",
-    "migrate:legacy-equipment": "node migrateLegacyEquipment.js"
+    "migrate:legacy-equipment": "node migrateLegacyEquipment.js",
+    "migrate:notification-expiry": "node migrateNotificationExpiry.js"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",

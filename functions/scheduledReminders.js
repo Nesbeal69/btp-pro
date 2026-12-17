@@ -1,4 +1,5 @@
 const { createHash } = require("node:crypto");
+const { notificationLifecycle } = require("./notificationExpiry");
 
 const parisParts = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Paris",
@@ -82,7 +83,7 @@ function commonNotification(projectCode, tabName, source, title, message) {
     projectCode, tabName, title, message,
     createdByUid: source.createdByUid || "scheduled-reminder",
     createdAt: new Date().toISOString(),
-    read: false,
+    ...notificationLifecycle(),
     scheduledReminder: true,
   };
 }

@@ -1,4 +1,5 @@
 const { createHash } = require("node:crypto");
+const { notificationLifecycle } = require("./notificationExpiry");
 
 function teamIds(data) {
   return [...new Set([
@@ -24,7 +25,7 @@ function buildTransferNotifications({ before, after, eventId, eventTime, reclama
       isGlobalAdminBroadcast: false,
       reclamationId,
       createdAt: eventTime,
-      read: false,
+      ...notificationLifecycle(eventTime),
     },
   }));
 }

@@ -87,6 +87,9 @@ import {
 import { getAuthCurrentUser } from './utils/authSession';
 import { HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
+import {
+  NOTIFICATION_QUERY_LIMIT, boundedNotificationText, isNotificationRead, notificationExpiry, notificationsToMarkRead,
+} from './utils/notificationState';
 import PointageTab from './components/pointage/PointageTab';
 import {
   STATES as POINTAGE_STATES,
@@ -1239,9 +1242,7 @@ const canCreateChantiers = Boolean(
   const triggerNotification = async (tabName, title, message, targetUserId = 'all', options = {}) => {
     if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
 
-    if (!hasAccess(tabName) || (!isAdmin && currentUser.notifTabs?.[tabName] === false)) {
-      return false;
-    }
+    if (!hasAccess(tabName)) return false;
 
     const createdByUid = String(authUserUid).trim();
     const requestedTeamId = String(options.teamId || '').trim();
@@ -1266,18 +1267,20 @@ const canCreateChantiers = Boolean(
     )) return false;
 
     try {
+      const now = new Date();
       await addDoc(collection(db, "notifications"), {
         projectCode: myProjectCode,
         targetUserId,
         tabName,
-        title,
-        message,
+        ...boundedNotificationText(title, message),
         teamId: teamId || null,
         scopeType: teamId ? 'team' : targetUserId === 'all' ? 'project' : 'user',
         isGlobalAdminBroadcast: Boolean(isAdmin && targetUserId === 'all' && !teamId),
         createdByUid,
-        createdAt: new Date().toISOString(),
-        read: false
+        createdAt: now.toISOString(),
+        read: false,
+        readBy: [],
+        expireAt: Timestamp.fromDate(notificationExpiry(now)),
       });
       return true;
     } catch (e) {
@@ -2184,7 +2187,9 @@ const canCreateChantiers = Boolean(
         firestoreQuery: projectQuery(
           "notifications",
           ...baseConstraints,
-          where("targetUserId", "in", recipients)
+          where("targetUserId", "in", recipients),
+          orderBy("createdAt", "desc"),
+          limit(NOTIFICATION_QUERY_LIMIT)
         )
       }];
     };
@@ -2255,7 +2260,7 @@ const canCreateChantiers = Boolean(
       "notifications",
       (projectNotifications) => {
         const latest = projectNotifications
-          .filter(notification => !notification.read)
+          .filter(notification => !isNotificationRead(notification, authUserUid))
           .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
 
         if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
@@ -2277,6 +2282,7 @@ const canCreateChantiers = Boolean(
     };
   }, [
     authenticatedUserId,
+    authUserUid,
     currentUserNumericId,
     currentUserLegacyId,
     myProjectCode,
@@ -2352,21 +2358,20 @@ const canCreateChantiers = Boolean(
   ]);
 
   const unreadNotifCount = useMemo(() => {
-    return projectNotifications.filter(n => !n.read).length;
-  }, [projectNotifications]);
+    return projectNotifications.filter(n => !isNotificationRead(n, authUserUid)).length;
+  }, [projectNotifications, authUserUid]);
 
-  const markAllNotificationsAsRead = async () => {
-    if (!hasProjectAccess) return;
-    try {
-      for (const notif of projectNotifications) {
-        if (!notif.read && notif.firestoreId) {
-          await updateDoc(doc(db, "notifications", notif.firestoreId), { read: true });
-        }
-      }
-    } catch (e) {
-      console.error("Erreur lecture notifications :", e);
-    }
+  // Lecture propre à chaque destinataire : l'utilisateur s'ajoute à `readBy`, sans toucher l'état des autres.
+  const markNotificationsAsRead = async notificationsToRead => {
+    const pending = notificationsToMarkRead(notificationsToRead, authUserUid);
+    if (!hasProjectAccess || pending.length === 0) return;
+    const results = await Promise.allSettled(pending.map(notification =>
+      updateDoc(doc(db, "notifications", notification.firestoreId), { readBy: arrayUnion(authUserUid) })
+    ));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) console.error("Erreur lecture notifications :", failure.reason);
   };
+  const markAllNotificationsAsRead = () => markNotificationsAsRead(projectNotifications);
 
   const projectEquipmentModels = useMemo(
     () => (myProjectCode ? equipmentModels.filter(model => model.projectCode === myProjectCode) : []),
@@ -5593,7 +5598,7 @@ const canCreateChantiers = Boolean(
                     {firebaseReady && (
                       <Suspense fallback={null}>
                         <BoutonNotifications
-                          userId={currentUser?.firestoreId || currentUser?.uid || null}
+                          userId={authUserUid || null}
                           restModeEnabled={restModeEnabled}
                           isWithinWorkingHours={isWithinWorkingHours}
                           onNotify={showFeedbackToast}
@@ -5624,16 +5629,14 @@ const canCreateChantiers = Boolean(
                       <div 
                         key={n.firestoreId} 
                         onClick={async () => {
-                          if (!n.read && n.firestoreId) {
-                            await updateDoc(doc(db, "notifications", n.firestoreId), { read: true });
-                          }
+                          await markNotificationsAsRead([n]);
                           if (n.tabName === 'security') {
                             setActiveTab('security');
                             setShowNotifPanel(false);
                           }
                         }}
                         className={`p-3 rounded-2xl transition-colors cursor-pointer text-xs space-y-1 ${
-                          n.read ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-4 border-blue-600'
+                          isNotificationRead(n, authUserUid) ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-4 border-blue-600'
                         }`}
                       >
                         <div className="flex justify-between items-start">

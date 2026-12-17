@@ -53,6 +53,8 @@ test("validates deployment configuration, offsets and bounded catch-up", () => {
 test("produces one targeted reminder per due task, with stable IDs across group edits", () => {
   const [candidate] = planReminders(plan, "original-doc", now, 0);
   assert.ok(candidate);
+  assert.deepEqual(candidate.notifications[0].readBy, []);
+  assert.ok(candidate.notifications[0].expireAt instanceof Date);
   assert.equal(candidate.notifications[0].targetUserId, 301);
   assert.equal(candidate.notifications[0].teamId, "team-a");
   assert.match(candidate.notifications[0].title, /Radiateur/);
