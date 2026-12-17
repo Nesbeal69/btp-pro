@@ -5,8 +5,12 @@ const logger = require("firebase-functions/logger");
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
-const { selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
-const { buildTransferNotifications } = require("./reclamationTransfers");
+const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
+const {
+  equipmentCreatedIntent, equipmentEventIntents, planCreatedIntent, reclamationCreatedIntent,
+  reclamationTransferIntents, requestCreatedIntent, requestReceivedIntent,
+} = require("./businessNotifications");
+const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch");
 const {
   reminderConfig, reminderDateRange, planReminders, reclamationReminders, queueReminder, claimReminderPush,
 } = require("./scheduledReminders");
@@ -23,24 +27,71 @@ const invalidTokenCodes = new Set([
   "messaging/registration-token-not-registered",
 ]);
 
+// Notifications métier créées côté serveur : le client n'écrit plus jamais de notification.
+async function dispatchIntents(intents, label, context) {
+  const valid = intents.filter(Boolean);
+  if (valid.length === 0) return;
+  const audiences = new Map();
+  for (const intent of valid) {
+    if (!audiences.has(intent.projectCode)) audiences.set(intent.projectCode, await loadProjectAudience(db, intent.projectCode));
+    const result = await dispatchIntent(db, intent, audiences.get(intent.projectCode));
+    logger.info(`${label} notifications`, { ...context, kind: intent.kind, ...result });
+  }
+}
+
+exports.notifyPlanCreated = onDocumentCreated(
+  { document: "plans/{planId}", region, retry: true },
+  async event => dispatchIntents(
+    [planCreatedIntent(event.data?.data(), event.params.planId, event.time)], "Plan", { planId: event.params.planId }
+  )
+);
+
+exports.notifyRequestCreated = onDocumentCreated(
+  { document: "requests/{requestId}", region, retry: true },
+  async event => dispatchIntents(
+    [requestCreatedIntent(event.data?.data(), event.params.requestId, event.time)], "Request", { requestId: event.params.requestId }
+  )
+);
+
+exports.notifyRequestReceived = onDocumentUpdated(
+  { document: "requests/{requestId}", region, retry: true },
+  async event => dispatchIntents(
+    [requestReceivedIntent(event.data?.before.data(), event.data?.after.data(), event.params.requestId, event.time)],
+    "Request received", { requestId: event.params.requestId }
+  )
+);
+
+exports.notifyReclamationCreated = onDocumentCreated(
+  { document: "reclamations/{reclamationId}", region, retry: true },
+  async event => dispatchIntents(
+    [reclamationCreatedIntent(event.data?.data(), event.params.reclamationId, event.time)],
+    "Reclamation", { reclamationId: event.params.reclamationId }
+  )
+);
+
 exports.notifyReclamationTransfer = onDocumentUpdated(
   { document: "reclamations/{reclamationId}", region, retry: true },
-  async event => {
-    const notifications = buildTransferNotifications({
-      before: event.data?.before.data(),
-      after: event.data?.after.data(),
-      eventId: event.id,
-      eventTime: event.time,
-      reclamationId: event.params.reclamationId,
-    });
-    for (const notification of notifications) {
-      try {
-        await db.collection("notifications").doc(notification.id).create(notification.data);
-      } catch (error) {
-        if (error.code !== 6 && error.code !== "already-exists") throw error;
-      }
-    }
-  }
+  async event => dispatchIntents(
+    reclamationTransferIntents(
+      event.data?.before.data(), event.data?.after.data(), event.params.reclamationId, event.id, event.time
+    ),
+    "Reclamation transfer", { reclamationId: event.params.reclamationId }
+  )
+);
+
+exports.notifyEquipmentCreated = onDocumentCreated(
+  { document: "equipment/{toolId}", region, retry: true },
+  async event => dispatchIntents(
+    [equipmentCreatedIntent(event.data?.data(), event.params.toolId, event.time)], "Tool", { toolId: event.params.toolId }
+  )
+);
+
+exports.notifyEquipmentEvents = onDocumentUpdated(
+  { document: "equipment/{toolId}", region, retry: true },
+  async event => dispatchIntents(
+    equipmentEventIntents(event.data?.before.data(), event.data?.after.data(), event.params.toolId),
+    "Tool event", { toolId: event.params.toolId }
+  )
 );
 
 function chunks(items, size) {
@@ -108,6 +159,18 @@ async function getEligibleRecipients(
     tabName, targetUserId, targetUserUid, targetTeamId, scopeType, eventTime, usersByUid,
     memberships: memberships.map(document => ({ ...document.data(), firestoreId: document.id })),
   });
+}
+
+async function getPersonalRecipient(projectCode, tabName, uid, eventTime) {
+  const [membershipSnapshot, userSnapshot] = await Promise.all([
+    db.doc(`chantier_members/${uid}_${projectCode}`).get(),
+    db.doc(`users/${uid}`).get(),
+  ]);
+  return personalPushEligible({
+    projectCode, tabName, uid, eventTime,
+    membership: membershipSnapshot.exists ? membershipSnapshot.data() : null,
+    user: userSnapshot.exists ? userSnapshot.data() : null,
+  }) ? [uid] : [];
 }
 
 exports.createSecurityTalkNotifications = onDocumentCreated(
@@ -268,15 +331,17 @@ exports.sendNotificationPush = onDocumentCreated(
     const tabName = notification.tabName;
     if (!projectCode || !Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return;
 
-    const recipients = await getEligibleRecipients(
-      projectCode,
-      tabName,
-      notification.targetUserId,
-      event.time,
-      notification.targetUserUid,
-      notification.teamId,
-      notification.scopeType
-    );
+    const recipients = typeof notification.targetUserUid === "string" && notification.targetUserUid
+      ? await getPersonalRecipient(projectCode, tabName, notification.targetUserUid, event.time)
+      : await getEligibleRecipients(
+        projectCode,
+        tabName,
+        notification.targetUserId,
+        event.time,
+        notification.targetUserUid,
+        notification.teamId,
+        notification.scopeType
+      );
     if (recipients.length === 0) {
       logger.info("No eligible push recipients", { notificationId: event.params.notificationId });
       return;

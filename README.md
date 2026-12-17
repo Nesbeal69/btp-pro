@@ -29,7 +29,7 @@ Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i1
 
 Les anciennes réclamations sans équipe, liste cible ni portée sont partagées avec les membres approuvés autorisés à consulter les réclamations du chantier, à l'exception des chefs d'équipe qui ne voient que les réclamations affectées à leur équipe. Les membres autorisés peuvent enregistrer un statut et un passage ; les autres modifications restent soumises aux droits habituels.
 
-Le re-dispatch accepte une à cinq équipes actives du chantier. Un chef d'équipe conserve obligatoirement les autres équipes déjà affectées ; après transfert, il perd l'accès si son équipe n'est plus ciblée. Le statut et les passages restent inchangés. La fonction `notifyReclamationTransfer` crée une notification par nouvelle équipe ; elle doit être déployée avec les règles et utilise le pipeline de notifications existant.
+Le re-dispatch accepte une à cinq équipes actives du chantier. Un chef d'équipe conserve obligatoirement les autres équipes déjà affectées ; après transfert, il perd l'accès si son équipe n'est plus ciblée. Le statut et les passages restent inchangés. La fonction `notifyReclamationTransfer` prévient les membres et répartiteurs des seules nouvelles équipes (une notification par destinataire, voir ci-dessous).
 
 Firestore ne renvoie pas les documents dont les champs filtrés sont absents. Avant de mettre en service le client, normalisez ces anciens documents **chantier par chantier**, avec des identifiants Application Default Credentials disposant des droits Firestore :
 
@@ -47,19 +47,21 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 1. Simulation (aucune écriture) : `npm --prefix functions run migrate:legacy-equipment -- --project batirplus --chantier CHANTIER-1433`
 2. Vérifiez `eligible` et `unresolved`, puis relancez avec `--apply`. Répétez pour chaque chantier ; le script est réexécutable.
 
-## Notifications in-app : lecture par destinataire et conservation
+## Notifications in-app : création côté serveur, une par destinataire
 
-- **Lecture** : une notification d'équipe ou de chantier est partagée ; chaque destinataire s'ajoute à `readBy` (son UID) au lieu de passer `read` à `true` pour tout le monde. L'ancien `read: true` reste respecté pour l'historique déjà marqué.
-- **Conservation** : chaque notification porte `expireAt` (création + 7 jours) et la politique TTL de `firestore.indexes.json` la supprime ensuite automatiquement. Les écoutes chargent les 50 plus récentes par requête (`orderBy(createdAt)` + `limit`), ce qui demande les index composites `notifications`.
-- **Règles** : champs autorisés uniquement, titre ≤ 200 et message ≤ 1000 caractères, `readBy` vide et `expireAt` entre maintenant et 14 jours à la création.
+- **Création** : uniquement par les Cloud Functions, jamais par le client (règle `allow create: if false`). Déclencheurs : `notifyPlanCreated` (planning), `notifyRequestCreated` / `notifyRequestReceived` (demandes de matériel), `notifyReclamationCreated` / `notifyReclamationTransfer` (réclamations), `notifyEquipmentCreated` / `notifyEquipmentEvents` (outillage : création, attribution regroupée, problème signalé), `createSecurityTalkNotifications` (sécurité) et `sendScheduledReminders` (rappels).
+- **Destinataires** : calculés une seule fois côté serveur (`functions/notificationAudience.js`) : adhésion canonique approuvée, compte approuvé, accès à l'onglet et préférence d'onglet. Chaque destinataire reçoit son propre document, identifié par son UID (`targetUserUid`), avec un identifiant déterministe (pas de doublon en cas de nouvelle tentative). Les anciens identifiants numériques (`targetUserId` des feuilles et demandes) sont convertis en UID à la création. Le push (`sendNotificationPush`) vise exactement ce même UID, après le mode repos et les préférences.
+- **Langue** : titre et message sont rendus dans la langue du destinataire (`users/{uid}.language` : fr, en, pt, ro ; français par défaut), avec `textKey` et `textParams` conservés (`functions/notificationCopy.js`).
+- **Lecture** : chaque destinataire s'ajoute à `readBy` (son UID) ; l'ancien `read: true` reste respecté. Le client écoute `targetUserUid == uid` (50 plus récentes) ; les anciennes notifications partagées restent lues jusqu'à `LEGACY_NOTIFICATIONS_UNTIL` (`src/utils/notificationState.js`), après leur expiration.
+- **Conservation** : `expireAt` = création + 7 jours, supprimée ensuite par la politique TTL de `firestore.indexes.json`.
 
-Ordre de déploiement :
+Ordre de déploiement (étape 2) :
 
-1. Index et TTL, puis attendre que les index soient construits (console Firestore) : `firebase deploy --only firestore:indexes`
-2. Simulation puis application de l'expiration sur les notifications existantes (création + 7 jours, jamais avant 7 jours après la migration) :
-   `npm --prefix functions run migrate:notification-expiry -- --project batirplus`, puis la même commande avec `--apply`.
-3. Règles et fonctions : `firebase deploy --only firestore:rules,functions`
-4. Client web.
+1. Index, puis attendre l'état « Prêt » de `notifications (projectCode, targetUserUid, createdAt desc)` : `firebase deploy --project batirplus --only firestore:indexes`
+2. Fonctions (nouveaux déclencheurs, rappels et push par UID) : `firebase deploy --project batirplus --only functions`
+3. Aussitôt après, règles (création client fermée) et client web (push sur `main`) : `firebase deploy --project batirplus --only firestore:rules`
+
+Entre les étapes 2 et 3, un client encore ancien peut créer sa notification en plus de celle du serveur (doublon temporaire) ; après l'étape 3, un onglet resté ouvert sur l'ancien client voit ses créations refusées sans bloquer l'action métier.
 
 ## Migration des coordonnées privées
 

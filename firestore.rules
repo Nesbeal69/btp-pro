@@ -2418,71 +2418,18 @@ service cloud.firestore {
           );
       }
 
-      // Champs autorisés, tailles bornées, lecture vierge et expiration (TTL) obligatoire.
-      function validNewNotification(data) {
-        return data.keys().hasOnly([
-            'projectCode', 'targetUserId', 'tabName', 'title', 'message', 'teamId', 'scopeType',
-            'isGlobalAdminBroadcast', 'createdByUid', 'createdAt', 'read', 'readBy', 'expireAt'
-          ])
-          && data.keys().hasAll(['projectCode', 'tabName', 'title', 'message', 'createdAt', 'readBy', 'expireAt'])
-          && data.title is string && data.title.size() <= 200
-          && data.message is string && data.message.size() <= 1000
-          && data.createdAt is string && data.createdAt.size() <= 40
-          && data.read == false
-          && data.readBy == []
-          && data.expireAt is timestamp
-          && data.expireAt > request.time
-          && data.expireAt <= request.time + duration.value(14, 'd');
+      // Notification personnelle (créée par les Cloud Functions) : lisible par son seul destinataire, membre du chantier.
+      // L'accès à l'onglet a été vérifié à la création ; la requête « targetUserUid == uid » se prouve sur ce seul champ.
+      function isOwnPersonalNotification(data) {
+        return data.get('targetUserUid', null) == request.auth.uid
+          && data.projectCode is string
+          && hasProjectAccess(data.projectCode);
       }
 
-      // Reads require the matching project, tab and recipient/all query constraints.
-      allow get, list: if canReadNotification(resource.data);
-      // Cas courant d'abord (membre de l'équipe ciblée), rôle administrateur en dernier :
-      // isProjectAdmin est coûteux et l'ancienne règle dépassait le budget de 1000 expressions.
-      function canCreateNotification(data) {
-        let projectCode = data.projectCode;
-        let scopeType = data.get('scopeType', null);
-        let teamId = data.get('teamId', null);
-        return (
-            scopeType == 'team'
-            && teamId is string
-            && (data.targetUserId == 'all' || data.targetUserId == currentNumericUserId())
-            && (
-              hasProjectTeamMembership(request.auth.uid, projectCode, teamId)
-              || (data.tabName == 'reclamations' && canDispatchReclamationToTeam(projectCode, teamId))
-              || (
-                data.tabName == 'tools'
-                && canUpdateEquipment({ 'projectCode': projectCode })
-                && validProjectTeamId(projectCode, teamId)
-              )
-            )
-            && canReadNotificationTab(data)
-          )
-          || (
-            (teamId == null ? scopeType in ['project', 'user'] : scopeType == 'team')
-            && isProjectAdmin(projectCode)
-            && validProjectTeamId(projectCode, teamId)
-          );
-      }
-
-      allow create: if request.resource.data.tabName != 'security'
-        && validNewNotification(request.resource.data)
-        && request.resource.data.projectCode is string
-        && request.resource.data.targetUserId != null
-        && request.resource.data.createdByUid == request.auth.uid
-        && (
-          request.resource.data.get('scopeType', null) != 'project'
-          || isGlobalAdminBroadcast(request.resource.data)
-        )
-        && (
-          request.resource.data.get('scopeType', null) != 'team'
-          || request.resource.data.get('isGlobalAdminBroadcast', false) == false
-        )
-        && (
-          request.resource.data.get('scopeType', null) != 'user'
-          || request.resource.data.targetUserId != 'all'
-        )
-        && canCreateNotification(request.resource.data);
+      // Cas personnel d'abord (peu coûteux), puis les anciennes notifications partagées jusqu'à leur expiration.
+      allow get, list: if isOwnPersonalNotification(resource.data) || canReadNotification(resource.data);
+      // Création réservée aux Cloud Functions (SDK Admin) : aucune notification libre écrite par un client.
+      allow create: if false;
       // Lecture propre à chaque destinataire : on ne peut que s'ajouter soi-même à `readBy`.
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
         && !(request.auth.uid in resource.data.get('readBy', []))

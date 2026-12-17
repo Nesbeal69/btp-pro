@@ -1,5 +1,7 @@
 const { createHash } = require("node:crypto");
 const { notificationLifecycle } = require("./notificationExpiry");
+const { renderNotification } = require("./notificationCopy");
+const { buildRecipientNotifications, selectRecipients } = require("./notificationAudience");
 
 const parisParts = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Paris",
@@ -78,9 +80,9 @@ function eventId(parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
-function commonNotification(projectCode, tabName, source, title, message) {
+function commonNotification(projectCode, tabName, source, textKey, textParams) {
   return {
-    projectCode, tabName, title, message,
+    projectCode, tabName, textKey, textParams, ...renderNotification(textKey, textParams, "fr"),
     createdByUid: source.createdByUid || "scheduled-reminder",
     createdAt: new Date().toISOString(),
     ...notificationLifecycle(),
@@ -108,11 +110,10 @@ function planReminders(plan, planId, now, leadMinutes) {
       const taskId = typeof task.reminderTaskId === "string" && task.reminderTaskId
         ? task.reminderTaskId : `legacy-${index}`;
       const id = eventId(["plan", plan.projectCode, plan.assignmentGroupId || planId, taskId, plan.date, time, target, teamId]);
-      const detail = typeof task.description === "string" && task.description.trim()
-        ? ` — ${task.description.trim()}` : "";
+      const detail = typeof task.description === "string" ? task.description.trim() : "";
       const notification = {
-        ...commonNotification(plan.projectCode, "planning", plan, `Tâche à ${time} : ${task.title.trim()}`,
-          `${plan.projectCode} · ${time} — ${task.title.trim()}${detail}`),
+        ...commonNotification(plan.projectCode, "planning", plan, "planning.reminder",
+          { time, task: task.title.trim(), projectCode: plan.projectCode, detail }),
         targetUserId: target,
         teamId,
         scopeType: teamId ? "team" : target === "all" ? "project" : "user",
@@ -142,14 +143,14 @@ function reclamationReminders(reclamation, documentId, now, leadMinutes) {
     ? reclamation.createdByUid : null;
   if (!teams.length && !creator) return [];
   if (teams.length > 450) throw new Error(`Too many teams for reclamation ${documentId}`);
-  const location = [
-    reclamation.projectCode,
-    reclamation.building ? `Bâtiment ${reclamation.building}` : "",
-    reclamation.apartment ? `Logement ${reclamation.apartment}` : "",
-    reclamation.floor ? `Étage ${reclamation.floor}` : "",
-  ].filter(Boolean).join(" · ");
-  const common = commonNotification(reclamation.projectCode, "reclamations", reclamation,
-    `Rendez-vous réclamation à ${time}`, `${location} · ${time} — ${reclamation.observation.trim()}`);
+  const common = commonNotification(reclamation.projectCode, "reclamations", reclamation, "reclamations.reminder", {
+    time,
+    projectCode: reclamation.projectCode,
+    building: reclamation.building ? String(reclamation.building) : "",
+    apartment: reclamation.apartment ? String(reclamation.apartment) : "",
+    floor: reclamation.floor ? String(reclamation.floor) : "",
+    observation: reclamation.observation.trim(),
+  });
   const notifications = teams.length
     ? teams.map(teamId => ({ ...common, targetUserId: "all", teamId, scopeType: "team", isGlobalAdminBroadcast: false }))
     : [{ ...common, targetUserId: creator, targetUserUid: creator, teamId: null, scopeType: "user", isGlobalAdminBroadcast: false }];
@@ -158,6 +159,49 @@ function reclamationReminders(reclamation, documentId, now, leadMinutes) {
     scheduledAt: instant,
     notifications,
   }];
+}
+
+// Portée d'origine d'un rappel (équipe, chantier ou personne), conservée pour revérifier avant l'envoi.
+function reminderScope(notification) {
+  return {
+    scopeType: notification.scopeType,
+    teamId: notification.teamId ?? null,
+    targetUserId: notification.targetUserId ?? null,
+    targetUserUid: notification.targetUserUid ?? null,
+  };
+}
+
+function sameScope(a, b) {
+  return a.scopeType === b.scopeType && (a.teamId ?? null) === (b.teamId ?? null)
+    && (a.targetUserUid ?? null) === (b.targetUserUid ?? null)
+    && (a.targetUserUid ? true : (a.targetUserId ?? null) === (b.targetUserId ?? null));
+}
+
+function scopeInclude(notification) {
+  if (notification.targetUserUid) return { uids: [notification.targetUserUid] };
+  if (notification.targetUserId === "all") {
+    return notification.teamId
+      ? { teamIds: [notification.teamId], teamDispatchers: notification.tabName === "reclamations" }
+      : { everyone: true };
+  }
+  return { legacyUserIds: [notification.targetUserId] };
+}
+
+/** Destinataires de chaque portée d'un rappel, sans doublon (la première portée l'emporte). */
+function reminderRecipients({ candidate, project, memberships, usersByUid }) {
+  const seen = new Set();
+  const result = [];
+  candidate.notifications.forEach(notification => {
+    selectRecipients({
+      projectCode: notification.projectCode, project, memberships, usersByUid,
+      tabName: notification.tabName, include: scopeInclude(notification), teamId: notification.teamId ?? null,
+    }).forEach(recipient => {
+      if (seen.has(recipient.uid)) return;
+      seen.add(recipient.uid);
+      result.push({ recipient, notification });
+    });
+  });
+  return result;
 }
 
 async function queueReminder({ db, sourceRef, candidateId, kind, now, leadMinutes }) {
@@ -170,29 +214,40 @@ async function queueReminder({ db, sourceRef, candidateId, kind, now, leadMinute
       : reclamationReminders(source.data(), source.id, now, leadMinutes);
     const candidate = candidates.find(item => item.id === candidateId);
     if (!candidate) return false;
-    const personal = candidate.notifications.find(notification => notification.targetUserUid);
-    let personalId = null;
-    if (personal) {
-      const profile = await transaction.get(db.collection("users").doc(personal.targetUserUid));
-      const data = profile.data();
-      if (data) {
-        personalId = validId(data.userIdNum) ? data.userIdNum : validId(data.id) ? data.id : null;
-      }
-    }
+    const projectCode = candidate.notifications[0].projectCode;
+    const [membershipSnapshot, projectSnapshot] = await Promise.all([
+      transaction.get(db.collection("chantier_members").where("projectCode", "==", projectCode).where("status", "==", "approved")),
+      transaction.get(db.doc(`chantiers/${projectCode}`)),
+    ]);
+    const memberships = membershipSnapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }));
+    const userRefs = [...new Set(memberships.map(membership => membership.userUid).filter(uid => typeof uid === "string" && uid))]
+      .map(uid => db.collection("users").doc(uid));
+    const userSnapshots = userRefs.length ? await transaction.getAll(...userRefs) : [];
+    const usersByUid = new Map(userSnapshots.filter(snapshot => snapshot.exists).map(snapshot => [snapshot.id, snapshot.data()]));
+    const targets = reminderRecipients({
+      candidate, project: projectSnapshot.exists ? projectSnapshot.data() : null, memberships, usersByUid,
+    });
+
     transaction.create(eventRef, {
       sourcePath: sourceRef.path, kind, scheduledAt: candidate.scheduledAt,
-      createdAt: now, notificationCount: candidate.notifications.length,
+      createdAt: now, notificationCount: targets.length, recipientUids: targets.map(target => target.recipient.uid),
     });
-    candidate.notifications.forEach((notification, index) => {
-      transaction.create(db.collection("notifications").doc(`reminder-${candidateId}-${index}`), {
-        ...notification,
-        ...(notification.targetUserUid && personalId != null ? { targetUserId: personalId } : {}),
-        reminderSourcePath: sourceRef.path,
-        reminderEventId: candidateId,
-        reminderKind: kind,
-        reminderLeadMinutes: leadMinutes,
-        ...(kind === "plan" ? { reminderGroupId: source.data().assignmentGroupId || source.id } : {}),
+    targets.forEach(({ recipient, notification }) => {
+      const [built] = buildRecipientNotifications({
+        projectCode, tabName: notification.tabName, kind: "reminder", eventParts: [candidateId],
+        textKey: notification.textKey, textParams: notification.textParams,
+        createdByUid: notification.createdByUid, createdAt: notification.createdAt, recipients: [recipient],
+        extra: {
+          scheduledReminder: true,
+          reminderScope: reminderScope(notification),
+          reminderSourcePath: sourceRef.path,
+          reminderEventId: candidateId,
+          reminderKind: kind,
+          reminderLeadMinutes: leadMinutes,
+          ...(kind === "plan" ? { reminderGroupId: source.data().assignmentGroupId || source.id } : {}),
+        },
       });
+      transaction.create(db.collection("notifications").doc(`reminder-${candidateId}-${recipient.uid}`), built.data);
     });
     transaction.update(sourceRef, { [`scheduledReminders.${candidateId}`]: now });
     return true;
@@ -211,15 +266,17 @@ async function claimReminderPush({ db, notificationRef, now, claimedAt }) {
     if (!expectedCollection || path.length !== 2 || path[0] !== expectedCollection || !path[1]
       || typeof notification.reminderEventId !== "string" || !/^[a-f0-9]{64}$/.test(notification.reminderEventId)
       || !Number.isInteger(notification.reminderLeadMinutes)
-      || notification.reminderLeadMinutes < 0 || notification.reminderLeadMinutes > 1440) {
+      || notification.reminderLeadMinutes < 0 || notification.reminderLeadMinutes > 1440
+      || typeof notification.targetUserUid !== "string" || !notification.targetUserUid
+      || !notification.reminderScope || typeof notification.reminderScope !== "object") {
       throw new Error("Invalid scheduled reminder notification");
     }
     const event = await transaction.get(db.collection("scheduledReminderEvents").doc(notification.reminderEventId));
-    const prefix = `reminder-${notification.reminderEventId}-`;
-    const index = notificationRef.id.startsWith(prefix) ? notificationRef.id.slice(prefix.length) : "";
-    if (!event.exists || event.data().sourcePath !== notification.reminderSourcePath
-      || event.data().kind !== notification.reminderKind || !/^(0|[1-9]\d*)$/.test(index)
-      || Number(index) >= event.data().notificationCount) return false;
+    const eventData = event.exists ? event.data() : null;
+    if (!eventData || eventData.sourcePath !== notification.reminderSourcePath
+      || eventData.kind !== notification.reminderKind
+      || notificationRef.id !== `reminder-${notification.reminderEventId}-${notification.targetUserUid}`
+      || !Array.isArray(eventData.recipientUids) || !eventData.recipientUids.includes(notification.targetUserUid)) return false;
     const source = await transaction.get(db.doc(notification.reminderSourcePath));
     const findMatchingNotification = document => {
       if (!document.exists) return null;
@@ -229,9 +286,7 @@ async function claimReminderPush({ db, notificationRef, now, claimedAt }) {
       const candidate = candidates.find(item => item.id === notification.reminderEventId);
       return candidate?.notifications.find(item =>
         item.projectCode === notification.projectCode && item.tabName === notification.tabName
-        && item.scopeType === notification.scopeType
-        && item.teamId === notification.teamId && item.targetUserUid === notification.targetUserUid
-        && (item.targetUserUid ? true : item.targetUserId === notification.targetUserId)
+        && sameScope(reminderScope(item), notification.reminderScope)
       ) || null;
     };
     let matching = findMatchingNotification(source);
@@ -242,14 +297,15 @@ async function claimReminderPush({ db, notificationRef, now, claimedAt }) {
       matching = replacements.docs.map(findMatchingNotification).find(Boolean) || null;
     }
     if (!matching) return false;
+    const { title, message } = renderNotification(matching.textKey, matching.textParams, notification.language);
     transaction.update(notificationRef, {
-      reminderPushAttemptedAt: claimedAt, title: matching.title, message: matching.message,
+      reminderPushAttemptedAt: claimedAt, title, message, textParams: matching.textParams,
     });
-    return { title: matching.title, message: matching.message };
+    return { title, message };
   });
 }
 
 module.exports = {
   parseStartTime, parisInstant, reminderConfig, reminderDateRange, isDue,
-  planReminders, reclamationReminders, queueReminder, claimReminderPush,
+  planReminders, reclamationReminders, queueReminder, claimReminderPush, reminderRecipients,
 };

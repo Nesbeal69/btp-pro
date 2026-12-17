@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { NOTIFICATION_RETENTION_DAYS, notificationExpiry, notificationLifecycle } = require('./notificationExpiry');
-const { buildTransferNotifications } = require('./reclamationTransfers');
+const { buildRecipientNotifications } = require('./notificationAudience');
 const { buildSecurityTalkNotifications } = require('./securityTalkNotifications');
 
 const DAY_MS = 86400000;
@@ -16,14 +16,12 @@ test('server notifications expire after the retention period, even from an inval
   assert.deepEqual(Object.keys(notificationLifecycle(createdAt)), ['read', 'readBy', 'expireAt']);
 });
 
-test('transfer and safety notifications start unread for everyone and carry an expiry', () => {
+test('server notifications start unread for everyone and carry an expiry', () => {
   const eventTime = '2026-12-17T10:00:00.000Z';
-  const [transfer] = buildTransferNotifications({
-    before: { projectCode: 'SITE-1', teamId: 'team-a' },
-    after: { projectCode: 'SITE-1', teamId: 'team-b', apartment: '12' },
-    eventId: 'event-1',
-    eventTime,
-    reclamationId: 'rec-1',
+  const [transfer] = buildRecipientNotifications({
+    projectCode: 'SITE-1', tabName: 'reclamations', kind: 'transfer', eventParts: ['event-1', 'team-b'],
+    textKey: 'reclamations.transferred', textParams: { apartment: '12' }, createdByUid: null, createdAt: eventTime,
+    recipients: [{ uid: 'w', language: 'fr' }],
   });
   assert.equal(transfer.data.read, false);
   assert.deepEqual(transfer.data.readBy, []);

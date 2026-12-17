@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  LEGACY_NOTIFICATIONS_UNTIL,
   NOTIFICATION_MAX_READERS,
-  NOTIFICATION_MESSAGE_MAX,
-  NOTIFICATION_RETENTION_DAYS,
-  NOTIFICATION_TITLE_MAX,
-  boundedNotificationText,
+  isNotificationForUser,
   isNotificationRead,
-  notificationExpiry,
+  isPersonalNotification,
+  legacyNotificationsActive,
   notificationsToMarkRead,
 } from './notificationState.js';
 
@@ -34,13 +33,19 @@ test('mark-all only targets unread notifications once, and skips full reader lis
   assert.deepEqual(notificationsToMarkRead(list, ''), []);
 });
 
-test('notifications expire after the retention period and texts are bounded', () => {
-  const now = new Date('2026-12-17T10:00:00.000Z');
-  const expiry = notificationExpiry(now);
-  assert.equal(NOTIFICATION_RETENTION_DAYS, 7);
-  assert.equal((expiry - now) / 86400000, 7);
-  const { title, message } = boundedNotificationText('x'.repeat(500), 'y'.repeat(5000));
-  assert.equal(title.length, NOTIFICATION_TITLE_MAX);
-  assert.equal(message.length, NOTIFICATION_MESSAGE_MAX);
-  assert.deepEqual(boundedNotificationText(null, undefined), { title: '', message: '' });
+test('a personal notification is shown to the UID it targets only', () => {
+  const personal = { firestoreId: 'p', targetUserUid: 'alice', targetUserId: 301 };
+  assert.equal(isPersonalNotification(personal), true);
+  assert.equal(isNotificationForUser(personal, 'alice'), true);
+  assert.equal(isNotificationForUser(personal, 'bob'), false);
+  assert.equal(isNotificationForUser(personal, ''), false);
+  assert.equal(isPersonalNotification({ targetUserId: 'all', teamId: 'a' }), false);
+  assert.equal(isPersonalNotification({ targetUserUid: '' }), false);
+});
+
+test('legacy shared notifications are only queried until their last expiry date', () => {
+  const end = Date.parse(LEGACY_NOTIFICATIONS_UNTIL);
+  assert.equal(legacyNotificationsActive(new Date('2026-12-17T10:00:00.000Z')), true);
+  assert.equal(legacyNotificationsActive(new Date(end - 1)), true);
+  assert.equal(legacyNotificationsActive(new Date(end)), false);
 });

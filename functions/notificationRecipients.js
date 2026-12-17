@@ -62,6 +62,20 @@ function receivesTeamNotification(membership, tabName, targetTeamId, scopeType) 
   return tabName === "tools" && membership.canManageEquipment === true;
 }
 
+// Accès d'un membre à un onglet : administrateur, permission explicite ou capacité de son adhésion.
+function hasTabAccess({ project, membership, user, tabName, teamId = null }) {
+  if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return false;
+  const permissionField = tabPermissions[tabName];
+  const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
+    || (tabName === "reclamations" && (
+      (membership.canDispatchReclamations === true
+        && !(membership.terrainRole === "chef_equipe" && membership.chantierRole !== "admin"))
+      || (membership.terrainRole === "chef_equipe" && teamId != null && membership.teamId === teamId)
+    ));
+  return isProjectAdmin(project, membership, user)
+    || !permissionField || user[permissionField] === true || hasCapability;
+}
+
 function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
   targetUserUid, targetTeamId, scopeType, eventTime, memberships, usersByUid }) {
   if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
@@ -92,15 +106,7 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
       if (!all && !targets.has(memberUserId)) return;
     }
 
-    const permissionField = tabPermissions[tabName];
-    const hasCapability = (tabName === "tools" && membership.canManageEquipment === true)
-      || (tabName === "reclamations" && (
-        (membership.canDispatchReclamations === true
-          && !(membership.terrainRole === "chef_equipe" && membership.chantierRole !== "admin"))
-        || (membership.terrainRole === "chef_equipe" && membership.teamId === targetTeamId)
-      ));
-    if (!isProjectAdmin(project, membership, user)
-      && permissionField && user[permissionField] !== true && !hasCapability) return;
+    if (!hasTabAccess({ project, membership, user, tabName, teamId: targetTeamId })) return;
     if (user.notifTabs?.[tabName] === false) return;
     if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(sendAt)) return;
     eligible.add(uid);
@@ -108,4 +114,19 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
   return [...eligible];
 }
 
-module.exports = { selectEligibleRecipients, tabPermissions };
+/**
+ * Push d'une notification personnelle (créée côté serveur pour un UID précis) : les droits ont été
+ * vérifiés à la création ; on revérifie l'adhésion, le compte, la préférence d'onglet et le mode repos.
+ */
+function personalPushEligible({ projectCode, tabName, uid, membership, user, eventTime }) {
+  if (!uid || !membership || !user) return false;
+  if (membership.userUid !== uid || membership.projectCode !== projectCode
+    || membership.status !== "approved" || user.status !== "approved") return false;
+  if (user.notifTabs?.[tabName] === false) return false;
+  if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(new Date(eventTime || Date.now()))) return false;
+  return true;
+}
+
+module.exports = {
+  hasTabAccess, isProjectAdmin, isWithinWorkingHours, personalPushEligible, selectEligibleRecipients, tabPermissions,
+};

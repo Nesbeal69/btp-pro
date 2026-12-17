@@ -339,13 +339,6 @@ export const translations = {
         "modelPhotoSaved": "Photo du modèle enregistrée.",
         "modelPhotoRemoved": "Photo du modèle retirée."
       },
-      "notify": {
-        "createdTitle": "Nouvel outil",
-        "createdBody": "{{name}} ({{serial}}) ajouté au parc.",
-        "movedTitle": "Mouvement d’outillage",
-        "problemTitle": "Problème sur un outil",
-        "problemBody": "{{name}} ({{serial}}) : {{condition}}."
-      },
       "empty": {
         "title": "Aucun outil ne correspond",
         "body": "Modifiez la recherche ou effacez les filtres.",
@@ -414,7 +407,6 @@ export const translations = {
       sendError: "Impossible d'envoyer la demande de matériel. Veuillez réessayer.",
       updateStatusError: 'Impossible de modifier le statut de la demande. Veuillez réessayer.',
       missingRequester: "Impossible de notifier le demandeur : son compte n'est pas associé à cette demande.",
-      receivedNotificationFailed: "La réception est enregistrée, mais la notification n'a pas pu être envoyée.",
       saveReceivedError: "Impossible d'enregistrer la réception. Veuillez réessayer.",
       deleteError: 'Impossible de supprimer la demande. Veuillez réessayer.',
     },
@@ -1144,13 +1136,6 @@ export const translations = {
         "modelPhotoSaved": "Model photo saved.",
         "modelPhotoRemoved": "Model photo removed."
       },
-      "notify": {
-        "createdTitle": "New tool",
-        "createdBody": "{{name}} ({{serial}}) added to the inventory.",
-        "movedTitle": "Tool movement",
-        "problemTitle": "Tool issue",
-        "problemBody": "{{name}} ({{serial}}): {{condition}}."
-      },
       "empty": {
         "title": "No matching tools",
         "body": "Change the search or clear the filters.",
@@ -1219,7 +1204,6 @@ export const translations = {
       sendError: 'Could not send the material request. Please try again.',
       updateStatusError: 'Could not update the request status. Please try again.',
       missingRequester: 'Could not notify the requester: no account is linked to this request.',
-      receivedNotificationFailed: 'The receipt was saved, but the notification could not be sent.',
       saveReceivedError: 'Could not save the receipt. Please try again.',
       deleteError: 'Could not delete the request. Please try again.',
     },
@@ -1950,13 +1934,6 @@ export const translations = {
         "modelPhotoSaved": "Foto do modelo guardada.",
         "modelPhotoRemoved": "Foto do modelo removida."
       },
-      "notify": {
-        "createdTitle": "Nova ferramenta",
-        "createdBody": "{{name}} ({{serial}}) adicionada ao inventário.",
-        "movedTitle": "Movimento de ferramentas",
-        "problemTitle": "Problema numa ferramenta",
-        "problemBody": "{{name}} ({{serial}}): {{condition}}."
-      },
       "empty": {
         "title": "Nenhuma ferramenta corresponde",
         "body": "Altere a pesquisa ou limpe os filtros.",
@@ -2025,7 +2002,6 @@ export const translations = {
       sendError: 'Não foi possível enviar o pedido de material. Tente novamente.',
       updateStatusError: 'Não foi possível alterar o estado do pedido. Tente novamente.',
       missingRequester: 'Não foi possível notificar o requerente: não existe uma conta associada ao pedido.',
-      receivedNotificationFailed: 'A receção foi registada, mas não foi possível enviar a notificação.',
       saveReceivedError: 'Não foi possível registar a receção. Tente novamente.',
       deleteError: 'Não foi possível eliminar o pedido. Tente novamente.',
     },
@@ -2758,13 +2734,6 @@ export const translations = {
         "modelPhotoSaved": "Fotografia modelului a fost salvată.",
         "modelPhotoRemoved": "Fotografia modelului a fost eliminată."
       },
-      "notify": {
-        "createdTitle": "Unealtă nouă",
-        "createdBody": "{{name}} ({{serial}}) adăugată în inventar.",
-        "movedTitle": "Mișcare de unelte",
-        "problemTitle": "Problemă la o unealtă",
-        "problemBody": "{{name}} ({{serial}}): {{condition}}."
-      },
       "empty": {
         "title": "Nicio unealtă nu corespunde",
         "body": "Modificați căutarea sau ștergeți filtrele.",
@@ -2833,7 +2802,6 @@ export const translations = {
       sendError: 'Solicitarea de materiale nu a putut fi trimisă. Încercați din nou.',
       updateStatusError: 'Starea solicitării nu a putut fi modificată. Încercați din nou.',
       missingRequester: 'Solicitantul nu poate fi notificat: nu există un cont asociat acestei solicitări.',
-      receivedNotificationFailed: 'Recepția a fost înregistrată, dar notificarea nu a putut fi trimisă.',
       saveReceivedError: 'Recepția nu a putut fi înregistrată. Încercați din nou.',
       deleteError: 'Solicitarea nu a putut fi ștearsă. Încercați din nou.',
     },

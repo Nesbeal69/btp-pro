@@ -64,7 +64,6 @@ import {
   conditionFields as equipmentConditionFields,
   editChanges as equipmentEditChanges,
   modelDocId as equipmentModelDocId,
-  isProblem as isEquipmentProblem,
   sameHolder as sameEquipmentHolder,
 } from './components/equipment/equipmentModel';
 import { holderLabel as equipmentHolderLabel } from './components/equipment/equipmentDisplay';
@@ -88,7 +87,8 @@ import { getAuthCurrentUser } from './utils/authSession';
 import { HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
-  NOTIFICATION_QUERY_LIMIT, boundedNotificationText, isNotificationRead, notificationExpiry, notificationsToMarkRead,
+  NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
+  legacyNotificationsActive, notificationsToMarkRead,
 } from './utils/notificationState';
 import PointageTab from './components/pointage/PointageTab';
 import {
@@ -1238,57 +1238,6 @@ const canCreateChantiers = Boolean(
     showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
-  // Fonction centrale pour déclencher et stocker une notification avec ciblage strict
-  const triggerNotification = async (tabName, title, message, targetUserId = 'all', options = {}) => {
-    if (!currentUser || !myProjectCode || !hasProjectAccess) return false;
-
-    if (!hasAccess(tabName)) return false;
-
-    const createdByUid = String(authUserUid).trim();
-    const requestedTeamId = String(options.teamId || '').trim();
-    const forceProjectBroadcast = isAdmin && options.isGlobalAdminBroadcast === true;
-    const forceUserScope = options.forceUserScope === true;
-    const recipientMembership = isAdmin && targetUserId !== 'all'
-      ? memberships.find(membership =>
-        String(membership.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-        && String(membership.status || '').trim().toLowerCase() === 'approved'
-        && String(membership.userIdNum || '') === String(targetUserId)
-      )
-      : null;
-    const teamId = requestedTeamId || (
-      forceProjectBroadcast || forceUserScope
-        ? ''
-        : isAdmin ? getProjectTeamId(recipientMembership) || '' : activeTeamId || ''
-    );
-    if (!createdByUid || (targetUserId === 'all' && !teamId && !isAdmin)) return false;
-    if (requestedTeamId && !projectTeams.some(team =>
-      team.firestoreId === requestedTeamId
-      && String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-    )) return false;
-
-    try {
-      const now = new Date();
-      await addDoc(collection(db, "notifications"), {
-        projectCode: myProjectCode,
-        targetUserId,
-        tabName,
-        ...boundedNotificationText(title, message),
-        teamId: teamId || null,
-        scopeType: teamId ? 'team' : targetUserId === 'all' ? 'project' : 'user',
-        isGlobalAdminBroadcast: Boolean(isAdmin && targetUserId === 'all' && !teamId),
-        createdByUid,
-        createdAt: now.toISOString(),
-        read: false,
-        readBy: [],
-        expireAt: Timestamp.fromDate(notificationExpiry(now)),
-      });
-      return true;
-    } catch (e) {
-      console.error("Erreur enregistrement notification :", e);
-      return false;
-    }
-  };
-
   const permissionProfile = useMemo(() => ({
     canViewPlanning: currentUser?.canViewPlanning,
     canViewRequests: currentUser?.canViewRequests,
@@ -2193,7 +2142,18 @@ const canCreateChantiers = Boolean(
         )
       }];
     };
-    const notificationQueries = notificationTabs.flatMap(([, tabName]) => {
+    // Modèle serveur : un document par destinataire, visé par son UID (in-app et push sur la même liste).
+    const personalNotificationQueries = notificationAccessReady && authUserUid ? [{
+      label: 'destinataire UID',
+      firestoreQuery: projectQuery(
+        "notifications",
+        where("targetUserUid", "==", authUserUid),
+        orderBy("createdAt", "desc"),
+        limit(NOTIFICATION_QUERY_LIMIT)
+      )
+    }] : [];
+    // Anciennes notifications partagées, lues jusqu'à leur expiration (voir LEGACY_NOTIFICATIONS_UNTIL).
+    const legacyNotificationQueries = !legacyNotificationsActive() ? [] : notificationTabs.flatMap(([, tabName]) => {
       if (isAdmin) {
         return [
           ...buildNotificationQueries(
@@ -2253,6 +2213,7 @@ const canCreateChantiers = Boolean(
       }
       return queries;
     });
+    const notificationQueries = [...personalNotificationQueries, ...legacyNotificationQueries];
 
     subscribeMergedQueries(
       notificationQueries.map(({ firestoreQuery }) => firestoreQuery),
@@ -2320,6 +2281,7 @@ const canCreateChantiers = Boolean(
     
     return notifications.filter(n => {
       if (String(n.projectCode || '').trim().toUpperCase() !== String(myProjectCode).trim().toUpperCase()) return false;
+      if (isPersonalNotification(n)) return isNotificationForUser(n, authUserUid) && hasAccess(n.tabName);
       if (isAdmin && n.tabName !== 'security') return true;
       const isGlobalAdminBroadcast = n.scopeType === 'project'
         && n.isGlobalAdminBroadcast === true
@@ -2327,15 +2289,12 @@ const canCreateChantiers = Boolean(
       const notificationTeamId = String(n.teamId || '').trim();
       const canSeeSecurityTeamNotification = n.tabName === 'security'
         && securityTalkTeamOptions.some(team => team.firestoreId === notificationTeamId);
-      const isPersonalSecurityTalkNotification = n.tabName === 'security'
-        && n.scopeType === 'user'
-        && n.targetUserUid === authUserUid;
       if (notificationTeamId && notificationTeamId !== activeTeamId
         && !isGlobalAdminBroadcast && !canSeeSecurityTeamNotification) return false;
       if (n.scopeType === 'team'
         && (!notificationTeamId || notificationTeamId !== activeTeamId)
         && !canSeeSecurityTeamNotification) return false;
-      if (isTeamLead && !isGlobalAdminBroadcast && !isPersonalSecurityTalkNotification
+      if (isTeamLead && !isGlobalAdminBroadcast
         && (!activeTeamId || notificationTeamId !== activeTeamId)) return false;
 
       const target = n.targetUserId;
@@ -2354,6 +2313,7 @@ const canCreateChantiers = Boolean(
     activeTeamId,
     hasProjectAccess,
     authUserUid,
+    hasAccess,
     securityTalkTeamOptions,
   ]);
 
@@ -3632,39 +3592,7 @@ const canCreateChantiers = Boolean(
       passages: []
     });
 
-    const rdvInfo = newReclamation.hasRdv && newReclamation.rdvDate
-      ? ` — RDV ${newReclamation.rdvDate}${newReclamation.rdvTime ? ` à ${newReclamation.rdvTime}` : ''}`
-      : '';
-
-    const notificationMessage = `Logement ${newReclamation.apartment} : ${newReclamation.observation}${rdvInfo}`;
-    if (targetTeamIds.length > 0) {
-      for (const targetTeamId of targetTeamIds) {
-        await triggerNotification(
-          'reclamations',
-          '⚠️ Nouvelle Réclamation',
-          notificationMessage,
-          'all',
-          { teamId: targetTeamId }
-        );
-      }
-    } else if (isAdmin) {
-      await triggerNotification(
-        'reclamations',
-        '⚠️ Nouvelle Réclamation',
-        notificationMessage,
-        'all',
-        { isGlobalAdminBroadcast: true }
-      );
-    } else if (activeTeamId) {
-      await triggerNotification(
-        'reclamations',
-        '⚠️ Nouvelle Réclamation',
-        notificationMessage,
-        'all',
-        { teamId: activeTeamId }
-      );
-    }
-
+    // Les destinataires sont notifiés côté serveur (Cloud Function notifyReclamationCreated).
     setShowAddReclamationModal(false);
     setNewReclamationTargetTeamIds([]);
     setNewReclamation({
@@ -3800,10 +3728,6 @@ const canCreateChantiers = Boolean(
     console.error("Erreur outillage :", error);
     showFeedbackToast(t(error?.code === 'permission-denied' ? 'tools.toast.denied' : 'tools.toast.failed'), 'error');
   };
-  const notifyEquipment = (title, message, teamId) => {
-    triggerNotification('tools', title, message, 'all', teamId ? { teamId } : { isGlobalAdminBroadcast: true })
-      .catch(error => console.error("Notification outillage impossible :", error));
-  };
   const equipmentTargetLabel = target => {
     if (target.kind === EQUIPMENT_HOLDERS.DEPOT) return t('tools.holder.depot');
     if (target.kind === EQUIPMENT_HOLDERS.TEAM) return t('tools.holder.team', { name: target.label });
@@ -3865,7 +3789,6 @@ const canCreateChantiers = Boolean(
     } else {
       showFeedbackToast(summary, 'success');
     }
-    notifyEquipment(t('tools.notify.movedTitle'), summary, target.teamId);
     return failures.length === 0;
   };
 
@@ -3887,13 +3810,6 @@ const canCreateChantiers = Boolean(
       return false;
     }
     showFeedbackToast(t(condition === EQUIPMENT_CONDITIONS.OK ? 'tools.toast.resolved' : 'tools.toast.reported'), 'success');
-    if (isEquipmentProblem(condition)) {
-      notifyEquipment(
-        t('tools.notify.problemTitle'),
-        t('tools.notify.problemBody', { name: `${unit.brand} ${unit.name}`.trim(), serial: unit.serial, condition: conditionLabel }),
-        unit.holder.teamId
-      );
-    }
     return true;
   };
 
@@ -3941,11 +3857,6 @@ const canCreateChantiers = Boolean(
       return false;
     }
     showFeedbackToast(t('tools.toast.created'), 'success');
-    notifyEquipment(
-      t('tools.notify.createdTitle'),
-      t('tools.notify.createdBody', { name: `${draft.brand} ${draft.name}`.trim(), serial: draft.serial }),
-      target.teamId
-    );
     return true;
   };
 
@@ -4071,8 +3982,6 @@ const canCreateChantiers = Boolean(
         receivedDate: null
       });
 
-      await triggerNotification('requests', '📦 Nouvelle Demande Matériel', `${requesterFullName} a demandé : ${newRequestData.items} (x${newRequestData.quantity})`, 'all');
-
       setShowAddRequestModal(false);
       setNewRequestData({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
     } catch (e) {
@@ -4094,7 +4003,7 @@ const canCreateChantiers = Boolean(
 
   const handleMarkRequestReceived = async (request) => {
     if (!isAdmin || markingRequestReceivedId || !request.firestoreId || request.status !== 'Validé / Commandé' || isRequestReceived(request)) return;
-    if (request.requesterId === undefined || request.requesterId === null) {
+    if (!request.requesterUid && (request.requesterId === undefined || request.requesterId === null)) {
       showFeedbackToast(t('requests.missingRequester'), 'error');
       return;
     }
@@ -4103,15 +4012,7 @@ const canCreateChantiers = Boolean(
     setMarkingRequestReceivedId(request.firestoreId);
     try {
       await updateDoc(doc(db, "requests", request.firestoreId), { receivedDate });
-      const notificationSent = await triggerNotification(
-        'requests',
-        '📦 Matériel disponible au dépôt',
-        `Votre demande de ${request.items} (quantité : ${request.quantity}) est arrivée au dépôt le ${formatDateFr(receivedDate)}.`,
-        request.requesterId
-      );
-      if (!notificationSent) {
-        showFeedbackToast(t('requests.receivedNotificationFailed'), 'error');
-      }
+      // Le demandeur est prévenu côté serveur (Cloud Function notifyRequestReceived).
     } catch (e) {
       console.error("Erreur enregistrement réception matériel :", e);
       showFeedbackToast(t('requests.saveReceivedError'), 'error');
@@ -9530,27 +9431,7 @@ const canCreateChantiers = Boolean(
               return;
             }
 
-            if (isAllRecipients) {
-              const broadcastTarget = selectedTeam?.name || t('planning.allProject');
-              await triggerNotification(
-                'planning',
-                '📅 Nouvelle Feuille de Route',
-                `Planning mis à jour pour le ${formatDateFr(newPlanData.date)} (${broadcastTarget})`,
-                'all',
-                { teamId }
-              );
-            } else {
-              for (const uid of numericRecipientIds) {
-                await triggerNotification(
-                  'planning',
-                  '📅 Nouvelle Feuille de Route',
-                  `Une tâche vous a été assignée pour le ${formatDateFr(newPlanData.date)}.`,
-                  uid,
-                  { teamId, forceUserScope: !teamId }
-                );
-              }
-            }
-
+            // Les destinataires sont notifiés côté serveur (Cloud Function notifyPlanCreated).
             const targetWeek = isoWeekOf(newPlanData.date);
             setSelectedWeek(targetWeek.week);
             setSelectedYear(targetWeek.year);

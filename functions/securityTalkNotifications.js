@@ -1,24 +1,13 @@
 const { notificationLifecycle } = require("./notificationExpiry");
 
-const notificationCopy = {
-  fr: ['Nouvelle causerie sécurité', title => `Nouvelle causerie à consulter : ${title}`],
-  en: ['New safety briefing', title => `New briefing to review: ${title}`],
-  pt: ['Nova reunião de segurança', title => `Nova reunião para consultar: ${title}`],
-  ro: ['Discuție nouă de siguranță', title => `Discuție nouă de consultat: ${title}`],
-};
+const { notificationLanguage, renderNotification } = require("./notificationCopy");
 
 function isValidNotificationUserId(value) {
   return (typeof value === 'number' && Number.isSafeInteger(value) && value > 0)
     || (typeof value === 'string' && value.trim() !== '');
 }
 
-function getNotificationLanguage(profile) {
-  const language = String(profile.language || profile.locale || 'fr')
-    .trim()
-    .toLowerCase()
-    .split(/[-_]/)[0];
-  return Object.prototype.hasOwnProperty.call(notificationCopy, language) ? language : 'fr';
-}
+const getNotificationLanguage = notificationLanguage;
 
 function buildSecurityTalkNotifications({
   projectCode,
@@ -53,7 +42,8 @@ function buildSecurityTalkNotifications({
     if (!isValidNotificationUserId(targetUserId)) return;
 
     const language = getNotificationLanguage(profile);
-    const [title, message] = notificationCopy[language] || notificationCopy.fr;
+    const textParams = { title: String(talk.title || '').slice(0, 300) };
+    const { title, message } = renderNotification('security.talk', textParams, language);
     recipients.set(uid, {
       documentId: `security-${talkId}-${uid}`,
       data: {
@@ -62,7 +52,10 @@ function buildSecurityTalkNotifications({
         targetUserUid: uid,
         tabName: 'security',
         title,
-        message: message(talk.title || ''),
+        message,
+        language,
+        textKey: 'security.talk',
+        textParams,
         teamId: talk.shareScope === 'team' ? talk.teamId : null,
         scopeType: talk.shareScope === 'team' ? 'team' : 'user',
         isGlobalAdminBroadcast: false,

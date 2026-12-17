@@ -105,6 +105,24 @@
           "order": "ASCENDING"
         },
         {
+          "fieldPath": "targetUserUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "projectCode",
+          "order": "ASCENDING"
+        },
+        {
           "fieldPath": "tabName",
           "order": "ASCENDING"
         },

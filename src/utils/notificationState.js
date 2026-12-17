@@ -1,19 +1,30 @@
-// État des notifications in-app : lecture propre à chaque destinataire et durée de conservation.
-
-/** Durée de conservation d'une notification avant suppression automatique (TTL Firestore sur `expireAt`). */
-export const NOTIFICATION_RETENTION_DAYS = 7;
+// État des notifications in-app : lecture propre à chaque destinataire.
+// Les notifications sont créées uniquement par les Cloud Functions (un document par destinataire, visé par son UID,
+// conservé 7 jours via le TTL Firestore sur `expireAt`).
 /** Nombre maximal de notifications chargées par requête (les plus récentes d'abord). */
 export const NOTIFICATION_QUERY_LIMIT = 50;
 /** Taille maximale de la liste des lecteurs d'une notification partagée (bornée par les règles). */
 export const NOTIFICATION_MAX_READERS = 1000;
-export const NOTIFICATION_TITLE_MAX = 200;
-export const NOTIFICATION_MESSAGE_MAX = 1000;
+/**
+ * Fin de lecture des anciennes notifications partagées (ciblées par équipe ou identifiant numérique).
+ * Créées au plus tard le jour du déploiement de l'étape 2, elles expirent 7 jours après : passé cette date,
+ * leurs requêtes ne sont plus ouvertes et le code correspondant peut être retiré.
+ */
+export const LEGACY_NOTIFICATIONS_UNTIL = '2027-01-15T00:00:00.000Z';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Les requêtes des anciennes notifications partagées restent ouvertes jusqu'à la date de fin. */
+export function legacyNotificationsActive(now = new Date()) {
+  return now.getTime() < Date.parse(LEGACY_NOTIFICATIONS_UNTIL);
+}
 
-/** Date d'expiration d'une notification créée à `now`. */
-export function notificationExpiry(now = new Date()) {
-  return new Date(now.getTime() + NOTIFICATION_RETENTION_DAYS * DAY_MS);
+/** Notification personnelle (modèle serveur) : elle ne concerne que l'utilisateur dont elle porte l'UID. */
+export function isPersonalNotification(notification) {
+  return typeof notification?.targetUserUid === 'string' && notification.targetUserUid !== '';
+}
+
+/** Une notification personnelle n'est affichée qu'à son destinataire. */
+export function isNotificationForUser(notification, uid) {
+  return Boolean(uid) && isPersonalNotification(notification) && notification.targetUserUid === uid;
 }
 
 /**
@@ -37,12 +48,4 @@ export function notificationsToMarkRead(notifications, uid) {
     seen.add(id);
     return true;
   });
-}
-
-/** Titre et message bornés aux tailles acceptées par les règles Firestore. */
-export function boundedNotificationText(title, message) {
-  return {
-    title: String(title ?? '').slice(0, NOTIFICATION_TITLE_MAX),
-    message: String(message ?? '').slice(0, NOTIFICATION_MESSAGE_MAX),
-  };
 }

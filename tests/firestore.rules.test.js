@@ -2821,10 +2821,12 @@ test('pointage: a worker without team submits a user-scoped day and an admin fil
   })));
 });
 
-test('notifications: bounded creation with expiry, and a read state that belongs to each recipient', async () => {
+test('notifications: created by Cloud Functions only, personal documents read by their recipient, read state per user', async () => {
   const leadDb = testEnv.authenticatedContext('lead-a').firestore();
   const workerADb = testEnv.authenticatedContext('worker-a').firestore();
   const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const strangerDb = testEnv.authenticatedContext('stranger-notification').firestore();
   const inDays = days => Timestamp.fromDate(new Date(Date.now() + days * 86400000));
   const teamNotification = (extra = {}) => ({
     projectCode, targetUserId: 'all', tabName: 'planning', title: 'Nouvelle feuille de route',
@@ -2832,34 +2834,59 @@ test('notifications: bounded creation with expiry, and a read state that belongs
     createdByUid: 'lead-a', createdAt: new Date().toISOString(), read: false, readBy: [], expireAt: inDays(7),
     ...extra,
   });
+  const personalNotification = (uid, extra = {}) => ({
+    projectCode, targetUserUid: uid, scopeType: 'user', teamId: null, isGlobalAdminBroadcast: false,
+    tabName: 'tools', title: '2 outils attribués', message: 'Perfo (P-1), Visseuse (V-2)', language: 'fr',
+    textKey: 'tools.assigned', textParams: { count: 2 }, createdByUid: 'lead-a',
+    createdAt: new Date().toISOString(), read: false, readBy: [], expireAt: inDays(7),
+    ...extra,
+  });
   const create = (db, id, data) => setDoc(doc(db, 'notifications', id), data);
 
-  // Création : champs autorisés, tailles bornées, lecture vierge et expiration obligatoire
-  await assertFails(create(leadDb, 'n-no-expiry', (({ expireAt, ...rest }) => rest)(teamNotification())));
-  await assertFails(create(leadDb, 'n-far-expiry', teamNotification({ expireAt: inDays(15) })));
-  await assertFails(create(leadDb, 'n-past-expiry', teamNotification({ expireAt: inDays(-1) })));
-  await assertFails(create(leadDb, 'n-extra', teamNotification({ url: 'https://example.com' })));
-  await assertFails(create(leadDb, 'n-long-title', teamNotification({ title: 'x'.repeat(201) })));
-  await assertFails(create(leadDb, 'n-long-message', teamNotification({ message: 'x'.repeat(1001) })));
-  await assertFails(create(leadDb, 'n-pre-read', teamNotification({ readBy: ['worker-a'] })));
-  await assertFails(create(leadDb, 'n-read', teamNotification({ read: true })));
-  await assertFails(create(leadDb, 'n-other-team', teamNotification({ teamId: 'team-b' })));
-  await assertSucceeds(create(leadDb, 'n-team-a', teamNotification()));
-  await assertFails(create(workerBDb, 'n-worker-b-other-team', teamNotification({ createdByUid: 'worker-b' })));
-  await assertSucceeds(create(workerBDb, 'n-worker-b-team', teamNotification({ createdByUid: 'worker-b', teamId: 'team-b', tabName: 'requests' })));
-  await assertFails(create(workerBDb, 'n-worker-b-project', teamNotification({
-    createdByUid: 'worker-b', teamId: null, scopeType: 'project', isGlobalAdminBroadcast: true,
-  })));
-  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
-  await assertSucceeds(create(adminDb, 'n-admin-project', teamNotification({
+  // Création : aucune notification écrite par un client, quel que soit son rôle ou la forme du document
+  await assertFails(create(leadDb, 'n-lead-team', teamNotification()));
+  await assertFails(create(workerBDb, 'n-worker-team', teamNotification({ createdByUid: 'worker-b', teamId: 'team-b', tabName: 'requests' })));
+  await assertFails(create(adminDb, 'n-admin-project', teamNotification({
     createdByUid: 'admin-a', teamId: null, scopeType: 'project', isGlobalAdminBroadcast: true,
   })));
-  await assertSucceeds(create(adminDb, 'n-admin-user', teamNotification({
+  await assertFails(create(adminDb, 'n-admin-user', teamNotification({
     createdByUid: 'admin-a', teamId: null, scopeType: 'user', targetUserId: 301,
   })));
-  await assertFails(create(adminDb, 'n-admin-user-all', teamNotification({
-    createdByUid: 'admin-a', teamId: null, scopeType: 'user', targetUserId: 'all',
-  })));
+  await assertFails(create(adminDb, 'n-admin-personal', personalNotification('worker-a', { createdByUid: 'admin-a' })));
+  await assertFails(create(workerADb, 'n-self-personal', personalNotification('worker-a', { createdByUid: 'worker-a' })));
+  await assertFails(addDoc(collection(leadDb, 'notifications'), personalNotification('worker-b')));
+
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const serverDb = context.firestore();
+    await setDoc(doc(serverDb, 'notifications', 'n-team-a'), teamNotification());
+    await setDoc(doc(serverDb, 'notifications', 'p-worker-a'), personalNotification('worker-a'));
+    await setDoc(doc(serverDb, 'notifications', 'p-worker-b'), personalNotification('worker-b', { tabName: 'requests' }));
+    await setDoc(doc(serverDb, 'notifications', 'p-stranger'), personalNotification('stranger-notification'));
+  });
+
+  // Notification personnelle : visible de son seul destinataire, membre du chantier, par lecture ou requête UID
+  await assertSucceeds(getDoc(doc(workerADb, 'notifications', 'p-worker-a')));
+  await assertFails(getDoc(doc(workerBDb, 'notifications', 'p-worker-a')));
+  await assertFails(getDoc(doc(leadDb, 'notifications', 'p-worker-a')));
+  await assertFails(getDoc(doc(adminDb, 'notifications', 'p-worker-a')));
+  await assertFails(getDoc(doc(strangerDb, 'notifications', 'p-stranger')));
+  const personalQuery = (db, uid) => query(
+    collection(db, 'notifications'),
+    where('projectCode', '==', projectCode),
+    where('targetUserUid', '==', uid),
+    orderBy('createdAt', 'desc'),
+    limit(50)
+  );
+  const own = await assertSucceeds(getDocs(personalQuery(workerADb, 'worker-a')));
+  assert.deepEqual(own.docs.map(document => document.id), ['p-worker-a']);
+  await assertSucceeds(getDocs(personalQuery(workerBDb, 'worker-b')));
+  await assertFails(getDocs(personalQuery(workerBDb, 'worker-a')));
+  await assertFails(getDocs(personalQuery(adminDb, 'worker-a')));
+  await assertFails(getDocs(personalQuery(strangerDb, 'stranger-notification')));
+  await assertSucceeds(updateDoc(doc(workerADb, 'notifications', 'p-worker-a'), { readBy: arrayUnion('worker-a') }));
+  await assertFails(updateDoc(doc(workerBDb, 'notifications', 'p-worker-a'), { readBy: arrayUnion('worker-b') }));
+  await assertFails(updateDoc(doc(workerADb, 'notifications', 'p-worker-a'), { title: 'Modifié' }));
+  await assertFails(deleteDoc(doc(workerADb, 'notifications', 'p-worker-a')));
 
   // Lecture : chacun ne s'ajoute que lui-même, sans changer l'état des autres
   const ref = db => doc(db, 'notifications', 'n-team-a');
