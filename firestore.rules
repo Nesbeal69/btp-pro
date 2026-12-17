@@ -1393,7 +1393,47 @@ service cloud.firestore {
               && hasProjectTeamMembership(request.auth.uid, projectCode, teamId)
             )
             || (!isTeamLeadMembership(projectCode) && assignedUid == request.auth.uid)
+            || isEquipmentManager(projectCode)
+            || (isTeamLeadMembership(projectCode) && data.teamId == null && data.assignedUid == null)
           );
+      }
+
+      function isEquipmentManager(projectCode) {
+        return get(membershipPath(request.auth.uid, projectCode)).data.get('canManageEquipment', false) == true
+          && !isTeamLeadMembership(projectCode);
+      }
+
+      // Outil au dépôt : ni équipe ni personne, y compris dans l'ancien texte libre.
+      function equipmentAtDepot(data) {
+        return equipmentTeamId(data) == null
+          && equipmentAssignedUid(data) == null
+          && data.get('assignedTo', 'Dépôt Central') in ['Dépôt Central', 'Dépôt', 'Libre', ''];
+      }
+
+      function validEquipmentEvent(entry) {
+        return entry is map
+          && entry.keys().hasAll(['id', 'type', 'at', 'author', 'byUid', 'text'])
+          && entry.keys().hasOnly(['id', 'type', 'at', 'date', 'author', 'byUid', 'text', 'from', 'to', 'condition', 'note'])
+          && entry.byUid == request.auth.uid
+          && entry.type in ['assigned', 'returned', 'condition', 'note']
+          && entry.text is string && entry.text.size() <= 1100
+          && entry.get('note', '') is string && entry.get('note', '').size() <= 500;
+      }
+
+      // Historique : les non-administrateurs ajoutent exactement une entrée, sans réécrire les autres.
+      function appendsOneEquipmentEvent() {
+        let before = resource.data.get('notes', []);
+        let after = request.resource.data.get('notes', []);
+        return before is list
+          && after is list
+          && after.size() == before.size() + 1
+          && (before.size() == 0 || after[0:before.size()] == before)
+          && validEquipmentEvent(after[before.size()]);
+      }
+
+      function validEquipmentCondition(data) {
+        return data.get('condition', 'ok') in ['ok', 'broken', 'repair', 'missing']
+          && data.get('status', 'Disponible') in ['Disponible', 'Attribué', 'En service', 'En révision'];
       }
 
       function validEquipmentAssignment(projectCode, data) {
@@ -1425,8 +1465,46 @@ service cloud.firestore {
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
         && validEquipmentAssignment(request.resource.data.projectCode, request.resource.data);
-      allow update: if canUpdateEquipment(resource.data)
-        && request.resource.data.projectCode == resource.data.projectCode
+      // Contrôles de champs d'abord (peu coûteux), droits ensuite : le budget de 1000 expressions est partagé.
+      function equipmentTrackedUpdate() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let projectCode = resource.data.projectCode;
+        let teamId = equipmentTeamId(resource.data);
+        return changed.hasAny(['notes'])
+          && validEquipmentCondition(request.resource.data)
+          && appendsOneEquipmentEvent()
+          && (
+            (
+              changed.hasOnly(['condition', 'status', 'notes', 'updatedAt'])
+              && canReadTab(projectCode, 'canViewTools')
+              && (
+                (teamId is string && hasProjectTeamMembership(request.auth.uid, projectCode, teamId))
+                || (!isTeamLeadMembership(projectCode) && equipmentAssignedUid(resource.data) == request.auth.uid)
+                || isEquipmentManager(projectCode)
+                || isProjectAdmin(projectCode)
+              )
+            )
+            || (
+              changed.hasOnly(['assignedTo', 'teamId', 'assignedUid', 'status', 'condition', 'notes', 'updatedAt'])
+              && validEquipmentAssignment(projectCode, request.resource.data)
+              && (
+                isTeamLeadMembership(projectCode)
+                  ? (
+                    hasProjectAccess(projectCode)
+                    && (currentUserTeamMatchesDocument(resource.data) || equipmentAtDepot(resource.data))
+                    && (currentUserTeamMatchesDocument(request.resource.data) || equipmentAtDepot(request.resource.data))
+                  )
+                  : canUpdateEquipment(resource.data)
+              )
+            )
+          );
+      }
+
+      allow update: if request.resource.data.projectCode == resource.data.projectCode
+        && (equipmentTrackedUpdate() || equipmentLegacyUpdate());
+
+      function equipmentLegacyUpdate() {
+        return canUpdateEquipment(resource.data)
         && (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny([
             'teamId', 'assignedUid', 'assignedTeamId', 'assignedUserId'
@@ -1445,10 +1523,12 @@ service cloud.firestore {
             isProjectAdmin(resource.data.projectCode)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'id', 'name', 'brand', 'assignedTo', 'teamId', 'assignedUid',
-              'status', 'imageURL', 'notes'
+              'status', 'imageURL', 'notes', 'category', 'condition', 'updatedAt',
+              'archivedAt', 'archivedBy'
             ])
           )
         );
+      }
       allow delete: if isProjectAdmin(resource.data.projectCode);
     }
 

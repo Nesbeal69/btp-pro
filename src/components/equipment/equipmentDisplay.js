@@ -1,0 +1,44 @@
+import { CONDITIONS, EVENT_TYPES, HOLDER_KINDS } from './equipmentModel';
+
+export const CONDITION_STYLES = {
+  [CONDITIONS.OK]: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  [CONDITIONS.BROKEN]: 'border-red-200 bg-red-50 text-red-700',
+  [CONDITIONS.REPAIR]: 'border-amber-200 bg-amber-50 text-amber-800',
+  [CONDITIONS.MISSING]: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800',
+};
+
+/** Libellé lisible du détenteur (personne, équipe ou dépôt). */
+export function holderLabel(t, holder) {
+  if (!holder || holder.kind === HOLDER_KINDS.DEPOT) return t('tools.holder.depot');
+  if (holder.kind === HOLDER_KINDS.TEAM) return t('tools.holder.team', { name: holder.teamName || holder.teamId });
+  return holder.name || t('tools.holder.unknownMember');
+}
+
+export function holderTeamLabel(t, holder) {
+  if (holder?.kind !== HOLDER_KINDS.MEMBER || !holder.teamId) return '';
+  return t('tools.holder.team', { name: holder.teamName || holder.teamId });
+}
+
+export function formatEventDate(time, locale) {
+  if (!time) return '';
+  const date = new Date(time);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+/** Texte d'une entrée d'historique : les anciennes notes sont affichées telles qu'enregistrées. */
+export function describeEvent(t, entry) {
+  const from = entry.from || t('tools.holder.depot');
+  const to = entry.to || t('tools.holder.depot');
+  switch (entry.type) {
+    case EVENT_TYPES.CREATED: return t('tools.event.created', { to });
+    case EVENT_TYPES.ASSIGNED: return t('tools.event.assigned', { from, to });
+    case EVENT_TYPES.RETURNED: return t('tools.event.returned', { from });
+    case EVENT_TYPES.CONDITION: return t('tools.event.condition', { condition: t(`tools.condition.${entry.condition || CONDITIONS.OK}`) });
+    case EVENT_TYPES.NOTE: return t('tools.event.note');
+    case EVENT_TYPES.EDITED: return t('tools.event.edited');
+    case EVENT_TYPES.ARCHIVED: return t('tools.event.archived');
+    case EVENT_TYPES.RESTORED: return t('tools.event.restored');
+    default: return entry.text || t('tools.event.legacy');
+  }
+}

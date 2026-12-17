@@ -40,6 +40,13 @@ Firestore ne renvoie pas les documents dont les champs filtrés sont absents. Av
 
 Sans migration, les documents aux champs absents ne peuvent pas apparaître dans la liste des membres non administrateurs. La migration ne leur affecte pas d'équipe et ne les rend donc pas visibles aux chefs d'équipe. Elle n'est jamais exécutée automatiquement ; l'option `--apply` modifie les documents du chantier indiqué et doit être lancée uniquement après validation.
 
+## Outillage : affectations historiques en texte libre
+
+Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`). Les chefs d'équipe et les compagnons ne voient un outil que si `teamId` ou `assignedUid` est renseigné ; un chef d'équipe ne voit le dépôt que si ces deux champs valent explicitement `null`. Le script rattache chaque nom au membre approuvé (et à son équipe) ou à l'équipe active du même nom, et marque explicitement les outils du dépôt. Le texte `assignedTo`, l'état et l'historique ne sont pas modifiés ; les noms inconnus ou ambigus sont listés dans `unresolved` et laissés tels quels.
+
+1. Simulation (aucune écriture) : `npm --prefix functions run migrate:legacy-equipment -- --project batirplus --chantier CHANTIER-1433`
+2. Vérifiez `eligible` et `unresolved`, puis relancez avec `--apply`. Répétez pour chaque chantier ; le script est réexécutable.
+
 ## Migration des coordonnées privées
 
 Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :

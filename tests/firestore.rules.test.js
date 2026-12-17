@@ -11,6 +11,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   deleteField,
@@ -1893,6 +1894,92 @@ test('only project managers can modify equipment, including legacy unscoped tool
   }));
   await assertFails(updateDoc(doc(workerDb, 'equipment', 'tool-a'), {
     assignedTo: 'Worker B',
+  }));
+});
+
+test('equipment: leads use their team and the depot, managers see everything, workers report issues with an append-only history', async () => {
+  const legacyNote = { id: 1730000000000, author: 'Admin', date: '2024-10-27', text: 'Création de la machine' };
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const base = { projectCode, brand: 'BOSCH', name: 'Batterie', status: 'Disponible' };
+    await setDoc(doc(db, 'equipment', 'eq-depot'), { ...base, id: 'EQ-DEPOT', teamId: null, assignedUid: null, assignedTo: 'Dépôt Central', notes: [legacyNote] });
+    await setDoc(doc(db, 'equipment', 'eq-team-a'), { ...base, id: 'EQ-A', teamId: 'team-a', assignedUid: 'worker-a', assignedTo: 'Worker A', status: 'Attribué', notes: [] });
+    await setDoc(doc(db, 'equipment', 'eq-team-b'), { ...base, id: 'EQ-B', teamId: 'team-b', assignedUid: null, assignedTo: 'Team B', notes: [] });
+  });
+  const leadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const workerDb = testEnv.authenticatedContext('worker-a').firestore();
+  const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
+  const managerDb = testEnv.authenticatedContext('equipment-manager').firestore();
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  let sequence = 0;
+  const event = (uid, type, extra = {}) => ({
+    id: `evt-${uid}-${sequence += 1}`, type, at: '2026-12-17T09:00:00.000Z', date: '2026-12-17',
+    author: uid, byUid: uid, text: `${type} ${sequence}`, ...extra,
+  });
+  const at = '2026-12-17T09:00:00.000Z';
+
+  // Lecture
+  const depot = await assertSucceeds(getDocs(query(collection(leadDb, 'equipment'),
+    where('projectCode', '==', projectCode), where('teamId', '==', null), where('assignedUid', '==', null))));
+  assert.deepEqual(depot.docs.map(snapshot => snapshot.id), ['eq-depot']);
+  const managed = await assertSucceeds(getDocs(query(collection(managerDb, 'equipment'), where('projectCode', '==', projectCode))));
+  assert.ok(managed.docs.some(snapshot => snapshot.id === 'eq-team-b'));
+  await assertFails(getDocs(query(collection(workerBDb, 'equipment'), where('projectCode', '==', projectCode))));
+  await assertFails(getDocs(query(collection(workerBDb, 'equipment'),
+    where('projectCode', '==', projectCode), where('teamId', '==', null), where('assignedUid', '==', null))));
+
+  // Chef d'équipe : prend au dépôt pour son équipe, jamais sans entrée d'historique à son nom
+  const takeFromDepot = { teamId: 'team-a', assignedUid: 'worker-a', assignedTo: 'Worker A', status: 'Attribué', updatedAt: at };
+  await assertFails(updateDoc(doc(leadDb, 'equipment', 'eq-depot'), takeFromDepot));
+  await assertFails(updateDoc(doc(leadDb, 'equipment', 'eq-depot'), { ...takeFromDepot, notes: arrayUnion(event('worker-a', 'assigned')) }));
+  await assertFails(updateDoc(doc(leadDb, 'equipment', 'eq-depot'), { ...takeFromDepot, teamId: 'team-b', assignedUid: 'worker-b', notes: arrayUnion(event('lead-a', 'assigned')) }));
+  await assertSucceeds(updateDoc(doc(leadDb, 'equipment', 'eq-depot'), { ...takeFromDepot, notes: arrayUnion(event('lead-a', 'assigned')) }));
+  await assertFails(updateDoc(doc(leadDb, 'equipment', 'eq-team-b'), {
+    teamId: 'team-a', assignedTo: 'Team A', updatedAt: at, notes: arrayUnion(event('lead-a', 'assigned')),
+  }));
+  await assertSucceeds(updateDoc(doc(leadDb, 'equipment', 'eq-team-a'), {
+    teamId: null, assignedUid: null, assignedTo: 'Dépôt Central', status: 'Disponible', updatedAt: at, notes: arrayUnion(event('lead-a', 'returned')),
+  }));
+  await assertFails(updateDoc(doc(leadDb, 'equipment', 'eq-team-a'), {
+    archivedAt: at, notes: arrayUnion(event('lead-a', 'note')),
+  }));
+
+  // Compagnon : signale un problème sur son outil, sans réaffecter ni réécrire l'historique
+  await assertSucceeds(updateDoc(doc(workerDb, 'equipment', 'eq-depot'), {
+    condition: 'broken', status: 'En révision', updatedAt: at, notes: arrayUnion(event('worker-a', 'condition', { condition: 'broken', note: 'Ne charge plus' })),
+  }));
+  await assertFails(updateDoc(doc(workerDb, 'equipment', 'eq-depot'), {
+    condition: 'exploded', updatedAt: at, notes: arrayUnion(event('worker-a', 'condition')),
+  }));
+  await assertFails(updateDoc(doc(workerDb, 'equipment', 'eq-depot'), {
+    assignedUid: null, teamId: null, assignedTo: 'Dépôt Central', notes: arrayUnion(event('worker-a', 'returned')),
+  }));
+  await assertFails(updateDoc(doc(workerDb, 'equipment', 'eq-depot'), { notes: [event('worker-a', 'note')] }));
+  let history = [];
+  await testEnv.withSecurityRulesDisabled(async context => {
+    history = (await getDoc(doc(context.firestore(), 'equipment', 'eq-depot'))).data().notes;
+  });
+  assert.deepEqual(history.map(entry => entry.type || 'legacy'), ['legacy', 'assigned', 'condition']);
+  await assertFails(updateDoc(doc(workerBDb, 'equipment', 'eq-team-a'), {
+    condition: 'missing', status: 'En révision', updatedAt: at, notes: arrayUnion(event('worker-b', 'condition')),
+  }));
+
+  // Gestionnaire matériel : mouvement tracé partout sur le chantier
+  await assertSucceeds(updateDoc(doc(managerDb, 'equipment', 'eq-team-b'), {
+    teamId: 'team-b', assignedUid: 'worker-b', assignedTo: 'Worker B', status: 'Attribué', updatedAt: at,
+    notes: arrayUnion(event('equipment-manager', 'assigned')),
+  }));
+  await assertFails(updateDoc(doc(managerDb, 'equipment', 'eq-team-b'), {
+    name: 'Renamed', notes: arrayUnion(event('equipment-manager', 'note')),
+  }));
+
+  // Administrateur : retrait du parc et restauration, sans suppression
+  await assertSucceeds(updateDoc(doc(adminDb, 'equipment', 'eq-team-b'), {
+    archivedAt: at, archivedBy: 'admin-a', updatedAt: at, notes: arrayUnion(event('admin-a', 'archived')),
+  }));
+  await assertSucceeds(updateDoc(doc(adminDb, 'equipment', 'eq-team-b'), {
+    archivedAt: null, archivedBy: null, category: 'Électroportatif', condition: 'repair', updatedAt: at,
+    notes: arrayUnion(event('admin-a', 'restored')),
   }));
 });
 

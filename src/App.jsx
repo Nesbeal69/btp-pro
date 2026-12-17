@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -50,6 +50,22 @@ import {
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
+import EquipmentTab from './components/equipment/EquipmentTab';
+import {
+  CONDITIONS as EQUIPMENT_CONDITIONS,
+  EVENT_TYPES as EQUIPMENT_EVENTS,
+  HOLDER_KINDS as EQUIPMENT_HOLDERS,
+  assignmentFields as equipmentAssignmentFields,
+  buildEvent as buildEquipmentEvent,
+  canAssignTool,
+  canCreateTool,
+  canEditTool,
+  canReportTool,
+  conditionFields as equipmentConditionFields,
+  isProblem as isEquipmentProblem,
+  sameHolder as sameEquipmentHolder,
+} from './components/equipment/equipmentModel';
+import { holderLabel as equipmentHolderLabel } from './components/equipment/equipmentDisplay';
 import {
   getEffectiveMembership,
   isActiveProjectMember,
@@ -147,19 +163,6 @@ function getTodayPlanningSelection() {
   const { year, week } = isoWeekOf(today);
   const day = parseDateOnly(today).getUTCDay();
   return { year, week, day: day === 0 ? 7 : day };
-}
-
-function getToolStatusStyles(status) {
-  switch (status || 'Disponible') {
-    case 'Attribué':
-      return 'border-blue-200 bg-blue-50 text-blue-800';
-    case 'En service':
-      return 'border-amber-200 bg-amber-50 text-amber-800';
-    case 'En révision':
-      return 'border-red-200 bg-red-50 text-red-700';
-    default:
-      return 'border-emerald-200 bg-emerald-50 text-emerald-800';
-  }
 }
 
 function getMonthOffset(baseDateString, targetDateString) {
@@ -579,44 +582,6 @@ function AppContent() {
     return dayNum <= 5 ? dayNum : 1;
   });
 
-const [activeToolDetail, setActiveToolDetail] = useState(null);
-const [toolModalForm, setToolModalForm] = useState({
-  serialNumber: '',
-  assignedTo: 'Dépôt Central',
-  teamId: '',
-  assignedUid: '',
-  status: 'Disponible',
-  brand: '',
-  name: '',
-  imageURL: '',
-  newNote: ''
-});
-
-  const [toolSearch, setToolSearch] = useState('');
-  const [toolStatusFilter, setToolStatusFilter] = useState('all');
-  const [toolWorkerFilter, setToolWorkerFilter] = useState('all');
-  const [toolUnassignedFilter, setToolUnassignedFilter] = useState(false);
-  const [toolFiltersOpen, setToolFiltersOpen] = useState(false);
-
-
-  const [editingTool, setEditingTool] = useState(null);
-  const [editToolForm, setEditToolForm] = useState({ assignedTo: '', status: '', imageURL: '' });
-  const [selectedTool, setSelectedTool] = useState(null);
-  const [newNoteText, setNewNoteText] = useState('');
-  const [selectedToolImage, setSelectedToolImage] = useState(null);
-
-  const [showAddToolModal, setShowAddToolModal] = useState(false);
-  const [newToolData, setNewToolData] = useState({ 
-    id: '', 
-    name: '', 
-    brand: 'REMS', 
-    status: 'Disponible',
-    assignedTo: 'Dépôt Central',
-    teamId: '',
-    assignedUid: '',
-    imageURL: ''
-  });
-
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
@@ -959,11 +924,6 @@ const myApprovedChantiers = useMemo(() => {
     && activeMembership.firestoreId === canonicalMembershipId(authenticatedUserId, myProjectCode)
     && (!isTeamLead || activeTeamId)
     && hasProjectAccess
-  );
-  const canManageEquipment = tool => Boolean(
-    (isAdmin || hasEquipmentManagementCapability)
-    && tool
-    && String(tool.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
   );
   const canUpdateReclamation = item => {
     if (!item || !currentUser || !hasProjectAccess) return false;
@@ -1453,15 +1413,6 @@ const canCreateChantiers = Boolean(
     const cleaned = phoneStr.replace(/\s+/g, '');
     const match = cleaned.match(/.{1,2}/g);
     return match ? match.join(' ') : phoneStr;
-  };
-
-  const translateToolStatus = (status) => {
-    switch (status || 'Disponible') {
-      case 'Attribué': return t('tools.statusAssigned');
-      case 'En service': return t('tools.statusService');
-      case 'En révision': return t('tools.statusRevision');
-      default: return t('tools.statusAvailable');
-    }
   };
 
   const translateRequestStatus = (status) => {
@@ -2071,12 +2022,15 @@ const canCreateChantiers = Boolean(
     };
 
     if (hasAccess('tools')) {
-      const equipmentQueries = isAdmin
+      const equipmentQueries = isAdmin || hasEquipmentManagementCapability
         ? [projectQuery("equipment")]
         : [
           ...(activeTeamId ? [
             projectQuery("equipment", where("teamId", "==", activeTeamId)),
             projectQuery("equipment", where("assignedTeamId", "==", activeTeamId)),
+          ] : []),
+          ...(isTeamLead && activeTeamId ? [
+            projectQuery("equipment", where("teamId", "==", null), where("assignedUid", "==", null)),
           ] : []),
           ...(!isTeamLead && authenticatedUserId ? [
             projectQuery("equipment", where("assignedUid", "==", authenticatedUserId)),
@@ -3137,30 +3091,6 @@ const canCreateChantiers = Boolean(
     setEditSignalementText(item.observation);
     setEditReclamationTeamIds(reclamationTeamIds(item));
   };
-  const getApprovedProjectUserById = assignedUserId => {
-    const assignedId = String(assignedUserId || '').trim();
-    if (!assignedId) return null;
-    return approvedEquipmentAssignees.find(user =>
-      String(user.uid || user.firestoreId || '').trim() === assignedId
-      || String(user.userIdNum || user.id || '').trim() === assignedId
-    ) || null;
-  };
-  const getEquipmentAssignmentLabel = tool => {
-    const teamId = getEquipmentTeamId(tool);
-    const team = activeProjectTeams.find(item => item.firestoreId === teamId);
-    const assignedUid = getEquipmentAssignedUid(tool);
-    const assignedMember = getApprovedProjectUserById(assignedUid);
-    const memberName = assignedMember
-      ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
-      : assignedUid ? `UID ${assignedUid}` : '';
-    const legacyAssignee = String(tool.assignedTo || '').trim();
-    const isDepot = !legacyAssignee || ['dépôt central', 'dépôt', 'libre'].includes(legacyAssignee.toLocaleLowerCase('fr'));
-    const legacyName = !assignedUid && !isDepot && legacyAssignee !== team?.name ? legacyAssignee : '';
-    return [
-      team ? `Équipe ${team.name}` : teamId ? `Équipe ${teamId}` : '',
-      memberName || legacyName,
-    ].filter(Boolean).join(' · ') || 'Dépôt Central';
-  };
   const getReclamationTargetTeamLabels = reclamation => {
     const teamIds = Array.isArray(reclamation.targetTeamIds)
       ? reclamation.targetTeamIds
@@ -3829,389 +3759,200 @@ const canCreateChantiers = Boolean(
     } catch (e) { console.error(e); }
   };
 
-  const groupedEquipmentCards = useMemo(() => {
-  const query = toolSearch.toLowerCase().trim();
+  const equipmentContext = useMemo(() => ({
+    canManageAll: Boolean(isAdmin || hasEquipmentManagementCapability),
+    isAdmin: Boolean(isAdmin),
+    isTeamLead: Boolean(isTeamLead),
+    teamId: activeTeamId || null,
+    uid: authenticatedUserId || null,
+  }), [isAdmin, hasEquipmentManagementCapability, isTeamLead, activeTeamId, authenticatedUserId]);
 
-  const matchingUnits = projectEquipment.filter(tool => {
-    const teamId = getEquipmentTeamId(tool);
-    const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
-    const assignedUid = getEquipmentAssignedUid(tool);
-    const assignedMember = approvedEquipmentAssignees.find(member =>
-      String(member.uid || member.firestoreId || '') === assignedUid
-      || String(member.userIdNum || member.id || '') === assignedUid
-    );
-    const assignedMemberName = assignedMember
-      ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
-      : '';
-    const assignmentSearchText = [tool.assignedTo, teamName, assignedMemberName]
-      .filter(Boolean)
-      .join(' ')
-      .toLocaleLowerCase('fr');
-    const matchesSearch = !query || (
-      tool.name?.toLowerCase().includes(query) ||
-      tool.id?.toLowerCase().includes(query) ||
-      tool.brand?.toLowerCase().includes(query) ||
-      tool.status?.toLowerCase().includes(query) ||
-      (tool.assignedTo && tool.assignedTo.toLowerCase().includes(query)) ||
-      assignmentSearchText.includes(query)
-    );
-
-    const matchesStatus = toolStatusFilter === 'all'
-      || (toolStatusFilter === 'Disponible' && !tool.status)
-      || tool.status === toolStatusFilter;
-    const matchesWorker = toolWorkerFilter === 'all' || tool.assignedTo === toolWorkerFilter;
-
-    let matchesUnassigned = true;
-    if (toolUnassignedFilter) {
-      const isFree = !getEquipmentTeamId(tool)
-        && !getEquipmentAssignedUid(tool)
-        && (!tool.assignedTo || ['Dépôt Central', 'Dépôt', 'Libre'].includes(tool.assignedTo));
-      matchesUnassigned = isFree;
-    }
-
-    return matchesSearch && matchesStatus && matchesWorker && matchesUnassigned;
+  const equipmentActor = () => ({
+    uid: String(authUserUid || '').trim(),
+    name: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
   });
-
-  const groupsMap = {};
-  matchingUnits.forEach(unit => {
-    const groupKey = `${(unit.brand || '').trim().toLowerCase()}__${(unit.name || 'Matériel').trim().toLowerCase()}`;
-    if (!groupsMap[groupKey]) {
-      groupsMap[groupKey] = {
-        key: groupKey,
-        name: unit.name || 'Matériel',
-        brand: unit.brand || 'Sans marque',
-        imageURL: unit.imageURL || '',
-        units: []
-      };
+  const reportEquipmentFailure = error => {
+    console.error("Erreur outillage :", error);
+    showFeedbackToast(t(error?.code === 'permission-denied' ? 'tools.toast.denied' : 'tools.toast.failed'), 'error');
+  };
+  const notifyEquipment = (title, message, teamId) => {
+    triggerNotification('tools', title, message, 'all', teamId ? { teamId } : { isGlobalAdminBroadcast: true })
+      .catch(error => console.error("Notification outillage impossible :", error));
+  };
+  const equipmentTargetLabel = target => {
+    if (target.kind === EQUIPMENT_HOLDERS.DEPOT) return t('tools.holder.depot');
+    if (target.kind === EQUIPMENT_HOLDERS.TEAM) return t('tools.holder.team', { name: target.label });
+    return target.label;
+  };
+  const normalizeEquipmentTarget = target => {
+    if (!target || target.kind === EQUIPMENT_HOLDERS.DEPOT) return { kind: EQUIPMENT_HOLDERS.DEPOT };
+    if (target.kind === EQUIPMENT_HOLDERS.TEAM) {
+      const team = activeProjectTeams.find(item => item.firestoreId === target.teamId);
+      return { kind: EQUIPMENT_HOLDERS.TEAM, teamId: target.teamId, label: team?.name || target.label };
     }
-    if (!groupsMap[groupKey].imageURL && unit.imageURL) {
-      groupsMap[groupKey].imageURL = unit.imageURL;
-    }
-    groupsMap[groupKey].units.push(unit);
-  });
+    return { kind: EQUIPMENT_HOLDERS.MEMBER, uid: target.uid, teamId: target.teamId || null, label: target.label };
+  };
+  const writeEquipmentEvents = async writes => {
+    const results = await Promise.allSettled(writes.map(({ unit, fields, event }) =>
+      updateDoc(doc(db, "equipment", unit.id), { ...fields, notes: arrayUnion(event) })
+    ));
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+    return { done: results.length - failures.length, failures };
+  };
 
-  return Object.values(groupsMap).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-}, [
-  projectEquipment,
-  toolSearch,
-  toolStatusFilter,
-  toolWorkerFilter,
-  toolUnassignedFilter,
-  activeProjectTeams,
-  approvedEquipmentAssignees,
-]);
-
-const equipmentStatusCounts = useMemo(() => projectEquipment.reduce((counts, unit) => {
-  const status = unit.status || 'Disponible';
-  counts.total += 1;
-  if (status === 'Disponible') counts.available += 1;
-  else if (status === 'Attribué') counts.assigned += 1;
-  else if (status === 'En service') counts.inService += 1;
-  else if (status === 'En révision') counts.maintenance += 1;
-  return counts;
-}, { total: 0, available: 0, assigned: 0, inService: 0, maintenance: 0 }), [projectEquipment]);
-const filteredEquipmentUnitCount = groupedEquipmentCards.reduce(
-  (count, group) => count + group.units.length,
-  0
-);
-
-const handleOpenSerialModal = (tool) => {
-  const storedAssignedUid = getEquipmentAssignedUid(tool);
-  const assignedMember = getApprovedProjectUserById(storedAssignedUid);
-  const assignedUid = assignedMember
-    ? String(assignedMember.uid || assignedMember.firestoreId || '').trim()
-    : storedAssignedUid || '';
-  setActiveToolDetail(tool);
-  setToolModalForm({
-    serialNumber: tool.id || '',
-    assignedTo: tool.assignedTo || 'Dépôt Central',
-    teamId: getEquipmentTeamId(tool) || assignedMember?.teamId || '',
-    assignedUid,
-    status: tool.status || 'Disponible',
-    brand: tool.brand || '',
-    name: tool.name || '',
-    imageURL: tool.imageURL || '',
-    newNote: ''
-  });
-};
-
-const handleSaveSerialModal = async (e) => {
-  e.preventDefault();
-  if (!canManageEquipment(activeToolDetail) || !activeToolDetail.firestoreId || !currentUser) return;
-
-  try {
-    const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const todayStr = getTodayDateString();
-
-    const oldSerial = activeToolDetail.id || '';
-    const newSerial = isAdmin ? (toolModalForm.serialNumber.trim() || oldSerial) : oldSerial;
-    const normalizedSerial = newSerial.trim().toLocaleUpperCase('en-US');
-    if (isAdmin && projectEquipment.some(tool =>
-      tool.firestoreId !== activeToolDetail.firestoreId
-      && String(tool.id || '').trim().toLocaleUpperCase('en-US') === normalizedSerial
-    )) {
-      showFeedbackToast(t('tools.serialNumberExists'), 'error');
-      return;
-    }
-
-    const assignmentTeamId = String(toolModalForm.teamId || '').trim();
-    const assignedMember = toolModalForm.assignedUid
-      ? getApprovedProjectUserById(toolModalForm.assignedUid)
-      : null;
-    if (toolModalForm.assignedUid && !assignedMember) {
-      showFeedbackToast(t('tools.memberUnavailable'), 'error');
-      return;
-    }
-    if (assignmentTeamId && !activeProjectTeams.some(team => team.firestoreId === assignmentTeamId)) {
-      showFeedbackToast(t('tools.teamUnavailable'), 'error');
-      return;
-    }
-    if (assignedMember && String(assignedMember.teamId || '') !== assignmentTeamId) {
-      showFeedbackToast(t('tools.assignedToolTeamMismatch'), 'error');
-      return;
-    }
-    const assignedUid = assignedMember
-      ? String(assignedMember.uid || assignedMember.firestoreId || '').trim()
-      : '';
-    const oldBrand = activeToolDetail.brand || '';
-    const newBrand = isAdmin ? toolModalForm.brand.trim() : oldBrand;
-    const oldName = activeToolDetail.name || '';
-    const newName = isAdmin ? toolModalForm.name.trim() : oldName;
-
-    const oldAssign = getEquipmentAssignmentLabel(activeToolDetail);
-    const newAssign = toolModalForm.assignedTo || 'Dépôt Central';
-    const newAssignmentLabel = getEquipmentAssignmentLabel({
-      ...activeToolDetail,
-      teamId: assignmentTeamId || null,
-      assignedUid: assignedUid || null,
-      assignedTo: newAssign,
-    });
-    const oldStatus = activeToolDetail.status || 'Disponible';
-    const newStatus = toolModalForm.status || 'Disponible';
-
-    const historyEntries = [];
-
-    if (isAdmin && oldSerial !== newSerial) {
-      historyEntries.push({
-        id: Date.now() + Math.random(),
-        author: authorFullName,
-        date: todayStr,
-        text: `🔢 N° de série modifié : [${oldSerial || 'Vide'}] ➔ [${newSerial}]`
+  const handleEquipmentAssign = async (units, rawTarget, note) => {
+    if (!currentUser || !myProjectCode) return false;
+    const target = normalizeEquipmentTarget(rawTarget);
+    const now = new Date();
+    const actor = equipmentActor();
+    const toLabel = equipmentTargetLabel(target);
+    const returned = target.kind === EQUIPMENT_HOLDERS.DEPOT;
+    const writes = units
+      .filter(unit => canAssignTool(unit, equipmentContext) && !sameEquipmentHolder(unit.holder, target))
+      .map(unit => {
+        const from = equipmentHolderLabel(t, unit.holder);
+        const text = returned ? t('tools.event.returned', { from }) : t('tools.event.assigned', { from, to: toLabel });
+        return {
+          unit,
+          fields: equipmentAssignmentFields(target, unit.condition, now),
+          event: buildEquipmentEvent({
+            type: returned ? EQUIPMENT_EVENTS.RETURNED : EQUIPMENT_EVENTS.ASSIGNED,
+            actor, now, from, to: returned ? null : toLabel, note,
+            text: note ? `${text} — ${note}` : text,
+          }),
+        };
       });
+    if (writes.length === 0) {
+      showFeedbackToast(t('tools.toast.nothingToDo'), 'info');
+      return true;
     }
-
-    if (isAdmin && (oldBrand !== newBrand || oldName !== newName)) {
-      historyEntries.push({
-        id: Date.now() + Math.random() + 0.5,
-        author: authorFullName,
-        date: todayStr,
-        text: `🏷️ Désignation modifiée : [${oldBrand} ${oldName}] ➔ [${newBrand} ${newName}]`
-      });
+    const { done, failures } = await writeEquipmentEvents(writes);
+    const summary = returned
+      ? t('tools.toast.returned', { count: done })
+      : t('tools.toast.assigned', { count: done, to: toLabel });
+    if (failures.length > 0 && done === 0) {
+      reportEquipmentFailure(failures[0]);
+      return false;
     }
-
-    const assignmentChanged = oldAssign !== newAssignmentLabel;
-    if (assignmentChanged) {
-      historyEntries.push({
-        id: Date.now() + Math.random() + 1,
-        author: authorFullName,
-        date: todayStr,
-        text: `🔄 Affectation changée : [${oldAssign}] ➔ [${newAssignmentLabel}]`
-      });
+    if (failures.length > 0) {
+      console.error("Erreur outillage :", failures);
+      showFeedbackToast(t('tools.toast.partial', { done, total: writes.length }), 'error');
+    } else {
+      showFeedbackToast(summary, 'success');
     }
+    notifyEquipment(t('tools.notify.movedTitle'), summary, target.teamId);
+    return failures.length === 0;
+  };
 
-    if (oldStatus !== newStatus) {
-      historyEntries.push({
-        id: Date.now() + Math.random() + 2,
-        author: authorFullName,
-        date: todayStr,
-        text: `⚙️ État modifié : [${oldStatus}] ➔ [${newStatus}]`
-      });
+  const handleEquipmentCondition = async (unit, condition, note) => {
+    if (!canReportTool(unit, equipmentContext) || condition === unit.condition) return false;
+    const now = new Date();
+    const conditionLabel = t(`tools.condition.${condition}`);
+    const text = t('tools.event.condition', { condition: conditionLabel });
+    const { failures } = await writeEquipmentEvents([{
+      unit,
+      fields: equipmentConditionFields(unit, condition, now),
+      event: buildEquipmentEvent({
+        type: EQUIPMENT_EVENTS.CONDITION, actor: equipmentActor(), now, condition, note,
+        text: note ? `${text} — ${note}` : text,
+      }),
+    }]);
+    if (failures.length > 0) {
+      reportEquipmentFailure(failures[0]);
+      return false;
     }
-
-    if (toolModalForm.newNote.trim()) {
-      historyEntries.push({
-        id: Date.now() + Math.random() + 3,
-        author: authorFullName,
-        date: todayStr,
-        text: toolModalForm.newNote.trim()
-      });
-    }
-
-    const updatePayload = {
-      assignedTo: newAssign,
-      teamId: assignmentTeamId || null,
-      assignedUid: assignedUid || null,
-    };
-    if (isAdmin) {
-      updatePayload.id = newSerial;
-      updatePayload.brand = newBrand;
-      updatePayload.name = newName;
-      updatePayload.status = newStatus;
-      updatePayload.imageURL = toolModalForm.imageURL;
-      updatePayload.notes = [...historyEntries, ...(activeToolDetail.notes || [])];
-    }
-    await updateDoc(doc(db, "equipment", activeToolDetail.firestoreId), updatePayload);
-
-    if (assignmentChanged && (assignmentTeamId || isAdmin)) {
-      await triggerNotification(
-        'tools',
-        '🔄 Transfert d\'outillage',
-        `${newName || oldName} (${newSerial}) transféré de ${oldAssign} à ${newAssignmentLabel}.`,
-        'all',
-        assignmentTeamId
-          ? { teamId: assignmentTeamId }
-          : { isGlobalAdminBroadcast: true }
+    showFeedbackToast(t(condition === EQUIPMENT_CONDITIONS.OK ? 'tools.toast.resolved' : 'tools.toast.reported'), 'success');
+    if (isEquipmentProblem(condition)) {
+      notifyEquipment(
+        t('tools.notify.problemTitle'),
+        t('tools.notify.problemBody', { name: `${unit.brand} ${unit.name}`.trim(), serial: unit.serial, condition: conditionLabel }),
+        unit.holder.teamId
       );
     }
+    return true;
+  };
 
-    setActiveToolDetail(null);
-  } catch (err) {
-    console.error("Erreur mise à jour machine :", err);
-  }
-};
+  const handleEquipmentNote = async (unit, text) => {
+    if (!(canAssignTool(unit, equipmentContext) || canEditTool(unit, equipmentContext)) || !text) return false;
+    const now = new Date();
+    const { failures } = await writeEquipmentEvents([{
+      unit,
+      fields: { updatedAt: now.toISOString() },
+      event: buildEquipmentEvent({ type: EQUIPMENT_EVENTS.NOTE, actor: equipmentActor(), now, note: text, text }),
+    }]);
+    if (failures.length > 0) {
+      reportEquipmentFailure(failures[0]);
+      return false;
+    }
+    showFeedbackToast(t('tools.toast.noteAdded'), 'success');
+    return true;
+  };
 
-  const handleCreateTool = async (e) => {
-    e.preventDefault();
-    if ((!isAdmin && !isTeamLead) || !newToolData.name || !newToolData.id || !myProjectCode || !currentUser) return;
+  const handleEquipmentCreate = async draft => {
+    if (!canCreateTool(equipmentContext) || !myProjectCode || !currentUser) return false;
+    const actor = equipmentActor();
+    if (!actor.uid) return false;
+    const now = new Date();
+    const target = normalizeEquipmentTarget(draft.target);
+    const toLabel = equipmentTargetLabel(target);
     try {
-      const serialNumber = String(newToolData.id || '').trim();
-      const normalizedSerial = serialNumber.toLocaleUpperCase('en-US');
-      if (projectEquipment.some(tool =>
-        String(tool.id || '').trim().toLocaleUpperCase('en-US') === normalizedSerial
-      )) {
-        showFeedbackToast(t('tools.serialNumberExists'), 'error');
-        return;
-      }
-      const teamId = isTeamLead ? activeTeamId : String(newToolData.teamId || '').trim();
-      if (isTeamLead && !teamId) {
-        showFeedbackToast(t('tools.teamUnavailable'), 'error');
-        return;
-      }
-      if (teamId && !activeProjectTeams.some(team => team.firestoreId === teamId)) {
-        showFeedbackToast(t('tools.teamNotInProject'), 'error');
-        return;
-      }
-      const assignedMember = newToolData.assignedUid
-        ? getApprovedProjectUserById(newToolData.assignedUid)
-        : null;
-      if (newToolData.assignedUid && !assignedMember) {
-        showFeedbackToast(t('tools.memberUnavailable'), 'error');
-        return;
-      }
-      if (assignedMember && String(assignedMember.teamId || '') !== teamId) {
-        showFeedbackToast(t('tools.assignedToolTeamMismatch'), 'error');
-        return;
-      }
-      const assignedUid = assignedMember
-        ? String(assignedMember.uid || assignedMember.firestoreId || '').trim()
-        : '';
-      const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
-      const assignedTo = assignedMember
-        ? `${assignedMember.firstName || ''} ${assignedMember.name || ''}`.trim()
-        : teamName || 'Dépôt Central';
-      const createdByUid = String(authUserUid).trim();
-      if (!createdByUid) return;
-      const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-      const initialNote = {
-        id: Date.now(),
-        author: creatorFullName,
-        date: getTodayDateString(),
-        text: `Création de la machine et affectation initiale à : ${assignedTo}`
-      };
       await addDoc(collection(db, "equipment"), {
-        ...newToolData,
-        id: serialNumber,
-        teamId: teamId || null,
-        assignedUid: assignedUid || null,
-        assignedTo,
+        id: draft.serial,
+        name: draft.name,
+        brand: draft.brand,
+        category: draft.category,
+        imageURL: draft.imageURL || '',
         projectCode: myProjectCode,
-        createdByUid,
-        notes: [initialNote]
-      });
-
-      await triggerNotification(
-        'tools',
-        '🔧 Nouveau Matériel / Machine',
-        `${newToolData.name} (${newToolData.brand}) ajouté au parc.`,
-        'all',
-        teamId ? { teamId } : { isGlobalAdminBroadcast: true }
-      );
-
-      setShowAddToolModal(false);
-      setNewToolData({
-        id: '',
-        name: '',
-        brand: 'REMS',
-        status: 'Disponible',
-        assignedTo: 'Dépôt Central',
-        teamId: '',
-        assignedUid: '',
-        imageURL: '',
+        createdByUid: actor.uid,
+        createdAt: now.toISOString(),
+        condition: EQUIPMENT_CONDITIONS.OK,
+        ...equipmentAssignmentFields(target, EQUIPMENT_CONDITIONS.OK, now),
+        notes: [buildEquipmentEvent({
+          type: EQUIPMENT_EVENTS.CREATED, actor, now, to: toLabel, text: t('tools.event.created', { to: toLabel }),
+        })],
       });
     } catch (error) {
-      console.error(error);
+      reportEquipmentFailure(error);
+      return false;
     }
+    showFeedbackToast(t('tools.toast.created'), 'success');
+    notifyEquipment(
+      t('tools.notify.createdTitle'),
+      t('tools.notify.createdBody', { name: `${draft.brand} ${draft.name}`.trim(), serial: draft.serial }),
+      target.teamId
+    );
+    return true;
   };
 
-  const handleDeleteTool = async (firestoreId) => {
-    if (!isAdmin || !firestoreId) return;
-    try { if (firestoreId) await deleteDoc(doc(db, "equipment", firestoreId)); } catch (e) { console.error(e); }
+  const handleEquipmentAdminUpdate = async (unit, fields, type, successKey) => {
+    if (!canEditTool(unit, equipmentContext)) return false;
+    const now = new Date();
+    const { failures } = await writeEquipmentEvents([{
+      unit,
+      fields: { ...fields, updatedAt: now.toISOString() },
+      event: buildEquipmentEvent({ type, actor: equipmentActor(), now, text: t(`tools.event.${type}`) }),
+    }]);
+    if (failures.length > 0) {
+      reportEquipmentFailure(failures[0]);
+      return false;
+    }
+    showFeedbackToast(t(successKey), 'success');
+    return true;
   };
 
-  const handleOpenEditModal = (tool) => {
-    if (!canManageEquipment(tool)) return;
-    setEditingTool(tool);
-    setEditToolForm({ 
-      assignedTo: tool.assignedTo || 'Dépôt Central', 
-      status: tool.status || 'Disponible',
-      imageURL: tool.imageURL || '' 
-    });
-  };
-
-  const handleSaveToolEdit = async (e) => {
-    e.preventDefault();
-    if (!canManageEquipment(editingTool) || !editingTool.firestoreId || !currentUser) return;
-    try {
-      const toolRef = doc(db, "equipment", editingTool.firestoreId);
-      
-      const oldAssign = editingTool.assignedTo || 'Dépôt Central';
-      const newAssign = editToolForm.assignedTo;
-      
-      const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-      let transferNoteText = `Mise à jour statut / affectation`;
-      if (oldAssign !== newAssign) {
-        transferNoteText = `🔄 Transfert d'affectation : Passé de [${oldAssign}] à [${newAssign}] (par ${authorFullName})`;
-        await triggerNotification('tools', '🔄 Transfert d\'outillage', `${editingTool.name} transféré de ${oldAssign} à ${newAssign}.`, 'all');
-      }
-
-      const newHistoryNote = {
-        id: Date.now(),
-        author: authorFullName,
-        date: getTodayDateString(),
-        text: transferNoteText
-      };
-
-      await updateDoc(toolRef, {
-        assignedTo: newAssign,
-        status: editToolForm.status,
-        imageURL: editToolForm.imageURL,
-        notes: [newHistoryNote, ...(editingTool.notes || [])]
-      });
-      setEditingTool(null);
-    } catch (e) { console.error(e); }
-  };
-
-  const handleAddNote = async (tool) => {
-    if (!canManageEquipment(tool) || !newNoteText.trim() || !tool?.firestoreId || !currentUser) return;
-    const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const noteObj = { id: Date.now(), author: authorFullName, date: getTodayDateString(), text: newNoteText };
-    try {
-      const toolRef = doc(db, "equipment", tool.firestoreId);
-      const updatedNotes = [noteObj, ...(tool.notes || [])];
-      await updateDoc(toolRef, { notes: updatedNotes });
-      setNewNoteText('');
-      setSelectedTool(prev => ({ ...prev, notes: updatedNotes }));
-    } catch (e) { console.error(e); }
+  const equipmentActions = {
+    assign: handleEquipmentAssign,
+    setCondition: handleEquipmentCondition,
+    addNote: handleEquipmentNote,
+    create: handleEquipmentCreate,
+    edit: (unit, draft) => handleEquipmentAdminUpdate(unit, {
+      id: draft.serial, name: draft.name, brand: draft.brand, category: draft.category, imageURL: draft.imageURL || '',
+    }, EQUIPMENT_EVENTS.EDITED, 'tools.toast.saved'),
+    archive: unit => handleEquipmentAdminUpdate(unit, {
+      archivedAt: new Date().toISOString(), archivedBy: String(authUserUid || '').trim(),
+    }, EQUIPMENT_EVENTS.ARCHIVED, 'tools.toast.archived'),
+    restore: unit => handleEquipmentAdminUpdate(unit, { archivedAt: null, archivedBy: null }, EQUIPMENT_EVENTS.RESTORED, 'tools.toast.restored'),
+    notifyError: key => showFeedbackToast(t(key), 'error'),
   };
 
   const handleCreateRequest = async (e) => {
@@ -8351,287 +8092,17 @@ const handleSaveSerialModal = async (e) => {
         )}
 
         {activeTab === 'tools' && hasAccess('tools') && (
-  <div className="space-y-6">
-    <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-indigo-900/40 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-4 text-white shadow-lg sm:flex-row sm:items-center md:rounded-3xl md:p-8">
-      <div className="flex items-center gap-4">
-        <div className="rounded-2xl border border-indigo-400/30 bg-indigo-600/20 p-3 md:p-4">
-          <Wrench className="w-7 h-7 text-indigo-400" />
-        </div>
-        <div>
-          <h2 className="text-lg font-black tracking-wide md:text-xl">{t('tools.title')}</h2>
-          <p className="text-xs text-slate-300 mt-0.5">
-            {t('tools.description')}
-          </p>
-        </div>
-      </div>
-
-      {(isAdmin || (isTeamLead && activeTeamId)) && (
-        <button
-          type="button"
-          onClick={() => { if (isTeamLead) setNewToolData(prev => ({ ...prev, teamId: activeTeamId, assignedUid: '' })); setShowAddToolModal(true); }}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-indigo-500/20 transition-all hover:bg-indigo-400 sm:w-auto"
-        >
-          <Plus className="w-4 h-4" /> {t('tools.addTool')}
-        </button>
-      )}
-    </div>
-
-    <section aria-label={t('tools.inventoryStatus')} className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-5 sm:overflow-visible">
-      {[
-        { label: t('tools.total'), value: equipmentStatusCounts.total, Icon: Wrench, color: 'bg-indigo-50 text-indigo-700' },
-        { label: t('tools.available'), value: equipmentStatusCounts.available, Icon: CheckCircle2, color: 'bg-emerald-50 text-emerald-700' },
-        { label: t('tools.assigned'), value: equipmentStatusCounts.assigned, Icon: UserCheck, color: 'bg-blue-50 text-blue-700' },
-        { label: t('tools.service'), value: equipmentStatusCounts.inService, Icon: Clock, color: 'bg-amber-50 text-amber-700' },
-        { label: t('tools.revision'), value: equipmentStatusCounts.maintenance, Icon: AlertTriangle, color: 'bg-red-50 text-red-700' },
-      ].map(({ label, value, Icon, color }) => (
-        <div key={label} className="flex min-w-[8.5rem] flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:min-w-0 md:p-4">
-          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${color}`}>
-            <Icon className="h-4 w-4" />
-          </span>
-          <span>
-            <span className="block text-lg font-black leading-5 text-slate-900">{value}</span>
-            <span className="block text-[10px] font-semibold text-slate-500">{label}</span>
-          </span>
-        </div>
-      ))}
-    </section>
-
-    <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm dark:bg-white dark:border-slate-200 md:rounded-3xl md:p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative min-w-0 flex-1">
-          <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={toolSearch}
-            onChange={e => setToolSearch(e.target.value)}
-            placeholder={t('tools.searchPlaceholder')}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-9 text-xs font-medium text-slate-800 outline-none transition focus:border-indigo-300 focus:bg-white"
+          <EquipmentTab
+            t={t}
+            locale={dateLocale}
+            tools={projectEquipment}
+            members={projectRoster}
+            assignees={approvedEquipmentAssignees}
+            teams={activeProjectTeams}
+            context={equipmentContext}
+            actions={equipmentActions}
           />
-          {toolSearch && (
-            <button
-              type="button"
-              onClick={() => setToolSearch('')}
-              className="absolute right-3 top-2.5 text-xs font-bold text-slate-400 hover:text-slate-700"
-              aria-label="Effacer la recherche"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-        <span className="shrink-0 text-[11px] font-semibold text-slate-500">
-          {t('common.result', { count: filteredEquipmentUnitCount })}
-        </span>
-      </div>
-
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label={t('tools.allStatuses')}>
-        {[
-          { value: 'all', label: t('common.all') },
-          { value: 'Disponible', label: t('tools.statusAvailable') },
-          { value: 'Attribué', label: t('tools.statusAssigned') },
-          { value: 'En service', label: t('tools.statusService') },
-          { value: 'En révision', label: t('tools.statusRevision') },
-        ].map(option => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={toolStatusFilter === option.value}
-            onClick={() => setToolStatusFilter(option.value)}
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-bold transition-colors md:text-xs ${
-              toolStatusFilter === option.value
-                ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setToolFiltersOpen(open => !open)}
-        aria-expanded={toolFiltersOpen}
-        className="flex items-center gap-2 text-xs font-bold text-indigo-700 md:hidden"
-      >
-        <ChevronDown className={`h-4 w-4 transition-transform ${toolFiltersOpen ? 'rotate-180' : ''}`} />
-        {t('tools.assignmentFilters')}
-      </button>
-
-      <div className={`${toolFiltersOpen ? 'flex' : 'hidden'} flex-col gap-2 sm:flex-row sm:flex-wrap md:flex`}>
-        <select
-          value={toolWorkerFilter}
-          onChange={e => {
-            setToolWorkerFilter(e.target.value);
-            if (e.target.value !== 'all') setToolUnassignedFilter(false);
-          }}
-          aria-label={t('tools.allAssignments')}
-          className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:bg-white sm:flex-1 md:flex-none"
-        >
-          <option value="all">{t('common.allWorkers')}</option>
-          <option value="Dépôt Central">{t('tools.centralDepot')}</option>
-          {fieldWorkers.map(u => {
-            const fullName = `${u.firstName || ''} ${u.name || ''}`.trim();
-            return (
-              <option key={u.firestoreId} value={fullName}>
-                {fullName}
-              </option>
-            );
-          })}
-        </select>
-
-        <label
-          className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors ${
-            toolUnassignedFilter
-              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={toolUnassignedFilter}
-            onChange={e => {
-              setToolUnassignedFilter(e.target.checked);
-              if (e.target.checked) setToolWorkerFilter('all');
-            }}
-            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-          />
-          {t('tools.unassigned')}
-        </label>
-
-        {(toolSearch || toolStatusFilter !== 'all' || toolWorkerFilter !== 'all' || toolUnassignedFilter) && (
-          <button
-            type="button"
-            onClick={() => {
-              setToolSearch('');
-              setToolStatusFilter('all');
-              setToolWorkerFilter('all');
-              setToolUnassignedFilter(false);
-            }}
-            className="rounded-xl px-3 py-2 text-xs font-bold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
-          >
-            {t('tools.clearFilters')}
-          </button>
         )}
-      </div>
-    </div>
-
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:gap-6">
-      {groupedEquipmentCards.map(group => {
-        const totalCount = group.units.length;
-        const availableCount = group.units.filter(u => (u.status || 'Disponible') === 'Disponible').length;
-        const assignedCount = group.units.filter(u => u.status === 'Attribué').length;
-        const inServiceCount = group.units.filter(u => u.status === 'En service').length;
-        const issueCount = group.units.filter(u => u.status === 'En révision').length;
-
-        return (
-          <article
-            key={group.key}
-            className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all hover:border-indigo-500/40 hover:shadow-lg dark:bg-white dark:border-slate-200 md:rounded-3xl md:p-5"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-              <div className="flex min-w-0 items-center gap-3">
-                {group.imageURL ? (
-                  <img
-                    src={group.imageURL}
-                    alt={group.name}
-                    onClick={() => setSelectedToolImage(group.imageURL)}
-                    className="h-12 w-12 shrink-0 cursor-pointer rounded-2xl border border-slate-200 object-cover"
-                    title={t('tools.enlargePhoto')}
-                  />
-                ) : (
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50 text-base font-black text-indigo-600">
-                    🔧
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-600">
-                    {group.brand}
-                  </span>
-                  <h3 className="truncate text-base font-black text-slate-900">{group.name}</h3>
-                </div>
-              </div>
-
-              <div className="shrink-0 text-right">
-                <span className="inline-block rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-800">
-                  {t('tools.unitCount', { count: totalCount })}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-bold text-emerald-800">{t('tools.statusCountAvailable', { count: availableCount })}</span>
-              <span className="rounded-full bg-blue-50 px-2 py-1 text-[9px] font-bold text-blue-800">{t('tools.statusCountAssigned', { count: assignedCount })}</span>
-              <span className="rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-800">{t('tools.statusCountService', { count: inServiceCount })}</span>
-              <span className="rounded-full bg-red-50 px-2 py-1 text-[9px] font-bold text-red-700">{t('tools.statusCountRevision', { count: issueCount })}</span>
-            </div>
-
-            <div className="space-y-2">
-              <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('tools.individualEquipment')}</h4>
-              {group.units.map(unit => (
-                <div
-                  key={unit.firestoreId}
-                  className="rounded-xl border border-slate-200/80 bg-slate-50 p-3 transition-colors hover:border-indigo-200 hover:bg-indigo-50/40 md:rounded-2xl"
-                >
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-start">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSerialModal(unit)}
-                        className="rounded-lg bg-indigo-600 px-2.5 py-1.5 font-mono text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-500"
-                        title={t('tools.openEquipmentRecord')}
-                        aria-label={t('tools.openEquipmentAria', { name: unit.name || t('tools.equipment'), id: unit.id || t('tools.noSerial') })}
-                      >
-                        {unit.id || 'Sans N°'}
-                      </button>
-                      <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${getToolStatusStyles(unit.status)}`}>
-                        {translateToolStatus(unit.status)}
-                      </span>
-                    </div>
-
-                    <div className="flex min-w-0 items-center justify-between gap-2 sm:flex-1 sm:justify-end">
-                      <span className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold text-slate-700">
-                        <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <span className="truncate">{getEquipmentAssignmentLabel(unit)}</span>
-                      </span>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-500" title={t('tools.notesAndMovements')}>
-                          <History className="h-3.5 w-3.5" /> {unit.notes?.length || 0}
-                        </span>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTool(unit.firestoreId)}
-                            className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50"
-                            title={t('tools.deleteMachine')}
-                            aria-label={t('tools.deleteEquipmentAria', { name: unit.name || t('tools.equipment'), id: unit.id || '' })}
-                          >
-                            🗑️
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </article>
-        );
-      })}
-
-      {groupedEquipmentCards.length === 0 && (
-        <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-          <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center">
-            <Wrench className="w-6 h-6" />
-          </div>
-          <h4 className="text-sm font-bold text-slate-800">{t('tools.noMatchTitle')}</h4>
-          <p className="text-xs text-slate-400 max-w-xs mx-auto">
-            {t('tools.noMatch')}
-          </p>
-        </div>
-      )}
-    </div>
-  </div>
-)}
 
         {activeTab === 'accounts' && isAdmin && (
           <div className="space-y-6">
@@ -9624,100 +9095,6 @@ const handleSaveSerialModal = async (e) => {
         </div>
       )}
 
-      {selectedTool && canManageEquipment(selectedTool) && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white p-6 rounded-3xl w-full max-w-lg space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">{selectedTool.name}</h3>
-                <p className="text-xs text-slate-500">Marque : {selectedTool.brand || 'REMS'} | ID : {selectedTool.id}</p>
-              </div>
-              <button onClick={() => setSelectedTool(null)} className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-xs font-bold">✕</button>
-            </div>
-
-            <div className="flex gap-2">
-              <input type="text" value={newNoteText} onChange={e => setNewNoteText(e.target.value)} placeholder="Ajouter une note ou remarque..." className="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none" />
-              <button onClick={() => handleAddNote(selectedTool)} className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-sm">Ajouter</button>
-            </div>
-
-            <div className="space-y-2">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Historique & Transferts</span>
-              {selectedTool.notes?.map(note => (
-                <div key={note.id} className="p-3 bg-slate-50 rounded-xl text-xs border border-slate-200/60 space-y-1">
-                  <div className="flex justify-between items-center text-[10px] text-slate-400 font-bold">
-                    <span>Par : {note.author || 'Admin'}</span>
-                    <span>{note.date}</span>
-                  </div>
-                  <p className="text-slate-800 font-medium">{note.text}</p>
-                </div>
-              ))}
-            </div>
-
-            <button onClick={() => setSelectedTool(null)} className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors">Fermer</button>
-          </div>
-        </div>
-      )}
-
-      {selectedToolImage && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white p-4 rounded-3xl max-w-lg w-full space-y-4 shadow-2xl relative dark:bg-white">
-            <button onClick={() => setSelectedToolImage(null)} className="absolute right-4 top-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-xs z-10">✕</button>
-            <h3 className="text-sm font-bold text-slate-900 px-2">Aperçu photo machine</h3>
-            <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center max-h-[70vh]">
-              <img src={selectedToolImage} alt="Machine" className="w-full h-auto object-contain max-h-[70vh]" />
-            </div>
-            <button onClick={() => setSelectedToolImage(null)} className="w-full py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Fermer</button>
-          </div>
-        </div>
-      )}
-
-      {editingTool && canManageEquipment(editingTool) && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSaveToolEdit} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl dark:bg-white">
-            <h3 className="text-lg font-bold text-slate-900">Modifier / Réaffecter l'outil</h3>
-            
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Affecter à :</label>
-              <select value={editToolForm.assignedTo} onChange={e => setEditToolForm({...editToolForm, assignedTo: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold">
-                <option value="Dépôt Central">📦 Dépôt Central (Libre)</option>
-                {approvedUsers.map(u => <option key={u.firestoreId} value={u.name}>👷‍♂️ {u.firstName} {u.name}</option>)}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Statut :</label>
-              <select value={editToolForm.status} onChange={e => setEditToolForm({...editToolForm, status: e.target.value})} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold">
-                <option value="Disponible">🟢 {t('tools.statusAvailable')}</option>
-                <option value="En service">⚡ {t('tools.statusService')}</option>
-                <option value="En révision">🛠️ {t('tools.statusRevision')}</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Photo (optionnel) :</label>
-              <input 
-                type="file" 
-                accept="image/*" 
-                onChange={(e) => {
-                  const file = e.target.files[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onloadend = () => setEditToolForm({...editToolForm, imageURL: reader.result});
-                    reader.readAsDataURL(file);
-                  }
-                }} 
-                className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700" 
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditingTool(null)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
-              <button type="submit" className="px-4 py-2 bg-indigo-600 text-white text-xs rounded-xl font-bold">Enregistrer le transfert</button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {showAddRequestModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
@@ -10584,334 +9961,6 @@ const handleSaveSerialModal = async (e) => {
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setEditingPlan(null)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
               <button type="submit" className="px-4 py-2 bg-cyan-600 text-white text-xs rounded-xl font-bold shadow-md">Enregistrer les modifications</button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {activeToolDetail && (
-  <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-    <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] overflow-y-auto dark:bg-white">
-      <div className="px-6 py-4 bg-slate-900 text-white flex justify-between items-center">
-        <div>
-          <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-300 block">
-            N° de série : {activeToolDetail.id}
-          </span>
-          <h3 className="text-base font-black">
-            {activeToolDetail.brand} — {activeToolDetail.name}
-          </h3>
-        </div>
-        <button
-          type="button"
-          onClick={() => setActiveToolDetail(null)}
-          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-xs font-bold"
-        >
-          ✕
-        </button>
-      </div>
-
-      <form onSubmit={handleSaveSerialModal} className="p-6 space-y-4">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span>Fiche machine & suivi</span>
-          {canManageEquipment(activeToolDetail) && (
-            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">
-              {isAdmin ? 'Mode admin : modification complète' : "Gestion des affectations d'outillage"}
-            </span>
-          )}
-        </div>
-
-        {canManageEquipment(activeToolDetail) ? (
-          <>
-            {isAdmin && <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Numéro de série / ID :
-              </label>
-              <input
-                type="text"
-                required
-                value={toolModalForm.serialNumber}
-                onChange={e => setToolModalForm({ ...toolModalForm, serialNumber: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none"
-              />
-            </div>}
-
-            {isAdmin && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Marque :
-                </label>
-                <input
-                  type="text"
-                  value={toolModalForm.brand}
-                  onChange={e => setToolModalForm({ ...toolModalForm, brand: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nom de la machine :
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={toolModalForm.name}
-                  onChange={e => setToolModalForm({ ...toolModalForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
-                />
-              </div>
-            </div>}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-bold text-slate-700">
-                Équipe
-                <select
-                  value={toolModalForm.teamId}
-                  onChange={e => {
-                    const teamId = e.target.value;
-                    const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
-                    setToolModalForm({
-                      ...toolModalForm,
-                      teamId,
-                      assignedUid: '',
-                      assignedTo: teamName || 'Dépôt Central',
-                    });
-                  }}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold outline-none"
-                >
-                  <option value="">Dépôt / aucune équipe</option>
-                  {activeProjectTeams.map(team => (
-                    <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs font-bold text-slate-700">
-                Membre
-                <select
-                  value={toolModalForm.assignedUid}
-                  onChange={e => {
-                    const member = approvedEquipmentAssignees.find(user =>
-                      String(user.uid || user.firestoreId || '') === e.target.value
-                    );
-                    const teamName = activeProjectTeams.find(team => team.firestoreId === member?.teamId)?.name || '';
-                    setToolModalForm({
-                      ...toolModalForm,
-                      teamId: member?.teamId || '',
-                      assignedUid: e.target.value,
-                      assignedTo: member
-                        ? `${member.firstName || ''} ${member.name || ''}`.trim()
-                        : teamName || 'Dépôt Central',
-                    });
-                  }}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold outline-none"
-                >
-                  <option value="">Aucun membre</option>
-                  {approvedEquipmentAssignees.map(member => {
-                    const uid = String(member.uid || member.firestoreId || '');
-                    const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
-                    return <option key={uid} value={uid}>{fullName}</option>;
-                  })}
-                </select>
-              </label>
-            </div>
-
-            {isAdmin && <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                État de la machine :
-              </label>
-              <select
-                value={toolModalForm.status}
-                onChange={e => setToolModalForm({ ...toolModalForm, status: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
-              >
-                <option value="Disponible">🟢 {t('tools.statusAvailable')}</option>
-                <option value="Attribué">📌 {t('tools.statusAssigned')}</option>
-                <option value="En service">⚡ {t('tools.statusService')}</option>
-                <option value="En révision">🛠️ {t('tools.statusRevision')}</option>
-              </select>
-            </div>}
-
-            {isAdmin && <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Photo (optionnel) :
-              </label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const file = e.target.files[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onloadend = () => setToolModalForm({ ...toolModalForm, imageURL: reader.result });
-                    reader.readAsDataURL(file);
-                  }
-                }}
-                className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700"
-              />
-            </div>}
-          </>
-        ) : (
-          <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-1">
-            <p><strong>Affecté à :</strong> {getEquipmentAssignmentLabel(activeToolDetail)}</p>
-            <p><strong>État :</strong> {activeToolDetail.status || 'Disponible'}</p>
-          </div>
-        )}
-
-        {isAdmin && (
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Ajouter une remarque / note à l'historique :
-            </label>
-            <input
-              type="text"
-              value={toolModalForm.newNote}
-              onChange={e => setToolModalForm({ ...toolModalForm, newNote: e.target.value })}
-              placeholder="Ex : Batterie changée, mandrin vérifié, laissé sur le chantier..."
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none"
-            />
-          </div>
-        )}
-
-        <div className="space-y-2 pt-2 border-t border-slate-100">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Historique des mouvements & notes ({activeToolDetail.notes?.length || 0})
-          </span>
-          <div className="max-h-48 overflow-y-auto space-y-2">
-            {(activeToolDetail.notes || []).length > 0 ? (
-              activeToolDetail.notes.map(note => (
-                <div
-                  key={note.id}
-                  className="p-3 bg-slate-50 rounded-xl text-xs border border-slate-200/70 space-y-1"
-                >
-                  <div className="flex justify-between items-center text-[10px] text-slate-400 font-bold">
-                    <span>Par : {note.author || 'Admin'}</span>
-                    <span>{note.date}</span>
-                  </div>
-                  <p className="text-slate-800 font-medium">{note.text}</p>
-                </div>
-              ))
-            ) : (
-              <p className="text-xs text-slate-400 italic">Aucun historique enregistré pour ce numéro de série.</p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={() => setActiveToolDetail(null)}
-            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl"
-          >
-            Fermer
-          </button>
-          {canManageEquipment(activeToolDetail) && (
-            <button
-              type="submit"
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md"
-            >
-              Enregistrer
-            </button>
-          )}
-        </div>
-      </form>
-    </div>
-  </div>
-)}
-     
-      {showAddToolModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateTool} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl dark:bg-white">
-            <h3 className="text-lg font-bold text-slate-900">Ajouter une machine</h3>
-            
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Marque *</label>
-              <input type="text" placeholder="ex: REMS, Hilti, Makita..." value={newToolData.brand} onChange={e => setNewToolData({...newToolData, brand: e.target.value})} required className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Numéro de série / ID *</label>
-              <input type="text" placeholder="ex: REM-04" value={newToolData.id} onChange={e => setNewToolData({...newToolData, id: e.target.value})} required className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Objet / Type d'outil (Nom) *</label>
-              <input type="text" placeholder="ex: Serti-veille, Visseuse, Perforateur..." value={newToolData.name} onChange={e => setNewToolData({...newToolData, name: e.target.value})} required className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-700">
-                Affecter à une équipe
-                <select
-                  value={newToolData.teamId}
-                  disabled={isTeamLead}
-                  onChange={e => {
-                    const teamId = e.target.value;
-                    const teamName = activeProjectTeams.find(team => team.firestoreId === teamId)?.name || '';
-                    setNewToolData({
-                      ...newToolData,
-                      teamId,
-                      assignedUid: '',
-                      assignedTo: teamName || 'Dépôt Central',
-                    });
-                  }}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold"
-                >
-                  <option value="">Dépôt / aucune équipe</option>
-                  {activeProjectTeams.map(team => (
-                    <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">
-                Affecter à un membre
-                <select
-                  value={newToolData.assignedUid}
-                  onChange={e => {
-                    const member = approvedEquipmentAssignees.find(user =>
-                      String(user.uid || user.firestoreId || '') === e.target.value
-                    );
-                    const teamName = activeProjectTeams.find(team => team.firestoreId === member?.teamId)?.name || '';
-                    setNewToolData({
-                      ...newToolData,
-                      assignedUid: e.target.value,
-                      teamId: member?.teamId || '',
-                      assignedTo: member
-                        ? `${member.firstName || ''} ${member.name || ''}`.trim()
-                        : teamName || 'Dépôt Central',
-                    });
-                  }}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold"
-                >
-                  <option value="">Aucun membre</option>
-                  {approvedEquipmentAssignees.map(member => {
-                    const uid = String(member.uid || member.firestoreId || '');
-                    const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
-                    return <option key={uid} value={uid}>{fullName}</option>;
-                  })}
-                </select>
-              </label>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Photo (optionnel) :</label>
-              <input 
-                type="file" 
-                accept="image/*" 
-                onChange={(e) => {
-                  const file = e.target.files[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onloadend = () => setNewToolData({...newToolData, imageURL: reader.result});
-                    reader.readAsDataURL(file);
-                  }
-                }} 
-                className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700" 
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddToolModal(false)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
-              <button type="submit" className="px-4 py-2 bg-indigo-600 text-white text-xs rounded-xl font-bold">Enregistrer la machine</button>
             </div>
           </form>
         </div>

@@ -143,34 +143,209 @@ export const translations = {
       accessibleProjects: 'Chantiers auxquels vous avez accès', myProjects: 'Mes chantiers',
     },
     tools: {
-      title: 'Parc Outillage', description: 'Suivez les équipements, leur disponibilité et leur affectation au chantier.',
-      addTool: 'Ajouter un équipement', total: 'Équipements', available: 'Disponibles',
-      assigned: 'Attribués', service: 'En service', revision: 'En révision',
-      searchPlaceholder: 'Rechercher un outil, une référence...',
-      allStatuses: 'Tous les états', allAssignments: 'Toutes les affectations',
-      assignedToMe: 'Mes équipements', assignedToOthers: 'Attribués à un équipier',
-      unassigned: 'Non attribués', location: 'Lieu de stockage', allLocations: 'Tous les lieux',
-      clearFilters: 'Réinitialiser les filtres', noTools: 'Aucun équipement dans ce chantier.',
-      noMatch: 'Aucun équipement ne correspond aux filtres sélectionnés.',
-      history: 'Historique', assignedLabel: 'Attribué à', availableLabel: 'Disponible',
-      statusAvailable: 'Disponible', statusAssigned: 'Attribué', statusService: 'En service',
-      statusRevision: 'En révision', reference: 'Référence', category: 'Catégorie',
-      quantity: 'Quantité', serialNumber: 'Numéro de série', descriptionField: 'Description',
-      addTitle: 'Ajouter un équipement', editTitle: "Modifier l'équipement",
-      assignmentFilters: 'Filtres compagnon et dépôt', unitCount: '{{count}} unité(s)',
-      statusCountAvailable: 'Disponibles : {{count}}', statusCountAssigned: 'Attribués : {{count}}',
-      statusCountService: 'En service : {{count}}', statusCountRevision: 'En révision : {{count}}',
-      individualEquipment: 'Équipements individuels', enlargePhoto: 'Agrandir la photo',
-      noMatchTitle: 'Aucun outil trouvé', inventoryStatus: 'État du parc outillage',
-      centralDepot: 'Dépôt Central', openEquipmentRecord: "Ouvrir la fiche et l'historique de cet équipement",
-      openEquipmentAria: 'Ouvrir la fiche de {{name}}, numéro {{id}}',
-      notesAndMovements: 'Notes et mouvements', deleteMachine: 'Supprimer cette machine',
-      deleteEquipmentAria: 'Supprimer {{name}} {{id}}', equipment: 'l’équipement', noSerial: 'sans numéro de série',
-      serialNumberExists: 'Ce numéro de série est déjà utilisé sur ce chantier.',
-      memberUnavailable: "Le membre choisi n'est plus approuvé sur ce chantier.",
-      teamUnavailable: "L’équipe choisie n’est plus active sur ce chantier.",
-      assignedToolTeamMismatch: "Un outil attribué à un membre doit rester rattaché à son équipe actuelle.",
-      teamNotInProject: "L’équipe choisie n’est pas rattachée à ce chantier.",
+      "title": "Outillage",
+      "description": "Parc d’outils du chantier : qui détient quoi, et en quel état.",
+      "addTool": "Ajouter un outil",
+      "searchPlaceholder": "Rechercher : personne, outil, marque, N° de série…",
+      "results": "{{count}} outil(s) · {{groups}} modèle(s)",
+      "roleHint": {
+        "worker": "Vos outils et ceux de votre équipe. Un souci ? Utilisez « Signaler ».",
+        "lead": "Outils de votre équipe et du dépôt : attribuez, reprenez ou rendez-les en un geste."
+      },
+      "kpi": {
+        "label": "Résumé du parc",
+        "total": "Total",
+        "assigned": "Affectés",
+        "free": "Libres (dépôt)",
+        "problems": "Problèmes"
+      },
+      "counts": {
+        "total": "total",
+        "assigned": "affecté(s)",
+        "free": "libre(s)",
+        "problems": "problème(s)"
+      },
+      "statusFilter": {
+        "all": "Tous",
+        "assigned": "Affectés",
+        "free": "Libres",
+        "problems": "Problèmes"
+      },
+      "condition": {
+        "ok": "Bon état",
+        "broken": "En panne",
+        "repair": "En réparation",
+        "missing": "Manquant"
+      },
+      "filters": {
+        "label": "Recherche et filtres",
+        "open": "Filtres",
+        "holder": "Détenteur",
+        "allHolders": "Toutes les personnes et équipes",
+        "people": "Personnes",
+        "teams": "Équipes",
+        "brand": "Marque",
+        "allBrands": "Toutes les marques",
+        "category": "Catégorie",
+        "allCategories": "Toutes les catégories",
+        "mine": "Mes outils",
+        "archived": "Retirés du parc ({{count}})",
+        "clear": "Effacer les filtres"
+      },
+      "holder": {
+        "depot": "Dépôt",
+        "team": "Équipe {{name}}",
+        "unknownMember": "Membre inconnu"
+      },
+      "group": {
+        "expand": "Voir les unités",
+        "collapse": "Masquer",
+        "selectAll": "Tout sélectionner ({{count}})",
+        "noBrand": "Sans marque",
+        "noName": "Outil"
+      },
+      "unit": {
+        "serial": "N°",
+        "noSerial": "Sans N°",
+        "duplicateSerial": "N° en double",
+        "select": "Sélectionner {{serial}}",
+        "noHistory": "Aucun mouvement enregistré.",
+        "archived": "Cet outil a été retiré du parc. Son historique reste consultable."
+      },
+      "actions": {
+        "assign": "Attribuer",
+        "return": "Rendre au dépôt",
+        "returnShort": "Rendre",
+        "report": "Signaler",
+        "updateCondition": "Mettre à jour l’état",
+        "updateConditionShort": "État",
+        "edit": "Modifier",
+        "archive": "Retirer du parc",
+        "restore": "Remettre dans le parc",
+        "addNote": "Ajouter la note",
+        "details": "Fiche et historique",
+        "historyAria": "Historique de {{serial}}",
+        "cancel": "Annuler",
+        "save": "Enregistrer",
+        "close": "Fermer",
+        "confirm": "Valider",
+        "confirmAssign": "Attribuer"
+      },
+      "selection": {
+        "label": "Action groupée",
+        "count": "{{count}} sélectionné(s)",
+        "assign": "Attribuer…",
+        "return": "Rendre au dépôt",
+        "clear": "Désélectionner"
+      },
+      "assign": {
+        "title": "Attribuer l’outil",
+        "titleMany": "Attribuer {{count}} outils",
+        "search": "Rechercher une personne ou une équipe",
+        "depot": "Dépôt (libre)",
+        "teams": "Équipes",
+        "members": "Personnes",
+        "noTeam": "Sans équipe",
+        "current": "Actuel",
+        "note": "Note (facultatif)",
+        "noResult": "Aucune personne ou équipe trouvée."
+      },
+      "report": {
+        "title": "Signaler un problème",
+        "updateTitle": "Mettre à jour l’état",
+        "question": "Quel est l’état de l’outil ?",
+        "note": "Précisions (facultatif)",
+        "notePlaceholder": "Ex. : la batterie ne charge plus, outil oublié au 3e étage…",
+        "hint": {
+          "ok": "L’outil fonctionne et peut être utilisé.",
+          "broken": "L’outil ne fonctionne plus.",
+          "repair": "L’outil est parti en réparation ou en révision.",
+          "missing": "L’outil est introuvable."
+        }
+      },
+      "detail": {
+        "holder": "Détenteur",
+        "history": "Historique",
+        "noteLabel": "Ajouter une note",
+        "notePlaceholder": "Ex. : mandrin vérifié, laissé au local du 2e étage…"
+      },
+      "form": {
+        "createTitle": "Ajouter un outil",
+        "editTitle": "Modifier l’outil",
+        "brand": "Marque",
+        "brandPlaceholder": "Ex. : Bosch, Hilti, REMS…",
+        "model": "Modèle / type d’outil",
+        "modelPlaceholder": "Ex. : Batterie, Perforateur, Sertisseuse…",
+        "serial": "N° de série",
+        "serialPlaceholder": "Ex. : BOS-BAT-12",
+        "category": "Catégorie (facultatif)",
+        "categoryPlaceholder": "Ex. : Sertissage",
+        "holder": "Affectation de départ",
+        "photo": "Photo (facultatif)",
+        "photoAdd": "Ajouter une photo",
+        "photoChange": "Changer la photo",
+        "photoRemove": "Retirer la photo",
+        "compressing": "Préparation…",
+        "required": "Champ obligatoire.",
+        "duplicate": "Ce N° de série existe déjà sur le chantier.",
+        "length": "{{count}} / {{max}}"
+      },
+      "returnConfirm": {
+        "title": "Rendre cet outil au dépôt ?",
+        "titleMany": "Rendre {{count}} outils au dépôt ?",
+        "body": "L’outil {{serial}}, actuellement chez {{holder}}, sera noté comme rendu au dépôt.",
+        "bodyMany": "Outils concernés : {{serials}}."
+      },
+      "archiveConfirm": {
+        "title": "Retirer cet outil du parc ?",
+        "body": "{{name}} ({{serial}}) n’apparaîtra plus dans la liste. Son historique est conservé et il pourra être remis dans le parc."
+      },
+      "restoreConfirm": {
+        "title": "Remettre cet outil dans le parc ?",
+        "body": "L’outil {{serial}} réapparaîtra dans la liste avec son historique."
+      },
+      "event": {
+        "created": "Ajouté au parc → {{to}}",
+        "assigned": "Attribué : {{from}} → {{to}}",
+        "returned": "Rendu au dépôt (était chez {{from}})",
+        "condition": "État : {{condition}}",
+        "note": "Note",
+        "edited": "Fiche modifiée",
+        "archived": "Retiré du parc",
+        "restored": "Remis dans le parc",
+        "by": "par {{author}}",
+        "legacy": "Note"
+      },
+      "toast": {
+        "created": "Outil ajouté au parc.",
+        "assigned": "{{count}} outil(s) attribué(s) à {{to}}.",
+        "returned": "{{count}} outil(s) rendu(s) au dépôt.",
+        "reported": "Problème signalé.",
+        "resolved": "État mis à jour.",
+        "noteAdded": "Note ajoutée à l’historique.",
+        "saved": "Modifications enregistrées.",
+        "archived": "Outil retiré du parc.",
+        "restored": "Outil remis dans le parc.",
+        "nothingToDo": "Ces outils sont déjà à cet endroit.",
+        "partial": "{{done}} outil(s) sur {{total}} mis à jour. Réessayez pour les autres.",
+        "denied": "Action refusée : vous n’avez pas les droits sur cet outil.",
+        "failed": "L’enregistrement a échoué. Vérifiez la connexion et réessayez.",
+        "photoUnreadable": "Cette image ne peut pas être lue.",
+        "photoTooLarge": "Photo trop lourde, même après compression."
+      },
+      "notify": {
+        "createdTitle": "Nouvel outil",
+        "createdBody": "{{name}} ({{serial}}) ajouté au parc.",
+        "movedTitle": "Mouvement d’outillage",
+        "problemTitle": "Problème sur un outil",
+        "problemBody": "{{name}} ({{serial}}) : {{condition}}."
+      },
+      "empty": {
+        "title": "Aucun outil ne correspond",
+        "body": "Modifiez la recherche ou effacez les filtres.",
+        "none": "Aucun outil dans le parc pour le moment.",
+        "noneWorker": "Aucun outil ne vous est confié pour le moment."
+      }
     },
     requests: {
       title: 'Demandes de matériel',
@@ -725,34 +900,209 @@ export const translations = {
       accessibleProjects: 'Sites you can access', myProjects: 'My sites',
     },
     tools: {
-      title: 'Equipment inventory', description: 'Track site equipment, availability and assignments.',
-      addTool: 'Add equipment', total: 'Equipment', available: 'Available', assigned: 'Assigned',
-      service: 'In service', revision: 'Under inspection',
-      searchPlaceholder: 'Search equipment or reference...',
-      allStatuses: 'All statuses', allAssignments: 'All assignments',
-      assignedToMe: 'Assigned to me', assignedToOthers: 'Assigned to a team member',
-      unassigned: 'Unassigned', location: 'Storage location', allLocations: 'All locations',
-      clearFilters: 'Reset filters', noTools: 'No equipment at this site.',
-      noMatch: 'No equipment matches the selected filters.',
-      history: 'History', assignedLabel: 'Assigned to', availableLabel: 'Available',
-      statusAvailable: 'Available', statusAssigned: 'Assigned', statusService: 'In service',
-      statusRevision: 'Under inspection', reference: 'Reference', category: 'Category',
-      quantity: 'Quantity', serialNumber: 'Serial number', descriptionField: 'Description',
-      addTitle: 'Add equipment', editTitle: 'Edit equipment',
-      assignmentFilters: 'Team member and storage filters', unitCount: '{{count}} unit(s)',
-      statusCountAvailable: 'Available: {{count}}', statusCountAssigned: 'Assigned: {{count}}',
-      statusCountService: 'In service: {{count}}', statusCountRevision: 'Under inspection: {{count}}',
-      individualEquipment: 'Individual equipment', enlargePhoto: 'Enlarge photo',
-      noMatchTitle: 'No equipment found', inventoryStatus: 'Equipment inventory status',
-      centralDepot: 'Central depot', openEquipmentRecord: 'Open this equipment record and history',
-      openEquipmentAria: 'Open the record for {{name}}, number {{id}}',
-      notesAndMovements: 'Notes and movements', deleteMachine: 'Delete this machine',
-      deleteEquipmentAria: 'Delete {{name}} {{id}}', equipment: 'equipment', noSerial: 'no serial number',
-      serialNumberExists: 'This serial number is already used on this site.',
-      memberUnavailable: 'The selected member is no longer approved on this site.',
-      teamUnavailable: 'The selected team is no longer active on this site.',
-      assignedToolTeamMismatch: 'A tool assigned to a member must remain linked to their current team.',
-      teamNotInProject: 'The selected team does not belong to this site.',
+      "title": "Equipment",
+      "description": "Site tool inventory: who holds what, and in what condition.",
+      "addTool": "Add a tool",
+      "searchPlaceholder": "Search: person, tool, brand, serial number…",
+      "results": "{{count}} tool(s) · {{groups}} model(s)",
+      "roleHint": {
+        "worker": "Your tools and your team’s. Something wrong? Use “Report”.",
+        "lead": "Your team’s tools and the depot: assign, take or return them in one step."
+      },
+      "kpi": {
+        "label": "Inventory summary",
+        "total": "Total",
+        "assigned": "Assigned",
+        "free": "Free (depot)",
+        "problems": "Issues"
+      },
+      "counts": {
+        "total": "total",
+        "assigned": "assigned",
+        "free": "free",
+        "problems": "issue(s)"
+      },
+      "statusFilter": {
+        "all": "All",
+        "assigned": "Assigned",
+        "free": "Free",
+        "problems": "Issues"
+      },
+      "condition": {
+        "ok": "Good condition",
+        "broken": "Broken",
+        "repair": "Under repair",
+        "missing": "Missing"
+      },
+      "filters": {
+        "label": "Search and filters",
+        "open": "Filters",
+        "holder": "Holder",
+        "allHolders": "All people and teams",
+        "people": "People",
+        "teams": "Teams",
+        "brand": "Brand",
+        "allBrands": "All brands",
+        "category": "Category",
+        "allCategories": "All categories",
+        "mine": "My tools",
+        "archived": "Retired ({{count}})",
+        "clear": "Clear filters"
+      },
+      "holder": {
+        "depot": "Depot",
+        "team": "Team {{name}}",
+        "unknownMember": "Unknown member"
+      },
+      "group": {
+        "expand": "Show units",
+        "collapse": "Hide",
+        "selectAll": "Select all ({{count}})",
+        "noBrand": "No brand",
+        "noName": "Tool"
+      },
+      "unit": {
+        "serial": "No.",
+        "noSerial": "No serial",
+        "duplicateSerial": "Duplicate serial",
+        "select": "Select {{serial}}",
+        "noHistory": "No movement recorded.",
+        "archived": "This tool has been retired. Its history remains available."
+      },
+      "actions": {
+        "assign": "Assign",
+        "return": "Return to depot",
+        "returnShort": "Return",
+        "report": "Report",
+        "updateCondition": "Update condition",
+        "updateConditionShort": "Condition",
+        "edit": "Edit",
+        "archive": "Retire",
+        "restore": "Put back in service",
+        "addNote": "Add note",
+        "details": "Record and history",
+        "historyAria": "History of {{serial}}",
+        "cancel": "Cancel",
+        "save": "Save",
+        "close": "Close",
+        "confirm": "Confirm",
+        "confirmAssign": "Assign"
+      },
+      "selection": {
+        "label": "Bulk action",
+        "count": "{{count}} selected",
+        "assign": "Assign…",
+        "return": "Return to depot",
+        "clear": "Clear selection"
+      },
+      "assign": {
+        "title": "Assign tool",
+        "titleMany": "Assign {{count}} tools",
+        "search": "Search for a person or team",
+        "depot": "Depot (free)",
+        "teams": "Teams",
+        "members": "People",
+        "noTeam": "No team",
+        "current": "Current",
+        "note": "Note (optional)",
+        "noResult": "No person or team found."
+      },
+      "report": {
+        "title": "Report an issue",
+        "updateTitle": "Update condition",
+        "question": "What condition is the tool in?",
+        "note": "Details (optional)",
+        "notePlaceholder": "E.g. the battery no longer charges, tool left on the 3rd floor…",
+        "hint": {
+          "ok": "The tool works and can be used.",
+          "broken": "The tool no longer works.",
+          "repair": "The tool is away for repair or servicing.",
+          "missing": "The tool cannot be found."
+        }
+      },
+      "detail": {
+        "holder": "Holder",
+        "history": "History",
+        "noteLabel": "Add a note",
+        "notePlaceholder": "E.g. chuck checked, left in the 2nd floor storeroom…"
+      },
+      "form": {
+        "createTitle": "Add a tool",
+        "editTitle": "Edit tool",
+        "brand": "Brand",
+        "brandPlaceholder": "E.g. Bosch, Hilti, REMS…",
+        "model": "Model / tool type",
+        "modelPlaceholder": "E.g. Battery, Hammer drill, Press tool…",
+        "serial": "Serial number",
+        "serialPlaceholder": "E.g. BOS-BAT-12",
+        "category": "Category (optional)",
+        "categoryPlaceholder": "E.g. Pressing",
+        "holder": "Initial assignment",
+        "photo": "Photo (optional)",
+        "photoAdd": "Add a photo",
+        "photoChange": "Change photo",
+        "photoRemove": "Remove photo",
+        "compressing": "Preparing…",
+        "required": "Required field.",
+        "duplicate": "This serial number already exists on the site.",
+        "length": "{{count}} / {{max}}"
+      },
+      "returnConfirm": {
+        "title": "Return this tool to the depot?",
+        "titleMany": "Return {{count}} tools to the depot?",
+        "body": "Tool {{serial}}, currently with {{holder}}, will be recorded as returned to the depot.",
+        "bodyMany": "Tools concerned: {{serials}}."
+      },
+      "archiveConfirm": {
+        "title": "Retire this tool?",
+        "body": "{{name}} ({{serial}}) will no longer appear in the list. Its history is kept and it can be put back in service."
+      },
+      "restoreConfirm": {
+        "title": "Put this tool back in service?",
+        "body": "Tool {{serial}} will reappear in the list with its history."
+      },
+      "event": {
+        "created": "Added to inventory → {{to}}",
+        "assigned": "Assigned: {{from}} → {{to}}",
+        "returned": "Returned to depot (was with {{from}})",
+        "condition": "Condition: {{condition}}",
+        "note": "Note",
+        "edited": "Record edited",
+        "archived": "Retired",
+        "restored": "Put back in service",
+        "by": "by {{author}}",
+        "legacy": "Note"
+      },
+      "toast": {
+        "created": "Tool added to the inventory.",
+        "assigned": "{{count}} tool(s) assigned to {{to}}.",
+        "returned": "{{count}} tool(s) returned to the depot.",
+        "reported": "Issue reported.",
+        "resolved": "Condition updated.",
+        "noteAdded": "Note added to the history.",
+        "saved": "Changes saved.",
+        "archived": "Tool retired.",
+        "restored": "Tool put back in service.",
+        "nothingToDo": "These tools are already there.",
+        "partial": "{{done}} of {{total}} tool(s) updated. Please retry for the others.",
+        "denied": "Action denied: you do not have rights on this tool.",
+        "failed": "Saving failed. Check your connection and try again.",
+        "photoUnreadable": "This image cannot be read.",
+        "photoTooLarge": "Photo too large, even after compression."
+      },
+      "notify": {
+        "createdTitle": "New tool",
+        "createdBody": "{{name}} ({{serial}}) added to the inventory.",
+        "movedTitle": "Tool movement",
+        "problemTitle": "Tool issue",
+        "problemBody": "{{name}} ({{serial}}): {{condition}}."
+      },
+      "empty": {
+        "title": "No matching tools",
+        "body": "Change the search or clear the filters.",
+        "none": "No tools in the inventory yet.",
+        "noneWorker": "No tools are assigned to you yet."
+      }
     },
     requests: {
       title: 'Material requests',
@@ -1308,35 +1658,209 @@ export const translations = {
       accessibleProjects: 'Obras a que tem acesso', myProjects: 'As minhas obras',
     },
     tools: {
-      title: 'Inventário de ferramentas', description: 'Acompanhe os equipamentos, a disponibilidade e a afetação à obra.',
-      addTool: 'Adicionar equipamento', total: 'Equipamentos', available: 'Disponíveis',
-      assigned: 'Atribuídos', service: 'Em serviço', revision: 'Em revisão',
-      searchPlaceholder: 'Pesquisar equipamento ou referência...',
-      allStatuses: 'Todos os estados', allAssignments: 'Todas as afetações',
-      assignedToMe: 'Atribuídos a mim', assignedToOthers: 'Atribuídos a um colaborador',
-      unassigned: 'Não atribuídos', location: 'Local de armazenamento',
-      allLocations: 'Todos os locais', clearFilters: 'Repor filtros',
-      noTools: 'Não há equipamentos nesta obra.',
-      noMatch: 'Nenhum equipamento corresponde aos filtros selecionados.',
-      history: 'Histórico', assignedLabel: 'Atribuído a', availableLabel: 'Disponível',
-      statusAvailable: 'Disponível', statusAssigned: 'Atribuído', statusService: 'Em serviço',
-      statusRevision: 'Em revisão', reference: 'Referência', category: 'Categoria',
-      quantity: 'Quantidade', serialNumber: 'Número de série', descriptionField: 'Descrição',
-      addTitle: 'Adicionar equipamento', editTitle: 'Editar equipamento',
-      assignmentFilters: 'Filtros de colaborador e depósito', unitCount: '{{count}} unidade(s)',
-      statusCountAvailable: 'Disponíveis: {{count}}', statusCountAssigned: 'Atribuídos: {{count}}',
-      statusCountService: 'Em serviço: {{count}}', statusCountRevision: 'Em revisão: {{count}}',
-      individualEquipment: 'Equipamentos individuais', enlargePhoto: 'Ampliar fotografia',
-      noMatchTitle: 'Nenhuma ferramenta encontrada', inventoryStatus: 'Estado do inventário de ferramentas',
-      centralDepot: 'Depósito Central', openEquipmentRecord: 'Abrir a ficha e o histórico deste equipamento',
-      openEquipmentAria: 'Abrir a ficha de {{name}}, número {{id}}',
-      notesAndMovements: 'Notas e movimentos', deleteMachine: 'Eliminar esta máquina',
-      deleteEquipmentAria: 'Eliminar {{name}} {{id}}', equipment: 'equipamento', noSerial: 'sem número de série',
-      serialNumberExists: 'Este número de série já está a ser utilizado nesta obra.',
-      memberUnavailable: 'O membro selecionado já não está aprovado nesta obra.',
-      teamUnavailable: 'A equipa selecionada já não está ativa nesta obra.',
-      assignedToolTeamMismatch: 'Uma ferramenta atribuída a um membro tem de permanecer associada à equipa atual.',
-      teamNotInProject: 'A equipa selecionada não pertence a esta obra.',
+      "title": "Ferramentas",
+      "description": "Inventário de ferramentas da obra: quem tem o quê e em que estado.",
+      "addTool": "Adicionar ferramenta",
+      "searchPlaceholder": "Pesquisar: pessoa, ferramenta, marca, n.º de série…",
+      "results": "{{count}} ferramenta(s) · {{groups}} modelo(s)",
+      "roleHint": {
+        "worker": "As suas ferramentas e as da sua equipa. Algum problema? Use «Assinalar».",
+        "lead": "Ferramentas da sua equipa e do depósito: atribua, retire ou devolva num só gesto."
+      },
+      "kpi": {
+        "label": "Resumo do inventário",
+        "total": "Total",
+        "assigned": "Atribuídas",
+        "free": "Livres (depósito)",
+        "problems": "Problemas"
+      },
+      "counts": {
+        "total": "total",
+        "assigned": "atribuída(s)",
+        "free": "livre(s)",
+        "problems": "problema(s)"
+      },
+      "statusFilter": {
+        "all": "Todas",
+        "assigned": "Atribuídas",
+        "free": "Livres",
+        "problems": "Problemas"
+      },
+      "condition": {
+        "ok": "Bom estado",
+        "broken": "Avariada",
+        "repair": "Em reparação",
+        "missing": "Em falta"
+      },
+      "filters": {
+        "label": "Pesquisa e filtros",
+        "open": "Filtros",
+        "holder": "Detentor",
+        "allHolders": "Todas as pessoas e equipas",
+        "people": "Pessoas",
+        "teams": "Equipas",
+        "brand": "Marca",
+        "allBrands": "Todas as marcas",
+        "category": "Categoria",
+        "allCategories": "Todas as categorias",
+        "mine": "As minhas ferramentas",
+        "archived": "Retiradas ({{count}})",
+        "clear": "Limpar filtros"
+      },
+      "holder": {
+        "depot": "Depósito",
+        "team": "Equipa {{name}}",
+        "unknownMember": "Membro desconhecido"
+      },
+      "group": {
+        "expand": "Ver unidades",
+        "collapse": "Ocultar",
+        "selectAll": "Selecionar tudo ({{count}})",
+        "noBrand": "Sem marca",
+        "noName": "Ferramenta"
+      },
+      "unit": {
+        "serial": "N.º",
+        "noSerial": "Sem n.º",
+        "duplicateSerial": "N.º duplicado",
+        "select": "Selecionar {{serial}}",
+        "noHistory": "Nenhum movimento registado.",
+        "archived": "Esta ferramenta foi retirada do inventário. O histórico continua disponível."
+      },
+      "actions": {
+        "assign": "Atribuir",
+        "return": "Devolver ao depósito",
+        "returnShort": "Devolver",
+        "report": "Assinalar",
+        "updateCondition": "Atualizar estado",
+        "updateConditionShort": "Estado",
+        "edit": "Editar",
+        "archive": "Retirar do inventário",
+        "restore": "Repor no inventário",
+        "addNote": "Adicionar nota",
+        "details": "Ficha e histórico",
+        "historyAria": "Histórico de {{serial}}",
+        "cancel": "Cancelar",
+        "save": "Guardar",
+        "close": "Fechar",
+        "confirm": "Confirmar",
+        "confirmAssign": "Atribuir"
+      },
+      "selection": {
+        "label": "Ação em grupo",
+        "count": "{{count}} selecionada(s)",
+        "assign": "Atribuir…",
+        "return": "Devolver ao depósito",
+        "clear": "Limpar seleção"
+      },
+      "assign": {
+        "title": "Atribuir ferramenta",
+        "titleMany": "Atribuir {{count}} ferramentas",
+        "search": "Pesquisar uma pessoa ou equipa",
+        "depot": "Depósito (livre)",
+        "teams": "Equipas",
+        "members": "Pessoas",
+        "noTeam": "Sem equipa",
+        "current": "Atual",
+        "note": "Nota (opcional)",
+        "noResult": "Nenhuma pessoa ou equipa encontrada."
+      },
+      "report": {
+        "title": "Assinalar um problema",
+        "updateTitle": "Atualizar estado",
+        "question": "Em que estado está a ferramenta?",
+        "note": "Detalhes (opcional)",
+        "notePlaceholder": "Ex.: a bateria já não carrega, ferramenta esquecida no 3.º piso…",
+        "hint": {
+          "ok": "A ferramenta funciona e pode ser utilizada.",
+          "broken": "A ferramenta deixou de funcionar.",
+          "repair": "A ferramenta está em reparação ou revisão.",
+          "missing": "A ferramenta não foi encontrada."
+        }
+      },
+      "detail": {
+        "holder": "Detentor",
+        "history": "Histórico",
+        "noteLabel": "Adicionar uma nota",
+        "notePlaceholder": "Ex.: mandril verificado, deixada na arrecadação do 2.º piso…"
+      },
+      "form": {
+        "createTitle": "Adicionar ferramenta",
+        "editTitle": "Editar ferramenta",
+        "brand": "Marca",
+        "brandPlaceholder": "Ex.: Bosch, Hilti, REMS…",
+        "model": "Modelo / tipo de ferramenta",
+        "modelPlaceholder": "Ex.: Bateria, Martelo perfurador, Prensa…",
+        "serial": "N.º de série",
+        "serialPlaceholder": "Ex.: BOS-BAT-12",
+        "category": "Categoria (opcional)",
+        "categoryPlaceholder": "Ex.: Prensagem",
+        "holder": "Atribuição inicial",
+        "photo": "Foto (opcional)",
+        "photoAdd": "Adicionar foto",
+        "photoChange": "Alterar foto",
+        "photoRemove": "Remover foto",
+        "compressing": "A preparar…",
+        "required": "Campo obrigatório.",
+        "duplicate": "Este n.º de série já existe na obra.",
+        "length": "{{count}} / {{max}}"
+      },
+      "returnConfirm": {
+        "title": "Devolver esta ferramenta ao depósito?",
+        "titleMany": "Devolver {{count}} ferramentas ao depósito?",
+        "body": "A ferramenta {{serial}}, atualmente com {{holder}}, ficará registada como devolvida ao depósito.",
+        "bodyMany": "Ferramentas em causa: {{serials}}."
+      },
+      "archiveConfirm": {
+        "title": "Retirar esta ferramenta do inventário?",
+        "body": "{{name}} ({{serial}}) deixará de aparecer na lista. O histórico é mantido e poderá ser reposta no inventário."
+      },
+      "restoreConfirm": {
+        "title": "Repor esta ferramenta no inventário?",
+        "body": "A ferramenta {{serial}} voltará a aparecer na lista com o seu histórico."
+      },
+      "event": {
+        "created": "Adicionada ao inventário → {{to}}",
+        "assigned": "Atribuída: {{from}} → {{to}}",
+        "returned": "Devolvida ao depósito (estava com {{from}})",
+        "condition": "Estado: {{condition}}",
+        "note": "Nota",
+        "edited": "Ficha editada",
+        "archived": "Retirada do inventário",
+        "restored": "Reposta no inventário",
+        "by": "por {{author}}",
+        "legacy": "Nota"
+      },
+      "toast": {
+        "created": "Ferramenta adicionada ao inventário.",
+        "assigned": "{{count}} ferramenta(s) atribuída(s) a {{to}}.",
+        "returned": "{{count}} ferramenta(s) devolvida(s) ao depósito.",
+        "reported": "Problema assinalado.",
+        "resolved": "Estado atualizado.",
+        "noteAdded": "Nota adicionada ao histórico.",
+        "saved": "Alterações guardadas.",
+        "archived": "Ferramenta retirada do inventário.",
+        "restored": "Ferramenta reposta no inventário.",
+        "nothingToDo": "Estas ferramentas já estão nesse local.",
+        "partial": "{{done}} de {{total}} ferramenta(s) atualizada(s). Tente novamente para as restantes.",
+        "denied": "Ação recusada: não tem direitos sobre esta ferramenta.",
+        "failed": "Não foi possível guardar. Verifique a ligação e tente novamente.",
+        "photoUnreadable": "Não é possível ler esta imagem.",
+        "photoTooLarge": "Foto demasiado pesada, mesmo após compressão."
+      },
+      "notify": {
+        "createdTitle": "Nova ferramenta",
+        "createdBody": "{{name}} ({{serial}}) adicionada ao inventário.",
+        "movedTitle": "Movimento de ferramentas",
+        "problemTitle": "Problema numa ferramenta",
+        "problemBody": "{{name}} ({{serial}}): {{condition}}."
+      },
+      "empty": {
+        "title": "Nenhuma ferramenta corresponde",
+        "body": "Altere a pesquisa ou limpe os filtros.",
+        "none": "Ainda não há ferramentas no inventário.",
+        "noneWorker": "Ainda não tem ferramentas atribuídas."
+      }
     },
     requests: {
       title: 'Pedidos de material',
@@ -1894,34 +2418,209 @@ export const translations = {
       accessibleProjects: 'Șantiere la care aveți acces', myProjects: 'Șantierele mele',
     },
     tools: {
-      title: 'Inventarul de unelte', description: 'Urmăriți echipamentele, disponibilitatea și alocarea pe șantier.',
-      addTool: 'Adaugă echipament', total: 'Echipamente', available: 'Disponibile',
-      assigned: 'Alocate', service: 'În service', revision: 'În revizie',
-      searchPlaceholder: 'Caută echipament sau referință...',
-      allStatuses: 'Toate stările', allAssignments: 'Toate alocările',
-      assignedToMe: 'Alocate mie', assignedToOthers: 'Alocate unui coleg',
-      unassigned: 'Nealocate', location: 'Loc de depozitare', allLocations: 'Toate locațiile',
-      clearFilters: 'Resetează filtrele', noTools: 'Nu există echipamente pe acest șantier.',
-      noMatch: 'Niciun echipament nu corespunde filtrelor selectate.',
-      history: 'Istoric', assignedLabel: 'Alocat către', availableLabel: 'Disponibil',
-      statusAvailable: 'Disponibil', statusAssigned: 'Alocat', statusService: 'În service',
-      statusRevision: 'În revizie', reference: 'Referință', category: 'Categorie',
-      quantity: 'Cantitate', serialNumber: 'Număr de serie', descriptionField: 'Descriere',
-      addTitle: 'Adaugă echipament', editTitle: 'Editează echipamentul',
-      assignmentFilters: 'Filtre pentru coleg și depozit', unitCount: '{{count}} unitate(i)',
-      statusCountAvailable: 'Disponibile: {{count}}', statusCountAssigned: 'Alocate: {{count}}',
-      statusCountService: 'În service: {{count}}', statusCountRevision: 'În revizie: {{count}}',
-      individualEquipment: 'Echipamente individuale', enlargePhoto: 'Mărește fotografia',
-      noMatchTitle: 'Nu au fost găsite unelte', inventoryStatus: 'Starea inventarului de unelte',
-      centralDepot: 'Depozit central', openEquipmentRecord: 'Deschide fișa și istoricul acestui echipament',
-      openEquipmentAria: 'Deschide fișa pentru {{name}}, numărul {{id}}',
-      notesAndMovements: 'Note și mișcări', deleteMachine: 'Șterge acest utilaj',
-      deleteEquipmentAria: 'Șterge {{name}} {{id}}', equipment: 'echipament', noSerial: 'fără număr de serie',
-      serialNumberExists: 'Acest număr de serie este deja utilizat pe acest șantier.',
-      memberUnavailable: 'Membrul selectat nu mai este aprobat pe acest șantier.',
-      teamUnavailable: 'Echipa selectată nu mai este activă pe acest șantier.',
-      assignedToolTeamMismatch: 'O unealtă atribuită unui membru trebuie să rămână asociată echipei curente.',
-      teamNotInProject: 'Echipa selectată nu aparține acestui șantier.',
+      "title": "Unelte",
+      "description": "Inventarul de unelte al șantierului: cine are ce și în ce stare.",
+      "addTool": "Adaugă o unealtă",
+      "searchPlaceholder": "Caută: persoană, unealtă, marcă, nr. de serie…",
+      "results": "{{count}} unealtă(e) · {{groups}} model(e)",
+      "roleHint": {
+        "worker": "Uneltele dvs. și ale echipei. O problemă? Folosiți „Semnalează”.",
+        "lead": "Uneltele echipei și ale depozitului: atribuiți, preluați sau returnați dintr-un gest."
+      },
+      "kpi": {
+        "label": "Rezumatul inventarului",
+        "total": "Total",
+        "assigned": "Atribuite",
+        "free": "Libere (depozit)",
+        "problems": "Probleme"
+      },
+      "counts": {
+        "total": "total",
+        "assigned": "atribuită(e)",
+        "free": "liberă(e)",
+        "problems": "problemă(e)"
+      },
+      "statusFilter": {
+        "all": "Toate",
+        "assigned": "Atribuite",
+        "free": "Libere",
+        "problems": "Probleme"
+      },
+      "condition": {
+        "ok": "Stare bună",
+        "broken": "Defectă",
+        "repair": "În reparație",
+        "missing": "Lipsă"
+      },
+      "filters": {
+        "label": "Căutare și filtre",
+        "open": "Filtre",
+        "holder": "Deținător",
+        "allHolders": "Toate persoanele și echipele",
+        "people": "Persoane",
+        "teams": "Echipe",
+        "brand": "Marcă",
+        "allBrands": "Toate mărcile",
+        "category": "Categorie",
+        "allCategories": "Toate categoriile",
+        "mine": "Uneltele mele",
+        "archived": "Scoase din inventar ({{count}})",
+        "clear": "Șterge filtrele"
+      },
+      "holder": {
+        "depot": "Depozit",
+        "team": "Echipa {{name}}",
+        "unknownMember": "Membru necunoscut"
+      },
+      "group": {
+        "expand": "Vezi unitățile",
+        "collapse": "Ascunde",
+        "selectAll": "Selectează tot ({{count}})",
+        "noBrand": "Fără marcă",
+        "noName": "Unealtă"
+      },
+      "unit": {
+        "serial": "Nr.",
+        "noSerial": "Fără nr.",
+        "duplicateSerial": "Nr. duplicat",
+        "select": "Selectează {{serial}}",
+        "noHistory": "Nicio mișcare înregistrată.",
+        "archived": "Această unealtă a fost scoasă din inventar. Istoricul rămâne disponibil."
+      },
+      "actions": {
+        "assign": "Atribuie",
+        "return": "Returnează la depozit",
+        "returnShort": "Returnează",
+        "report": "Semnalează",
+        "updateCondition": "Actualizează starea",
+        "updateConditionShort": "Stare",
+        "edit": "Modifică",
+        "archive": "Scoate din inventar",
+        "restore": "Readu în inventar",
+        "addNote": "Adaugă nota",
+        "details": "Fișă și istoric",
+        "historyAria": "Istoricul pentru {{serial}}",
+        "cancel": "Anulează",
+        "save": "Salvează",
+        "close": "Închide",
+        "confirm": "Confirmă",
+        "confirmAssign": "Atribuie"
+      },
+      "selection": {
+        "label": "Acțiune de grup",
+        "count": "{{count}} selectată(e)",
+        "assign": "Atribuie…",
+        "return": "Returnează la depozit",
+        "clear": "Deselectează"
+      },
+      "assign": {
+        "title": "Atribuie unealta",
+        "titleMany": "Atribuie {{count}} unelte",
+        "search": "Caută o persoană sau o echipă",
+        "depot": "Depozit (liberă)",
+        "teams": "Echipe",
+        "members": "Persoane",
+        "noTeam": "Fără echipă",
+        "current": "Actual",
+        "note": "Notă (opțional)",
+        "noResult": "Nu a fost găsită nicio persoană sau echipă."
+      },
+      "report": {
+        "title": "Semnalează o problemă",
+        "updateTitle": "Actualizează starea",
+        "question": "În ce stare este unealta?",
+        "note": "Detalii (opțional)",
+        "notePlaceholder": "Ex.: bateria nu se mai încarcă, unealtă uitată la etajul 3…",
+        "hint": {
+          "ok": "Unealta funcționează și poate fi folosită.",
+          "broken": "Unealta nu mai funcționează.",
+          "repair": "Unealta este în reparație sau revizie.",
+          "missing": "Unealta nu poate fi găsită."
+        }
+      },
+      "detail": {
+        "holder": "Deținător",
+        "history": "Istoric",
+        "noteLabel": "Adaugă o notă",
+        "notePlaceholder": "Ex.: mandrină verificată, lăsată în magazia de la etajul 2…"
+      },
+      "form": {
+        "createTitle": "Adaugă o unealtă",
+        "editTitle": "Modifică unealta",
+        "brand": "Marcă",
+        "brandPlaceholder": "Ex.: Bosch, Hilti, REMS…",
+        "model": "Model / tip de unealtă",
+        "modelPlaceholder": "Ex.: Baterie, Rotopercutor, Presă…",
+        "serial": "Nr. de serie",
+        "serialPlaceholder": "Ex.: BOS-BAT-12",
+        "category": "Categorie (opțional)",
+        "categoryPlaceholder": "Ex.: Presare",
+        "holder": "Atribuire inițială",
+        "photo": "Fotografie (opțional)",
+        "photoAdd": "Adaugă o fotografie",
+        "photoChange": "Schimbă fotografia",
+        "photoRemove": "Elimină fotografia",
+        "compressing": "Se pregătește…",
+        "required": "Câmp obligatoriu.",
+        "duplicate": "Acest nr. de serie există deja pe șantier.",
+        "length": "{{count}} / {{max}}"
+      },
+      "returnConfirm": {
+        "title": "Returnați această unealtă la depozit?",
+        "titleMany": "Returnați {{count}} unelte la depozit?",
+        "body": "Unealta {{serial}}, aflată acum la {{holder}}, va fi înregistrată ca returnată la depozit.",
+        "bodyMany": "Unelte vizate: {{serials}}."
+      },
+      "archiveConfirm": {
+        "title": "Scoateți această unealtă din inventar?",
+        "body": "{{name}} ({{serial}}) nu va mai apărea în listă. Istoricul este păstrat și poate fi readusă în inventar."
+      },
+      "restoreConfirm": {
+        "title": "Readuceți această unealtă în inventar?",
+        "body": "Unealta {{serial}} va reapărea în listă cu istoricul ei."
+      },
+      "event": {
+        "created": "Adăugată în inventar → {{to}}",
+        "assigned": "Atribuită: {{from}} → {{to}}",
+        "returned": "Returnată la depozit (era la {{from}})",
+        "condition": "Stare: {{condition}}",
+        "note": "Notă",
+        "edited": "Fișă modificată",
+        "archived": "Scoasă din inventar",
+        "restored": "Readusă în inventar",
+        "by": "de {{author}}",
+        "legacy": "Notă"
+      },
+      "toast": {
+        "created": "Unealtă adăugată în inventar.",
+        "assigned": "{{count}} unealtă(e) atribuită(e) către {{to}}.",
+        "returned": "{{count}} unealtă(e) returnată(e) la depozit.",
+        "reported": "Problemă semnalată.",
+        "resolved": "Stare actualizată.",
+        "noteAdded": "Notă adăugată în istoric.",
+        "saved": "Modificări salvate.",
+        "archived": "Unealtă scoasă din inventar.",
+        "restored": "Unealtă readusă în inventar.",
+        "nothingToDo": "Aceste unelte sunt deja acolo.",
+        "partial": "{{done}} din {{total}} unealtă(e) actualizată(e). Reîncercați pentru celelalte.",
+        "denied": "Acțiune refuzată: nu aveți drepturi asupra acestei unelte.",
+        "failed": "Salvarea a eșuat. Verificați conexiunea și reîncercați.",
+        "photoUnreadable": "Această imagine nu poate fi citită.",
+        "photoTooLarge": "Fotografie prea mare, chiar și după comprimare."
+      },
+      "notify": {
+        "createdTitle": "Unealtă nouă",
+        "createdBody": "{{name}} ({{serial}}) adăugată în inventar.",
+        "movedTitle": "Mișcare de unelte",
+        "problemTitle": "Problemă la o unealtă",
+        "problemBody": "{{name}} ({{serial}}): {{condition}}."
+      },
+      "empty": {
+        "title": "Nicio unealtă nu corespunde",
+        "body": "Modificați căutarea sau ștergeți filtrele.",
+        "none": "Încă nu există unelte în inventar.",
+        "noneWorker": "Încă nu aveți unelte atribuite."
+      }
     },
     requests: {
       title: 'Solicitări de materiale',
