@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -91,6 +91,20 @@ import {
   legacyNotificationsActive, notificationsToMarkRead,
 } from './utils/notificationState';
 import PointageTab from './components/pointage/PointageTab';
+import PlanSlotSelect from './components/PlanSlotSelect';
+import WorkScheduleSettings from './components/WorkScheduleSettings';
+import {
+  DEFAULT_WORK_SCHEDULE,
+  PLAN_SLOT_TYPES,
+  fallbackPlanTimeLabel,
+  isCustomWorkSchedule,
+  planSlotLabel,
+  projectWorkSchedule,
+  quietHoursEnabled,
+  restModeAllowsDelivery,
+  retimePlanTasks,
+  workingDayGroups,
+} from './utils/workSchedule';
 import {
   STATES as POINTAGE_STATES,
   buildAcceptChange,
@@ -205,30 +219,6 @@ function buildRdvMonthCalendar(todayString, monthOffset, locale) {
     label: firstDay.toLocaleDateString(locale, { month: 'long', year: 'numeric' }),
     cells
   };
-}
-
-function isWithinWorkingHours() {
-  const now = new Date();
-  const dateTimeParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Paris',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(now);
-  const parts = Object.fromEntries(dateTimeParts.map(({ type, value }) => [type, value]));
-  const day = parseDateOnly(getTodayDateString(now)).getUTCDay();
-  const hours = Number(parts.hour);
-  const minutes = Number(parts.minute);
-  const currentTimeInMinutes = hours * 60 + minutes;
-
-  if (day === 0 || day === 6) return false;
-  if (day === 5) {
-    return currentTimeInMinutes >= 480 && currentTimeInMinutes <= 780;
-  }
-  if (day >= 1 && day <= 4) {
-    return currentTimeInMinutes >= 480 && currentTimeInMinutes <= 1020;
-  }
-  return false;
 }
 
 const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
@@ -605,7 +595,7 @@ function AppContent() {
     teamId: '',
     date: getTodayDateString(),
     tasksList: [
-      { slotType: 'Journée complète', timeLabel: '08h00 - 17h00', title: '', description: '' }
+      { slotType: PLAN_SLOT_TYPES.FULL_DAY, timeLabel: fallbackPlanTimeLabel(DEFAULT_WORK_SCHEDULE, getTodayDateString()), title: '', description: '' }
     ],
     files: []
   });
@@ -750,6 +740,15 @@ const isCreator = Boolean(
     if (!myProjectCode) return null;
     return chantiers.find(c => c.code === myProjectCode) || { code: myProjectCode, name: myProjectCode };
   }, [chantiers, myProjectCode]);
+
+  // Horaire de travail du chantier actif (horaire par défaut s'il n'en a pas) : pointage, créneaux
+  // de planning et mode repos s'y calent.
+  const workSchedule = useMemo(() => projectWorkSchedule(activeChantierObj), [activeChantierObj]);
+  const hasCustomWorkSchedule = isCustomWorkSchedule(activeChantierObj);
+  const workScheduleByProject = useMemo(
+    () => new Map(chantiers.map(chantier => [chantier.code || chantier.firestoreId, projectWorkSchedule(chantier)])),
+    [chantiers]
+  );
 
   const myMemberships = useMemo(() => {
     if (!currentUser) return [];
@@ -1000,10 +999,23 @@ const myApprovedChantiers = useMemo(() => {
   }, [currentUser, isCompanyAdmin, myApprovedChantiers, myMemberships]);
 
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
-  const restModeEnabledRef = useRef(restModeEnabled);
+  // Une alerte (toast, push au premier plan) s'affiche si le mode repos le permet, selon l'horaire
+  // du chantier concerné, ou du chantier actif à défaut.
+  const notificationDeliveryAllowed = useCallback(projectCode => restModeAllowsDelivery({
+    restModeEnabled,
+    schedule: workScheduleByProject.get(projectCode) || workSchedule,
+    instant: new Date(),
+  }), [restModeEnabled, workScheduleByProject, workSchedule]);
+  const notificationDeliveryAllowedRef = useRef(notificationDeliveryAllowed);
   useEffect(() => {
-    restModeEnabledRef.current = restModeEnabled;
-  }, [restModeEnabled]);
+    notificationDeliveryAllowedRef.current = notificationDeliveryAllowed;
+  }, [notificationDeliveryAllowed]);
+  const restModeHoursSummary = workingDayGroups(workSchedule).map(group => {
+    const days = group.from === group.to
+      ? t(`workSchedule.dayShort.${group.from}`)
+      : t('workSchedule.range', { from: t(`workSchedule.dayShort.${group.from}`), to: t(`workSchedule.dayShort.${group.to}`) });
+    return `${days} ${group.start}–${group.end}`;
+  }).join(' · ');
 
   // Fonction pour basculer et sauvegarder le mode repos dans Firestore
   const handleToggleRestMode = async (newValue) => {
@@ -2236,7 +2248,7 @@ const canCreateChantiers = Boolean(
         if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
           && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
           lastToastNotificationId = latest.firestoreId;
-          if (!restModeEnabledRef.current || isWithinWorkingHours()) {
+          if (notificationDeliveryAllowedRef.current(latest.projectCode)) {
             clearTimeout(toastTimeout);
             setActiveToast(latest);
             toastTimeout = setTimeout(() => setActiveToast(null), 4000);
@@ -3485,14 +3497,14 @@ const canCreateChantiers = Boolean(
         const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
           ? plan.tasksList
           : [{
-            slotType: plan.slotType || 'Journée complète',
-            timeLabel: plan.timeLabel || '08h00 - 17h00',
+            slotType: plan.slotType || PLAN_SLOT_TYPES.FULL_DAY,
+            timeLabel: plan.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date),
             title: plan.title,
             description: plan.description
           }];
         return tasks.map(task => ({ ...task, plan }));
       });
-  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today]);
+  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today, workSchedule]);
 
   const pendingRequestCount = useMemo(() => {
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
@@ -4827,7 +4839,24 @@ const canCreateChantiers = Boolean(
       files: Array.isArray(plan.files) ? plan.files : [],
       tasksList: Array.isArray(plan.tasksList) && plan.tasksList.length > 0
         ? plan.tasksList.map((task, index) => ({ ...task, reminderTaskId: task.reminderTaskId || `legacy-${index}` }))
-        : [{ reminderTaskId: 'legacy-0', slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title || '', description: plan.description || '' }]
+        : [{ reminderTaskId: 'legacy-0', slotType: plan.slotType || PLAN_SLOT_TYPES.FULL_DAY, timeLabel: plan.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date), title: plan.title || '', description: plan.description || '' }]
+    });
+  };
+
+  // Créneau par défaut d'une nouvelle tâche : le matin, ou la journée complète s'il n'y a pas de matin ce jour-là.
+  const defaultPlanTask = (date, slotType = PLAN_SLOT_TYPES.MORNING) => {
+    const timeLabel = planSlotLabel(workSchedule, date, slotType);
+    return timeLabel
+      ? { slotType, timeLabel }
+      : { slotType: PLAN_SLOT_TYPES.FULL_DAY, timeLabel: fallbackPlanTimeLabel(workSchedule, date) };
+  };
+
+  const saveWorkSchedule = async (schedule) => {
+    if (!isAdmin || !myProjectCode || !authUserUid) throw new Error('Not allowed to edit the site schedule');
+    await updateDoc(doc(db, 'chantiers', myProjectCode), {
+      workSchedule: schedule ?? deleteField(),
+      workScheduleUpdatedAt: serverTimestamp(),
+      workScheduleUpdatedBy: authUserUid,
     });
   };
 
@@ -5511,17 +5540,21 @@ const canCreateChantiers = Boolean(
       
                 <div className="space-y-2 border-b border-slate-100 bg-white p-3">
                   <p className="text-[10px] leading-4 text-slate-500">
-                    {restModeEnabled
-                      ? t('notifications.restModeEnabledDescription')
-                      : t('notifications.restModeDisabledDescription')}
+                    {!quietHoursEnabled(workSchedule)
+                      ? t('workSchedule.restModeProjectOff')
+                      : restModeEnabled
+                        ? t('notifications.restModeEnabledDescription')
+                        : t('notifications.restModeDisabledDescription')}
+                    {quietHoursEnabled(workSchedule) && restModeEnabled && (
+                      <span className="block">{t('workSchedule.restModeHours', { hours: restModeHoursSummary })}</span>
+                    )}
                   </p>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {firebaseReady && (
                       <Suspense fallback={null}>
                         <BoutonNotifications
                           userId={authUserUid || null}
-                          restModeEnabled={restModeEnabled}
-                          isWithinWorkingHours={isWithinWorkingHours}
+                          canDeliverNow={notificationDeliveryAllowed}
                           onNotify={showFeedbackToast}
                           notifTabs={currentUser?.notifTabs}
                         />
@@ -6342,7 +6375,7 @@ const canCreateChantiers = Boolean(
                                 👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
                               </span>
                               <span className={`rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${badgeColor}`}>
-                                {translatePlanSlot(task.slotType || 'Journée complète')} · {task.timeLabel || '08h00 - 17h00'}
+                                {translatePlanSlot(task.slotType || PLAN_SLOT_TYPES.FULL_DAY)} · {task.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date)}
                               </span>
                             </div>
 
@@ -6668,6 +6701,7 @@ const canCreateChantiers = Boolean(
             teams={pointageTeams}
             showTeamFilter={isAdmin}
             actions={pointageActions}
+            workSchedule={workSchedule}
           />
         )}
 
@@ -7518,7 +7552,7 @@ const canCreateChantiers = Boolean(
                 )}
 
                 {(isAdmin || (isTeamLead && activeTeamId)) && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'] })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
+                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
                     <Plus className="w-4 h-4" /> {t('planning.assignDay')}
                   </button>
                 )}
@@ -7629,7 +7663,7 @@ const canCreateChantiers = Boolean(
                         </div>
 
                         <div className="space-y-3 pt-1">
-                          {(Array.isArray(plan.tasksList) && plan.tasksList.length ? plan.tasksList : [{ slotType: plan.slotType || 'Journée complète', timeLabel: plan.timeLabel || '08h00 - 17h00', title: plan.title, description: plan.description }]).map((t, tIdx) => {
+                          {(Array.isArray(plan.tasksList) && plan.tasksList.length ? plan.tasksList : [{ slotType: plan.slotType || PLAN_SLOT_TYPES.FULL_DAY, timeLabel: plan.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date), title: plan.title, description: plan.description }]).map((t, tIdx) => {
                             const badgeColor = 
                               t.slotType === 'Matin' ? 'bg-amber-100 text-amber-800 border-amber-200' :
                               t.slotType === 'Après-midi' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
@@ -7784,6 +7818,19 @@ const canCreateChantiers = Boolean(
                   </div>
                 )}
               </section>
+            )}
+
+            {isAdmin && (
+              <WorkScheduleSettings
+                key={`${myProjectCode}:${JSON.stringify(activeChantierObj?.workSchedule ?? null)}`}
+                t={t}
+                locale={dateLocale}
+                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                isCustom={hasCustomWorkSchedule}
+                onSave={saveWorkSchedule}
+                onReset={() => saveWorkSchedule(null)}
+                onNotify={showFeedbackToast}
+              />
             )}
 
             <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
@@ -9464,7 +9511,7 @@ const canCreateChantiers = Boolean(
               targetUserIds: ['all'],
               teamId: '',
               date: getTodayDateString(),
-              tasksList: [{ slotType: 'Journée complète', timeLabel: '08h00 - 17h00', title: '', description: '' }],
+              tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }],
               files: []
             });
           }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
@@ -9478,7 +9525,7 @@ const canCreateChantiers = Boolean(
               <input 
                 type="date" 
                 value={newPlanData.date} 
-                onChange={e => setNewPlanData({...newPlanData, date: e.target.value})} 
+                onChange={e => setNewPlanData({ ...newPlanData, date: e.target.value, tasksList: retimePlanTasks(newPlanData.tasksList, workSchedule, newPlanData.date, e.target.value) })} 
                 required 
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
               />
@@ -9570,7 +9617,7 @@ const canCreateChantiers = Boolean(
                 <button
                   type="button"
                   onClick={() => {
-                    const updated = [...newPlanData.tasksList, { slotType: 'Matin', timeLabel: '08h00 - 12h00', title: '', description: '' }];
+                    const updated = [...newPlanData.tasksList, { ...defaultPlanTask(newPlanData.date), title: '', description: '' }];
                     setNewPlanData({...newPlanData, tasksList: updated});
                   }}
                   className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
@@ -9596,30 +9643,18 @@ const canCreateChantiers = Boolean(
                   )}
 
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Créneau / Période</label>
-                      <select
-                        value={tItem.slotType}
-                        onChange={e => {
-                          const val = e.target.value;
-                          let defaultTime = '08h00 - 17h00';
-                          if (val === 'Matin') defaultTime = '08h00 - 12h00';
-                          if (val === 'Après-midi') defaultTime = '13h00 - 17h00';
-                          if (val === 'Journée complète') defaultTime = '08h00 - 17h00';
-
-                          const updated = [...newPlanData.tasksList];
-                          updated[idx].slotType = val;
-                          updated[idx].timeLabel = defaultTime;
-                          setNewPlanData({...newPlanData, tasksList: updated});
-                        }}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
-                      >
-                        <option value="Matin">🌅 Matin</option>
-                        <option value="Après-midi">☀️ Après-midi</option>
-                        <option value="Journée complète">📅 Journée complète</option>
-                        <option value="Personnalisé">⏱️ Personnalisé</option>
-                      </select>
-                    </div>
+                    <PlanSlotSelect
+                      t={t}
+                      label="Créneau / Période"
+                      workSchedule={workSchedule}
+                      date={newPlanData.date}
+                      task={tItem}
+                      onChange={patch => {
+                        const updated = [...newPlanData.tasksList];
+                        updated[idx] = { ...updated[idx], ...patch };
+                        setNewPlanData({ ...newPlanData, tasksList: updated });
+                      }}
+                    />
 
                     <div>
                       <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Horaires affichés</label>
@@ -9772,7 +9807,7 @@ const canCreateChantiers = Boolean(
               <input 
                 type="date" 
                 value={editingPlan.date} 
-                onChange={e => setEditingPlan({...editingPlan, date: e.target.value})} 
+                onChange={e => setEditingPlan({ ...editingPlan, date: e.target.value, tasksList: retimePlanTasks(editingPlan.tasksList, workSchedule, editingPlan.date, e.target.value) })} 
                 required 
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
               />
@@ -9824,7 +9859,7 @@ const canCreateChantiers = Boolean(
                 <button
                   type="button"
                   onClick={() => {
-                    const updated = [...(editingPlan.tasksList || []), { reminderTaskId: doc(collection(db, 'plans')).id, slotType: 'Matin', timeLabel: '08h00 - 12h00', title: '', description: '' }];
+                    const updated = [...(editingPlan.tasksList || []), { reminderTaskId: doc(collection(db, 'plans')).id, ...defaultPlanTask(editingPlan.date), title: '', description: '' }];
                     setEditingPlan({...editingPlan, tasksList: updated});
                   }}
                   className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
@@ -9849,30 +9884,18 @@ const canCreateChantiers = Boolean(
                   )}
 
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Créneau</label>
-                      <select
-                        value={tItem.slotType}
-                        onChange={e => {
-                          const val = e.target.value;
-                          let defaultTime = '08h00 - 17h00';
-                          if (val === 'Matin') defaultTime = '08h00 - 12h00';
-                          if (val === 'Après-midi') defaultTime = '13h00 - 17h00';
-                          if (val === 'Journée complète') defaultTime = '08h00 - 17h00';
-
-                          const updated = [...editingPlan.tasksList];
-                          updated[idx].slotType = val;
-                          updated[idx].timeLabel = defaultTime;
-                          setEditingPlan({...editingPlan, tasksList: updated});
-                        }}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
-                      >
-                        <option value="Matin">🌅 Matin</option>
-                        <option value="Après-midi">☀️ Après-midi</option>
-                        <option value="Journée complète">📅 Journée complète</option>
-                        <option value="Personnalisé">⏱️ Personnalisé</option>
-                      </select>
-                    </div>
+                    <PlanSlotSelect
+                      t={t}
+                      label="Créneau"
+                      workSchedule={workSchedule}
+                      date={editingPlan.date}
+                      task={tItem}
+                      onChange={patch => {
+                        const updated = [...editingPlan.tasksList];
+                        updated[idx] = { ...updated[idx], ...patch };
+                        setEditingPlan({ ...editingPlan, tasksList: updated });
+                      }}
+                    />
 
                     <div>
                       <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Horaires</label>

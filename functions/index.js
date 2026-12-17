@@ -113,6 +113,7 @@ async function getDocumentsInChunks(references, size = 100) {
 
 async function getEligibleRecipients(
   projectCode,
+  project,
   tabName,
   targetUserId,
   eventTime,
@@ -122,10 +123,7 @@ async function getEligibleRecipients(
 ) {
   if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
 
-  const [membershipSnapshot, projectSnapshot] = await Promise.all([
-    db.collection("chantier_members").where("projectCode", "==", projectCode).get(),
-    db.doc(`chantiers/${projectCode}`).get(),
-  ]);
+  const membershipSnapshot = await db.collection("chantier_members").where("projectCode", "==", projectCode).get();
   const memberships = membershipSnapshot.docs.filter(document => {
     const membership = document.data();
     const userUid = membership.userUid;
@@ -147,19 +145,20 @@ async function getEligibleRecipients(
   );
   return selectEligibleRecipients({
     projectCode,
-    project: projectSnapshot.exists ? projectSnapshot.data() : null,
+    project,
     tabName, targetUserId, targetUserUid, targetTeamId, scopeType, eventTime, usersByUid,
     memberships: memberships.map(document => ({ ...document.data(), firestoreId: document.id })),
   });
 }
 
-async function getPersonalRecipient(projectCode, tabName, uid, eventTime) {
+async function getPersonalRecipient(projectCode, project, tabName, uid, eventTime) {
   const [membershipSnapshot, userSnapshot] = await Promise.all([
     db.doc(`chantier_members/${uid}_${projectCode}`).get(),
     db.doc(`users/${uid}`).get(),
   ]);
   return personalPushEligible({
     projectCode, tabName, uid, eventTime,
+    workSchedule: project?.workSchedule,
     membership: membershipSnapshot.exists ? membershipSnapshot.data() : null,
     user: userSnapshot.exists ? userSnapshot.data() : null,
   }) ? [uid] : [];
@@ -323,10 +322,14 @@ exports.sendNotificationPush = onDocumentCreated(
     const tabName = notification.tabName;
     if (!projectCode || !Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return;
 
+    // Le chantier sert à l'horaire (mode repos) puis au nom affiché dans le push.
+    const projectSnapshot = await db.doc(`chantiers/${projectCode}`).get();
+    const project = projectSnapshot.exists ? projectSnapshot.data() : null;
     const recipients = typeof notification.targetUserUid === "string" && notification.targetUserUid
-      ? await getPersonalRecipient(projectCode, tabName, notification.targetUserUid, event.time)
+      ? await getPersonalRecipient(projectCode, project, tabName, notification.targetUserUid, event.time)
       : await getEligibleRecipients(
         projectCode,
+        project,
         tabName,
         notification.targetUserId,
         event.time,
@@ -376,10 +379,9 @@ exports.sendNotificationPush = onDocumentCreated(
       notification = { ...notification, ...claimed };
     }
 
-    const projectSnapshot = await db.doc(`chantiers/${projectCode}`).get();
     const { title, body, language, headers } = pushPresentation({
       notification,
-      projectName: projectSnapshot.exists ? projectSnapshot.data().name : null,
+      projectName: project?.name ?? null,
     });
     const url = `/?pushTab=${encodeURIComponent(tabName)}&projectCode=${encodeURIComponent(projectCode)}`;
     const data = {

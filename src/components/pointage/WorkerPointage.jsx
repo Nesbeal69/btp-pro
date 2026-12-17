@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { CalendarClock, Lock, Pencil, Send, Undo2 } from 'lucide-react';
 import {
   STATES,
-  WEEKLY_TARGET_HOURS,
   entryFromRecord,
   formatHours,
   isWorkingDay,
@@ -11,6 +10,7 @@ import {
   workerCanEditDate,
 } from './pointageModel';
 import { ActionButton, DayValues, EntryForm, ReasonField, Sheet, StateBadge } from './PointageUi';
+import { weeklyTargetHours } from '../../utils/workSchedule';
 import { describeDay } from './pointageDisplay';
 import { formatDayLabel } from './dateLabels';
 
@@ -44,26 +44,31 @@ function clearDraft(scope, date) {
 const sameEntry = (a, b) => ['dayType', 'hours', 'startTime', 'endTime', 'reason']
   .every(key => String(a?.[key] ?? '') === String(b?.[key] ?? ''));
 
-export default function WorkerPointage({ t, locale, today, weekDates, records, draftScope, actions }) {
+export default function WorkerPointage({ t, locale, today, weekDates, records, draftScope, actions, workSchedule = null }) {
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
   const [draftVersion, setDraftVersion] = useState(0);
 
-  const summary = useMemo(() => summarizeWeek(records, weekDates, today), [records, weekDates, today]);
+  const summary = useMemo(
+    () => summarizeWeek(records, weekDates, today, workSchedule),
+    [records, weekDates, today, workSchedule],
+  );
+  // Objectif déduit de l'horaire du chantier (somme des jours travaillés, pauses déduites).
+  const weeklyTarget = weeklyTargetHours(workSchedule);
   const drafts = useMemo(() => {
     void draftVersion;
     return Object.fromEntries(weekDates.map(date => [date, readDraft(draftScope, date)]).filter(([, draft]) => draft));
   }, [weekDates, draftScope, draftVersion]);
 
-  const progress = Math.min(100, Math.round((summary.totalHours / WEEKLY_TARGET_HOURS) * 100));
+  const progress = weeklyTarget > 0 ? Math.min(100, Math.round((summary.totalHours / weeklyTarget) * 100)) : 0;
 
   const openEntry = (date, record) => {
-    const initial = record && record.state !== STATES.MISSING ? entryFromRecord(record, date) : entryFromRecord(null, date);
+    const initial = record && record.state !== STATES.MISSING ? entryFromRecord(record, date, workSchedule) : entryFromRecord(null, date, workSchedule);
     const draft = drafts[date];
     setSheet({ mode: 'entry', date, record, initial, entry: draft || initial, errors: {}, failed: false });
   };
   const openChange = (date, record) => {
-    const initial = entryFromRecord(record, date);
+    const initial = entryFromRecord(record, date, workSchedule);
     setSheet({ mode: 'change', date, record, initial, entry: initial, reason: '', errors: {}, failed: false });
   };
   const openCancel = (date, record) => setSheet({ mode: 'cancel', date, record, failed: false });
@@ -133,7 +138,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
             <p className="mt-1 text-2xl font-black text-slate-950">
               {t('attendance.weekTotal', {
                 hours: formatHours(summary.totalHours, locale),
-                target: formatHours(WEEKLY_TARGET_HOURS, locale),
+                target: formatHours(weeklyTarget, locale),
               })}
             </p>
           </div>
@@ -156,7 +161,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
           const isToday = date === today;
           const isFuture = date > today;
           const editable = workerCanEditDate(date, today);
-          const weekend = !isWorkingDay(date);
+          const weekend = !isWorkingDay(date, workSchedule);
           const draft = drafts[date];
           const state = record ? record.state : draft ? STATES.DRAFT : STATES.MISSING;
           const change = record?.changeRequest || null;
@@ -287,6 +292,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
                 entry={sheet.entry}
                 errors={sheet.errors}
                 disabled={busy}
+                workSchedule={workSchedule}
                 onChange={entry => setSheet(current => ({ ...current, entry, errors: {}, failed: false }))}
               />
             </>
@@ -301,6 +307,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
                 entry={sheet.entry}
                 errors={sheet.errors}
                 disabled={busy}
+                workSchedule={workSchedule}
                 onChange={entry => setSheet(current => ({ ...current, entry, errors: { ...current.errors, hours: undefined, times: undefined }, failed: false }))}
               />
               <ReasonField

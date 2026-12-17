@@ -39,7 +39,7 @@ function cellContent(t, locale, day, today) {
   return { text, style, change: Boolean(record.changeRequest) };
 }
 
-export default function TeamPointage({ t, locale, today, weekDates, records, workers, teams, showTeamFilter, actions }) {
+export default function TeamPointage({ t, locale, today, weekDates, records, workers, teams, showTeamFilter, actions, workSchedule = null }) {
   const [teamFilter, setTeamFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -59,8 +59,8 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
 
   const rows = useMemo(() => workers.map(worker => ({
     worker,
-    summary: summarizeWeek(recordsByWorker.get(worker.key) || [], weekDates, today),
-  })), [workers, recordsByWorker, weekDates, today]);
+    summary: summarizeWeek(recordsByWorker.get(worker.key) || [], weekDates, today, workSchedule),
+  })), [workers, recordsByWorker, weekDates, today, workSchedule]);
 
   const scopedRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase(locale);
@@ -77,8 +77,8 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
   }), { toReview: 0, changes: 0, missing: 0, absences: 0, rejected: 0 }), [scopedRows]);
 
   const visibleRows = scopedRows.filter(({ summary }) => matchesFilter(filter, summary.counts));
-  const showWeekend = visibleRows.some(({ summary }) => summary.days.some(day => !isWorkingDay(day.date) && day.record));
-  const columns = weekDates.filter(date => showWeekend || isWorkingDay(date));
+  const showWeekend = visibleRows.some(({ summary }) => summary.days.some(day => !isWorkingDay(day.date, workSchedule) && day.record));
+  const columns = weekDates.filter(date => showWeekend || isWorkingDay(date, workSchedule));
 
   const submittedItems = row => row.summary.days
     .filter(day => day.record?.state === STATES.SUBMITTED && !day.record.changeRequest)
@@ -98,7 +98,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
       worker,
       date: day.date,
       record,
-      entry: { ...entryFromRecord(record, day.date), autoEnd: !record },
+      entry: { ...entryFromRecord(record, day.date, workSchedule), autoEnd: !record },
       reason: '',
       errors: {},
       failed: false,
@@ -312,7 +312,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
                     </span>
                   </div>
                   <div className="grid grid-cols-5 gap-1.5">
-                    {row.summary.days.filter(day => isWorkingDay(day.date) || day.record).map(day => {
+                    {row.summary.days.filter(day => isWorkingDay(day.date, workSchedule) || day.record).map(day => {
                       const cell = cellContent(t, locale, day, today);
                       const label = formatShortDay(day.date, locale);
                       return (
@@ -378,7 +378,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
               ))}
             </ul>
           ) : (
-            <ReviewBody t={t} locale={locale} sheet={sheet} busy={busy} patchSheet={patchSheet} />
+            <ReviewBody t={t} locale={locale} sheet={sheet} busy={busy} patchSheet={patchSheet} workSchedule={workSchedule} />
           )}
         </Sheet>
       )}
@@ -403,7 +403,7 @@ function Legend({ t }) {
   );
 }
 
-function ReviewBody({ t, locale, sheet, busy, patchSheet }) {
+function ReviewBody({ t, locale, sheet, busy, patchSheet, workSchedule }) {
   const { record, mode } = sheet;
   return (
     <>
@@ -444,6 +444,7 @@ function ReviewBody({ t, locale, sheet, busy, patchSheet }) {
           entry={sheet.entry}
           errors={sheet.errors}
           disabled={busy}
+          workSchedule={workSchedule}
           onChange={entry => patchSheet({ entry, errors: {}, failed: false })}
         />
       )}

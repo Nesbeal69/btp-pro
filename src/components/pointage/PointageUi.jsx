@@ -26,21 +26,21 @@ const DAY_TYPE_OPTIONS = [
   { value: DAY_TYPES.ABSENCE, key: 'absence', Icon: UserX },
 ];
 
-export function EntryForm({ t, locale, entry, onChange, errors = {}, disabled = false }) {
+export function EntryForm({ t, locale, entry, onChange, errors = {}, disabled = false, workSchedule = null }) {
   const fieldId = useId();
   const update = patch => onChange({ ...entry, ...patch });
   const setHours = hoursText => {
     const parsed = parseHours(hoursText);
     const patch = { hours: hoursText };
     if (entry.autoEnd !== false && parsed > 0 && entry.startTime) {
-      patch.endTime = suggestedEndTime(entry.startTime, parsed);
+      patch.endTime = suggestedEndTime(entry.startTime, parsed, workSchedule);
     }
     update(patch);
   };
   const setStart = startTime => {
     const parsed = parseHours(entry.hours);
     const patch = { startTime };
-    if (entry.autoEnd !== false && parsed > 0 && startTime) patch.endTime = suggestedEndTime(startTime, parsed);
+    if (entry.autoEnd !== false && parsed > 0 && startTime) patch.endTime = suggestedEndTime(startTime, parsed, workSchedule);
     update(patch);
   };
   const isPresent = entry.dayType === DAY_TYPES.PRESENT;

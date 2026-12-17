@@ -1,3 +1,5 @@
+const { restModeAllowsDelivery } = require("./workSchedule");
+
 const tabPermissions = {
   planning: "canViewPlanning",
   requests: "canViewRequests",
@@ -7,23 +9,6 @@ const tabPermissions = {
   pointage: "canViewPointage",
   security: null,
 };
-
-function isWithinWorkingHours(date) {
-  const dateParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Europe/Paris",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const parts = Object.fromEntries(dateParts.map(part => [part.type, part.value]));
-  const day = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[parts.weekday];
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-
-  if (day === 0 || day === 6) return false;
-  if (day === 5) return minutes >= 480 && minutes <= 780;
-  return minutes >= 480 && minutes <= 1020;
-}
 
 function isValidUserId(value) {
   return (Number.isSafeInteger(value) && value > 0)
@@ -119,7 +104,9 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
 
     if (!hasTabAccess({ project, membership, user, tabName, teamId: targetTeamId })) return;
     if (user.notifTabs?.[tabName] === false) return;
-    if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(sendAt)) return;
+    if (!restModeAllowsDelivery({
+      restModeEnabled: user.restModeEnabled, schedule: project?.workSchedule, instant: sendAt,
+    })) return;
     eligible.add(uid);
   });
   return [...eligible];
@@ -127,17 +114,20 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
 
 /**
  * Push d'une notification personnelle (créée côté serveur pour un UID précis) : les droits ont été
- * vérifiés à la création ; on revérifie l'adhésion, le compte, la préférence d'onglet et le mode repos.
+ * vérifiés à la création ; on revérifie l'adhésion, le compte, la préférence d'onglet et le mode repos
+ * (calé sur l'horaire du chantier, sauf s'il l'a désactivé).
  */
-function personalPushEligible({ projectCode, tabName, uid, membership, user, eventTime }) {
+function personalPushEligible({ projectCode, tabName, uid, membership, user, eventTime, workSchedule = null }) {
   if (!uid || !membership || !user) return false;
   if (membership.userUid !== uid || membership.projectCode !== projectCode
     || membership.status !== "approved" || user.status !== "approved") return false;
   if (user.notifTabs?.[tabName] === false) return false;
-  if ((user.restModeEnabled ?? true) && !isWithinWorkingHours(new Date(eventTime || Date.now()))) return false;
+  if (!restModeAllowsDelivery({
+    restModeEnabled: user.restModeEnabled, schedule: workSchedule, instant: new Date(eventTime || Date.now()),
+  })) return false;
   return true;
 }
 
 module.exports = {
-  hasTabAccess, isProjectAdmin, isWithinWorkingHours, personalPushEligible, selectEligibleRecipients, tabPermissions,
+  hasTabAccess, isProjectAdmin, personalPushEligible, selectEligibleRecipients, tabPermissions,
 };

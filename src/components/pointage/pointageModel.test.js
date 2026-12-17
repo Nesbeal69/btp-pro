@@ -10,7 +10,9 @@ import {
   buildValidation,
   buildWorkerSubmission,
   countPendingReviews,
+  defaultHoursFor,
   entryFromRecord,
+  isWorkingDay,
   normalizeDayType,
   normalizePointage,
   parseHours,
@@ -137,4 +139,32 @@ test('valeurs par défaut de saisie', () => {
   assert.equal(suggestedEndTime('08:00', 5), '13:00');
   assert.equal(entryFromRecord(null, '2026-12-18').hours, '5');
   assert.equal(pointageState(null), STATES.MISSING);
+});
+
+test('le pointage suit l’horaire du chantier : heures proposées, début, pause et jours travaillés', () => {
+  const schedule = {
+    days: {
+      mon: { start: '07:00', end: '15:30' }, tue: { start: '07:00', end: '15:30' },
+      wed: { start: '07:00', end: '15:30' }, thu: { start: '07:00', end: '15:30' },
+      fri: null, sat: { start: '07:00', end: '11:00' }, sun: null,
+    },
+    lunchStart: '12:00', breakMinutes: 30, quietHours: 'workingHours',
+  };
+  const monday = entryFromRecord(null, '2026-12-14', schedule);
+  assert.deepEqual([monday.hours, monday.startTime, monday.endTime], ['8', '07:00', '15:30']);
+  const saturday = entryFromRecord(null, '2026-12-19', schedule);
+  assert.deepEqual([saturday.hours, saturday.startTime, saturday.endTime], ['4', '07:00', '11:00']);
+  assert.equal(suggestedEndTime('07:00', 8, schedule), '15:30');
+  assert.equal(isWorkingDay('2026-12-18', schedule), false);
+  assert.equal(isWorkingDay('2026-12-19', schedule), true);
+  assert.equal(defaultHoursFor('2026-12-18', schedule), 8); // jour non travaillé : jour de référence
+
+  const week = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'];
+  // Vendredi non travaillé : pas d'oubli ; samedi travaillé : oubli.
+  assert.equal(summarizeWeek([], week, '2026-12-21', schedule).counts.missing, 5);
+  assert.equal(summarizeWeek([], week, '2026-12-21').counts.missing, 5);
+  assert.deepEqual(
+    summarizeWeek([], week, '2026-12-21', schedule).days.filter(day => day.missing).map(day => day.date).slice(-1),
+    ['2026-12-19'],
+  );
 });

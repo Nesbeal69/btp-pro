@@ -1072,6 +1072,51 @@ service cloud.firestore {
         return signedIn() && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
       }
 
+      // Horaire de travail du chantier (même contrôle que src/utils/workSchedule.js) :
+      // jours lun.–dim. à null ou { start, end } en HH:MM avec end > start, au moins un jour travaillé,
+      // pause de 0 à 120 min, mode repos 'workingHours' ou 'off'.
+      function validScheduleTime(value) {
+        return value is string && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+      }
+
+      function validScheduleDay(day) {
+        return day == null
+          || (
+            day is map
+            && day.keys().hasOnly(['start', 'end'])
+            && day.keys().hasAll(['start', 'end'])
+            && validScheduleTime(day.start)
+            && validScheduleTime(day.end)
+            && day.end > day.start
+          );
+      }
+
+      function validWorkSchedule(schedule) {
+        return schedule is map
+          && schedule.keys().hasOnly(['days', 'lunchStart', 'breakMinutes', 'quietHours'])
+          && schedule.keys().hasAll(['days', 'lunchStart', 'breakMinutes', 'quietHours'])
+          && schedule.quietHours in ['workingHours', 'off']
+          && schedule.breakMinutes is int
+          && schedule.breakMinutes >= 0
+          && schedule.breakMinutes <= 120
+          && validScheduleTime(schedule.lunchStart)
+          && schedule.days is map
+          && schedule.days.keys().hasOnly(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+          && schedule.days.keys().hasAll(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+          && (
+            schedule.days.mon != null || schedule.days.tue != null || schedule.days.wed != null
+            || schedule.days.thu != null || schedule.days.fri != null || schedule.days.sat != null
+            || schedule.days.sun != null
+          )
+          && validScheduleDay(schedule.days.mon)
+          && validScheduleDay(schedule.days.tue)
+          && validScheduleDay(schedule.days.wed)
+          && validScheduleDay(schedule.days.thu)
+          && validScheduleDay(schedule.days.fri)
+          && validScheduleDay(schedule.days.sat)
+          && validScheduleDay(schedule.days.sun);
+      }
+
       function currentUserAuthorNameMatches(authorName) {
         let profile = get(userPath(request.auth.uid)).data;
         return authorName == profile.get('firstName', '') + ' ' + profile.get('name', '')
@@ -1101,8 +1146,19 @@ service cloud.firestore {
             && getAfter(membershipPath(request.auth.uid, projectCode)).data.status == 'approved'
             && getAfter(membershipPath(request.auth.uid, projectCode)).data.chantierRole == 'admin'
           )
-        );
-      allow update, delete: if false;
+        )
+        && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule));
+
+      // Seul l'horaire de travail est modifiable, par un administrateur du chantier ;
+      // le supprimer rétablit l'horaire par défaut.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['workSchedule', 'workScheduleUpdatedAt', 'workScheduleUpdatedBy'])
+        && request.resource.data.workScheduleUpdatedAt == request.time
+        && request.resource.data.workScheduleUpdatedBy == request.auth.uid
+        && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule))
+        && isProjectAdmin(projectCode);
+      allow delete: if false;
 
       match /rehabQuitusModels/{modelId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);

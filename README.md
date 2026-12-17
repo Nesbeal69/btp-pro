@@ -65,6 +65,27 @@ Ordre de déploiement (étape 2) :
 
 Entre les étapes 2 et 3, un client encore ancien peut créer sa notification en plus de celle du serveur (doublon temporaire) ; après l'étape 3, un onglet resté ouvert sur l'ancien client voit ses créations refusées sans bloquer l'action métier.
 
+## Horaires de travail par chantier
+
+Chaque chantier peut porter un horaire `workSchedule` sur `chantiers/{code}`, réglé par ses administrateurs dans l'onglet Effectifs (« Horaires du chantier ») :
+
+```
+workSchedule: {
+  days: { mon: { start: '08:00', end: '17:00' }, …, fri: { start: '08:00', end: '13:00' }, sat: null, sun: null },
+  lunchStart: '12:00',      // fin du matin
+  breakMinutes: 60,         // reprise de l'après-midi = lunchStart + pause
+  quietHours: 'workingHours' // ou 'off' : mode repos désactivé pour ce chantier
+}
+```
+
+Sans horaire (ou s'il est invalide), l'horaire par défaut s'applique : lundi–jeudi 08:00–17:00 avec 1 h de pause, vendredi 08:00–13:00. Tout le reste en découle (`src/utils/workSchedule.js`, copie CommonJS `functions/workSchedule.js` vérifiée par un test de parité) :
+
+- **Pointage** : heures et début proposés du jour, fin suggérée (pause ajoutée quand la plage traverse la pause), jours travaillés pour les oublis, objectif hebdomadaire = somme des jours travaillés, pauses déduites (37 h par défaut). La pause est déduite les jours qui comportent un matin et un après-midi.
+- **Planning** : Matin = début → début de pause ; Après-midi = reprise → fin (absent si la journée finit à la reprise, comme le vendredi : l'option est alors désactivée) ; Journée complète = début → fin **du jour choisi** (08h00 - 13h00 le vendredi). Changer la date recalcule les créneaux non modifiés à la main. Un jour non travaillé se planifie sur le premier jour travaillé de la semaine.
+- **Mode repos** : préférence de chaque utilisateur, appliquée à l'horaire du chantier de la notification (heure de Paris, bornes incluses) pour le push, le toast et l'alerte au premier plan. `quietHours: 'off'` désactive le mode repos sur ce chantier. Un push bloqué n'est pas différé : la notification reste dans la cloche.
+- **Règles** : seule la mise à jour de `workSchedule`, `workScheduleUpdatedAt` (= heure du serveur) et `workScheduleUpdatedBy` (= auteur) est permise, aux administrateurs du chantier, avec validation complète ; supprimer le champ rétablit l'horaire par défaut.
+- **Limites** : le fuseau reste Europe/Paris ; les rappels lisent l'heure du créneau saisi (`08h00` pour les anciennes feuilles sans créneau).
+
 ## Migration des coordonnées privées
 
 Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :
@@ -92,7 +113,7 @@ Avant le déploiement :
 5. Redéploie le build Vite sur l'hébergeur web du projet. Le fichier `/firebase-messaging-sw.js` doit rester accessible à la racine du domaine.
 6. Chaque utilisateur doit autoriser les notifications et activer les push sur chaque appareil/navigateur. Le site doit être servi en HTTPS; sur iOS, utiliser une app web ajoutée à l'écran d'accueil sur une version compatible.
 
-La fonction ne cible que les adhésions canoniques approuvées et, lorsqu'une équipe est indiquée, uniquement les membres de cette équipe, administrateurs compris. Les identifiants numériques et textuels sont comparés avec leur type Firestore ; `targetUserUid`, lorsqu'il est présent, désigne exclusivement le compte correspondant. La fonction respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit les horaires de l'application (heure de Paris : lundi-jeudi 8h-17h, vendredi 8h-13h).
+La fonction ne cible que les adhésions canoniques approuvées et, lorsqu'une équipe est indiquée, uniquement les membres de cette équipe, administrateurs compris. Les identifiants numériques et textuels sont comparés avec leur type Firestore ; `targetUserUid`, lorsqu'il est présent, désigne exclusivement le compte correspondant. La fonction respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit l'horaire du chantier (voir « Horaires de travail par chantier »).
 
 La déconnexion retire le token de l'utilisateur et révoque l'inscription de l'appareil avant de fermer la session ; en cas d'échec, la session reste ouverte pour permettre une nouvelle tentative. À la connexion, les push déjà activés par cet utilisateur sur cet appareil sont resynchronisés. Si un ancien token appartient à un autre compte, il est révoqué et remplacé, sans modifier son propriétaire dans Firestore ; son ancien document pourra être supprimé lors d'un prochain envoi rejeté par FCM.
 

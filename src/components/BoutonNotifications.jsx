@@ -9,8 +9,8 @@ import { useTranslation } from "../i18n/useTranslation";
 
 export default function BoutonNotifications({
   userId = null,
-  restModeEnabled = true,
-  isWithinWorkingHours = () => true,
+  // Mode repos de l'utilisateur appliqué à l'horaire du chantier de la notification (voir App).
+  canDeliverNow = () => true,
   notifTabs = {},
   onNotify,
 }) {
@@ -42,7 +42,7 @@ export default function BoutonNotifications({
     let active = true;
     let unsubscribe = () => {};
     ecouterNotificationsPremierPlan((payload) => {
-      if (restModeEnabled && !isWithinWorkingHours()) {
+      if (!canDeliverNow(payload?.data?.projectCode)) {
         return;
       }
       const tabName = payload?.data?.tabName;
@@ -66,7 +66,7 @@ export default function BoutonNotifications({
       active = false;
       unsubscribe();
     };
-  }, [restModeEnabled, isWithinWorkingHours, notifTabs, t]);
+  }, [canDeliverNow, notifTabs, t]);
 
   const handleClick = async () => {
     setChargement(true);

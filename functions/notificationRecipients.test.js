@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { selectEligibleRecipients } = require('./notificationRecipients');
+const { personalPushEligible, selectEligibleRecipients } = require('./notificationRecipients');
 
 const member = (uid, teamId, extra = {}) => ({
   firestoreId: `${uid}_SITE-1`, userUid: uid, projectCode: 'SITE-1',
@@ -120,4 +120,37 @@ test('team leads receive reclamation push for their team without an explicit tab
   assert.deepEqual(selectEligibleRecipients({ ...input, targetTeamId: 'b' }), []);
   usersByUid.set('lead', profile(1, { notifTabs: { reclamations: false } }));
   assert.deepEqual(selectEligibleRecipients(input), []);
+});
+
+test('rest mode follows the chantier schedule and can be disabled for the chantier', () => {
+  const usersByUid = new Map(base.usersByUid);
+  usersByUid.set('worker-a', profile(1, { restModeEnabled: true }));
+  const fridayAfternoon = '2026-12-18T14:00:00Z'; // 15:00 à Paris
+  const input = { ...base, usersByUid, targetTeamId: 'a', eventTime: fridayAfternoon };
+  assert.deepEqual(selectEligibleRecipients(input), []);
+  const schedule = {
+    days: {
+      mon: { start: '08:00', end: '17:00' }, tue: { start: '08:00', end: '17:00' },
+      wed: { start: '08:00', end: '17:00' }, thu: { start: '08:00', end: '17:00' },
+      fri: { start: '08:00', end: '16:00' }, sat: null, sun: null,
+    },
+    lunchStart: '12:00', breakMinutes: 60, quietHours: 'workingHours',
+  };
+  assert.deepEqual(selectEligibleRecipients({ ...input, project: { ...base.project, workSchedule: schedule } }), ['worker-a']);
+  const night = { ...input, eventTime: '2026-12-19T22:00:00Z' };
+  assert.deepEqual(selectEligibleRecipients({ ...night, project: { ...base.project, workSchedule: schedule } }), []);
+  assert.deepEqual(selectEligibleRecipients({
+    ...night, project: { ...base.project, workSchedule: { ...schedule, quietHours: 'off' } },
+  }), ['worker-a']);
+
+  const personal = {
+    projectCode: 'SITE-1', tabName: 'planning', uid: 'worker-a', eventTime: fridayAfternoon,
+    membership: member('worker-a', 'a'), user: profile(1, { restModeEnabled: true }),
+  };
+  assert.equal(personalPushEligible(personal), false);
+  assert.equal(personalPushEligible({ ...personal, workSchedule: schedule }), true);
+  assert.equal(personalPushEligible({ ...personal, eventTime: night.eventTime, workSchedule: schedule }), false);
+  assert.equal(personalPushEligible({
+    ...personal, eventTime: night.eventTime, workSchedule: { ...schedule, quietHours: 'off' },
+  }), true);
 });

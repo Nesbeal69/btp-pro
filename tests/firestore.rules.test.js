@@ -1432,6 +1432,73 @@ test('direction is a project administrator only for approved memberships', async
   await assertFails(getDoc(doc(db, 'equipment', 'tool-site-2')));
 });
 
+test('only project admins set a valid chantier work schedule, and nothing else on the chantier', async () => {
+  const day = (start, end) => ({ start, end });
+  const schedule = {
+    days: {
+      mon: day('07:30', '16:30'), tue: day('07:30', '16:30'), wed: day('07:30', '16:30'),
+      thu: day('07:30', '16:30'), fri: day('07:30', '15:30'), sat: null, sun: null,
+    },
+    lunchStart: '12:00',
+    breakMinutes: 60,
+    quietHours: 'workingHours',
+  };
+  const write = (uid, workSchedule, extra = {}) => updateDoc(
+    doc(testEnv.authenticatedContext(uid).firestore(), 'chantiers', projectCode),
+    { workSchedule, workScheduleUpdatedAt: serverTimestamp(), workScheduleUpdatedBy: uid, ...extra },
+  );
+
+  // Administrateurs : admin du chantier, conducteur assigné, admin d'entreprise.
+  await assertSucceeds(write('admin-a', schedule));
+  await assertSucceeds(write('conductor-a', { ...schedule, quietHours: 'off' }));
+  await assertSucceeds(write('company-admin', { ...schedule, breakMinutes: 0 }));
+  // Retour à l'horaire par défaut.
+  await assertSucceeds(write('admin-a', deleteField()));
+
+  // Ni chef d'équipe, ni bureau, ni compagnon, ni membre en attente.
+  for (const uid of ['lead-a', 'direction-office', 'worker-a', 'pending-member']) {
+    await assertFails(write(uid, schedule));
+  }
+
+  // Horaires invalides.
+  const invalid = [
+    { ...schedule, days: { ...schedule.days, mon: day('17:00', '08:00') } },
+    { ...schedule, days: { ...schedule.days, tue: day('08:00', '08:00') } },
+    { ...schedule, days: { ...schedule.days, wed: day('8:00', '17:00') } },
+    { ...schedule, days: { ...schedule.days, thu: day('08:00', '24:00') } },
+    { ...schedule, days: { ...schedule.days, fri: { start: '08:00', end: '13:00', note: 'x' } } },
+    { ...schedule, days: { mon: null, tue: null, wed: null, thu: null, fri: null, sat: null, sun: null } },
+    { ...schedule, days: { ...schedule.days, holiday: null } },
+    { ...schedule, days: { mon: schedule.days.mon } },
+    { ...schedule, breakMinutes: 200 },
+    { ...schedule, breakMinutes: -5 },
+    { ...schedule, breakMinutes: 30.5 },
+    { ...schedule, lunchStart: '12h00' },
+    { ...schedule, quietHours: 'never' },
+    { ...schedule, timeZone: 'Europe/Paris' },
+    'lundi-vendredi',
+  ];
+  for (const value of invalid) await assertFails(write('admin-a', value));
+
+  // Horodatage et auteur imposés, aucun autre champ du chantier.
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), {
+    workSchedule: schedule, workScheduleUpdatedAt: Timestamp.fromMillis(0), workScheduleUpdatedBy: 'admin-a',
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), {
+    workSchedule: schedule, workScheduleUpdatedAt: serverTimestamp(), workScheduleUpdatedBy: 'conductor-a',
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), { workSchedule: schedule }));
+  await assertFails(write('admin-a', schedule, { name: 'Renamed' }));
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), { name: 'Renamed' }));
+  await assertFails(write('admin-a', schedule, { ownerId: 'admin-a' }));
+  // Un administrateur d'un autre chantier n'y touche pas, et la suppression reste interdite.
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', 'SITE-2'), {
+    workSchedule: schedule, workScheduleUpdatedAt: serverTimestamp(), workScheduleUpdatedBy: 'admin-a',
+  }));
+  await assertFails(deleteDoc(doc(adminDb, 'chantiers', projectCode)));
+});
+
 test('nominating a team lead requires an active team on the same project', async () => {
   const db = testEnv.authenticatedContext('admin-a').firestore();
   const member = doc(db, 'chantier_members', `worker-c_${projectCode}`);

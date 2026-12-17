@@ -19,6 +19,7 @@ export default function PointageTab({
   teams,
   showTeamFilter,
   actions,
+  workSchedule = null,
 }) {
   const weekDates = useMemo(() => isoWeekDates(week.year, week.week), [week.year, week.week]);
   const normalized = useMemo(() => (records || []).map(normalizePointage), [records]);
@@ -76,6 +77,7 @@ export default function PointageTab({
           records={normalized}
           draftScope={draftScope}
           actions={actions}
+          workSchedule={workSchedule}
         />
       )}
       {mode === 'team' && (
@@ -89,6 +91,7 @@ export default function PointageTab({
           teams={teams}
           showTeamFilter={showTeamFilter}
           actions={actions}
+          workSchedule={workSchedule}
         />
       )}
     </div>

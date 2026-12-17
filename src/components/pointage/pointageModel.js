@@ -1,4 +1,11 @@
-import { addDays, isoWeekday } from '../../utils/isoWeek.js';
+import { addDays } from '../../utils/isoWeek.js';
+import {
+  defaultDayHours,
+  defaultStartTime,
+  isWorkingDate,
+  suggestedEndTime as scheduleSuggestedEndTime,
+  timeToMinutes,
+} from '../../utils/workSchedule.js';
 
 // Nature de la journée (champ `status`, valeurs stockées en base).
 export const DAY_TYPES = Object.freeze({
@@ -17,7 +24,6 @@ export const STATES = Object.freeze({
   REJECTED: 'rejected',
 });
 
-export const WEEKLY_TARGET_HOURS = 37;
 export const MAX_DAY_HOURS = 14;
 export const WORKER_WINDOW_DAYS = 7;
 export const MAX_REASON_LENGTH = 300;
@@ -99,26 +105,16 @@ export function formatHours(hours, locale = 'fr-FR') {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
 }
 
-function timeToMinutes(value) {
-  const match = /^(\d{2}):(\d{2})$/.exec(String(value || ''));
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
+// L'horaire du chantier (`workSchedule`) fixe les heures proposées, la pause et les jours travaillés ;
+// sans horaire, l'horaire par défaut s'applique (8 h du lundi au jeudi, 5 h le vendredi).
+
+// Fin de journée proposée : heures travaillées, plus la pause du chantier quand la plage la traverse.
+export function suggestedEndTime(startTime, hours, schedule = null) {
+  return scheduleSuggestedEndTime(schedule, startTime, hours);
 }
 
-function minutesToTime(total) {
-  const clamped = Math.max(0, Math.min(total, 23 * 60 + 59));
-  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
-}
-
-// Fin de journée proposée : heures travaillées + 1 h de pause au-delà de 6 h.
-export function suggestedEndTime(startTime, hours) {
-  const start = timeToMinutes(startTime);
-  if (start == null || !(hours > 0)) return '';
-  return minutesToTime(Math.round(start + hours * 60 + (hours > 6 ? 60 : 0)));
-}
-
-export function defaultHoursFor(dateString) {
-  return isoWeekday(dateString) === 5 ? 5 : 8;
+export function defaultHoursFor(dateString, schedule = null) {
+  return defaultDayHours(schedule, dateString);
 }
 
 export function workerCanEditDate(dateString, today) {
@@ -126,9 +122,8 @@ export function workerCanEditDate(dateString, today) {
   return dateString <= today && dateString >= addDays(today, -(WORKER_WINDOW_DAYS - 1));
 }
 
-export function isWorkingDay(dateString) {
-  const weekday = isoWeekday(dateString);
-  return weekday != null && weekday <= 5;
+export function isWorkingDay(dateString, schedule = null) {
+  return isWorkingDate(schedule, dateString);
 }
 
 export function validateEntry(entry) {
@@ -176,14 +171,15 @@ export function validateEntry(entry) {
   };
 }
 
-export function entryFromRecord(record, dateString) {
+export function entryFromRecord(record, dateString, schedule = null) {
   if (!record) {
-    const hours = defaultHoursFor(dateString);
+    const hours = defaultHoursFor(dateString, schedule);
+    const startTime = defaultStartTime(schedule, dateString);
     return {
       dayType: DAY_TYPES.PRESENT,
       hours: String(hours),
-      startTime: '08:00',
-      endTime: suggestedEndTime('08:00', hours),
+      startTime,
+      endTime: suggestedEndTime(startTime, hours, schedule),
       reason: '',
     };
   }
@@ -314,7 +310,7 @@ export function countPendingReviews(records) {
   return (records || []).filter(needsReview).length;
 }
 
-export function summarizeWeek(records, weekDates, today) {
+export function summarizeWeek(records, weekDates, today, schedule = null) {
   const byDate = new Map();
   (records || []).forEach(record => {
     const normalized = normalizePointage(record);
@@ -326,7 +322,7 @@ export function summarizeWeek(records, weekDates, today) {
   let validatedHours = 0;
   const days = weekDates.map(date => {
     const record = byDate.get(date) || null;
-    const missing = !record && isWorkingDay(date) && date < today;
+    const missing = !record && isWorkingDay(date, schedule) && date < today;
     if (missing) counts.missing += 1;
     if (record) {
       counts[record.state] = (counts[record.state] || 0) + 1;
