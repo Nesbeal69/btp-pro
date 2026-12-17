@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { LANGUAGES, TEXT_KEYS, formatDate, notificationLanguage, renderNotification } = require('./notificationCopy');
+const { LANGUAGES, TEXT_KEYS, formatDate, notificationLanguage, pushFallbackMessage, renderNotification } = require('./notificationCopy');
 
 const sampleParams = {
   date: '2026-12-17', teamName: 'Plomberie', time: '08:00', task: 'Pose radiateur', projectCode: 'SITE-1',
@@ -43,4 +43,17 @@ test('tool lists, conditions and long texts are rendered safely', () => {
   assert.match(renderNotification('tools.problem', { name: 'Perfo', serial: 'P-1', condition: 'missing' }, 'ro').message, /lipsă/);
   const long = renderNotification('reclamations.created', { apartment: 'A', observation: 'x'.repeat(5000) }, 'fr');
   assert.equal(long.message.length, 1000);
+});
+
+test('reminders leave the site to the push presentation, push fallbacks exist in every language', () => {
+  const plan = renderNotification('planning.reminder', { time: '08:00', task: 'Pose', projectCode: 'SITE-1', detail: 'R+1' }, 'fr');
+  assert.equal(plan.message, '08:00 — Pose — R+1');
+  const claim = renderNotification('reclamations.reminder', {
+    time: '09:00', projectCode: 'SITE-1', building: 'B', apartment: '12', floor: '2', observation: 'Fuite',
+  }, 'fr');
+  assert.equal(claim.message, 'Bâtiment B · Logement 12 · Étage 2 · 09:00 — Fuite');
+  assert.equal(renderNotification('reclamations.reminder', { time: '09:00', observation: 'Fuite' }, 'en').message, '09:00 — Fuite');
+  const fallbacks = LANGUAGES.map(pushFallbackMessage);
+  assert.equal(new Set(fallbacks).size, LANGUAGES.length);
+  assert.equal(pushFallbackMessage('de'), pushFallbackMessage('fr'));
 });

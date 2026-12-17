@@ -30,6 +30,27 @@ const memberships = [
     teamId: 'team-a',
   },
   {
+    firestoreId: 'admin_SITE-1',
+    userUid: 'admin',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    chantierRole: 'admin',
+  },
+  {
+    firestoreId: 'muted_SITE-1',
+    userUid: 'muted',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    teamId: 'team-a',
+  },
+  {
+    firestoreId: 'no-number_SITE-1',
+    userUid: 'no-number',
+    projectCode: 'SITE-1',
+    status: 'approved',
+    teamId: 'team-a',
+  },
+  {
     firestoreId: 'legacy-worker_SITE-1-copy',
     userUid: 'legacy-worker',
     projectCode: 'SITE-1',
@@ -43,9 +64,12 @@ const usersByUid = new Map([
   ['worker-b', { status: 'approved', userIdNum: 302, language: 'en' }],
   ['pending', { status: 'approved', userIdNum: 303 }],
   ['legacy-worker', { status: 'approved', userIdNum: 304 }],
+  ['admin', { status: 'approved', userIdNum: 1 }],
+  ['muted', { status: 'approved', userIdNum: 305, notifTabs: { security: false } }],
+  ['no-number', { status: 'approved', language: 'ro' }],
 ]);
 
-test('global safety talk notifications target all approved canonical project members individually', () => {
+test('global safety talk notifications target approved members individually, except the author and muted members', () => {
   const notifications = buildSecurityTalkNotifications({
     projectCode: 'SITE-1',
     talkId: 'talk-1',
@@ -64,7 +88,12 @@ test('global safety talk notifications target all approved canonical project mem
   assert.deepEqual(notifications.map(({ documentId }) => documentId), [
     'security-talk-1-worker-a',
     'security-talk-1-worker-b',
+    'security-talk-1-no-number',
   ]);
+  const withoutNumber = notifications[2].data;
+  assert.equal(withoutNumber.targetUserUid, 'no-number');
+  assert.equal('targetUserId' in withoutNumber, false);
+  assert.equal(withoutNumber.language, 'ro');
   assert.equal(notifications[0].data.targetUserId, 301);
   assert.equal(notifications[0].data.targetUserUid, 'worker-a');
   assert.equal(notifications[0].data.scopeType, 'user');
@@ -91,7 +120,14 @@ test('team safety talk notifications exclude other teams and use the team scope'
 
   assert.deepEqual(notifications.map(({ documentId }) => documentId), [
     'security-talk-2-worker-a',
+    'security-talk-2-no-number',
   ]);
+  const authorInTeam = buildSecurityTalkNotifications({
+    projectCode: 'SITE-1', talkId: 'talk-4',
+    talk: { projectCode: 'SITE-1', title: 'EPI', shareScope: 'team', teamId: 'team-a', authorUid: 'worker-a' },
+    memberships, usersByUid, createdAt: '2026-03-01T10:00:00.000Z',
+  });
+  assert.deepEqual(authorInTeam.map(({ documentId }) => documentId), ['security-talk-4-no-number']);
   assert.equal(notifications[0].data.scopeType, 'team');
   assert.equal(notifications[0].data.teamId, 'team-a');
 });

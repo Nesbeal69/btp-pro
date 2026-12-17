@@ -12,17 +12,28 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+// Texte de secours si le serveur n'a pas fourni de message (normalement toujours présent).
+const FALLBACK_BODIES = {
+  fr: "Vous avez une nouvelle notification.",
+  en: "You have a new notification.",
+  pt: "Tem uma nova notificação.",
+  ro: "Aveți o notificare nouă."
+};
+
 messaging.onBackgroundMessage((payload) => {
   const data = payload.data || {};
   const notification = payload.notification || {};
+  const language = FALLBACK_BODIES[data.language] ? data.language : "fr";
   const title = notification.title || data.title || "BÂTIR+ PRO";
-  const body = notification.body || data.body || "Vous avez une nouvelle notification.";
+  const body = notification.body || data.body || FALLBACK_BODIES[language];
   const url = data.url || "/";
 
+  // Rendu sobre : icône de l'application (légère), badge monochrome pour la barre d'état Android.
   return self.registration.showNotification(title, {
     body,
-    icon: notification.icon || data.icon || "/logo.png",
-    badge: "/apple-icon_white.png",
+    lang: language,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge-96.png",
     tag: data.notificationId || undefined,
     data: { url }
   });

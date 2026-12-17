@@ -11,6 +11,7 @@ const {
   reclamationTransferIntents, requestCreatedIntent, requestReceivedIntent,
 } = require("./businessNotifications");
 const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch");
+const { pushPresentation } = require("./pushPresentation");
 const {
   reminderConfig, reminderDateRange, planReminders, reclamationReminders, queueReminder, claimReminderPush,
 } = require("./scheduledReminders");
@@ -98,15 +99,6 @@ function chunks(items, size) {
   const result = [];
   for (let index = 0; index < items.length; index += size) {
     result.push(items.slice(index, index + size));
-  }
-  return result;
-}
-
-function truncateUtf8(value, maxBytes) {
-  let result = "";
-  for (const character of String(value)) {
-    if (Buffer.byteLength(result + character, "utf8") > maxBytes) break;
-    result += character;
   }
   return result;
 }
@@ -384,8 +376,11 @@ exports.sendNotificationPush = onDocumentCreated(
       notification = { ...notification, ...claimed };
     }
 
-    const title = truncateUtf8(notification.title || "BÂTIR+ PRO", 240);
-    const body = truncateUtf8(notification.message || "Vous avez une nouvelle notification.", 1200);
+    const projectSnapshot = await db.doc(`chantiers/${projectCode}`).get();
+    const { title, body, language, headers } = pushPresentation({
+      notification,
+      projectName: projectSnapshot.exists ? projectSnapshot.data().name : null,
+    });
     const url = `/?pushTab=${encodeURIComponent(tabName)}&projectCode=${encodeURIComponent(projectCode)}`;
     const data = {
       notificationId: event.params.notificationId,
@@ -393,6 +388,7 @@ exports.sendNotificationPush = onDocumentCreated(
       tabName,
       title,
       body,
+      language,
       url,
     };
 
@@ -400,12 +396,7 @@ exports.sendNotificationPush = onDocumentCreated(
       const response = await messaging.sendEachForMulticast({
         tokens: tokenChunk.map(record => record.token),
         data,
-        webpush: {
-          headers: {
-            TTL: notification.scheduledReminder === true ? "300" : "3600",
-            Urgency: "normal",
-          },
-        },
+        webpush: { headers },
       });
       await removeInvalidTokens(tokenChunk, response);
       if (notification.scheduledReminder === true && response.failureCount) {

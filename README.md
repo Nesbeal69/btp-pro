@@ -54,6 +54,8 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 - **Langue** : titre et message sont rendus dans la langue du destinataire (`users/{uid}.language` : fr, en, pt, ro ; français par défaut), avec `textKey` et `textParams` conservés (`functions/notificationCopy.js`).
 - **Lecture** : chaque destinataire s'ajoute à `readBy` (son UID) ; l'ancien `read: true` reste respecté. Le client écoute `targetUserUid == uid` (50 plus récentes) ; les anciennes notifications partagées restent lues jusqu'à `LEGACY_NOTIFICATIONS_UNTIL` (`src/utils/notificationState.js`), après leur expiration.
 - **Conservation** : `expireAt` = création + 7 jours, supprimée ensuite par la politique TTL de `firestore.indexes.json`.
+- **Sécurité** : une causerie prévient les membres concernés (tout le chantier ou l'équipe choisie), sauf son auteur et ceux qui ont coupé l'onglet Sécurité ; l'ancien identifiant numérique n'est plus exigé.
+- **Rendu des push** (`functions/pushPresentation.js`) : préfixe par module (📅 Planning, 📦 Demandes, ⚠️ Réclamations, 🔧 Outillage, 🦺 Sécurité, ⏰ Rappels), nom du chantier (ou son code) en tête du message, rappels en priorité haute avec une durée de vie de 5 minutes (le mode repos s'applique toujours). Icône `/icons/icon-192.png`, badge monochrome `/icons/badge-96.png`.
 
 Ordre de déploiement (étape 2) :
 
