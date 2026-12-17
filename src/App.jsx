@@ -61,6 +61,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { buildPlanAssignments, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers } from './utils/planningAssignments';
@@ -268,6 +269,24 @@ const removeLocalStorage = key => {
   }
 };
 
+const currentPathname = () => (typeof window === 'undefined' ? HOME_PATH : window.location.pathname);
+
+// Remplace l'entrée d'historique (aucune entrée « Précédent » créée) ; garde paramètres et ancre.
+const replaceAppPath = path => {
+  if (typeof window === 'undefined' || window.location.pathname === path) return;
+  window.history.replaceState(
+    window.history.state,
+    '',
+    pathUrl(path, { search: window.location.search, hash: window.location.hash })
+  );
+};
+
+// Ajoute une entrée d'historique pour une navigation choisie par l'utilisateur.
+const pushAppPath = path => {
+  if (typeof window === 'undefined' || window.location.pathname === path) return;
+  window.history.pushState(null, '', pathUrl(path, { search: window.location.search }));
+};
+
 const subscribeToSnapshot = (reference, onNext, onError) => {
   const reportError = error => {
     if (onError) {
@@ -399,7 +418,11 @@ function AppContent() {
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
   const [showVitrine, setShowVitrine] = useState(
-    () => SHOW_LANDING_PAGE && readLocalStorage('batirplus_has_account') !== 'true'
+    () => initialShowVitrine({
+      pathname: currentPathname(),
+      knownAccount: readLocalStorage('batirplus_has_account') === 'true',
+      landingEnabled: SHOW_LANDING_PAGE,
+    })
   );
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -1663,6 +1686,21 @@ const canCreateChantiers = Boolean(
       unsubscribeAuth?.();
     };
   }, [firebaseReady]);
+
+  // Garde l'URL alignée sur l'écran affiché, sans créer d'entrée d'historique :
+  // compte connu non connecté sur `/` → `/login` ; utilisateur connecté sur `/login` → `/`.
+  const isAuthenticatedView = Boolean(currentUser);
+  useEffect(() => {
+    if (loadingUser) return;
+    replaceAppPath(expectedPath({ authenticated: isAuthenticatedView, showVitrine }));
+  }, [loadingUser, isAuthenticatedView, showVitrine]);
+
+  // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
+  useEffect(() => {
+    const handlePopState = () => setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     if (!firebaseReady || !authenticatedUserId || authUserUid !== authenticatedUserId
@@ -5406,6 +5444,7 @@ const handleSaveSerialModal = async (e) => {
       }
       removeLocalStorage('loginTimestamp');
       setCurrentUser(null);
+      setShowVitrine(false);
       setAuthMode('login');
       setLoginEmail('');
       setLoginPassword('');
@@ -5443,6 +5482,7 @@ const handleSaveSerialModal = async (e) => {
       return (
         <Vitrine
           onOpenAuth={(mode, type) => {
+            pushAppPath(LOGIN_PATH);
             setAuthMode(mode);
             if (type === 'create' || type === 'join') setRegistrationType(type);
             setAuthError('');
@@ -5667,7 +5707,7 @@ const handleSaveSerialModal = async (e) => {
 
         <div className="relative z-10">
           <div className="pb-3 text-center">
-            <button type="button" onClick={() => setShowVitrine(true)} className="text-xs font-medium text-slate-400 underline underline-offset-4 transition hover:text-white">
+            <button type="button" onClick={() => { pushAppPath(HOME_PATH); setShowVitrine(true); }} className="text-xs font-medium text-slate-400 underline underline-offset-4 transition hover:text-white">
               {t('auth.landingPage')}
             </button>
           </div>
