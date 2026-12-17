@@ -8,7 +8,8 @@ const DAY_MS = 86400000;
 
 test('server notifications expire after the retention period, even from an invalid date', () => {
   const createdAt = '2026-12-17T10:00:00.000Z';
-  assert.equal((notificationExpiry(createdAt) - new Date(createdAt)) / DAY_MS, NOTIFICATION_RETENTION_DAYS);
+  assert.equal(NOTIFICATION_RETENTION_DAYS, 7);
+  assert.equal((notificationExpiry(createdAt) - new Date(createdAt)) / DAY_MS, 7);
   assert.equal((notificationExpiry(new Date(createdAt)) - new Date(createdAt)) / DAY_MS, NOTIFICATION_RETENTION_DAYS);
   const fallback = notificationExpiry('not-a-date').getTime() - Date.now();
   assert.ok(Math.abs(fallback - NOTIFICATION_RETENTION_DAYS * DAY_MS) < 60000);

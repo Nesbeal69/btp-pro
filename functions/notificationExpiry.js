@@ -1,5 +1,5 @@
 // Conservation des notifications : alignée sur src/utils/notificationState.js (TTL Firestore sur `expireAt`).
-const NOTIFICATION_RETENTION_DAYS = 60;
+const NOTIFICATION_RETENTION_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Date d'expiration d'une notification créée à `createdAt` (ISO, Date ou maintenant par défaut). */

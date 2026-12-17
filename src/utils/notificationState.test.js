@@ -37,7 +37,8 @@ test('mark-all only targets unread notifications once, and skips full reader lis
 test('notifications expire after the retention period and texts are bounded', () => {
   const now = new Date('2026-12-17T10:00:00.000Z');
   const expiry = notificationExpiry(now);
-  assert.equal((expiry - now) / 86400000, NOTIFICATION_RETENTION_DAYS);
+  assert.equal(NOTIFICATION_RETENTION_DAYS, 7);
+  assert.equal((expiry - now) / 86400000, 7);
   const { title, message } = boundedNotificationText('x'.repeat(500), 'y'.repeat(5000));
   assert.equal(title.length, NOTIFICATION_TITLE_MAX);
   assert.equal(message.length, NOTIFICATION_MESSAGE_MAX);

@@ -50,13 +50,13 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 ## Notifications in-app : lecture par destinataire et conservation
 
 - **Lecture** : une notification d'équipe ou de chantier est partagée ; chaque destinataire s'ajoute à `readBy` (son UID) au lieu de passer `read` à `true` pour tout le monde. L'ancien `read: true` reste respecté pour l'historique déjà marqué.
-- **Conservation** : chaque notification porte `expireAt` (création + 60 jours) et la politique TTL de `firestore.indexes.json` la supprime ensuite automatiquement. Les écoutes chargent les 50 plus récentes par requête (`orderBy(createdAt)` + `limit`), ce qui demande les index composites `notifications`.
-- **Règles** : champs autorisés uniquement, titre ≤ 200 et message ≤ 1000 caractères, `readBy` vide et `expireAt` entre maintenant et 90 jours à la création.
+- **Conservation** : chaque notification porte `expireAt` (création + 7 jours) et la politique TTL de `firestore.indexes.json` la supprime ensuite automatiquement. Les écoutes chargent les 50 plus récentes par requête (`orderBy(createdAt)` + `limit`), ce qui demande les index composites `notifications`.
+- **Règles** : champs autorisés uniquement, titre ≤ 200 et message ≤ 1000 caractères, `readBy` vide et `expireAt` entre maintenant et 14 jours à la création.
 
 Ordre de déploiement :
 
 1. Index et TTL, puis attendre que les index soient construits (console Firestore) : `firebase deploy --only firestore:indexes`
-2. Simulation puis application de l'expiration sur les notifications existantes (création + 60 jours, jamais avant 7 jours) :
+2. Simulation puis application de l'expiration sur les notifications existantes (création + 7 jours, jamais avant 7 jours après la migration) :
    `npm --prefix functions run migrate:notification-expiry -- --project batirplus`, puis la même commande avec `--apply`.
 3. Règles et fonctions : `firebase deploy --only firestore:rules,functions`
 4. Client web.

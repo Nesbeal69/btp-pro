@@ -1,7 +1,7 @@
 // État des notifications in-app : lecture propre à chaque destinataire et durée de conservation.
 
 /** Durée de conservation d'une notification avant suppression automatique (TTL Firestore sur `expireAt`). */
-export const NOTIFICATION_RETENTION_DAYS = 60;
+export const NOTIFICATION_RETENTION_DAYS = 7;
 /** Nombre maximal de notifications chargées par requête (les plus récentes d'abord). */
 export const NOTIFICATION_QUERY_LIMIT = 50;
 /** Taille maximale de la liste des lecteurs d'une notification partagée (bornée par les règles). */

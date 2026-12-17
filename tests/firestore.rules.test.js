@@ -2829,14 +2829,14 @@ test('notifications: bounded creation with expiry, and a read state that belongs
   const teamNotification = (extra = {}) => ({
     projectCode, targetUserId: 'all', tabName: 'planning', title: 'Nouvelle feuille de route',
     message: 'Planning mis à jour', teamId: 'team-a', scopeType: 'team', isGlobalAdminBroadcast: false,
-    createdByUid: 'lead-a', createdAt: new Date().toISOString(), read: false, readBy: [], expireAt: inDays(60),
+    createdByUid: 'lead-a', createdAt: new Date().toISOString(), read: false, readBy: [], expireAt: inDays(7),
     ...extra,
   });
   const create = (db, id, data) => setDoc(doc(db, 'notifications', id), data);
 
   // Création : champs autorisés, tailles bornées, lecture vierge et expiration obligatoire
   await assertFails(create(leadDb, 'n-no-expiry', (({ expireAt, ...rest }) => rest)(teamNotification())));
-  await assertFails(create(leadDb, 'n-far-expiry', teamNotification({ expireAt: inDays(400) })));
+  await assertFails(create(leadDb, 'n-far-expiry', teamNotification({ expireAt: inDays(15) })));
   await assertFails(create(leadDb, 'n-past-expiry', teamNotification({ expireAt: inDays(-1) })));
   await assertFails(create(leadDb, 'n-extra', teamNotification({ url: 'https://example.com' })));
   await assertFails(create(leadDb, 'n-long-title', teamNotification({ title: 'x'.repeat(201) })));

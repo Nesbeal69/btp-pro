@@ -2432,7 +2432,7 @@ service cloud.firestore {
           && data.readBy == []
           && data.expireAt is timestamp
           && data.expireAt > request.time
-          && data.expireAt <= request.time + duration.value(90, 'd');
+          && data.expireAt <= request.time + duration.value(14, 'd');
       }
 
       // Reads require the matching project, tab and recipient/all query constraints.
