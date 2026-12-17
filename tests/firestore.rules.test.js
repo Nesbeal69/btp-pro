@@ -958,7 +958,7 @@ test('member profile and private contact reads respect project, team and explici
   const outsider = testEnv.authenticatedContext('outsider').firestore();
   const admin = testEnv.authenticatedContext('admin-a').firestore();
   await assertSucceeds(getDoc(doc(admin, 'users', 'legacy-unlinked')));
-  await assertSucceeds(getDoc(doc(worker, 'users', 'legacy-unlinked')));
+  await assertFails(getDoc(doc(worker, 'users', 'legacy-unlinked')));
   await assertSucceeds(getDoc(doc(admin, 'userPrivateContacts', 'pending-member')));
   await assertSucceeds(getDoc(doc(admin, 'userPrivateEmails', 'pending-member')));
   await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'pending-member')));
@@ -981,6 +981,57 @@ test('member profile and private contact reads respect project, team and explici
   });
   await assertFails(getDoc(doc(worker, 'userPrivateContacts', 'worker-a')));
   await assertFails(getDoc(doc(admin, 'userPrivateEmails', 'worker-a')));
+});
+
+test('revoked members: admin revokes without rewriting chantierRole and their profile leaves the roster', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const uid of ['revoked-member', 'legacy-role-member']) {
+      await setDoc(doc(db, 'users', uid), {
+        uid, status: 'approved', firstName: 'Ex', name: uid, projectCode, activeChantierCode: projectCode,
+      });
+    }
+    await setDoc(doc(db, 'chantier_members', `revoked-member_${projectCode}`), {
+      ...membership({ uid: 'revoked-member', userIdNum: 501 }),
+      status: 'revoked',
+      removedAt: '2026-12-10T10:00:00.000Z',
+    });
+    const { chantierRole: _omitted, ...legacyMembership } = membership({ uid: 'legacy-role-member', userIdNum: 502 });
+    await setDoc(doc(db, 'chantier_members', `legacy-role-member_${projectCode}`), legacyMembership);
+  });
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const worker = testEnv.authenticatedContext('worker-b').firestore();
+  const lead = testEnv.authenticatedContext('lead-a').firestore();
+
+  // Un profil qui pointe encore vers le chantier ne suffit plus : seule l'adhésion compte.
+  await assertFails(getDoc(doc(worker, 'users', 'revoked-member')));
+  await assertFails(getDoc(doc(lead, 'users', 'revoked-member')));
+  await assertSucceeds(getDoc(doc(admin, 'users', 'revoked-member')));
+  await assertFails(getDocs(query(collection(worker, 'users'),
+    where('activeChantierCode', '==', projectCode), where('status', '==', 'approved'))));
+  await assertSucceeds(getDocs(query(collection(admin, 'users'), where('activeChantierCode', '==', projectCode))));
+
+  // Retrait d'une ancienne adhésion sans chantierRole : seuls le statut et la trace changent.
+  const removalEvent = { removedAt: '2026-12-17T09:00:00.000Z', removedBy: 'admin-a', removedByName: 'Admin A' };
+  const legacyRef = `legacy-role-member_${projectCode}`;
+  await assertSucceeds(getDoc(doc(worker, 'users', 'legacy-role-member')));
+  await assertFails(updateDoc(doc(worker, 'chantier_members', legacyRef), {
+    status: 'revoked', ...removalEvent, removedHistory: [removalEvent],
+  }));
+  await assertFails(updateDoc(doc(admin, 'chantier_members', legacyRef), {
+    status: 'revoked', chantierRole: 'member', ...removalEvent, removedHistory: [removalEvent],
+  }));
+  await assertSucceeds(updateDoc(doc(admin, 'chantier_members', legacyRef), {
+    status: 'revoked', ...removalEvent, removedHistory: [removalEvent],
+  }));
+  await assertFails(getDoc(doc(worker, 'users', 'legacy-role-member')));
+  await assertFails(getDoc(doc(worker, 'chantier_members', legacyRef)));
+
+  // Un membre réintégré redevient lisible.
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantier_members', `revoked-member_${projectCode}`), { status: 'approved' });
+  });
+  await assertSucceeds(getDoc(doc(worker, 'users', 'revoked-member')));
 });
 
 test('member profile listener handles missing profiles without exposing protected profiles', async () => {
