@@ -117,8 +117,8 @@ import {
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
-// Passe à true quand tu voudras réactiver la page vitrine
-const SHOW_LANDING_PAGE = false;
+// Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
+const SHOW_LANDING_PAGE = true;
 const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
@@ -397,7 +397,9 @@ function AppContent() {
   const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
-  const [showVitrine, setShowVitrine] = useState(SHOW_LANDING_PAGE);
+  const [showVitrine, setShowVitrine] = useState(
+    () => SHOW_LANDING_PAGE && readLocalStorage('batirplus_has_account') !== 'true'
+  );
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -5434,8 +5436,9 @@ const handleSaveSerialModal = async (e) => {
     if (showVitrine) {
       return (
         <Vitrine
-          onOpenAuth={(mode) => {
+          onOpenAuth={(mode, type) => {
             setAuthMode(mode);
+            if (type === 'create' || type === 'join') setRegistrationType(type);
             setAuthError('');
             setShowVitrine(false);
           }}

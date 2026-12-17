@@ -148,10 +148,12 @@ export default function Vitrine({ onOpenAuth }) {
     [t('landing.navContact'), '#contact']
   ];
 
-  const openAuth = (mode = 'login') => {
+  const openAuth = (mode = 'login', registrationType) => {
     setMenuOpen(false);
-    onOpenAuth(mode);
+    onOpenAuth(mode, registrationType);
   };
+  const openCreate = () => openAuth('register', 'create');
+  const openJoin = () => openAuth('register', 'join');
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -180,8 +182,8 @@ export default function Vitrine({ onOpenAuth }) {
             <button type="button" onClick={() => openAuth('login')} className="px-3 py-2 text-sm font-bold text-slate-700 hover:text-slate-950">
               {t('landing.login')}
             </button>
-            <button type="button" onClick={() => openAuth('register')} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800">
-              {t('landing.requestAccess')} <ArrowRight size={16} />
+            <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-800">
+              {t('landing.start')} <ArrowRight size={16} />
             </button>
           </div>
 
@@ -210,7 +212,10 @@ export default function Vitrine({ onOpenAuth }) {
                 <button type="button" onClick={() => openAuth('login')} className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold">
                   {t('landing.login')}
                 </button>
-                <button type="button" onClick={() => openAuth('register')} className="rounded-xl bg-blue-700 px-3 py-2.5 text-sm font-bold text-white">
+                <button type="button" onClick={openCreate} className="rounded-xl bg-blue-700 px-3 py-2.5 text-sm font-bold text-white">
+                  {t('landing.start')}
+                </button>
+                <button type="button" onClick={openJoin} className="col-span-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 underline underline-offset-4">
                   {t('landing.requestAccess')}
                 </button>
               </div>
@@ -242,7 +247,7 @@ export default function Vitrine({ onOpenAuth }) {
                   {t('landing.heroText')}
                 </p>
                 <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                  <button type="button" onClick={() => openAuth('login')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-950/30 transition hover:bg-blue-500">
+                  <button type="button" onClick={openCreate} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-950/30 transition hover:bg-blue-500">
                     {t('landing.start')} <ArrowRight size={17} />
                   </button>
                   <a href="#modules" className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-5 py-3.5 text-sm font-bold text-white transition hover:bg-white/10">
@@ -250,7 +255,10 @@ export default function Vitrine({ onOpenAuth }) {
                   </a>
                 </div>
                 <p className="mt-5 text-xs leading-5 text-slate-400">
-                  {t('landing.existingCode')}
+                  {t('landing.existingCode')}{' '}
+                  <button type="button" onClick={openJoin} className="font-semibold text-slate-200 underline underline-offset-4 hover:text-white">
+                    {t('landing.requestAccess')}
+                  </button>
                 </p>
               </div>
 
@@ -422,7 +430,7 @@ export default function Vitrine({ onOpenAuth }) {
                       ))}
                     </ul>
                     {offer.id === 'team' ? (
-                      <button type="button" onClick={() => openAuth('register')} className={`mt-7 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${offer.featured ? 'bg-slate-950 text-white hover:bg-slate-800' : 'bg-white text-slate-950 hover:bg-slate-200'}`}>
+                      <button type="button" onClick={openCreate} className={`mt-7 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${offer.featured ? 'bg-slate-950 text-white hover:bg-slate-800' : 'bg-white text-slate-950 hover:bg-slate-200'}`}>
                         {t(offer.actionKey)} <ArrowRight size={16} />
                       </button>
                     ) : (
@@ -483,8 +491,11 @@ export default function Vitrine({ onOpenAuth }) {
               </a>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
-              <button type="button" onClick={() => openAuth('register')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3.5 text-sm font-black text-white transition hover:bg-blue-800">
-                {t('landing.requestAccess')} <ArrowRight size={16} />
+              <button type="button" onClick={openCreate} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3.5 text-sm font-black text-white transition hover:bg-blue-800">
+                {t('landing.start')} <ArrowRight size={16} />
+              </button>
+              <button type="button" onClick={openJoin} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 px-5 py-3.5 text-sm font-bold text-slate-800 transition hover:bg-slate-50">
+                {t('landing.requestAccess')}
               </button>
               <button type="button" onClick={() => openAuth('login')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 px-5 py-3.5 text-sm font-bold text-slate-800 transition hover:bg-slate-50">
                 {t('landing.haveAccount')}
