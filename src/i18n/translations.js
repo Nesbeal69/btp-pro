@@ -14,7 +14,7 @@ export const translations = {
       home: 'Accueil', planning: 'Planning', material: 'Matériel', complaints: 'Réclamations',
       workers: 'Effectifs', tools: 'Outillage', attendance: 'Pointage', accounts: 'Comptes',
       notifications: 'Notifications', profile: 'Mon profil', menu: 'Ouvrir le menu', chat: 'Tchat',
-      security: 'Sécurité',
+      security: 'Sécurité', more: 'Plus', accountMenu: 'Menu du compte',
     },
     chat: {
       title: 'Tchat du chantier', description: 'Canal général et espaces par équipe.',
@@ -481,7 +481,7 @@ export const translations = {
       home: 'Home', planning: 'Schedule', material: 'Materials', complaints: 'Snagging',
       workers: 'Workforce', tools: 'Equipment', attendance: 'Time tracking', accounts: 'Accounts',
       notifications: 'Notifications', profile: 'My profile', menu: 'Open menu', chat: 'Chat',
-      security: 'Safety',
+      security: 'Safety', more: 'More', accountMenu: 'Account menu',
     },
     chat: {
       title: 'Project chat', description: 'General channel and team spaces.',
@@ -945,7 +945,7 @@ export const translations = {
       home: 'Início', planning: 'Planeamento', material: 'Materiais', complaints: 'Reclamações',
       workers: 'Equipas', tools: 'Ferramentas', attendance: 'Horas', accounts: 'Contas',
       notifications: 'Notificações', profile: 'O meu perfil', menu: 'Abrir menu', chat: 'Chat',
-      security: 'Segurança',
+      security: 'Segurança', more: 'Mais', accountMenu: 'Menu da conta',
     },
     chat: {
       title: 'Chat da obra', description: 'Canal geral e espaços por equipa.',
@@ -1415,7 +1415,7 @@ export const translations = {
       home: 'Acasă', planning: 'Planificare', material: 'Materiale', complaints: 'Reclamații',
       workers: 'Echipă', tools: 'Unelte', attendance: 'Pontaj', accounts: 'Conturi',
       notifications: 'Notificări', profile: 'Profilul meu', menu: 'Deschide meniul', chat: 'Chat',
-      security: 'Siguranță',
+      security: 'Siguranță', more: 'Mai mult', accountMenu: 'Meniul contului',
     },
     chat: {
       title: 'Chatul șantierului', description: 'Canal general și spații pentru echipe.',

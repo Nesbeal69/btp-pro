@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
+import AppHeader from './components/AppHeader';
 import { openLegalDocument } from './components/legalDocuments';
 import DashboardModules from './components/DashboardModules';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
@@ -82,7 +83,6 @@ import {
   Plus, 
   X, 
   Clock, 
-  LogOut,
   Calendar as CalendarIcon,
   FileText,
   Download,
@@ -90,7 +90,6 @@ import {
   EyeOff,
   Phone,
   Search,
-  Settings,
   ArrowUpRight,
   Key,
   FolderOpen,
@@ -111,7 +110,6 @@ import {
   Check,
   Crown,
   Layers,
-  Menu,
   MessageCircle,
   Send,
   PenLine,
@@ -426,7 +424,6 @@ function AppContent() {
   );
   const [authMode, setAuthMode] = useState('login'); 
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
   const [chatUnreadCounts, setChatUnreadCounts] = useState({});
@@ -478,7 +475,8 @@ function AppContent() {
     setSelectedDayOfWeek(todaySelection.day);
   };
 
-  const handleMobileNavigation = (tab) => {
+  const navigateToTab = (tab) => {
+    setShowNotifPanel(false);
     if (tab === 'planning') goToTodayPlanning();
     if (tab === 'reclamations') {
       setReclamationView('cards');
@@ -492,7 +490,6 @@ function AppContent() {
       setChatError('');
     }
     setActiveTab(tab);
-    setMobileNavOpen(false);
   };
 
   const handleChatChannelSelect = channelId => {
@@ -567,21 +564,6 @@ function AppContent() {
     return () => clearTimeout(timer);
   }, [showProjectCode]);
 
-  const [chantierDropdownOpen, setChantierDropdownOpen] = useState(false);
-  const chantierDropdownRef = useRef(null);
-
-  useEffect(() => {
-  if (!chantierDropdownOpen) return;
-
-  const handleClickOutside = (e) => {
-    if (chantierDropdownRef.current && !chantierDropdownRef.current.contains(e.target)) {
-      setChantierDropdownOpen(false);
-    }
-  };
-
-  document.addEventListener('mousedown', handleClickOutside);
-  return () => document.removeEventListener('mousedown', handleClickOutside);
-}, [chantierDropdownOpen]);
 
   const [phoneRequests, setPhoneRequests] = useState([]); 
   const [showPhoneRequestModal, setShowPhoneRequestModal] = useState(false);
@@ -5717,202 +5699,57 @@ const handleSaveSerialModal = async (e) => {
     );
   }
 
+  // Navigation du header : onglets prioritaires (toujours visibles) puis secondaires (« Plus » sous 1536px).
+  const headerNavItems = [
+    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, activeClass: 'text-slate-900', visible: true },
+    { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, activeClass: 'text-cyan-700', visible: hasAccess('planning') },
+    { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, activeClass: 'text-red-700', visible: hasAccess('reclamations') },
+    { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, activeClass: 'text-amber-700', visible: hasAccess('requests') },
+    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, activeClass: 'text-blue-700', visible: hasAccess('pointage') },
+    { tab: 'workers', label: t('nav.workers'), Icon: Users, activeClass: 'text-emerald-700', visible: hasAccess('workers') },
+    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
+    { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
+    { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length },
+    { tab: 'rehab', label: 'Réhab', Icon: Layers, activeClass: 'text-slate-900', visible: rehabEnabled },
+  ].filter(item => item.visible);
+
+  const activeProjectCode = activeChantierObj?.code || myProjectCode;
+  const headerProject = hasProjectAccess
+    ? {
+        name: activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER',
+        canCreate: canCreateChantiers,
+        list: myApprovedChantiers.map(c => ({ code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode })),
+        onSwitch: handleSwitchChantier,
+        onCreate: () => (canCreateChantiers ? setShowCreateChantierModal(true) : setShowCreatorUpgradeModal(true)),
+        onJoin: () => setShowJoinChantierModal(true),
+      }
+    : null;
+
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
-      <header className={`relative bg-white border-b border-slate-200 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs dark:bg-white ${activeTab === 'dashboard' ? 'px-3 sm:px-4 md:px-6' : 'px-6'}`}>
-        <div className={`flex min-w-0 items-center cursor-pointer ${activeTab === 'dashboard' ? 'gap-2 md:gap-3' : 'gap-3'}`} onClick={() => { setActiveTab('dashboard'); setMobileNavOpen(false); }}>
-          <div className="flex items-center">
-            <img src="/logo-off.png" alt="Bâtir+ Pro" className={`object-contain ${activeTab === 'dashboard' ? 'h-10 w-10 sm:h-12 sm:w-12' : 'h-12 w-12'}`} />
-          </div>
-          <span className={`font-black text-base text-slate-900 tracking-tight ${activeTab === 'dashboard' ? 'max-[379px]:hidden' : ''}`}>BÂTIR+ <span className="text-blue-600 font-light">PRO</span></span>
-        </div>
-
-        <div className="relative mr-auto lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(open => !open)}
-            aria-label={t('nav.menu')}
-            aria-expanded={mobileNavOpen}
-            aria-controls="mobile-module-menu"
-            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-              mobileNavOpen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <Menu className="h-5 w-5" aria-hidden="true" />
-          </button>
-          {mobileNavOpen && (
-            <div
-              id="mobile-module-menu"
-              role="menu"
-              className="absolute left-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
-            >
-              {[
-                { tab: 'dashboard', label: t('nav.home'), Icon: Home },
-                { tab: 'reclamations', label: t('nav.complaints'), access: 'reclamations', Icon: AlertTriangle },
-                { tab: 'planning', label: t('nav.planning'), access: 'planning', Icon: CalendarIcon },
-                { tab: 'requests', label: t('nav.material'), access: 'requests', Icon: ClipboardList },
-                { tab: 'workers', label: t('nav.workers'), access: 'workers', Icon: Users },
-                { tab: 'tools', label: t('nav.tools'), access: 'tools', Icon: Wrench },
-                { tab: 'security', label: t('nav.security'), access: 'security', Icon: Shield },
-                { tab: 'pointage', label: t('nav.attendance'), access: 'pointage', Icon: Clock },
-                { tab: 'rehab', label: 'Réhab', Icon: Layers },
-                { tab: 'accounts', label: t('nav.accounts'), admin: true, Icon: Shield },
-              ]
-                .filter(item => item.tab === 'dashboard' || (item.tab === 'rehab' ? rehabEnabled : item.admin ? isAdmin : hasAccess(item.access)))
-                .map(({ tab, label, Icon }) => {
-                  const isActive = activeTab === tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      role="menuitem"
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => handleMobileNavigation(tab)}
-                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
-                        isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
-                      <span className="flex-1">{label}</span>
-                      {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">{t('common.active')}</span>}
-                    </button>
-                  );
-                })}
-              <div className="mt-1 border-t border-slate-100 px-2 py-2">
-                <LanguageSelector className="w-full justify-between" />
-              </div>
-              <div className="space-y-1 border-t border-slate-100 p-1 pt-2">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    handleOpenUserModal(currentUser);
-                    setMobileNavOpen(false);
-                  }}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100"
-                >
-                  <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                  <span>{t('nav.profile')}</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleLogout}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-red-600 transition-colors hover:bg-red-50"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                  <span>{t('common.logout')}</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200/60 dark:bg-slate-100">
-          <button onClick={() => setActiveTab('dashboard')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'dashboard' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.home')}</button>
-          
-
-          {hasAccess('planning') && (
-            <button onClick={() => { 
-              const todayIndex = (() => {
-                let dayNum = parseDateOnly(getTodayDateString()).getUTCDay();
-                if (dayNum === 0) dayNum = 7;
-                return dayNum <= 5 ? dayNum : 1;
-              })();
-              setSelectedDayOfWeek(todayIndex); 
-              setActiveTab('planning'); 
-            }} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'planning' ? 'bg-white text-cyan-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.planning')}</button>
-          )}
-          {hasAccess('requests') && (
-            <button onClick={() => setActiveTab('requests')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'requests' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.material')}</button>
-          )}
-          {hasAccess('reclamations') && (
-            <button onClick={() => {setReclamationView('cards'); setActiveTab('reclamations'); }} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'reclamations' ? 'bg-white text-red-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.complaints')}</button>
-          )}
-          {hasAccess('workers') && (
-            <button onClick={() => setActiveTab('workers')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'workers' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.workers')}</button>
-          )}
-          {hasAccess('tools') && (
-            <button onClick={() => setActiveTab('tools')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'tools' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.tools')}</button>
-          )}
-          {hasAccess('security') && (
-            <button onClick={() => setActiveTab('security')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'security' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.security')}</button>
-          )}
-          {hasAccess('pointage') && (
-            <button onClick={() => setActiveTab('pointage')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'pointage' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.attendance')}</button>
-          )}
-
-          {rehabEnabled && (
-            <button type="button" onClick={() => handleMobileNavigation('rehab')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'rehab' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Réhab</button>
-          )}
-          {isAdmin && (
-            <button onClick={() => setActiveTab('accounts')} className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${activeTab === 'accounts' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t('nav.accounts')}</button>
-          )}
-        </nav>
-
-        <div className={`flex min-w-0 items-center ${activeTab === 'dashboard' ? 'gap-1.5 sm:gap-3' : 'gap-3'}`}>
-          <LanguageSelector className="hidden lg:inline-flex" />
-          {myIncomingPhoneRequests.length > 0 && (
-            <button 
-              onClick={() => setShowPhoneRequestModal(true)}
-              title={`Demande tél (${myIncomingPhoneRequests.length})`}
-              className={`relative py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold flex items-center gap-1.5 animate-pulse shadow-md ${activeTab === 'dashboard' ? 'px-2 sm:px-3' : 'px-3'}`}
-            >
-              <Phone className="w-4 h-4" />
-              <span className={activeTab === 'dashboard' ? 'hidden sm:inline' : ''}>Demande tél ({myIncomingPhoneRequests.length})</span>
-            </button>
-          )}
-          {hasProjectAccess && (
-            <button
-              type="button"
-              onClick={() => handleMobileNavigation('chat')}
-              aria-label={chatUnreadCount > 0
-                ? `${t('nav.chat')}, ${t('chat.unreadMessages', { count: chatUnreadCount })}`
-                : t('nav.chat')}
-              title={chatUnreadCount > 0
-                ? `${t('nav.chat')} · ${t('chat.unreadMessages', { count: chatUnreadCount })}`
-                : t('nav.chat')}
-              aria-current={activeTab === 'chat' ? 'page' : undefined}
-              className={`flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition-colors sm:px-3 ${
-                activeTab === 'chat'
-                  ? 'border-blue-700 bg-blue-700 text-white'
-                  : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
-              }`}
-            >
-              <span className="relative flex h-4 w-4 items-center justify-center">
-                <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                {chatUnreadCount > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-black leading-none text-white shadow-sm"
-                  >
-                    {chatUnreadCount}
-                  </span>
-                )}
-              </span>
-              <span className="hidden sm:inline">{t('nav.chat')}</span>
-            </button>
-          )}
-
-          {/* CLOCHE DE NOTIFICATIONS (LU / NON LU) */}
-          <div className="relative">
-            <button 
-              onClick={() => setShowNotifPanel(!showNotifPanel)}
-              aria-expanded={showNotifPanel}
-              aria-controls="notification-popover"
-              className="relative p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors flex items-center justify-center border border-slate-200 shadow-xs"
-              title={t('nav.notifications')}
-            >
-              <Bell className="w-4 h-4 text-slate-600" />
-              {unreadNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-600 text-white rounded-full text-[10px] font-black flex items-center justify-center shadow-md animate-bounce">
-                  {unreadNotifCount}
-                </span>
-              )}
-            </button>
-
-            {/* Panneau déroulant de la cloche */}
-            {showNotifPanel && (
+      <AppHeader
+        t={t}
+        navItems={headerNavItems}
+        activeTab={activeTab}
+        onNavigate={navigateToTab}
+        project={headerProject}
+        chat={{
+          visible: hasProjectAccess,
+          unread: chatUnreadCount,
+          ariaLabel: chatUnreadCount > 0
+            ? `${t('nav.chat')}, ${t('chat.unreadMessages', { count: chatUnreadCount })}`
+            : t('nav.chat'),
+        }}
+        phoneRequests={{
+          count: myIncomingPhoneRequests.length,
+          label: `Demande tél (${myIncomingPhoneRequests.length})`,
+          onOpen: () => setShowPhoneRequestModal(true),
+        }}
+        notifications={{
+          unread: unreadNotifCount,
+          open: showNotifPanel,
+          onToggle: () => setShowNotifPanel(open => !open),
+          panel: (
               <div
                 id="notification-popover"
                 className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:bg-white animate-fadeIn sm:w-96"
@@ -5931,7 +5768,7 @@ const handleSaveSerialModal = async (e) => {
                     </button>
                   )}
                 </div>
-
+      
                 <div className="space-y-2 border-b border-slate-100 bg-white p-3">
                   <p className="text-[10px] leading-4 text-slate-500">
                     {restModeEnabled
@@ -5966,7 +5803,7 @@ const handleSaveSerialModal = async (e) => {
                     </label>
                   </div>
                 </div>
-
+      
                 <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
                   {projectNotifications.length > 0 ? (
                     projectNotifications.map(n => (
@@ -6001,7 +5838,7 @@ const handleSaveSerialModal = async (e) => {
                     </div>
                   )}
                 </div>
-
+      
                 <div className="p-3 bg-slate-50 border-t border-slate-100 text-center">
                   <button 
                     onClick={() => setShowNotifPanel(false)}
@@ -6011,29 +5848,18 @@ const handleSaveSerialModal = async (e) => {
                   </button>
                 </div>
               </div>
-            )}
-          </div>
-
-          <div className="hidden items-center gap-3 pl-2 border-l border-slate-200 lg:flex">
-            {currentUser?.photoURL ? (
-              <img src={currentUser.photoURL} alt={currentUser?.name} className="w-9 h-9 rounded-full object-cover border-2 border-blue-600/30 shadow-xs" />
-            ) : (
-              <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-md shadow-blue-600/20">
-                {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
-              </div>
-            )}
-            <div className="hidden sm:block text-right text-xs">
-              <span className="font-bold text-slate-900 block">{currentUser?.firstName} {currentUser?.name}</span>
-              <span className="text-[10px] text-blue-600 font-semibold">{isAdmin ? t('accounts.adminRole') : currentUser?.role?.toUpperCase()}</span>
-            </div>
-          </div>
-          
-          <button onClick={() => handleOpenUserModal(currentUser)} className="hidden lg:flex p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium border border-slate-200 items-center gap-1.5 transition-colors">
-            <Settings className="w-4 h-4 text-slate-500" /> <span className="hidden md:inline">{t('nav.profile')}</span>
-          </button>
-          <button onClick={handleLogout} title={t('common.logout')} aria-label={t('common.logout')} className="hidden lg:flex p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors"><LogOut className="w-4 h-4" /></button>
-        </div>
-      </header>
+          ),
+        }}
+        user={{
+          initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
+          photoURL: currentUser?.photoURL || '',
+          fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
+          roleLabel: isAdmin ? t('accounts.adminRole') : String(currentUser?.role || '').toUpperCase(),
+        }}
+        restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
+        onOpenProfile={() => handleOpenUserModal(currentUser)}
+        onLogout={handleLogout}
+      />
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         {activeTab === 'rehab' && rehabEnabled && (
@@ -6684,99 +6510,6 @@ const handleSaveSerialModal = async (e) => {
 
         {activeTab === 'dashboard' && hasProjectAccess && (
           <div className="min-w-0 space-y-4 md:space-y-6">
-            {/* --- BOUTON CHANTIER ACTIF & MENU DÉROULANT --- */}
-            <div ref={chantierDropdownRef} className="relative w-full md:inline-block md:w-auto">
-              <button
-                type="button"
-                onClick={() => setChantierDropdownOpen((prev) => !prev)}
-                className="inline-flex w-full max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-slate-50 md:w-auto md:py-2"
-              >
-                {canCreateChantiers ? (
-                  <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                ) : (
-                  <Layers className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                )}
-                <span className="min-w-0 flex-1 truncate md:flex-none">{activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER'}</span>
-                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  {t('common.active')}
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
-                    chantierDropdownOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {chantierDropdownOpen && (
-                <div className="absolute left-0 z-30 mt-2 w-full min-w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg md:w-64">
-                  {myApprovedChantiers.length > 0 && (
-                    <div className="mb-1">
-                      <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        {t('dashboard.myProjects')}
-                      </p>
-                      {myApprovedChantiers.map((c) => {
-                        const isCurrent = c.code === (activeChantierObj?.code || myProjectCode);
-                        return (
-                          <button
-                            key={c.code}
-                            type="button"
-                            onClick={() => {
-                              setChantierDropdownOpen(false);
-                              handleSwitchChantier(c.code);
-                            }}
-                            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
-                              isCurrent
-                                ? 'bg-slate-100 font-semibold text-slate-900'
-                                : 'text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            <span className="truncate">
-                            {c.name || c.code}
-                            </span>
-                            {isCurrent && (
-                              <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                {t('common.active')}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="border-t border-slate-100 pt-1 space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChantierDropdownOpen(false);
-                        if (canCreateChantiers) {
-                          setShowCreateChantierModal(true);
-                        } else {
-                          setShowCreatorUpgradeModal(true);
-                        }
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-900 hover:bg-slate-50 transition"
-                    >
-                      <Plus className="h-3.5 w-3.5 text-slate-700" />
-                      {t('dashboard.createProject')}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChantierDropdownOpen(false);
-                        setShowJoinChantierModal(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-                    >
-                      <Key className="h-3.5 w-3.5 text-slate-500" />
-                      {t('dashboard.joinProject')}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
             <div className="relative flex min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-blue-800/50 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 px-4 py-4 text-white shadow-xl md:flex-row md:items-center md:rounded-3xl md:px-8 md:py-6">
               <div className="pointer-events-none absolute right-0 top-0 hidden h-48 w-48 translate-x-8 -translate-y-8 rounded-full bg-blue-500/10 blur-2xl md:block"></div>
               
@@ -7172,7 +6905,7 @@ const handleSaveSerialModal = async (e) => {
                 </div>
               )}
               {rehabEnabled && (
-                <button type="button" onClick={() => handleMobileNavigation('rehab')} className="group flex min-h-[150px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition-all active:scale-[0.99] hover:border-slate-500/60 hover:shadow-lg md:min-h-0 md:rounded-3xl md:p-6">
+                <button type="button" onClick={() => navigateToTab('rehab')} className="group flex min-h-[150px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition-all active:scale-[0.99] hover:border-slate-500/60 hover:shadow-lg md:min-h-0 md:rounded-3xl md:p-6">
                   <div>
                     <div className="mb-4 inline-flex rounded-2xl bg-slate-100 p-3.5 text-slate-600"><Layers className="h-6 w-6" aria-hidden="true" /></div>
                     <h3 className="text-base font-bold text-slate-900">Réhab</h3>
