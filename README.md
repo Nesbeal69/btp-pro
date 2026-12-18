@@ -102,7 +102,12 @@ La structure des formules existe mais **ne bloque rien** tant que `VITE_BILLING_
 - Modèle et contrôle : `src/utils/billingPlans.js` (`BILLING_PLANS`, `checkBillingLimit`, comptages), tests dans `src/utils/billingPlans.test.js`.
 - `essentiel` : 1 chantier actif, 1 équipe par chantier, 1 chef d'équipe par chantier. `pro` : illimité. Les deux incluent tous les outils terrain (planning, pointage, réclamations, matériel, outillage, sécurité, tchat, aide).
 - Points de contrôle dans `App.jsx` : création de chantier, création d'équipe (et de son chef), nomination d'un chef d'équipe. Interrupteur désactivé : `allowed` est toujours vrai.
-- La formule se lit dans le champ `billingPlan` du chantier puis du compte ; sans ce champ, aucune limite. Aucune donnée ni règle Firestore n'a été modifiée.
+- La formule est enregistrée sur le chantier (`chantiers/{code}.billingPlan`, `essentiel` ou `pro`). Aucun paiement.
+  - Chantiers existants (sans le champ) : considérés `pro` par `projectBillingPlanId`, sans aucune écriture en base.
+  - Inscription « Je crée un chantier » : choix obligatoire Essentiel / Pro, sans valeur présélectionnée.
+  - Nouveau chantier d'un admin existant : formule de son compte (`accountBillingPlanId` : Pro si l'un de ses chantiers l'est, sinon Essentiel).
+  - Passage en Pro : badge « Essentiel » de l'en-tête (admins) → fenêtre de confirmation. Les règles n'autorisent qu'Essentiel → Pro, par un admin du chantier, avec `billingPlanUpdatedAt` / `billingPlanUpdatedBy`.
+  - En-tête : mention « PRO » discrète à côté du chantier actif.
 - Avant activation : une vraie limite doit aussi être imposée côté serveur (règles / Cloud Functions), à partir d'une formule non modifiable par l'utilisateur ; le contrôle client n'est qu'un confort d'interface.
 
 ## Migration des coordonnées privées

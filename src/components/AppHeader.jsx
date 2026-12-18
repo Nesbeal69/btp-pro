@@ -118,6 +118,33 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
   );
 }
 
+// Mention discrète de la formule du chantier actif : « PRO » ; « Essentiel » seulement pour un
+// administrateur, sous forme de bouton vers le passage en Pro.
+function PlanBadge({ t, plan }) {
+  const base = 'hidden shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wider sm:inline-flex';
+  if (plan.id === 'pro') {
+    const label = t('billing.badgeTitle', { plan: t('billing.plans.pro.name') });
+    return (
+      <span title={label} aria-label={label} className={`${base} border-slate-200 text-slate-500`}>
+        PRO
+      </span>
+    );
+  }
+  if (plan.id !== 'essentiel' || !plan.onUpgrade) return null;
+  return (
+    <button
+      type="button"
+      onClick={plan.onUpgrade}
+      aria-haspopup="dialog"
+      title={t('billing.upgradeHint')}
+      aria-label={t('billing.upgradeHint')}
+      className={`${base} border-dashed border-slate-300 text-slate-400 transition-colors hover:border-slate-400 hover:text-slate-600`}
+    >
+      {t('billing.plans.essentiel.name')}
+    </button>
+  );
+}
+
 function RestModeToggle({ t, restMode }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
@@ -317,6 +344,7 @@ export default function AppHeader({
   phoneRequests,
   notifications,
   help = null,
+  plan = null,
   user,
   restMode,
   onOpenProfile,
@@ -338,6 +366,7 @@ export default function AppHeader({
             </span>
           </button>
           {project && <ProjectSwitcher t={t} project={project} onNavigateHome={() => onNavigate('dashboard')} />}
+          {project && plan && <PlanBadge t={t} plan={plan} />}
         </div>
 
         {/* Onglets (ordinateur) */}

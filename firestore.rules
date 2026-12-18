@@ -1147,17 +1147,29 @@ service cloud.firestore {
             && getAfter(membershipPath(request.auth.uid, projectCode)).data.chantierRole == 'admin'
           )
         )
-        && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule));
-
-      // Seul l'horaire de travail est modifiable, par un administrateur du chantier ;
-      // le supprimer rétablit l'horaire par défaut.
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['workSchedule', 'workScheduleUpdatedAt', 'workScheduleUpdatedBy'])
-        && request.resource.data.workScheduleUpdatedAt == request.time
-        && request.resource.data.workScheduleUpdatedBy == request.auth.uid
         && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule))
-        && isProjectAdmin(projectCode);
+        && (!('billingPlan' in request.resource.data) || request.resource.data.billingPlan in ['essentiel', 'pro']);
+
+      // Modifiables par un administrateur du chantier, et rien d'autre :
+      // - l'horaire de travail (le supprimer rétablit l'horaire par défaut) ;
+      // - la formule, uniquement d'Essentiel vers Pro (sans paiement pour l'instant).
+      allow update: if signedIn() && isProjectAdmin(projectCode) && (
+        (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['workSchedule', 'workScheduleUpdatedAt', 'workScheduleUpdatedBy'])
+          && request.resource.data.workScheduleUpdatedAt == request.time
+          && request.resource.data.workScheduleUpdatedBy == request.auth.uid
+          && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule))
+        )
+        || (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['billingPlan', 'billingPlanUpdatedAt', 'billingPlanUpdatedBy'])
+          && resource.data.get('billingPlan', '') == 'essentiel'
+          && request.resource.data.billingPlan == 'pro'
+          && request.resource.data.billingPlanUpdatedAt == request.time
+          && request.resource.data.billingPlanUpdatedBy == request.auth.uid
+        )
+      );
       allow delete: if false;
 
       match /rehabQuitusModels/{modelId} {

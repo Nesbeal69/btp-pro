@@ -5,7 +5,11 @@ import {
   BILLING_ENFORCEMENT_ENABLED,
   BILLING_PLANS,
   FIELD_FEATURES,
+  accountBillingPlanId,
+  billingPlanId,
+  canUpgradeToPro,
   checkBillingLimit,
+  projectBillingPlanId,
   countActiveProjects,
   countActiveTeams,
   countTeamLeads,
@@ -78,6 +82,28 @@ test('résolution de la formule : chantier puis compte, sinon aucune', () => {
     resolveBillingPlan({ project: { billingPlan: 'essentiel' }, user: { billingPlan: 'pro' } }),
     BILLING_PLANS.essentiel,
   );
+});
+
+test('chantiers existants sans formule : Pro, sans valeur par défaut pour le reste', () => {
+  assert.equal(projectBillingPlanId(null), null);
+  assert.equal(projectBillingPlanId({ code: 'OLD' }), 'pro');
+  assert.equal(projectBillingPlanId({ billingPlan: 'essentiel' }), 'essentiel');
+  assert.equal(projectBillingPlanId({ billingPlan: 'gold' }), 'pro');
+  assert.equal(resolveBillingPlan({ project: { code: 'OLD' } }), BILLING_PLANS.pro);
+  assert.equal(resolveBillingPlan({ user: {} }), null);
+  assert.equal(billingPlanId(' Essentiel '), 'essentiel');
+  assert.equal(billingPlanId(''), null);
+});
+
+test('formule du compte et passage en Pro', () => {
+  const owned = extra => ({ createdByUid: 'u1', status: 'active', ...extra });
+  assert.equal(accountBillingPlanId([], { uid: 'u1' }), null);
+  assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' })], { uid: 'u1' }), 'essentiel');
+  assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), owned({})], { uid: 'u1' }), 'pro');
+  assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), { createdByUid: 'u2', billingPlan: 'pro' }], { uid: 'u1' }), 'essentiel');
+  assert.equal(canUpgradeToPro('essentiel'), true);
+  assert.equal(canUpgradeToPro('pro'), false);
+  assert.equal(canUpgradeToPro(null), false);
 });
 
 test('comptage des chantiers actifs', () => {

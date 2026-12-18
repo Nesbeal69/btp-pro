@@ -1499,6 +1499,38 @@ test('only project admins set a valid chantier work schedule, and nothing else o
   await assertFails(deleteDoc(doc(adminDb, 'chantiers', projectCode)));
 });
 
+test('chantier plan: valid value on creation, and only an admin upgrade from essentiel to pro', async () => {
+  const creatorDb = testEnv.authenticatedContext('admin-a', { canCreateChantiers: true }).firestore();
+  const newChantier = (code, extra) => setDoc(doc(creatorDb, 'chantiers', code), {
+    code, name: code, createdBy: 'admin-a', createdByUid: 'admin-a', createdAt: '2026-12-18T08:00:00.000Z', status: 'active', ...extra,
+  });
+  await assertSucceeds(newChantier('PLAN-E', { billingPlan: 'essentiel' }));
+  await assertSucceeds(newChantier('PLAN-P', { billingPlan: 'pro' }));
+  await assertSucceeds(newChantier('PLAN-L', {}));
+  await assertFails(newChantier('PLAN-X', { billingPlan: 'gold' }));
+
+  const setPlan = async (billingPlan) => testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan: billingPlan ?? deleteField() });
+  });
+  const upgrade = (uid, billingPlan = 'pro', extra = {}) => updateDoc(
+    doc(testEnv.authenticatedContext(uid).firestore(), 'chantiers', projectCode),
+    { billingPlan, billingPlanUpdatedAt: serverTimestamp(), billingPlanUpdatedBy: uid, ...extra },
+  );
+
+  await setPlan('essentiel');
+  for (const uid of ['lead-a', 'worker-a', 'pending-member']) await assertFails(upgrade(uid));
+  await assertFails(upgrade('admin-a', 'gold'));
+  await assertFails(upgrade('admin-a', 'pro', { name: 'Renamed' }));
+  await assertFails(upgrade('admin-a', 'pro', { billingPlanUpdatedBy: 'worker-a' }));
+  await assertSucceeds(upgrade('admin-a'));
+  // Pas de retour en arrière, ni de réécriture d'un chantier déjà Pro ou antérieur aux formules.
+  await assertFails(upgrade('admin-a', 'essentiel'));
+  await assertFails(upgrade('admin-a', 'pro'));
+  await setPlan(null);
+  await assertFails(upgrade('admin-a', 'pro'));
+  await assertFails(upgrade('admin-a', 'essentiel'));
+});
+
 test('nominating a team lead requires an active team on the same project', async () => {
   const db = testEnv.authenticatedContext('admin-a').firestore();
   const member = doc(db, 'chantier_members', `worker-c_${projectCode}`);

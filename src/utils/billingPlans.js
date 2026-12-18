@@ -61,12 +61,31 @@ export function isBillingEnforcementEnabled(env = viteEnv()) {
 
 export const BILLING_ENFORCEMENT_ENABLED = isBillingEnforcementEnabled();
 
-// Formule applicable : champ `billingPlan` du chantier, puis du compte. Aucune formule connue → null,
-// c'est-à-dire aucune limite (comportement actuel). La source définitive reste à décider.
+// Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro, sans rien écrire en base.
+// Tout nouveau chantier enregistre une formule explicite, ce repli ne vaut donc que pour l'existant.
+export const LEGACY_BILLING_PLAN_ID = BILLING_PLAN_IDS.PRO;
+
+export function billingPlanId(value) {
+  const id = String(value ?? '').trim().toLowerCase();
+  return BILLING_PLANS[id] ? id : null;
+}
+
+// Formule d'un chantier : la sienne, sinon Pro s'il est antérieur aux formules ; null sans chantier.
+export function projectBillingPlanId(project) {
+  if (!project) return null;
+  return billingPlanId(project.billingPlan) || LEGACY_BILLING_PLAN_ID;
+}
+
+// Formule applicable : chantier (explicite), puis compte, puis repli « existant » du chantier.
+// Ni chantier ni formule → null, c'est-à-dire aucune limite.
 export function resolveBillingPlan({ project = null, user = null } = {}) {
-  const candidates = [project?.billingPlan, user?.billingPlan];
-  const id = candidates.map(value => String(value ?? '').trim().toLowerCase()).find(value => BILLING_PLANS[value]);
+  const id = billingPlanId(project?.billingPlan) || billingPlanId(user?.billingPlan)
+    || projectBillingPlanId(project);
   return id ? BILLING_PLANS[id] : null;
+}
+
+export function canUpgradeToPro(planId) {
+  return billingPlanId(planId) === BILLING_PLAN_IDS.ESSENTIEL;
 }
 
 export function isFeatureIncluded(plan, feature) {
@@ -80,14 +99,26 @@ const upper = value => clean(value).toUpperCase();
 
 // Chantiers actifs rattachés au même périmètre : même entreprise (mode entreprise),
 // sinon créés ou possédés par l'utilisateur. Un chantier sans statut est actif.
-export function countActiveProjects(projects, { uid, companyId = null } = {}) {
+function ownedActiveProjects(projects, { uid, companyId = null } = {}) {
   const ownerUid = clean(uid);
   const company = clean(companyId);
   return (projects || []).filter(project => {
     if (!project || ['archived', 'closed', 'inactive'].includes(clean(project.status).toLowerCase())) return false;
     if (company && clean(project.companyId) === company) return true;
     return Boolean(ownerUid) && (clean(project.ownerId) === ownerUid || clean(project.createdByUid) === ownerUid);
-  }).length;
+  });
+}
+
+export function countActiveProjects(projects, scope = {}) {
+  return ownedActiveProjects(projects, scope).length;
+}
+
+// Formule du compte, déduite des chantiers actifs qu'il possède : Pro si l'un d'eux l'est (ou est
+// antérieur aux formules), Essentiel si tous le sont, null s'il n'en possède aucun.
+export function accountBillingPlanId(projects, scope = {}) {
+  const ids = ownedActiveProjects(projects, scope).map(projectBillingPlanId);
+  if (ids.includes(BILLING_PLAN_IDS.PRO)) return BILLING_PLAN_IDS.PRO;
+  return ids.length ? BILLING_PLAN_IDS.ESSENTIEL : null;
 }
 
 export function countActiveTeams(teams, projectCode) {

@@ -737,6 +737,24 @@ export const translations = {
 
     },
     billing: {
+      planChoice: "Formule de votre espace",
+      planRequired: "Choisissez une formule : Essentiel ou Pro.",
+      noPayment: "Aucun paiement n’est demandé pour le moment. Vous pourrez passer d’Essentiel à Pro plus tard.",
+      badgeTitle: "Formule {{plan}}",
+      upgradeHint: "Formule Essentiel : passer en Pro",
+      plans: {
+        allTools: "Tous les outils terrain sont inclus : planning, pointage, réclamations, matériel, outillage, sécurité, tchat et aide.",
+        essentiel: { name: "Essentiel", summary: "1 chantier actif, 1 équipe et 1 chef d’équipe." },
+        pro: { name: "Pro", summary: "Plusieurs chantiers, équipes et chefs d’équipe.", projects: "Plusieurs chantiers actifs.", teams: "Plusieurs équipes et chefs d’équipe par chantier." },
+      },
+      upgrade: {
+        title: "Passer à la formule Pro",
+        subtitle: "Pour ouvrir d’autres chantiers ou créer d’autres équipes.",
+        confirm: "Passer en Pro",
+        saving: "Enregistrement…",
+        done: "Le chantier est passé en formule Pro.",
+        failed: "Impossible de changer de formule pour le moment.",
+      },
       limitReached: {
         createProject: "Votre formule permet {{limit}} chantier(s) actif(s). Passez à la formule Pro pour en ouvrir davantage.",
         createTeam: "Votre formule permet {{limit}} équipe(s) par chantier. Passez à la formule Pro pour en créer davantage.",
@@ -1667,6 +1685,24 @@ export const translations = {
 
     },
     billing: {
+      planChoice: "Plan for your workspace",
+      planRequired: "Choose a plan: Essentiel or Pro.",
+      noPayment: "No payment is required for now. You can switch from Essentiel to Pro later.",
+      badgeTitle: "{{plan}} plan",
+      upgradeHint: "Essentiel plan: switch to Pro",
+      plans: {
+        allTools: "All field tools are included: planning, time tracking, claims, equipment, tools, safety, chat and help.",
+        essentiel: { name: "Essentiel", summary: "1 active site, 1 team and 1 team lead." },
+        pro: { name: "Pro", summary: "Several sites, teams and team leads.", projects: "Several active sites.", teams: "Several teams and team leads per site." },
+      },
+      upgrade: {
+        title: "Switch to the Pro plan",
+        subtitle: "To open more sites or create more teams.",
+        confirm: "Switch to Pro",
+        saving: "Saving…",
+        done: "This site is now on the Pro plan.",
+        failed: "The plan could not be changed right now.",
+      },
       limitReached: {
         createProject: "Your plan allows {{limit}} active site(s). Upgrade to Pro to open more.",
         createTeam: "Your plan allows {{limit}} team(s) per site. Upgrade to Pro to create more.",
@@ -2600,6 +2636,24 @@ export const translations = {
 
     },
     billing: {
+      planChoice: "Fórmula do seu espaço",
+      planRequired: "Escolha uma fórmula: Essentiel ou Pro.",
+      noPayment: "Nenhum pagamento é pedido por agora. Poderá passar de Essentiel para Pro mais tarde.",
+      badgeTitle: "Fórmula {{plan}}",
+      upgradeHint: "Fórmula Essentiel: passar para Pro",
+      plans: {
+        allTools: "Todas as ferramentas de terreno estão incluídas: planeamento, registo de horas, reclamações, material, ferramentas, segurança, chat e ajuda.",
+        essentiel: { name: "Essentiel", summary: "1 obra ativa, 1 equipa e 1 chefe de equipa." },
+        pro: { name: "Pro", summary: "Várias obras, equipas e chefes de equipa.", projects: "Várias obras ativas.", teams: "Várias equipas e chefes de equipa por obra." },
+      },
+      upgrade: {
+        title: "Passar para a fórmula Pro",
+        subtitle: "Para abrir outras obras ou criar outras equipas.",
+        confirm: "Passar para Pro",
+        saving: "A guardar…",
+        done: "A obra passou para a fórmula Pro.",
+        failed: "Não foi possível mudar de fórmula de momento.",
+      },
       limitReached: {
         createProject: "A sua fórmula permite {{limit}} obra(s) ativa(s). Mude para a fórmula Pro para abrir mais.",
         createTeam: "A sua fórmula permite {{limit}} equipa(s) por obra. Mude para a fórmula Pro para criar mais.",
@@ -3536,6 +3590,24 @@ export const translations = {
 
     },
     billing: {
+      planChoice: "Abonamentul spațiului dvs.",
+      planRequired: "Alegeți un abonament: Essentiel sau Pro.",
+      noPayment: "Deocamdată nu se cere nicio plată. Puteți trece de la Essentiel la Pro mai târziu.",
+      badgeTitle: "Abonament {{plan}}",
+      upgradeHint: "Abonament Essentiel: treceți la Pro",
+      plans: {
+        allTools: "Toate instrumentele de teren sunt incluse: planificare, pontaj, reclamații, materiale, scule, securitate, chat și ajutor.",
+        essentiel: { name: "Essentiel", summary: "1 șantier activ, 1 echipă și 1 șef de echipă." },
+        pro: { name: "Pro", summary: "Mai multe șantiere, echipe și șefi de echipă.", projects: "Mai multe șantiere active.", teams: "Mai multe echipe și șefi de echipă pe șantier." },
+      },
+      upgrade: {
+        title: "Treceți la abonamentul Pro",
+        subtitle: "Pentru a deschide alte șantiere sau a crea alte echipe.",
+        confirm: "Treceți la Pro",
+        saving: "Se salvează…",
+        done: "Șantierul a trecut la abonamentul Pro.",
+        failed: "Abonamentul nu poate fi schimbat momentan.",
+      },
       limitReached: {
         createProject: "Abonamentul dvs. permite {{limit}} șantier(e) active. Treceți la Pro pentru a deschide mai multe.",
         createTeam: "Abonamentul dvs. permite {{limit}} echipă(e) pe șantier. Treceți la Pro pentru a crea mai multe.",

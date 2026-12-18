@@ -95,10 +95,16 @@ import PointageTab from './components/pointage/PointageTab';
 import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
+import BillingPlanUpgrade from './components/BillingPlanUpgrade';
 import { helpAudience } from './help/helpContent';
 import {
   BILLING_ACTIONS,
+  BILLING_PLAN_IDS,
+  BILLING_PLANS,
+  accountBillingPlanId,
+  canUpgradeToPro,
   checkBillingLimit,
+  projectBillingPlanId,
   countActiveProjects,
   countActiveTeams,
   countTeamLeads,
@@ -495,6 +501,9 @@ function AppContent() {
   const [showRegPassword, setShowRegPassword] = useState(false);
   
   const [registrationType, setRegistrationType] = useState('join');
+  // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
+  const [regBillingPlan, setRegBillingPlan] = useState('');
+  const [showBillingUpgrade, setShowBillingUpgrade] = useState(false);
   const [regProjectCode, setRegProjectCode] = useState('');
   const [authError, setAuthError] = useState('');
 
@@ -1119,10 +1128,13 @@ const canCreateChantiers = Boolean(
     setShowCreatorUpgradeModal(true);
     return;
   }
+  const ownedProjectsScope = { uid: authUserUid, companyId: currentUser?.companyId };
+  // Compte sans chantier possédé : Essentiel (choix prudent), jamais Pro par défaut.
+  const newChantierPlanId = accountBillingPlanId(chantiers, ownedProjectsScope) || BILLING_PLAN_IDS.ESSENTIEL;
   if (!billingAllows(
     BILLING_ACTIONS.CREATE_PROJECT,
-    countActiveProjects(chantiers, { uid: authUserUid, companyId: currentUser?.companyId }),
-    { plan: resolveBillingPlan({ user: currentUser }) },
+    countActiveProjects(chantiers, ownedProjectsScope),
+    { plan: BILLING_PLANS[newChantierPlanId] },
   )) return;
 
   const trimmedName = newChantierName.trim();
@@ -1166,6 +1178,7 @@ const canCreateChantiers = Boolean(
       createdByUid: uid,
       createdAt: nowIso,
       status: 'active',
+      billingPlan: newChantierPlanId,
     });
     creationBatch.set(doc(db, 'chantier_members', membershipId), membershipData);
     await creationBatch.commit();
@@ -4893,6 +4906,18 @@ const canCreateChantiers = Boolean(
     });
   };
 
+  const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
+  const upgradeToPro = async () => {
+    if (!isAdmin || !myProjectCode || !authUserUid || !canUpgradeToPro(activeBillingPlanId)) {
+      throw new Error('Not allowed to change the site plan');
+    }
+    await updateDoc(doc(db, 'chantiers', myProjectCode), {
+      billingPlan: BILLING_PLAN_IDS.PRO,
+      billingPlanUpdatedAt: serverTimestamp(),
+      billingPlanUpdatedBy: authUserUid,
+    });
+  };
+
   const planManagementContext = { isAdmin, isTeamLead, teamId: activeTeamId, uid: String(authUserUid || '').trim() };
 
   const handleDeletePlan = async (plan) => {
@@ -5063,6 +5088,10 @@ const canCreateChantiers = Boolean(
       setAuthError(t('auth.termsRequired'));
       return;
     }
+    if (isCreateMode && !BILLING_PLANS[regBillingPlan]) {
+      setAuthError(t('billing.planRequired'));
+      return;
+    }
 
     const assignedProjectCode = isCreateMode
       ? normalizeProjectCode(`CH-${Math.random().toString(36).substring(2, 8).toUpperCase()}`)
@@ -5145,7 +5174,8 @@ const canCreateChantiers = Boolean(
           createdBy: authUser.uid,
           createdByUid: authUser.uid,
           createdAt: registeredAt,
-          status: 'active'
+          status: 'active',
+          billingPlan: regBillingPlan,
         });
       }
 
@@ -5385,6 +5415,31 @@ const canCreateChantiers = Boolean(
                         </button>
                       </div>
 
+                      {registrationType === 'create' && (
+                        <fieldset className="space-y-2">
+                          <legend className="block text-xs font-medium text-slate-300 mb-1">{t('billing.planChoice')}</legend>
+                          <div className="grid grid-cols-2 gap-2">
+                            {[BILLING_PLAN_IDS.ESSENTIEL, BILLING_PLAN_IDS.PRO].map(planId => (
+                              <button
+                                key={planId}
+                                type="button"
+                                aria-pressed={regBillingPlan === planId}
+                                onClick={() => { setRegBillingPlan(planId); setAuthError(''); }}
+                                className={`p-3 rounded-xl border text-left transition-all ${
+                                  regBillingPlan === planId
+                                    ? 'bg-white/10 border-white/60 text-white shadow-md'
+                                    : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                <span className="text-xs font-bold block mb-1">{t(`billing.plans.${planId}.name`)}</span>
+                                <span className="text-[10px] opacity-80">{t(`billing.plans.${planId}.summary`)}</span>
+                              </button>
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-slate-400">{t('billing.plans.allTools')} {t('billing.noPayment')}</p>
+                        </fieldset>
+                      )}
+
                       {registrationType === 'join' && (
                         <div>
                           <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.projectCode')}</label>
@@ -5535,6 +5590,10 @@ const canCreateChantiers = Boolean(
         activeTab={activeTab}
         onNavigate={navigateToTab}
         project={headerProject}
+        plan={activeBillingPlanId ? {
+          id: activeBillingPlanId,
+          onUpgrade: isAdmin && canUpgradeToPro(activeBillingPlanId) ? () => setShowBillingUpgrade(true) : null,
+        } : null}
         chat={{
           visible: hasProjectAccess,
           unread: chatUnreadCount,
@@ -5667,6 +5726,14 @@ const canCreateChantiers = Boolean(
         onLogout={handleLogout}
       />
 
+      {showBillingUpgrade && (
+        <BillingPlanUpgrade
+          t={t}
+          onUpgrade={upgradeToPro}
+          onClose={() => setShowBillingUpgrade(false)}
+          onNotify={showFeedbackToast}
+        />
+      )}
       {showHelp && (
         <HelpAssistant
           t={t}
