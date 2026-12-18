@@ -66,7 +66,7 @@ const stripeParams = {
   proMonth: defineString("STRIPE_PRICE_PRO_MONTHLY", { default: "" }),
   proYear: defineString("STRIPE_PRICE_PRO_YEARLY", { default: "" }),
   allowedOrigins: defineString("APP_ALLOWED_ORIGINS", { default: "" }),
-  // « live » en production réelle : la clé doit alors être sk_live_…, sinon le paiement reste fermé.
+  // « live » en production réelle : la clé doit alors être sk_live_… ou rk_live_…, sinon le paiement reste fermé.
   mode: defineString("STRIPE_MODE", { default: "test" }),
 };
 

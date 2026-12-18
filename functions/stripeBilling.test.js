@@ -58,7 +58,10 @@ test("Stripe mode: a key from the other mode keeps billing closed", () => {
   assert.equal(keyMatchesMode({ mode: "live", secretKey: "sk_test_x" }), false);
   assert.equal(keyMatchesMode({ mode: "live", secretKey: "sk_live_x" }), true);
   assert.equal(keyMatchesMode({ mode: "test", secretKey: "sk_live_x" }), false);
-  assert.equal(keyMatchesMode({ mode: "live", secretKey: "rk_live_x" }), false);
+  assert.equal(keyMatchesMode({ mode: "live", secretKey: "rk_live_x" }), true);
+  assert.equal(keyMatchesMode({ mode: "test", secretKey: "rk_live_x" }), false);
+  assert.equal(keyMatchesMode({ mode: "live", secretKey: "rk_test_x" }), false);
+  assert.equal(keyMatchesMode({ mode: "live", secretKey: "pk_live_x" }), false);
   assert.equal(isConfigured({ mode: "live", secretKey: "sk_test_x", prices }), false);
   assert.equal(isConfigured({ mode: "live", secretKey: "sk_live_x", prices }), true);
 });

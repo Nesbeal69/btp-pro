@@ -57,8 +57,11 @@ function stripeMode(config) {
   return config?.mode === "live" ? "live" : "test";
 }
 
+// Clé secrète (sk_) ou restreinte (rk_) du mode attendu.
 function keyMatchesMode(config) {
-  return clean(config?.secretKey).startsWith(stripeMode(config) === "live" ? "sk_live_" : "sk_test_");
+  const suffix = stripeMode(config) === "live" ? "_live_" : "_test_";
+  const key = clean(config?.secretKey);
+  return key.startsWith("sk" + suffix) || key.startsWith("rk" + suffix);
 }
 
 function isConfigured(config) {
