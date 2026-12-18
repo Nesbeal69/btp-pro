@@ -41,6 +41,7 @@ import {
   getPrivateProfileUids,
   getReadableProjectMemberships,
   getTerrainRole,
+  normalizeTerrainRole,
   isFieldWorkerRole,
   isUnassignedLegacyReclamation,
   hasProjectTabPermission,
@@ -985,7 +986,7 @@ const myApprovedChantiers = useMemo(() => {
     intervenant: t('scope.roles.intervenant'),
     direction_chantier: t('scope.roles.siteDirection'),
     bureau_coordination: t('scope.roles.officeCoordination'),
-  }[activeRoleKey] || currentUser?.role || t('common.worker');
+  }[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
   const companyVisibleChantiers = useMemo(() => {
     const companyId = String(currentUser?.companyId || '').trim();
     if (!isCompanyAdmin || !companyId) return [];
@@ -5628,7 +5629,8 @@ const canCreateChantiers = Boolean(
           initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
           photoURL: currentUser?.photoURL || '',
           fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
-          roleLabel: isAdmin ? t('accounts.adminRole') : String(currentUser?.role || '').toUpperCase(),
+          // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
+          roleLabel: activeRoleLabel,
         }}
         help={{ onOpen: () => setShowHelp(true) }}
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
