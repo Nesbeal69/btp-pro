@@ -152,6 +152,7 @@ import {
 } from './components/pointage/pointageModel';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
+import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
   teamLeadAssignment,
@@ -1963,11 +1964,14 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     const profileFields = ['projectCode', 'activeChantierCode', 'adminProjectCode'];
     const unsubscribers = profileFields.map(field => {
       const projectUsersQuery = query(collection(db, "users"), where(field, "==", myProjectCode));
-      return subscribeToSnapshot(projectUsersQuery, (snapshot) => {
-        profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), uid: d.id, firestoreId: d.id })));
-        publishProfiles();
-      }, (error) => {
-        reportFirebaseError("Impossible de charger les profils du chantier", error);
+      // Juste après l'inscription ou l'onboarding, un premier refus passager est relancé
+      // (sinon l'écoute s'arrête et un bandeau d'erreur reste affiché jusqu'au rechargement).
+      return subscribeWithRetry((onNext, onError) => subscribeToSnapshot(projectUsersQuery, onNext, onError), {
+        onNext: snapshot => {
+          profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), uid: d.id, firestoreId: d.id })));
+          publishProfiles();
+        },
+        onError: error => reportFirebaseError("Impossible de charger les profils du chantier", error),
       });
     });
 
