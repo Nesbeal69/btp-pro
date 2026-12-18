@@ -245,20 +245,20 @@ export default function Vitrine({ onOpenAuth }) {
             />
           </div>
 
-          <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 sm:pt-20 lg:grid-cols-[.95fr_1.05fr] lg:px-8 lg:pb-28 lg:pt-24">
+          <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 sm:pb-16 sm:pt-12 lg:grid-cols-[1fr_1fr] lg:gap-12 lg:px-8 lg:pb-16 lg:pt-10 xl:pt-14">
             <div className="max-w-2xl">
               <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-sky-300/25 bg-sky-400/10 px-3 py-1.5 text-xs font-semibold text-sky-200">
                 <HardHat size={14} /> {t('landing.heroEyebrow')}
               </p>
-              <h1 data-reveal className="mt-6 text-4xl font-black leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-6xl">
+              <h1 data-reveal className="mt-5 text-4xl font-black leading-[1.05] tracking-tight text-white sm:text-5xl 2xl:text-6xl">
                 {t('landing.heroTitle')}
                 <span className="mt-2 block bg-gradient-to-r from-sky-300 to-blue-300 bg-clip-text text-transparent">{t('landing.heroTitleAccent')}</span>
               </h1>
-              <p data-reveal className="mt-6 max-w-xl text-base leading-7 text-slate-300 sm:text-lg">
+              <p data-reveal className="mt-5 max-w-xl text-base leading-7 text-slate-300 sm:text-lg">
                 {t('landing.heroText')}
               </p>
 
-              <div data-reveal className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <div data-reveal className="mt-7 flex flex-col gap-3 sm:flex-row">
                 <button type="button" onClick={openCreate} className="group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-950/40 ring-1 ring-sky-300/30 transition hover:bg-blue-500">
                   {t('landing.start')} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
                 </button>
@@ -267,14 +267,14 @@ export default function Vitrine({ onOpenAuth }) {
                 </a>
               </div>
 
-              <p data-reveal className="mt-5 text-sm text-slate-400">
+              <p data-reveal className="mt-4 text-sm text-slate-400">
                 {t('landing.existingCode')}{' '}
                 <button type="button" onClick={openJoin} className="font-semibold text-sky-200 underline underline-offset-4 transition hover:text-white">
                   {t('landing.requestAccess')}
                 </button>
               </p>
 
-              <ul data-reveal className="mt-8 grid gap-2.5 border-t border-white/10 pt-6 sm:grid-cols-3">
+              <ul data-reveal className="mt-7 grid gap-2.5 border-t border-white/10 pt-5 sm:grid-cols-3">
                 {['landing.heroPoint1', 'landing.heroPoint2', 'landing.heroPoint3'].map(key => (
                   <li key={key} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-300">
                     <Check size={15} className="mt-0.5 shrink-0 text-sky-300" /> {t(key)}
