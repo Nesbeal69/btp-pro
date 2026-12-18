@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  COMPANY_PATH,
   HOME_PATH,
   LOGIN_PATH,
+  ONBOARDING_PATH,
+  authenticatedPath,
+  isCompanyPath,
   expectedPath,
   initialShowVitrine,
   isLoginPath,
@@ -29,6 +33,18 @@ test('history navigation trusts the URL so going back to / never bounces to /log
   assert.equal(showVitrineForPath('/'), true);
   assert.equal(showVitrineForPath('/login'), false);
   assert.equal(showVitrineForPath('/', false), false);
+});
+
+test('signed-in users: onboarding first, then the company view if opened, else the dashboard', () => {
+  assert.equal(authenticatedPath({}), HOME_PATH);
+  assert.equal(authenticatedPath({ companyView: true }), COMPANY_PATH);
+  assert.equal(authenticatedPath({ onboarding: true, companyView: true }), ONBOARDING_PATH);
+  assert.equal(expectedPath({ authenticated: true, showVitrine: false, onboarding: true }), ONBOARDING_PATH);
+  assert.equal(expectedPath({ authenticated: true, showVitrine: false, companyView: true }), COMPANY_PATH);
+  // Déconnecté : l'accueil et la vue Entreprise ne s'appliquent pas.
+  assert.equal(expectedPath({ authenticated: false, showVitrine: false, onboarding: true }), LOGIN_PATH);
+  assert.equal(isCompanyPath('/entreprise/'), true);
+  assert.equal(isCompanyPath('/entreprises'), false);
 });
 
 test('login path detection and URL building keep query and hash', () => {

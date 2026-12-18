@@ -19,6 +19,7 @@ import Vitrine from './vitrine/Vitrine';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
+const Onboarding = React.lazy(() => import('./pages/Onboarding'));
 import { useTranslation } from './i18n/useTranslation';
 import { supportedLanguages } from './i18n/translations';
 import {
@@ -83,7 +84,8 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
-import { HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
+import { HOME_PATH, LOGIN_PATH, ONBOARDING_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
+import { emptyDraft, onboardingPending, saveDraft } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
@@ -520,9 +522,16 @@ function AppContent() {
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
   // Retour depuis Stripe (?billing=success|cancel|portal), lu une fois au chargement.
   const billingReturnRef = useRef(billingReturnState(typeof window === 'undefined' ? '' : window.location.search));
-  // Après un paiement, le panneau s'ouvre pour montrer l'abonnement s'activer.
+  // Retour de Stripe pendant l'accueil (/onboarding?billing=…) : transmis à la page d'accueil.
+  const [onboardingReturnState] = useState(() => (
+    currentPathname().replace(/\/+$/, '') === ONBOARDING_PATH
+      ? billingReturnState(typeof window === 'undefined' ? '' : window.location.search)
+      : null
+  ));
+  // Après un paiement, le panneau s'ouvre pour montrer l'abonnement s'activer (hors accueil).
   const [billingPanel, setBillingPanel] = useState(() => (
-    billingReturnState(typeof window === 'undefined' ? '' : window.location.search) === 'success'
+    !onboardingReturnState
+    && billingReturnState(typeof window === 'undefined' ? '' : window.location.search) === 'success'
       ? { reason: '', highlight: '' }
       : null
   ));
@@ -747,14 +756,11 @@ const isCreator = Boolean(
 
   const companyRole = getCompanyRole(currentUser);
   const isCompanyAdmin = companyRole === 'company_admin';
-  // Même droit que les Cloud Functions Stripe : administrateur de son entreprise, ou compte créateur
-  // pas encore rattaché (son entreprise est créée à la première souscription).
   const billingCompanyId = String(currentUser?.companyId || '').trim();
-  const canManageBilling = Boolean(currentUser && (billingCompanyId ? isCompanyAdmin : isCreator));
 
-  // Abonnement à jour pendant que le panneau est ouvert (le webhook Stripe l'écrit après le paiement).
-  const billingPanelOpen = Boolean(billingPanel);
-  const watchBillingCompany = billingPanelOpen && Boolean(billingCompanyId) && isCompanyAdmin;
+  // Entreprise de l'utilisateur, à jour (le webhook Stripe y écrit l'abonnement après le paiement) :
+  // abonnement, périmètre (solo / entreprise) et propriétaire.
+  const watchBillingCompany = Boolean(billingCompanyId) && isCompanyAdmin;
   useEffect(() => {
     if (!watchBillingCompany || !db) return undefined;
     return onSnapshot(
@@ -766,18 +772,28 @@ const isCreator = Boolean(
   const billingCompany = watchBillingCompany && billingCompanySnapshot?.id === billingCompanyId
     ? billingCompanySnapshot.data
     : null;
+  // Même droit que les Cloud Functions Stripe : propriétaire de son entreprise, ou compte créateur pas
+  // encore rattaché. Un administrateur délégué (« tous les chantiers ») ne gère pas la facturation.
+  const companyOwnerUid = String(billingCompany?.ownerUid || '').trim();
+  const canManageBilling = Boolean(currentUser && (billingCompanyId
+    ? isCompanyAdmin && (!companyOwnerUid || companyOwnerUid === String(currentUser.uid || currentUser.firestoreId || ''))
+    : isCreator));
+  // Accueil du compte créateur pas encore terminé : page /onboarding à la place du tableau de bord.
+  const showOnboarding = onboardingPending(currentUser);
 
   // Retour depuis Stripe : message, puis paramètre retiré de l'adresse.
   useEffect(() => {
     const state = billingReturnRef.current;
     if (!state || !currentUser) return;
     billingReturnRef.current = null;
+    // Sur /onboarding, la page d'accueil affiche elle-même le retour de Stripe.
+    const toast = !onboardingReturnState;
     const url = new URL(window.location.href);
     url.searchParams.delete('billing');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-    if (state === 'success') showFeedbackToast(t('billing.subscription.returned.success'), 'success');
-    if (state === 'cancel') showFeedbackToast(t('billing.subscription.returned.cancel'), 'info');
-  }, [currentUser, showFeedbackToast, t]);
+    if (toast && state === 'success') showFeedbackToast(t('billing.subscription.returned.success'), 'success');
+    if (toast && state === 'cancel') showFeedbackToast(t('billing.subscription.returned.cancel'), 'info');
+  }, [currentUser, onboardingReturnState, showFeedbackToast, t]);
 
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
@@ -876,8 +892,9 @@ const isCreator = Boolean(
       && activeMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
     if (!membershipApproved) return false;
 
-    const projectCompanyId = normalizeProjectScope(activeChantierObj || {}).companyId;
-    if (companyRole === 'conducteur_travaux' || (companyRole === 'company_admin' && projectCompanyId)) {
+    // Conducteur de travaux : limité aux chantiers qui lui sont confiés. Un administrateur d'entreprise
+    // garde, comme tout membre, l'accès aux chantiers d'autres entreprises où il est adhérent.
+    if (companyRole === 'conducteur_travaux') {
       return canManageProjectScope(activeChantierObj, currentUser, activeMembership);
     }
     return true;
@@ -922,19 +939,6 @@ const myApprovedChantiers = useMemo(() => {
           String(record.projectCode || '').trim().toUpperCase() === code
         ));
         return canManageProjectScope(chantier, currentUser, membership);
-      });
-    }
-
-    if (companyRole === 'company_admin') {
-      return list.filter(chantier => {
-        const projectScope = normalizeProjectScope(chantier);
-        if (!projectScope.companyId) return true;
-        if (!currentUser?.companyId || projectScope.companyId !== currentUser.companyId) return false;
-        const code = String(chantier.code || chantier.firestoreId || '').trim().toUpperCase();
-        const membership = getEffectiveMembership(myMemberships.filter(record =>
-          String(record.projectCode || '').trim().toUpperCase() === code
-        ));
-        return canManageProjectScope(projectScope, currentUser, membership);
       });
     }
 
@@ -1076,7 +1080,10 @@ const myApprovedChantiers = useMemo(() => {
       && String(item.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
       && isUnassignedLegacyReclamation(item)
     );
-  const activeRoleKey = companyRole || (isAdmin ? 'admin' : activeTerrainRole);
+  const activeProjectCompanyId = normalizeProjectScope(activeChantierObj || {}).companyId;
+  const companyRoleApplies = companyRole === 'conducteur_travaux'
+    || (companyRole === 'company_admin' && Boolean(billingCompanyId) && activeProjectCompanyId === billingCompanyId);
+  const activeRoleKey = (companyRoleApplies ? companyRole : '') || (isAdmin ? 'admin' : activeTerrainRole);
   const activeRoleLabel = {
     admin: t('accounts.adminRole'),
     company_admin: t('scope.roles.companyAdmin'),
@@ -1182,9 +1189,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     const targetProject = chantiers.find(project =>
       String(project.code || project.firestoreId || '').trim().toUpperCase() === targetNorm
     );
-    const targetCompanyId = normalizeProjectScope(targetProject || {}).companyId;
     if (
-      (companyRole === 'conducteur_travaux' || (companyRole === 'company_admin' && targetCompanyId))
+      companyRole === 'conducteur_travaux'
       && !canManageProjectScope(targetProject, currentUser, effectiveTargetMembership)
     ) return;
     try {
@@ -1648,8 +1654,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   const isAuthenticatedView = Boolean(currentUser);
   useEffect(() => {
     if (loadingUser) return;
-    replaceAppPath(expectedPath({ authenticated: isAuthenticatedView, showVitrine }));
-  }, [loadingUser, isAuthenticatedView, showVitrine]);
+    replaceAppPath(expectedPath({ authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding }));
+  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding]);
 
   // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
   useEffect(() => {
@@ -5212,7 +5218,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         firstName: cleanFirstName,
         sharePhone: regSharePhone,
         language,
-        ...(isCreateMode ? { createdProjectCode: assignedProjectCode } : {}),
+        ...(isCreateMode ? { createdProjectCode: assignedProjectCode, onboarding: { status: 'pending' } } : {}),
         role: isCreateMode ? 'Admin' : 'Employé',
         team: isCreateMode ? 'Direction' : 'Ouvriers',
         status: isCreateMode ? 'approved' : 'pending',
@@ -5290,8 +5296,13 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         setCurrentUser({ ...newUser, email: authUser.email || '' });
         setActiveTab('dashboard');
         setLoadingUser(false);
-        // Pro choisi à l'inscription : le chantier démarre en Essentiel, l'abonnement se prend ici.
-        if (regBillingPlan === BILLING_PLAN_IDS.PRO) openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO });
+        // L'accueil (/onboarding) suit : parcours pré-sélectionné d'après la formule choisie ici
+        // (Pro → Entreprise), modifiable ; l'abonnement s'y prend, ou plus tard.
+        saveDraft(window.localStorage, authUser.uid, {
+          ...emptyDraft(),
+          path: regBillingPlan === BILLING_PLAN_IDS.PRO ? 'company' : 'solo',
+          plan: regBillingPlan,
+        });
       } else {
         await signOut(auth);
         setCurrentUser(null);
@@ -5479,6 +5490,35 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         onJoin: () => setShowJoinChantierModal(true),
       }
     : null;
+
+  if (showOnboarding) {
+    return (
+      <Suspense fallback={<FullPageSkeleton />}>
+        <Onboarding
+          t={t}
+          locale={dateLocale}
+          language={language}
+          user={currentUser}
+          project={activeChantierObj}
+          company={billingCompany}
+          returnState={onboardingReturnState}
+          callFunction={callProjectAdmin}
+          onStarted={result => setCurrentUser(previous => previous && ({
+            ...previous,
+            companyId: result.companyId,
+            companyRole: 'company_admin',
+            onboarding: { ...(previous.onboarding || {}), status: result.status, path: result.scope === 'company' ? 'company' : 'solo' },
+          }))}
+          onFinished={() => {
+            setCurrentUser(previous => previous && ({ ...previous, onboarding: { ...(previous.onboarding || {}), status: 'completed' } }));
+            setActiveTab('dashboard');
+            showFeedbackToast(t('onboarding.done'), 'success');
+          }}
+          onLogout={handleLogout}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
@@ -10361,6 +10401,22 @@ function ChantierSummaryLine({ t, project, locale, onEdit }) {
           <Pencil className="h-3 w-3" aria-hidden="true" /> {t('projectForm.infoButton')}
         </button>
       )}
+    </div>
+  );
+}
+
+// Squelette plein écran pendant le chargement d'une page (accueil, vue Entreprise).
+function FullPageSkeleton() {
+  return (
+    <div className="min-h-screen bg-slate-100" aria-busy="true">
+      <div className="h-28 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900" />
+      <div className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
+        <div className="h-8 w-2/3 animate-pulse rounded-lg bg-slate-200" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="h-56 animate-pulse rounded-2xl bg-slate-200" />
+          <div className="h-56 animate-pulse rounded-2xl bg-slate-200" />
+        </div>
+      </div>
     </div>
   );
 }
