@@ -5509,7 +5509,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       <Suspense fallback={<FullPageSkeleton />}>
         <Onboarding
           t={t}
-          locale={dateLocale}
           user={currentUser}
           project={activeChantierObj}
           company={billingCompany}

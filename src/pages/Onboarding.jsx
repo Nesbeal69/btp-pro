@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import { ChantierIdentityFields, Field } from '../components/ChantierDetailsFields';
 import { chantierDetailsFromProject, fieldErrors, parseChantierDetails } from '../utils/chantierDetails';
-import { findOffer, formatAmount } from '../utils/billingSubscription';
 import {
   COMPANY_LIMITS, clearDraft, companyErrors, loadDraft, onboardingErrorKey, onboardingSteps,
   paymentSyncState, saveDraft,
@@ -14,14 +13,15 @@ import {
 const storage = () => (typeof window === 'undefined' ? null : window.localStorage);
 
 const PATHS = Object.freeze([
-  { id: 'solo', icon: UserRound, plan: 'essentiel', features: ['f1', 'f2', 'f3'] },
-  { id: 'company', icon: Building2, plan: 'pro', features: ['f1', 'f2', 'f3'] },
+  { id: 'solo', icon: UserRound, features: ['f1', 'f2', 'f3'] },
+  { id: 'company', icon: Building2, features: ['f1', 'f2', 'f3'] },
 ]);
 
 // Essentiel (solo) / Entreprise (Pro) en bref : valeurs tirées des limites des formules.
 const COMPARISON = Object.freeze([
   { key: 'projects', solo: 'one', company: 'unlimitedPro' },
   { key: 'teams', solo: 'one', company: 'unlimitedPro' },
+  { key: 'members', solo: 'five', company: 'unlimitedPro' },
   { key: 'tools', solo: 'included', company: 'included' },
   { key: 'workspace', solo: null, company: 'included' },
   { key: 'delegation', solo: null, company: 'included' },
@@ -60,18 +60,7 @@ function StepPills({ t, steps, current }) {
   );
 }
 
-function PriceFrom({ t, offers, plan, locale }) {
-  if (offers.loading) return <Skeleton className="h-4 w-28" />;
-  const offer = findOffer(offers.list, plan, 'month');
-  if (!offer) return null;
-  return (
-    <p className="text-xs font-semibold text-slate-500">
-      {t('onboarding.fromPrice', { amount: formatAmount(offer.amount, offer.currency, locale) })}
-    </p>
-  );
-}
-
-function PathCard({ t, path, selected, onSelect, offers, locale }) {
+function PathCard({ t, path, selected, onSelect }) {
   const Icon = path.icon;
   return (
     <button
@@ -109,7 +98,6 @@ function PathCard({ t, path, selected, onSelect, offers, locale }) {
           </li>
         ))}
       </ul>
-      <span className="mt-auto block pt-4"><PriceFrom t={t} offers={offers} plan={path.plan} locale={locale} /></span>
     </button>
   );
 }
@@ -222,7 +210,7 @@ function PaymentSync({ t, company, onContinue }) {
 // `company` : companies/{id} à jour (null tant qu'elle n'existe pas) ; `returnState` : retour de Stripe
 // sur /onboarding (« success » ou « cancel »), lu une fois au chargement.
 export default function Onboarding({
-  t, locale, user, project, company, returnState, callFunction, onStarted, onFinished, onLogout,
+  t, user, project, company, returnState, callFunction, onStarted, onFinished, onLogout,
 }) {
   const uid = String(user?.uid || user?.firestoreId || '');
   const [draft, setDraft] = useState(() => loadDraft(storage(), uid));
@@ -233,24 +221,9 @@ export default function Onboarding({
   const [phase, setPhase] = useState(() => (
     user?.onboarding?.status === 'awaiting_payment' && returnState === 'success' ? 'sync' : 'form'
   ));
-  const [offers, setOffers] = useState({ loading: true, configured: true, list: [], failed: false });
-  const callRef = useRef(callFunction);
   const finishing = useRef(false);
 
   useEffect(() => { saveDraft(storage(), uid, draft); }, [uid, draft]);
-
-  useEffect(() => {
-    let cancelled = false;
-    callRef.current('getBillingOffers', {})
-      .then(result => {
-        if (!cancelled) setOffers({ loading: false, configured: result?.configured !== false, list: result?.offers || [], failed: false });
-      })
-      .catch(loadError => {
-        console.error('Tarifs Stripe indisponibles :', loadError);
-        if (!cancelled) setOffers({ loading: false, configured: true, list: [], failed: true });
-      });
-    return () => { cancelled = true; };
-  }, []);
 
   // 1er chantier : pré-rempli avec celui créé à l'inscription tant que l'utilisateur n'y a pas touché.
   const chantier = chantierEdited ? draft.chantier : { ...draft.chantier, ...chantierDetailsFromProject(project) };
@@ -354,8 +327,6 @@ export default function Onboarding({
                       key={path.id}
                       t={t}
                       path={path}
-                      locale={locale}
-                      offers={offers}
                       selected={draft.path === path.id}
                       onSelect={() => { setError(''); update({ path: path.id }); }}
                     />
