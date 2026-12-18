@@ -28,10 +28,10 @@ test('only approved creators with an open onboarding are sent to /onboarding', (
   assert.equal(onboardingPending(null), false);
 });
 
-test('steps depend on the path; company details are checked like on the server', () => {
-  assert.deepEqual(onboardingSteps('solo'), ['path', 'chantier', 'plan']);
-  assert.deepEqual(onboardingSteps('company'), ['path', 'company', 'chantier', 'plan']);
-  assert.deepEqual(onboardingSteps(''), ['path', 'chantier', 'plan']);
+test('steps depend on the path (no plan step: the subscription is chosen in the app); company details are checked like on the server', () => {
+  assert.deepEqual(onboardingSteps('solo'), ['path', 'chantier']);
+  assert.deepEqual(onboardingSteps('company'), ['path', 'company', 'chantier']);
+  assert.deepEqual(onboardingSteps(''), ['path', 'chantier']);
   const cases = [
     [{}, 'solo'], [{}, 'company'], [{ legalName: 'A', siret: '123' }, 'company'],
     [{ legalName: 'A', siret: '123 456 789 00012' }, 'company'], [{ legalName: 'x'.repeat(121) }, 'company'],
@@ -52,10 +52,10 @@ test('payment sync waits for the webhook and never trusts the return URL', () =>
   assert.equal(paymentSyncState({ subscriptionStatus: 'trialing' }, { startedAt, now: startedAt }), 'paid');
 });
 
-test('the draft survives a Stripe round trip and ignores corrupted or foreign values', () => {
+test('the draft survives a reload and ignores corrupted or foreign values', () => {
   const storage = memoryStorage();
   assert.deepEqual(loadDraft(storage, 'u1', { name: 'Chantier de test' }), emptyDraft({ name: 'Chantier de test' }));
-  const draft = { ...emptyDraft(), step: 'plan', path: 'company', legalName: 'Entreprise Démo', plan: 'pro', interval: 'year',
+  const draft = { ...emptyDraft(), step: 'chantier', path: 'company', legalName: 'Entreprise Démo',
     chantier: { ...emptyDraft().chantier, name: 'Résidence', city: 'Lyon' } };
   saveDraft(storage, 'u1', draft);
   assert.deepEqual(loadDraft(storage, 'u1'), draft);
@@ -64,10 +64,12 @@ test('the draft survives a Stripe round trip and ignores corrupted or foreign va
   storage.setItem(draftKey('u3'), JSON.stringify({ step: 'company', path: 'solo', plan: 'gold', interval: 'week', chantier: { name: 5, evil: 'x' } }));
   const repaired = loadDraft(storage, 'u3', { name: 'Défaut' });
   assert.equal(repaired.step, 'path', 'company step does not exist on the solo path');
-  assert.equal(repaired.plan, '');
-  assert.equal(repaired.interval, 'month');
+  assert.equal('plan' in repaired, false, 'no subscription choice in the draft');
   assert.equal(repaired.chantier.name, 'Défaut');
   assert.equal('evil' in repaired.chantier, false);
+  // Brouillon d'avant la suppression de l'étape « plan » : reprise à la dernière étape du parcours.
+  storage.setItem(draftKey('u5'), JSON.stringify({ step: 'plan', path: 'company', plan: 'pro' }));
+  assert.equal(loadDraft(storage, 'u5').step, 'chantier');
   storage.setItem(draftKey('u4'), '{not json');
   assert.deepEqual(loadDraft(storage, 'u4'), emptyDraft());
 

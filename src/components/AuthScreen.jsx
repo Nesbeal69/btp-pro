@@ -192,38 +192,17 @@ function LoginForm({ t, login }) {
   );
 }
 
-function PlanChoice({ t, value, onChange }) {
-  const plans = [
-    { id: 'essentiel', scope: ['s1', 's2', 's3'] },
-    { id: 'pro', scope: ['s1', 's2', 's3'] },
-  ];
+// Création d'un espace : aucune formule ni paiement ici, l'abonnement se choisit ensuite dans l'application.
+function SignupNotice({ t }) {
   return (
-    <fieldset className="space-y-3">
-      <legend className="mb-2 text-xs font-semibold text-slate-700">{t('billing.planChoice')}</legend>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {plans.map(plan => (
-          <ChoiceCard key={plan.id} selected={value === plan.id} onSelect={() => onChange(plan.id)}>
-            <span className="pr-6 text-sm font-bold text-slate-900">{t(`billing.plans.${plan.id}.name`)}</span>
-            <ul className="mt-2.5 space-y-1.5">
-              {plan.scope.map(key => (
-                <li key={key} className="flex items-center gap-2 text-xs text-slate-600">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
-                  {t(`billing.plans.${plan.id}.scope.${key}`)}
-                </li>
-              ))}
-            </ul>
-          </ChoiceCard>
-        ))}
-      </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200">
-        {['allTools', 'noPayment', 'upgradeLater'].map(key => (
-          <li key={key} className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
-            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-            {t(`billing.signup.${key}`)}
-          </li>
-        ))}
-      </ul>
-    </fieldset>
+    <ul className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200">
+      {['allTools', 'noPayment', 'upgradeLater'].map(key => (
+        <li key={key} className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+          {t(`billing.signup.${key}`)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -253,7 +232,7 @@ function RegisterForm({ t, register, onOpenLegal }) {
         </div>
 
         {isCreate ? (
-          <PlanChoice t={t} value={register.billingPlan} onChange={register.onBillingPlan} />
+          <SignupNotice t={t} />
         ) : (
           <Field label={t('auth.projectCode')}>
             {id => (

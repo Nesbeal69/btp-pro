@@ -24,7 +24,7 @@ const QUOTE_URL = String(import.meta.env?.VITE_BILLING_QUOTE_URL || '').trim();
 // offre « Sur devis / BDC ». Les tarifs affichés sont ceux de Stripe (getBillingOffers).
 // `company` : document companies/{companyId} à jour (null si l'entreprise n'existe pas encore).
 // `callBilling(name, payload)` : appel d'une Cloud Function ; renvoie `data`.
-export default function BillingPanel({ t, locale, language, company, reason = '', highlightPlan = '', callBilling, onClose }) {
+export default function BillingPanel({ t, locale, language, company, reason = '', highlightPlan = '', welcome = false, callBilling, onClose }) {
   const view = subscriptionView(company);
   const [interval, setBillingInterval] = useState('month');
   const [offers, setOffers] = useState({ loading: true, configured: true, list: [], failed: false });
@@ -90,6 +90,9 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
         </div>
       )}
     >
+      {welcome && !view?.paid && (
+        <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900">{t('billing.subscription.welcome')}</p>
+      )}
       {reason && (
         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{reason}</p>
       )}

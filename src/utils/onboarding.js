@@ -21,8 +21,9 @@ export function onboardingPending(user) {
     && OPEN_ONBOARDING_STATUSES.includes(clean(user.onboarding?.status));
 }
 
+// L'abonnement ne fait pas partie de l'accueil : il se choisit ensuite dans l'application.
 export function onboardingSteps(path) {
-  return path === 'company' ? ['path', 'company', 'chantier', 'plan'] : ['path', 'chantier', 'plan'];
+  return path === 'company' ? ['path', 'company', 'chantier'] : ['path', 'chantier'];
 }
 
 // Même contrôle que parseCompany (functions/onboarding.js) : { legalName?, siret? } → motif.
@@ -55,8 +56,6 @@ export function emptyDraft(chantier = {}) {
     legalName: '',
     siret: '',
     chantier: { ...EMPTY_CHANTIER_DETAILS, ...chantier },
-    plan: '',
-    interval: 'month',
   };
 }
 
@@ -71,14 +70,13 @@ export function loadDraft(storage, uid, fallbackChantier = {}) {
     return {
       ...base,
       path,
-      step: path && steps.includes(parsed.step) ? parsed.step : 'path',
+      // Ancienne étape « plan » (brouillon antérieur) : retour à la dernière étape du parcours.
+      step: !path ? 'path' : parsed.step === 'plan' ? steps.at(-1) : steps.includes(parsed.step) ? parsed.step : 'path',
       legalName: clean(parsed.legalName).slice(0, COMPANY_LIMITS.legalName),
       siret: clean(parsed.siret).slice(0, 20),
       chantier: { ...base.chantier, ...Object.fromEntries(Object.keys(EMPTY_CHANTIER_DETAILS)
         .filter(key => typeof parsed.chantier?.[key] === 'string')
         .map(key => [key, parsed.chantier[key]])) },
-      plan: ['essentiel', 'pro'].includes(parsed.plan) ? parsed.plan : '',
-      interval: parsed.interval === 'year' ? 'year' : 'month',
     };
   } catch {
     return base;

@@ -7,7 +7,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { startOnboarding, finishOnboarding } = require("./onboarding");
 const { listCompanyChantiers, ensureCompanyAccess, setChantierAdmins } = require("./companyAdmin");
 const { createChantier } = require("./projectAdmin");
-const { createCheckoutSession } = require("./stripeBilling");
+const { createCheckoutSession, createPortalSession, getBillingOffers } = require("./stripeBilling");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
 const run = `O${Date.now().toString(36).toUpperCase()}`;
@@ -215,4 +215,45 @@ test("checkout can return to the onboarding page", { skip }, async () => {
   assert.equal(session.get("success_url"), "https://app.example.test/onboarding?billing=success");
   assert.equal(session.get("cancel_url"), "https://app.example.test/onboarding?billing=cancel");
   assert.equal(session.get("client_reference_id"), (await user(uid)).companyId, "onboarding company reused");
+});
+
+test("new account: subscription chosen in the app after onboarding, for the onboarding company, without stripeCustomerId", { skip }, async () => {
+  const uid = `newacct-${run}`;
+  await seedSignup(uid);
+  const started = await startOnboarding(db, { uid }, { path: "company", company: { legalName: "Entreprise Nouvelle" }, chantier: { name: "Chantier N" } });
+  assert.equal(started.status, "completed", "onboarding ends without any payment step");
+  assert.equal((await user(uid)).onboarding.status, "completed");
+  const company = (await db.doc(`companies/${started.companyId}`).get()).data();
+  assert.equal(company.stripeCustomerId, undefined, "no Stripe customer before the first checkout");
+
+  const calls = [];
+  const fetch = async (url, { method, body } = {}) => {
+    const path = new URL(url).pathname.replace("/v1/", "");
+    calls.push({ path, method, params: new URLSearchParams(body || "") });
+    const json = path === "customers" ? { id: `cus_new_${run}` }
+      : path.startsWith("prices/") ? { id: path.slice(7), unit_amount: 3900, currency: "eur", recurring: { interval: "month" }, active: true }
+        : path === "billing_portal/sessions" ? { url: "https://billing.stripe.test/p_1" }
+          : { id: "cs_new", url: "https://checkout.stripe.test/cs_new" };
+    return { ok: true, status: 200, json: async () => json };
+  };
+  const config = { secretKey: "sk_test_fake", allowedOrigins: ["https://app.example.test"], fetch,
+    prices: { essentiel: { month: "pn1", year: "pn2" }, pro: { month: "pn3", year: "pn4" } } };
+
+  const offers = await getBillingOffers(db, { uid }, {}, config, { now: Date.now() + 10 * 60_000 });
+  assert.equal(offers.configured, true);
+  assert.equal(offers.offers.length, 4);
+  await assert.rejects(createPortalSession(db, { uid }, {}, config), reason("no-billing-account"), "no portal before the first payment");
+
+  await createCheckoutSession(db, { uid, token: { email: "new@example.test" } }, { plan: "pro", interval: "month" }, config);
+  const customer = calls.find(call => call.path === "customers").params;
+  assert.equal(customer.get("metadata[companyId]"), started.companyId);
+  const session = calls.find(call => call.path === "checkout/sessions").params;
+  assert.equal(session.get("client_reference_id"), started.companyId, "the onboarding company is billed");
+  assert.equal(session.get("customer"), `cus_new_${run}`);
+  assert.equal(session.get("success_url"), "https://app.example.test/?billing=success", "returns to the app");
+  assert.equal((await db.doc(`companies/${started.companyId}`).get()).data().stripeCustomerId, `cus_new_${run}`);
+  assert.equal((await user(uid)).companyId, started.companyId, "no second company created");
+
+  const portal = await createPortalSession(db, { uid }, {}, config);
+  assert.equal(portal.url, "https://billing.stripe.test/p_1");
 });

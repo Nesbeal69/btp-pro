@@ -89,7 +89,7 @@ import { getAuthCurrentUser } from './utils/authSession';
 import {
   COMPANY_PATH, HOME_PATH, LOGIN_PATH, ONBOARDING_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
-import { emptyDraft, onboardingPending, saveDraft } from './utils/onboarding';
+import { DEFAULT_PLAN_BY_PATH, onboardingPending } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
@@ -522,7 +522,6 @@ function AppContent() {
   
   const [registrationType, setRegistrationType] = useState('join');
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
-  const [regBillingPlan, setRegBillingPlan] = useState('');
   // Panneau d'abonnement Stripe de l'entreprise : { reason, highlight } quand il est ouvert.
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
   // Retour depuis Stripe (?billing=success|cancel|portal), lu une fois au chargement.
@@ -540,7 +539,7 @@ function AppContent() {
       ? { reason: '', highlight: '' }
       : null
   ));
-  const openBillingPanel = ({ reason = '', highlight = '' } = {}) => setBillingPanel({ reason, highlight });
+  const openBillingPanel = ({ reason = '', highlight = '', welcome = false } = {}) => setBillingPanel({ reason, highlight, welcome });
   // Vue Entreprise (/entreprise) ouverte ; chantier ouvert depuis cette vue, en attente de l'adhésion.
   const [companyViewOpen, setCompanyViewOpen] = useState(() => isCompanyPath(currentPathname()));
   const [companySwitchTarget, setCompanySwitchTarget] = useState('');
@@ -5223,10 +5222,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       setAuthError(t('auth.termsRequired'));
       return;
     }
-    if (isCreateMode && !BILLING_PLANS[regBillingPlan]) {
-      setAuthError(t('billing.planRequired'));
-      return;
-    }
 
     const assignedProjectCode = isCreateMode
       ? generateChantierCode()
@@ -5341,13 +5336,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         setCurrentUser({ ...newUser, email: authUser.email || '' });
         setActiveTab('dashboard');
         setLoadingUser(false);
-        // L'accueil (/onboarding) suit : parcours pré-sélectionné d'après la formule choisie ici
-        // (Pro → Entreprise), modifiable ; l'abonnement s'y prend, ou plus tard.
-        saveDraft(window.localStorage, authUser.uid, {
-          ...emptyDraft(),
-          path: regBillingPlan === BILLING_PLAN_IDS.PRO ? 'company' : 'solo',
-          plan: regBillingPlan,
-        });
+        // L'accueil (/onboarding) suit : parcours solo ou entreprise et 1er chantier. L'abonnement se
+        // choisit ensuite dans l'application (modale Abonnement ouverte à la fin de l'accueil).
       } else {
         await signOut(auth);
         setCurrentUser(null);
@@ -5475,8 +5465,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           onType: type => { setRegistrationType(type); setAuthError(''); },
           projectCode: regProjectCode,
           onProjectCode: setRegProjectCode,
-          billingPlan: regBillingPlan,
-          onBillingPlan: planId => { setRegBillingPlan(planId); setAuthError(''); },
           lastName: regName,
           onLastName: setRegName,
           firstName: regFirstName,
@@ -5542,7 +5530,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         <Onboarding
           t={t}
           locale={dateLocale}
-          language={language}
           user={currentUser}
           project={activeChantierObj}
           company={billingCompany}
@@ -5554,10 +5541,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             companyRole: 'company_admin',
             onboarding: { ...(previous.onboarding || {}), status: result.status, path: result.scope === 'company' ? 'company' : 'solo' },
           }))}
-          onFinished={() => {
+          onFinished={({ path } = {}) => {
             setCurrentUser(previous => previous && ({ ...previous, onboarding: { ...(previous.onboarding || {}), status: 'completed' } }));
             setActiveTab('dashboard');
             showFeedbackToast(t('onboarding.done'), 'success');
+            // Choix de l'abonnement : modale ouverte une fois, refermable ; ensuite menu « Abonnement ».
+            if (path) openBillingPanel({ highlight: DEFAULT_PLAN_BY_PATH[path] || '', welcome: true });
           }}
           onLogout={handleLogout}
         />
@@ -5742,6 +5731,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           company={billingCompany}
           reason={billingPanel.reason}
           highlightPlan={billingPanel.highlight}
+          welcome={billingPanel.welcome}
           callBilling={callProjectAdmin}
           onClose={() => setBillingPanel(null)}
         />

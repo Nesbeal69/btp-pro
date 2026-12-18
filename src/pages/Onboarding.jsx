@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, CircleCheck, Clock, CreditCard, Hash, Loader2, Lock, LogOut,
+  ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, CircleCheck, Clock, Hash, Loader2, LogOut,
   Minus, UserRound,
 } from 'lucide-react';
 import { ChantierIdentityFields, Field } from '../components/ChantierDetailsFields';
 import { chantierDetailsFromProject, fieldErrors, parseChantierDetails } from '../utils/chantierDetails';
-import { BILLING_INTERVALS, billingErrorKey, findOffer, formatAmount, annualSavings } from '../utils/billingSubscription';
+import { findOffer, formatAmount } from '../utils/billingSubscription';
 import {
-  COMPANY_LIMITS, DEFAULT_PLAN_BY_PATH, clearDraft, companyErrors, loadDraft, onboardingErrorKey, onboardingSteps,
+  COMPANY_LIMITS, clearDraft, companyErrors, loadDraft, onboardingErrorKey, onboardingSteps,
   paymentSyncState, saveDraft,
 } from '../utils/onboarding';
 
@@ -144,47 +144,6 @@ function Comparison({ t, selected }) {
   );
 }
 
-function PlanOption({ t, plan, interval, offers, locale, selected, recommended, onSelect }) {
-  const offer = findOffer(offers.list, plan, interval);
-  const savings = interval === 'year' ? annualSavings(offers.list, plan) : null;
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={`relative flex flex-col rounded-2xl border-2 bg-white p-4 text-left transition-all duration-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/25 ${
-        selected ? 'border-indigo-600 shadow-md shadow-indigo-600/10' : 'border-slate-200 hover:border-indigo-300'
-      }`}
-    >
-      {recommended && (
-        <span className="absolute -top-2.5 left-4 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
-          {t('onboarding.plan.recommended')}
-        </span>
-      )}
-      <span className="flex items-center justify-between gap-2">
-        <span className="text-sm font-black text-slate-900">{t(`billing.plans.${plan}.name`)}</span>
-        <span className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 text-transparent'}`}>
-          <Check className="h-3 w-3" aria-hidden="true" />
-        </span>
-      </span>
-      <span className="mt-1 text-xs text-slate-500">{t(`billing.plans.${plan}.summary`)}</span>
-      <span className="mt-3 flex items-baseline gap-1">
-        {offers.loading ? <Skeleton className="h-6 w-20" /> : offer ? (
-          <>
-            <span className="text-xl font-black text-slate-900">{formatAmount(offer.amount, offer.currency, locale)}</span>
-            <span className="text-xs text-slate-500">{t(interval === 'year' ? 'billing.subscription.perYear' : 'billing.subscription.perMonth')}</span>
-          </>
-        ) : <span className="text-xs text-slate-400">—</span>}
-      </span>
-      {savings && (
-        <span className="mt-1 text-[11px] font-bold text-emerald-700">
-          {t('billing.subscription.savings', { amount: formatAmount(savings.amount, savings.currency, locale) })}
-        </span>
-      )}
-    </button>
-  );
-}
-
 // Attente de la confirmation de l'abonnement (webhook Stripe → companies/{id}), jamais déduite de l'URL.
 function PaymentSync({ t, company, onContinue }) {
   const [startedAt] = useState(() => Date.now());
@@ -263,7 +222,7 @@ function PaymentSync({ t, company, onContinue }) {
 // `company` : companies/{id} à jour (null tant qu'elle n'existe pas) ; `returnState` : retour de Stripe
 // sur /onboarding (« success » ou « cancel »), lu une fois au chargement.
 export default function Onboarding({
-  t, locale, language, user, project, company, returnState, callFunction, onStarted, onFinished, onLogout,
+  t, locale, user, project, company, returnState, callFunction, onStarted, onFinished, onLogout,
 }) {
   const uid = String(user?.uid || user?.firestoreId || '');
   const [draft, setDraft] = useState(() => loadDraft(storage(), uid));
@@ -297,8 +256,7 @@ export default function Onboarding({
   const chantier = chantierEdited ? draft.chantier : { ...draft.chantier, ...chantierDetailsFromProject(project) };
   const steps = onboardingSteps(draft.path);
   const stepIndex = steps.indexOf(draft.step);
-  const plan = draft.plan || DEFAULT_PLAN_BY_PATH[draft.path] || 'essentiel';
-  const canPay = offers.configured && !offers.failed && !offers.loading && Boolean(findOffer(offers.list, plan, draft.interval));
+  const lastStep = stepIndex === steps.length - 1;
   const update = patch => setDraft(current => ({ ...current, ...patch }));
   const goTo = step => { setErrors({}); setError(''); update({ step }); };
 
@@ -330,47 +288,29 @@ export default function Onboarding({
     goTo(steps[stepIndex + 1]);
   };
 
-  const submit = async payNow => {
+  // Fin du parcours : entreprise et 1er chantier enregistrés côté serveur. L'abonnement se choisit
+  // ensuite dans l'application (modale Abonnement), jamais pendant l'inscription ni l'accueil.
+  const submit = async () => {
     if (busy) return;
-    setBusy(payNow ? 'pay' : 'skip');
+    const found = fieldErrors(parseChantierDetails(chantier).errors);
+    if (Object.keys(found).length) { setErrors(found); return; }
+    setBusy('finish');
     setError('');
-    let started = null;
     try {
-      started = await callFunction('startOnboarding', {
+      const started = await callFunction('startOnboarding', {
         path: draft.path,
         company: { legalName: draft.legalName, siret: draft.siret },
         chantier,
-        payNow,
       });
       onStarted(started);
+      clearDraft(storage(), uid);
+      onFinished({ path: started?.scope === 'company' ? 'company' : 'solo' });
     } catch (startError) {
       console.error('Accueil :', startError);
       const details = fieldErrors(startError?.details?.errors);
       if (details.name || details.city || details.address) goTo('chantier');
       setErrors(details);
       setError(t(onboardingErrorKey(startError)));
-      setBusy('');
-      return;
-    }
-    if (!payNow) {
-      clearDraft(storage(), uid);
-      onFinished();
-      return;
-    }
-    try {
-      const { url } = await callFunction('createCheckoutSession', {
-        plan, interval: draft.interval, returnPath: '/onboarding', returnOrigin: window.location.origin, language,
-      });
-      if (!url) throw new Error('Missing Stripe URL');
-      window.location.assign(url);
-    } catch (checkoutError) {
-      console.error('Stripe (createCheckoutSession) :', checkoutError);
-      // Abonnement déjà en place pour cette entreprise : rien à payer, l'accueil se termine.
-      if (checkoutError?.details?.reason === 'subscription-exists') {
-        await finish();
-        return;
-      }
-      setError(t(billingErrorKey(checkoutError)));
       setBusy('');
     }
   };
@@ -403,10 +343,6 @@ export default function Onboarding({
           <PaymentSync t={t} company={company} onContinue={finish} />
         ) : (
           <div key={draft.step} className="mx-auto w-full max-w-5xl onboarding-step-in">
-            {returnState === 'cancel' && draft.step === 'plan' && (
-              <p role="status" className="mx-auto mb-5 max-w-2xl rounded-2xl bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">{t('onboarding.cancelled')}</p>
-            )}
-
             {draft.step === 'path' && (
               <section aria-labelledby="onboarding-path-title">
                 <p className="text-sm font-semibold text-indigo-700">{t('onboarding.welcome', { name: firstName })}</p>
@@ -421,7 +357,7 @@ export default function Onboarding({
                       locale={locale}
                       offers={offers}
                       selected={draft.path === path.id}
-                      onSelect={() => { setError(''); update({ path: path.id, plan: DEFAULT_PLAN_BY_PATH[path.id] }); }}
+                      onSelect={() => { setError(''); update({ path: path.id }); }}
                     />
                   ))}
                 </div>
@@ -479,69 +415,6 @@ export default function Onboarding({
               </section>
             )}
 
-            {draft.step === 'plan' && (
-              <section aria-labelledby="onboarding-plan-title" className="mx-auto max-w-2xl">
-                <h1 id="onboarding-plan-title" className="text-2xl font-black tracking-tight text-slate-900">{t('onboarding.plan.title')}</h1>
-                <p className="mt-2 text-sm text-slate-600">{t('onboarding.plan.subtitle')}</p>
-                <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                  <div role="radiogroup" aria-label={t('billing.subscription.chooseTitle')} className="mx-auto mb-5 flex w-fit rounded-xl bg-slate-100 p-1">
-                    {BILLING_INTERVALS.map(value => (
-                      <button
-                        key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={draft.interval === value}
-                        onClick={() => update({ interval: value })}
-                        className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${draft.interval === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                      >
-                        {t(value === 'year' ? 'billing.subscription.yearly' : 'billing.subscription.monthly')}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid gap-3 pt-1 sm:grid-cols-2">
-                    {['essentiel', 'pro'].map(id => (
-                      <PlanOption
-                        key={id}
-                        t={t}
-                        plan={id}
-                        interval={draft.interval}
-                        offers={offers}
-                        locale={locale}
-                        selected={plan === id}
-                        recommended={DEFAULT_PLAN_BY_PATH[draft.path] === id}
-                        onSelect={() => update({ plan: id })}
-                      />
-                    ))}
-                  </div>
-                  {!offers.loading && !canPay && (
-                    <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600 ring-1 ring-slate-200">{t('onboarding.plan.unavailable')}</p>
-                  )}
-                  <div className="mt-5 space-y-3 border-t border-slate-100 pt-5">
-                    {canPay && (
-                      <button type="button" onClick={() => submit(true)} disabled={Boolean(busy)} className={`${primaryButton} w-full`}>
-                        {busy === 'pay' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CreditCard className="h-4 w-4" aria-hidden="true" />}
-                        {busy === 'pay' ? t('billing.subscription.redirecting') : t('onboarding.plan.pay', { plan: t(`billing.plans.${plan}.name`) })}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => submit(false)}
-                      disabled={Boolean(busy)}
-                      className={`${canPay ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50' : 'bg-indigo-600 text-white hover:bg-indigo-700'} inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/25 disabled:opacity-60`}
-                    >
-                      {busy === 'skip' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                      {t('onboarding.plan.skip')}
-                    </button>
-                    <p className="text-center text-[11px] text-slate-500">{t('onboarding.plan.skipHint')}</p>
-                  </div>
-                </div>
-                <p className="mt-4 flex items-start justify-center gap-1.5 text-center text-[11px] text-slate-500">
-                  <Lock className="mt-px h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-                  {t('billing.subscription.secure')}
-                </p>
-              </section>
-            )}
-
             {error && <p role="alert" className="mx-auto mt-5 max-w-2xl rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">{error}</p>}
 
             <div className={`mx-auto mt-6 flex items-center justify-between gap-3 ${draft.step === 'path' ? 'max-w-5xl' : 'max-w-2xl'}`}>
@@ -550,7 +423,12 @@ export default function Onboarding({
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('onboarding.back')}
                 </button>
               ) : <span />}
-              {draft.step !== 'plan' && (
+              {lastStep ? (
+                <button type="button" onClick={submit} disabled={Boolean(busy)} className={primaryButton}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
+                  {t('onboarding.finish')}
+                </button>
+              ) : (
                 <button type="button" onClick={next} className={primaryButton}>
                   {t('onboarding.next')} <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>

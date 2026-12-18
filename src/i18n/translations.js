@@ -849,7 +849,6 @@ export const translations = {
         path: "Parcours",
         company: "Entreprise",
         chantier: "1er chantier",
-        plan: "Formule",
       },
       selected: "Sélectionné",
       fromPrice: "À partir de {{amount}} / mois",
@@ -907,18 +906,9 @@ export const translations = {
         subtitle: "Il a été créé à l’inscription : complétez ses informations.",
         companyHint: "Il sera rattaché à {{company}}.",
       },
-      plan: {
-        title: "Votre formule",
-        subtitle: "Le paiement est facultatif : vous pourrez vous abonner plus tard depuis votre espace.",
-        recommended: "Proposée pour ce parcours",
-        pay: "Payer et activer {{plan}}",
-        skip: "Continuer sans abonnement",
-        skipHint: "Sans abonnement, les limites Essentiel s’appliquent : 1 chantier actif, 1 équipe, 1 chef d’équipe.",
-        unavailable: "Le paiement en ligne n’est pas disponible pour le moment : continuez sans abonnement, vous pourrez vous abonner plus tard.",
-      },
-      cancelled: "Paiement annulé : aucun montant n’a été prélevé. Vos informations sont conservées.",
       back: "Retour",
       next: "Continuer",
+      finish: "Terminer et accéder à mon espace",
       sync: {
         title: "Activation de votre abonnement",
         waiting: "Nous attendons la confirmation de Stripe. Cela prend en général quelques secondes.",
@@ -1034,8 +1024,6 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "Tous les outils terrain inclus", noPayment: "Aucun paiement à l’inscription", upgradeLater: "Abonnement en ligne sécurisé (Stripe) depuis votre espace" },
-      planChoice: "Formule de votre espace",
-      planRequired: "Choisissez une formule : Essentiel ou Pro.",
       badgeTitle: "Formule {{plan}}",
       upgradeHint: "Formule Essentiel : passer en Pro",
       plans: {
@@ -1045,6 +1033,7 @@ export const translations = {
       },
       subscription: {
         menu: "Abonnement",
+        welcome: "Votre espace est prêt. Choisissez votre formule maintenant, ou fermez cette fenêtre : vous pourrez vous abonner plus tard depuis le menu « Abonnement ». Sans abonnement, les limites Essentiel s’appliquent.",
         title: "Abonnement de l’entreprise",
         subtitle: "Une formule pour tous les chantiers de votre entreprise.",
         current: "Formule actuelle",
@@ -2152,7 +2141,6 @@ export const translations = {
         path: "Setup",
         company: "Company",
         chantier: "First site",
-        plan: "Plan",
       },
       selected: "Selected",
       fromPrice: "From {{amount}} / month",
@@ -2210,18 +2198,9 @@ export const translations = {
         subtitle: "It was created when you signed up: complete its details.",
         companyHint: "It will be attached to {{company}}.",
       },
-      plan: {
-        title: "Your plan",
-        subtitle: "Payment is optional: you can subscribe later from your workspace.",
-        recommended: "Suggested for this setup",
-        pay: "Pay and activate {{plan}}",
-        skip: "Continue without a subscription",
-        skipHint: "Without a subscription, Essentiel limits apply: 1 active site, 1 team, 1 team lead.",
-        unavailable: "Online payment is not available right now: continue without a subscription, you can subscribe later.",
-      },
-      cancelled: "Payment cancelled: nothing was charged. Your details are kept.",
       back: "Back",
       next: "Continue",
+      finish: "Finish and open my workspace",
       sync: {
         title: "Activating your subscription",
         waiting: "Waiting for Stripe’s confirmation. This usually takes a few seconds.",
@@ -2337,8 +2316,6 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "All field tools included", noPayment: "No payment at sign-up", upgradeLater: "Secure online subscription (Stripe) from your workspace" },
-      planChoice: "Plan for your workspace",
-      planRequired: "Choose a plan: Essentiel or Pro.",
       badgeTitle: "{{plan}} plan",
       upgradeHint: "Essentiel plan: switch to Pro",
       plans: {
@@ -2348,6 +2325,7 @@ export const translations = {
       },
       subscription: {
         menu: "Subscription",
+        welcome: "Your workspace is ready. Choose your plan now, or close this window: you can subscribe later from the “Subscription” menu. Without a subscription, Essentiel limits apply.",
         title: "Company subscription",
         subtitle: "One plan for all of your company’s sites.",
         current: "Current plan",
@@ -3458,7 +3436,6 @@ export const translations = {
         path: "Percurso",
         company: "Empresa",
         chantier: "1.ª obra",
-        plan: "Plano",
       },
       selected: "Selecionado",
       fromPrice: "A partir de {{amount}} / mês",
@@ -3516,18 +3493,9 @@ export const translations = {
         subtitle: "Foi criada no registo: complete as suas informações.",
         companyHint: "Será associada a {{company}}.",
       },
-      plan: {
-        title: "O seu plano",
-        subtitle: "O pagamento é opcional: pode subscrever mais tarde a partir do seu espaço.",
-        recommended: "Sugerido para este percurso",
-        pay: "Pagar e ativar {{plan}}",
-        skip: "Continuar sem subscrição",
-        skipHint: "Sem subscrição, aplicam-se os limites Essentiel: 1 obra ativa, 1 equipa, 1 chefe de equipa.",
-        unavailable: "O pagamento online não está disponível de momento: continue sem subscrição, pode subscrever mais tarde.",
-      },
-      cancelled: "Pagamento cancelado: nenhum valor foi cobrado. As suas informações foram guardadas.",
       back: "Voltar",
       next: "Continuar",
+      finish: "Concluir e aceder ao meu espaço",
       sync: {
         title: "Ativação da sua subscrição",
         waiting: "A aguardar a confirmação da Stripe. Normalmente demora alguns segundos.",
@@ -3643,8 +3611,6 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "Todas as ferramentas de terreno incluídas", noPayment: "Nenhum pagamento na inscrição", upgradeLater: "Subscrição online segura (Stripe) a partir do seu espaço" },
-      planChoice: "Fórmula do seu espaço",
-      planRequired: "Escolha uma fórmula: Essentiel ou Pro.",
       badgeTitle: "Fórmula {{plan}}",
       upgradeHint: "Fórmula Essentiel: passar para Pro",
       plans: {
@@ -3654,6 +3620,7 @@ export const translations = {
       },
       subscription: {
         menu: "Subscrição",
+        welcome: "O seu espaço está pronto. Escolha já a sua fórmula, ou feche esta janela: poderá subscrever mais tarde no menu «Subscrição». Sem subscrição, aplicam-se os limites Essentiel.",
         title: "Subscrição da empresa",
         subtitle: "Um plano para todas as obras da sua empresa.",
         current: "Plano atual",
@@ -4767,7 +4734,6 @@ export const translations = {
         path: "Parcurs",
         company: "Firmă",
         chantier: "Primul șantier",
-        plan: "Abonament",
       },
       selected: "Selectat",
       fromPrice: "De la {{amount}} / lună",
@@ -4825,18 +4791,9 @@ export const translations = {
         subtitle: "A fost creat la înregistrare: completați informațiile.",
         companyHint: "Va fi atașat la {{company}}.",
       },
-      plan: {
-        title: "Abonamentul dvs.",
-        subtitle: "Plata este opțională: vă puteți abona mai târziu din spațiul dvs.",
-        recommended: "Propus pentru acest parcurs",
-        pay: "Plătiți și activați {{plan}}",
-        skip: "Continuați fără abonament",
-        skipHint: "Fără abonament se aplică limitele Essentiel: 1 șantier activ, 1 echipă, 1 șef de echipă.",
-        unavailable: "Plata online nu este disponibilă momentan: continuați fără abonament, vă puteți abona mai târziu.",
-      },
-      cancelled: "Plată anulată: nu s-a perceput nicio sumă. Informațiile dvs. sunt păstrate.",
       back: "Înapoi",
       next: "Continuați",
+      finish: "Finalizați și deschideți spațiul meu",
       sync: {
         title: "Activarea abonamentului",
         waiting: "Așteptăm confirmarea Stripe. De obicei durează câteva secunde.",
@@ -4952,8 +4909,6 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "Toate instrumentele de teren incluse", noPayment: "Nicio plată la înregistrare", upgradeLater: "Abonament online securizat (Stripe) din contul dvs." },
-      planChoice: "Abonamentul spațiului dvs.",
-      planRequired: "Alegeți un abonament: Essentiel sau Pro.",
       badgeTitle: "Abonament {{plan}}",
       upgradeHint: "Abonament Essentiel: treceți la Pro",
       plans: {
@@ -4963,6 +4918,7 @@ export const translations = {
       },
       subscription: {
         menu: "Abonament",
+        welcome: "Spațiul dvs. este gata. Alegeți abonamentul acum sau închideți această fereastră: vă puteți abona mai târziu din meniul „Abonament”. Fără abonament, se aplică limitele Essentiel.",
         title: "Abonamentul firmei",
         subtitle: "Un singur plan pentru toate șantierele firmei.",
         current: "Planul actual",
