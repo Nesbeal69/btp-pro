@@ -97,6 +97,14 @@ import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
 import { helpAudience } from './help/helpContent';
 import {
+  BILLING_ACTIONS,
+  checkBillingLimit,
+  countActiveProjects,
+  countActiveTeams,
+  countTeamLeads,
+  resolveBillingPlan,
+} from './utils/billingPlans';
+import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
   fallbackPlanTimeLabel,
@@ -754,6 +762,14 @@ const isCreator = Boolean(
     [chantiers]
   );
 
+  // Abonnement EN VEILLE (VITE_BILLING_ENFORCEMENT_ENABLED absent ou ≠ « true ») : checkBillingLimit
+  // autorise toujours ; une fois activé, il bloque l'action au-delà de la limite de la formule.
+  const billingAllows = (action, used, { adding = 1, plan = resolveBillingPlan({ project: activeChantierObj, user: currentUser }) } = {}) => {
+    const result = checkBillingLimit({ action, plan, used, adding });
+    if (!result.allowed) showFeedbackToast(t(`billing.limitReached.${action}`, { limit: result.limit }), 'error');
+    return result.allowed;
+  };
+
   const myMemberships = useMemo(() => {
     if (!currentUser) return [];
     const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
@@ -1103,6 +1119,11 @@ const canCreateChantiers = Boolean(
     setShowCreatorUpgradeModal(true);
     return;
   }
+  if (!billingAllows(
+    BILLING_ACTIONS.CREATE_PROJECT,
+    countActiveProjects(chantiers, { uid: authUserUid, companyId: currentUser?.companyId }),
+    { plan: resolveBillingPlan({ user: currentUser }) },
+  )) return;
 
   const trimmedName = newChantierName.trim();
   const trimmedDetail = newChantierDetail.trim();
@@ -4272,6 +4293,11 @@ const canCreateChantiers = Boolean(
     const zone = newProjectTeamZone.trim();
     const createdByUid = String(authUserUid).trim();
     if (!isAdmin || !myProjectCode || !name || !createdByUid || isCreatingProjectTeam) return;
+    if (!billingAllows(BILLING_ACTIONS.CREATE_TEAM, countActiveTeams(projectTeams, myProjectCode))) return;
+    const newLeadMembership = memberships.find(record => record.firestoreId === newProjectTeamLeadId);
+    if (newProjectTeamLeadId
+      && String(newLeadMembership?.terrainRole || '').trim().toLowerCase() !== 'chef_equipe'
+      && !billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, myProjectCode))) return;
 
     const selectedMembershipIds = [...new Set([
       ...newProjectTeamMemberIds,
@@ -4377,6 +4403,9 @@ const canCreateChantiers = Boolean(
       || !TERRAIN_ROLES.includes(normalizedRole)
       || !validTeam
     ) return;
+    if (normalizedRole === 'chef_equipe'
+      && String(membership.terrainRole || '').trim().toLowerCase() !== 'chef_equipe'
+      && !billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, projectCode))) return;
 
     try {
       await updateDoc(doc(db, "chantier_members", membership.firestoreId), {

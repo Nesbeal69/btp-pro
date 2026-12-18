@@ -736,6 +736,13 @@ export const translations = {
       restricted: "Accès sur autorisation de votre administrateur",
 
     },
+    billing: {
+      limitReached: {
+        createProject: "Votre formule permet {{limit}} chantier(s) actif(s). Passez à la formule Pro pour en ouvrir davantage.",
+        createTeam: "Votre formule permet {{limit}} équipe(s) par chantier. Passez à la formule Pro pour en créer davantage.",
+        assignTeamLead: "Votre formule permet {{limit}} chef(s) d’équipe par chantier. Passez à la formule Pro pour en nommer davantage.",
+      },
+    },
     workSchedule: {
       button: "Horaires",
       weeklyShort: "{{hours}} h/sem.",
@@ -1658,6 +1665,13 @@ export const translations = {
       openTab: "Open the {{tab}} tab",
       restricted: "Access granted by your administrator",
 
+    },
+    billing: {
+      limitReached: {
+        createProject: "Your plan allows {{limit}} active site(s). Upgrade to Pro to open more.",
+        createTeam: "Your plan allows {{limit}} team(s) per site. Upgrade to Pro to create more.",
+        assignTeamLead: "Your plan allows {{limit}} team lead(s) per site. Upgrade to Pro to name more.",
+      },
     },
     workSchedule: {
       button: "Working hours",
@@ -2584,6 +2598,13 @@ export const translations = {
       openTab: "Abrir o separador {{tab}}",
       restricted: "Acesso mediante autorização do seu administrador",
 
+    },
+    billing: {
+      limitReached: {
+        createProject: "A sua fórmula permite {{limit}} obra(s) ativa(s). Mude para a fórmula Pro para abrir mais.",
+        createTeam: "A sua fórmula permite {{limit}} equipa(s) por obra. Mude para a fórmula Pro para criar mais.",
+        assignTeamLead: "A sua fórmula permite {{limit}} chefe(s) de equipa por obra. Mude para a fórmula Pro para nomear mais.",
+      },
     },
     workSchedule: {
       button: "Horário",
@@ -3513,6 +3534,13 @@ export const translations = {
       openTab: "Deschide fila {{tab}}",
       restricted: "Acces cu autorizarea administratorului",
 
+    },
+    billing: {
+      limitReached: {
+        createProject: "Abonamentul dvs. permite {{limit}} șantier(e) active. Treceți la Pro pentru a deschide mai multe.",
+        createTeam: "Abonamentul dvs. permite {{limit}} echipă(e) pe șantier. Treceți la Pro pentru a crea mai multe.",
+        assignTeamLead: "Abonamentul dvs. permite {{limit}} șef(i) de echipă pe șantier. Treceți la Pro pentru a numi mai mulți.",
+      },
     },
     workSchedule: {
       button: "Program",

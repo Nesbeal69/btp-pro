@@ -95,6 +95,16 @@ Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une
 - Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
 - Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
 
+## Formules d'abonnement (en veille)
+
+La structure des formules existe mais **ne bloque rien** tant que `VITE_BILLING_ENFORCEMENT_ENABLED` n'est pas exactement `true` au build (absent par défaut).
+
+- Modèle et contrôle : `src/utils/billingPlans.js` (`BILLING_PLANS`, `checkBillingLimit`, comptages), tests dans `src/utils/billingPlans.test.js`.
+- `essentiel` : 1 chantier actif, 1 équipe par chantier, 1 chef d'équipe par chantier. `pro` : illimité. Les deux incluent tous les outils terrain (planning, pointage, réclamations, matériel, outillage, sécurité, tchat, aide).
+- Points de contrôle dans `App.jsx` : création de chantier, création d'équipe (et de son chef), nomination d'un chef d'équipe. Interrupteur désactivé : `allowed` est toujours vrai.
+- La formule se lit dans le champ `billingPlan` du chantier puis du compte ; sans ce champ, aucune limite. Aucune donnée ni règle Firestore n'a été modifiée.
+- Avant activation : une vraie limite doit aussi être imposée côté serveur (règles / Cloud Functions), à partir d'une formule non modifiable par l'utilisateur ; le contrôle client n'est qu'un confort d'interface.
+
 ## Migration des coordonnées privées
 
 Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :
