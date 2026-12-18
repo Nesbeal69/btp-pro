@@ -6,10 +6,10 @@ import {
 } from './planningAssignments.js';
 
 test('one personal document per recipient retains the shared team and grouping', () => {
-  const docs = buildPlanAssignments({ date: '2026-03-01' }, 'group-1', [1, 2], ['Ilyes GUENAOUI', 'Samir BOURIDJ'], '');
+  const docs = buildPlanAssignments({ date: '2026-03-01' }, 'group-1', [1, 2], ['Lucas MARTIN', 'Nora PETIT'], '');
   assert.deepEqual(docs.map(doc => doc.targetUserIds), [[1], [2]]);
   assert.deepEqual(docs.map(doc => doc.targetUserId), [1, 2]);
-  assert.equal(planRecipientName(docs[1]), 'Ilyes GUENAOUI, Samir BOURIDJ');
+  assert.equal(planRecipientName(docs[1]), 'Lucas MARTIN, Nora PETIT');
   assert.deepEqual(planSelectedIds(docs[0]), [1, 2]);
   assert.deepEqual(planSelectedIds({ targetUserId: 4 }), [4]);
   assert.equal(planRecipientName({ targetName: 'Ancien nom' }), 'Ancien nom');

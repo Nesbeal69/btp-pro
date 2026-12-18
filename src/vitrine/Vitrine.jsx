@@ -109,7 +109,7 @@ function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
           <div className="flex h-4 items-center justify-center bg-white" aria-hidden="true">
             <span className="h-[7px] w-9 rounded-full bg-slate-950" />
           </div>
-          <img src={src} alt={alt} width="600" height="1222" decoding="async" className="block aspect-[600/1100] w-full object-cover object-top" />
+          <img src={src} alt={alt} width="900" height="1825" decoding="async" className="block h-auto w-full" />
         </div>
       </div>
     </div>
@@ -120,23 +120,30 @@ function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
 // Téléphone en bas à droite (masqué sous 640 px), encadrés à gauche pour ne pas se chevaucher.
 function AppPreview({ t }) {
   return (
-    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-12 sm:pt-12 lg:max-w-none">
+    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-32 sm:pt-12 md:pb-40 lg:max-w-none lg:pb-48 xl:pb-52">
       <div className="absolute -inset-6 top-6 rounded-[2.5rem] bg-sky-400/10 blur-2xl" aria-hidden="true" />
 
-      <figure className="relative overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50 ring-1 ring-black/5">
-        <img
-          src="/vitrine-dashboard.webp"
-          alt={t('landing.previewAlt')}
-          width="1600"
-          height="705"
-          decoding="async"
-          className="block h-auto w-full"
-        />
-      </figure>
+      <div className="relative">
+        <figure className="relative overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50 ring-1 ring-black/5">
+          <img
+            src="/vitrine-dashboard.webp"
+            alt={t('landing.previewAlt')}
+            width="1600"
+            height="705"
+            decoding="async"
+            className="block h-auto w-full"
+          />
+        </figure>
+
+        <div className="vitrine-float absolute -bottom-5 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:-left-3 lg:-left-6" aria-hidden="true">
+          <CircleCheck size={17} className="text-blue-600" />
+          <span className="text-xs font-bold text-slate-800">{t('landing.mockSigned')}</span>
+        </div>
+      </div>
 
       <PhoneMockup
         alt={t('landing.mobilePreviewAlt')}
-        className="absolute bottom-0 right-1 hidden w-[6.5rem] rotate-[4deg] sm:block lg:-right-3 xl:w-28"
+        className="absolute bottom-0 right-2 hidden w-40 rotate-[3deg] sm:block md:w-44 lg:-right-2 lg:w-48 xl:w-52"
       />
 
       <div className="vitrine-float-slow absolute right-2 top-0 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:-left-3 sm:right-auto sm:w-64 lg:-left-6" aria-hidden="true">
@@ -149,10 +156,6 @@ function AppPreview({ t }) {
         </div>
       </div>
 
-      <div className="vitrine-float absolute bottom-0 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:-left-3 sm:bottom-4 lg:-left-6" aria-hidden="true">
-        <CircleCheck size={17} className="text-blue-600" />
-        <span className="text-xs font-bold text-slate-800">{t('landing.mockSigned')}</span>
-      </div>
     </div>
   );
 }
