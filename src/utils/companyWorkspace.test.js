@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { companyErrorKey, delegationCandidates, filterChantiers, initials, workspaceStats } from './companyWorkspace.js';
+import { companyErrorKey, delegationCandidates, delegationNotice, filterChantiers, initials, workspaceStats } from './companyWorkspace.js';
 
 const chantiers = [
   { code: 'CHT-AAAAAA', name: 'Résidence Les Érables', city: 'Lyon', status: 'active', hasAccess: true },
@@ -34,4 +34,18 @@ test('server reasons map to company view messages', () => {
   assert.equal(companyErrorKey({ details: { reason: 'last-admin' } }), 'companyView.errors.lastAdmin');
   assert.equal(companyErrorKey({ details: { reason: 'owner-required' } }), 'companyView.errors.ownerRequired');
   assert.equal(companyErrorKey(new Error('offline')), 'companyView.errors.failed');
+});
+
+test('delegation notice: promotion to all sites counts even without new chantier access', () => {
+  assert.deepEqual(delegationNotice({ action: 'grant', all: true, changed: 0, companyAdmins: 1 }),
+    { key: 'companyView.done.grantAll', count: 1 });
+  assert.deepEqual(delegationNotice({ action: 'revoke', all: true, changed: 2, companyAdmins: 1 }),
+    { key: 'companyView.done.revokeAll', count: 1 });
+  assert.deepEqual(delegationNotice({ action: 'grant', all: false, changed: 3, companyAdmins: 0 }),
+    { key: 'companyView.done.grant', count: 3 });
+  assert.deepEqual(delegationNotice({ action: 'grant', all: true, changed: 2, companyAdmins: 0 }),
+    { key: 'companyView.done.grant', count: 2 }, 'already company admin, new chantier access');
+  assert.deepEqual(delegationNotice({ action: 'grant', all: true, changed: 0, companyAdmins: 0 }),
+    { key: 'companyView.done.unchanged', count: 0 });
+  assert.deepEqual(delegationNotice({ action: 'revoke', changed: 0 }), { key: 'companyView.done.unchanged', count: 0 });
 });

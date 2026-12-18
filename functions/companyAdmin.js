@@ -243,6 +243,14 @@ async function setChantierAdmins(db, auth, data = {}) {
 
     const now = new Date().toISOString();
     let changed = 0;
+    // Personnes dont le rôle « administrateur de tous les chantiers » change vraiment (« Tous ») :
+    // le message ne doit pas annoncer « 0 accès » quand la nomination tient à ce rôle seul.
+    const adminUidSet = new Set((Array.isArray(company.adminUids) ? company.adminUids : []).map(clean));
+    const isCompanyAdmin = person => adminUidSet.has(person.uid)
+      || (clean(person.data.companyId) === companyId && person.data.companyRole === "company_admin");
+    const companyAdmins = all
+      ? people.filter(person => (action === "grant" ? !isCompanyAdmin(person) : isCompanyAdmin(person))).length
+      : 0;
     if (action === "grant") {
       memberKeys.forEach(([project, person], index) => {
         const snap = memberSnaps[index];
@@ -260,7 +268,7 @@ async function setChantierAdmins(db, auth, data = {}) {
         people.forEach(person => tx.update(person.ref, { companyId, companyRole: "company_admin" }));
         tx.update(companyRef, { adminUids: FieldValue.arrayUnion(...people.map(person => person.uid)) });
       }
-      return { action, changed };
+      return { action, all, changed, companyAdmins };
     }
 
     const revoked = new Set();
@@ -295,7 +303,7 @@ async function setChantierAdmins(db, auth, data = {}) {
       });
       tx.update(companyRef, { adminUids: FieldValue.arrayRemove(...people.map(person => person.uid)) });
     }
-    return { action, changed };
+    return { action, all, changed, companyAdmins };
   });
 }
 

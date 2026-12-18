@@ -986,6 +986,9 @@ export const translations = {
       done: {
         grant: "Administrateurs mis à jour ({{count}} accès ajoutés).",
         revoke: "Administrateurs mis à jour ({{count}} accès retirés).",
+        grantAll: "Administrateurs de tous les chantiers : {{count}} personne(s) nommée(s).",
+        revokeAll: "Administrateurs de tous les chantiers : {{count}} personne(s) retirée(s).",
+        unchanged: "Aucun changement : ces droits étaient déjà en place.",
       },
       admins: {
         title: "Administrateurs des chantiers",
@@ -2285,6 +2288,9 @@ export const translations = {
       done: {
         grant: "Administrators updated ({{count}} access granted).",
         revoke: "Administrators updated ({{count}} access removed).",
+        grantAll: "All-sites administrators: {{count}} person(s) appointed.",
+        revokeAll: "All-sites administrators: {{count}} person(s) removed.",
+        unchanged: "No change: these rights were already in place.",
       },
       admins: {
         title: "Site administrators",
@@ -3587,6 +3593,9 @@ export const translations = {
       done: {
         grant: "Administradores atualizados ({{count}} acessos adicionados).",
         revoke: "Administradores atualizados ({{count}} acessos retirados).",
+        grantAll: "Administradores de todas as obras: {{count}} pessoa(s) nomeada(s).",
+        revokeAll: "Administradores de todas as obras: {{count}} pessoa(s) retirada(s).",
+        unchanged: "Nenhuma alteração: estes direitos já existiam.",
       },
       admins: {
         title: "Administradores das obras",
@@ -4892,6 +4901,9 @@ export const translations = {
       done: {
         grant: "Administratori actualizați ({{count}} accese adăugate).",
         revoke: "Administratori actualizați ({{count}} accese retrase).",
+        grantAll: "Administratori pe toate șantierele: {{count}} persoană(e) numită(e).",
+        revokeAll: "Administratori pe toate șantierele: {{count}} persoană(e) retrasă(e).",
+        unchanged: "Nicio modificare: aceste drepturi existau deja.",
       },
       admins: {
         title: "Administratorii șantierelor",

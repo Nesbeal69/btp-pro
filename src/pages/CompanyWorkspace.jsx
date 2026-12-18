@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import ChantierAdminsPanel from '../components/company/ChantierAdminsPanel';
 import ConfirmSheet from '../components/ConfirmSheet';
-import { CHANTIER_FILTERS, companyErrorKey, filterChantiers, initials, workspaceStats } from '../utils/companyWorkspace';
+import { CHANTIER_FILTERS, companyErrorKey, delegationNotice, filterChantiers, initials, workspaceStats } from '../utils/companyWorkspace';
 
 function Skeleton({ className = '' }) {
   return <span aria-hidden="true" className={`block animate-pulse rounded-md bg-slate-200 ${className}`} />;
@@ -140,7 +140,8 @@ export default function CompanyWorkspace({ t, company, callFunction, onOpenChant
     const result = await callFunction('setChantierAdmins', payload);
     setPanel(null);
     setSelected(new Set());
-    setNotice({ tone: 'success', text: t(`companyView.done.${payload.action}`, { count: result?.changed ?? 0 }) });
+    const notice = delegationNotice({ action: payload.action, ...result });
+    setNotice({ tone: 'success', text: t(notice.key, { count: notice.count }) });
     reload();
   };
 

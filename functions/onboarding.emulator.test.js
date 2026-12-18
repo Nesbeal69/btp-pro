@@ -151,7 +151,10 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   await assert.rejects(listCompanyChantiers(db, { uid: worker }), reason("not-company-admin"));
 
   // Délégation sur un chantier, puis retrait ; le créateur et le dernier admin sont protégés.
-  await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [first] }, action: "grant" });
+  assert.deepEqual(await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [first] }, action: "grant" }),
+    { action: "grant", all: false, changed: 1, companyAdmins: 0 });
+  assert.deepEqual(await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [first] }, action: "grant" }),
+    { action: "grant", all: false, changed: 0, companyAdmins: 0 }, "already admin: nothing changes");
   assert.equal((await member(worker, first)).chantierRole, "admin");
   assert.equal((await member(worker, first)).grantedVia, "delegation");
   await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [first] }, action: "revoke" });
@@ -162,7 +165,11 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
 
   // « Tous les chantiers » : rôle company_admin, accès créé partout, y compris aux chantiers suivants.
   await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [second] }, action: "grant" });
-  await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: "all", action: "grant" });
+  const grantedAll = await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: "all", action: "grant" });
+  assert.equal(grantedAll.all, true);
+  assert.equal(grantedAll.companyAdmins, 1, "promotion counted even where already chantier admin");
+  assert.equal((await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: "all", action: "grant" })).companyAdmins, 0,
+    "already company admin");
   let profile = await user(worker);
   assert.equal(profile.companyId, companyId);
   assert.equal(profile.companyRole, "company_admin");
@@ -179,7 +186,8 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   await assert.rejects(createCheckoutSession(db, { uid: worker }, { plan: "pro", interval: "month" }, stripe), reason("not-company-owner"));
 
   // Retrait global : accès « company » retirés, nomination explicite conservée.
-  await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: "all", action: "revoke" });
+  const revokedAll = await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: "all", action: "revoke" });
+  assert.equal(revokedAll.companyAdmins, 1);
   profile = await user(worker);
   assert.equal(profile.companyId, undefined);
   assert.equal(profile.companyRole, undefined);

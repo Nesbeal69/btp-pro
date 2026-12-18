@@ -37,6 +37,17 @@ export function delegationCandidates(people, action) {
   return (Array.isArray(people) ? people : []).filter(person => !(action === 'revoke' && person.owner));
 }
 
+// Message après une délégation : la promotion « tous les chantiers » compte même quand la personne
+// administrait déjà chaque chantier (aucun accès de chantier ajouté) ; « aucun changement » sinon.
+export function delegationNotice(result) {
+  const action = result?.action === 'revoke' ? 'revoke' : 'grant';
+  const companyAdmins = Number(result?.companyAdmins) || 0;
+  const changed = Number(result?.changed) || 0;
+  if (result?.all === true && companyAdmins > 0) return { key: `companyView.done.${action}All`, count: companyAdmins };
+  if (changed > 0) return { key: `companyView.done.${action}`, count: changed };
+  return { key: 'companyView.done.unchanged', count: 0 };
+}
+
 const ERROR_KEYS = Object.freeze({
   'cannot-revoke-owner': 'companyView.errors.owner',
   'last-admin': 'companyView.errors.lastAdmin',
