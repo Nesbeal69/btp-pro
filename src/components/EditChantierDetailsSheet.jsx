@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Check, Loader2, Pencil } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
 import { ChantierDateFields, ChantierIdentityFields } from './ChantierDetailsFields';
 import { chantierDetailsFromProject, fieldErrors, parseChantierDetails } from '../utils/chantierDetails';
@@ -60,7 +61,9 @@ export default function EditChantierDetailsSheet({ t, project, loadPrivateDetail
 
   return (
     <Sheet
-      placement="center"
+      placement="wide"
+      tone="brand"
+      icon={Pencil}
       title={t('projectForm.editTitle')}
       subtitle={t('projectForm.editSubtitle')}
       closeLabel={t('common.close')}
@@ -68,11 +71,14 @@ export default function EditChantierDetailsSheet({ t, project, loadPrivateDetail
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" disabled={busy} onClick={onClose}
-            className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60">
+            className="min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 disabled:opacity-60">
             {t('common.cancel')}
           </button>
           <button type="submit" form={formId} disabled={busy || loading || loadFailed}
-            className="min-h-11 rounded-xl bg-slate-900 px-5 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-60">
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:from-emerald-700 hover:to-emerald-600 disabled:opacity-60 disabled:shadow-none">
+            {busy
+              ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              : <Check className="h-4 w-4" strokeWidth={2.75} aria-hidden="true" />}
             {busy ? t('common.saving') : t('common.save')}
           </button>
         </div>

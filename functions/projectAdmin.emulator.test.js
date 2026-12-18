@@ -190,3 +190,32 @@ test("updateChantierDetails: admin only, empty fields are cleared, archived chan
   await setChantierArchived(db, owner, { projectCode: code, archived: true });
   await rejectsWith(updateChantierDetails(db, owner, { projectCode: code, name: "Archivé" }), "project-archived");
 });
+
+test("team leads are refused every chantier administration callable; site direction is accepted", { skip }, async () => {
+  const owner = await seedUser(`role-owner-${run}`);
+  const code = nextCode();
+  await seedProject(code, owner.uid, { billingPlan: "pro" });
+  const { teamId } = await createProjectTeam(db, owner, { projectCode: code, name: "Équipe A" });
+  const leadUid = `role-lead-${run}`;
+  await seedUser(leadUid, { accountTier: "member" });
+  await seedMember(leadUid, code, { terrainRole: "chef_equipe", teamId });
+  const worker = await seedMember(`role-worker-${run}`, code, { teamId });
+  const directionUid = `role-direction-${run}`;
+  await seedUser(directionUid, { accountTier: "member" });
+  await seedMember(directionUid, code, { terrainRole: "direction_chantier" });
+  const lead = { uid: leadUid };
+  const direction = { uid: directionUid };
+
+  await rejectsWith(createProjectTeam(db, lead, { projectCode: code, name: "Équipe du chef" }), "not-project-admin");
+  await rejectsWith(archiveProjectTeam(db, lead, { teamId }), "not-project-admin");
+  await rejectsWith(setChantierArchived(db, lead, { projectCode: code, archived: true }), "not-project-admin");
+  await rejectsWith(updateMemberAssignment(db, lead, { membershipId: worker, teamId: null, terrainRole: "compagnon" }), "not-project-admin");
+  await rejectsWith(updateChantierDetails(db, lead, { projectCode: code, name: "Renommé" }), "not-project-admin");
+  assert.equal((await db.doc(`chantiers/${code}`).get()).data().status, "active");
+
+  const created = await createProjectTeam(db, direction, { projectCode: code, name: "Équipe B" });
+  await archiveProjectTeam(db, direction, { teamId: created.teamId });
+  await setChantierArchived(db, direction, { projectCode: code, archived: true });
+  await setChantierArchived(db, direction, { projectCode: code, archived: false });
+  assert.equal((await db.doc(`chantiers/${code}`).get()).data().status, "active");
+});

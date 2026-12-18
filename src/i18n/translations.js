@@ -743,6 +743,7 @@ export const translations = {
     },
     projectForm: {
       createTitle: "Nouveau chantier",
+      createSubtitle: "Renseignez l’essentiel : vous pourrez compléter les informations plus tard.",
       editTitle: "Informations du chantier",
       editSubtitle: "Corrigez le nom, l’adresse, les dates ou les références.",
       step: "Étape {{current}}/{{total}}",
@@ -1810,6 +1811,7 @@ export const translations = {
     },
     projectForm: {
       createTitle: "New site",
+      createSubtitle: "Fill in the essentials: you can complete the details later.",
       editTitle: "Site details",
       editSubtitle: "Fix the name, address, dates or references.",
       step: "Step {{current}}/{{total}}",
@@ -2880,6 +2882,7 @@ export const translations = {
     },
     projectForm: {
       createTitle: "Nova obra",
+      createSubtitle: "Preencha o essencial: poderá completar as informações mais tarde.",
       editTitle: "Informações da obra",
       editSubtitle: "Corrija o nome, a morada, as datas ou as referências.",
       step: "Passo {{current}}/{{total}}",
@@ -3953,6 +3956,7 @@ export const translations = {
     },
     projectForm: {
       createTitle: "Șantier nou",
+      createSubtitle: "Completați esențialul: veți putea completa informațiile mai târziu.",
       editTitle: "Informații șantier",
       editSubtitle: "Corectați numele, adresa, datele sau referințele.",
       step: "Pasul {{current}}/{{total}}",

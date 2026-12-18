@@ -3196,3 +3196,47 @@ test('a material request needs only the requester UID, and a legacy id when give
   )));
   assert.deepEqual(own.docs.map(document => document.id), ['request-uid-only']);
 });
+
+test('team leads cannot create teams, archive the chantier or change its work schedule; site direction can', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'direction-site'), { uid: 'direction-site', status: 'approved', userIdNum: 410 });
+    await setDoc(doc(db, 'chantier_members', `direction-site_${projectCode}`), membership({
+      uid: 'direction-site', userIdNum: 410, terrainRole: 'direction_chantier',
+    }));
+  });
+  const schedule = {
+    days: {
+      mon: { start: '07:30', end: '16:30' }, tue: { start: '07:30', end: '16:30' }, wed: { start: '07:30', end: '16:30' },
+      thu: { start: '07:30', end: '16:30' }, fri: { start: '07:30', end: '15:30' }, sat: null, sun: null,
+    },
+    lunchStart: '12:00',
+    breakMinutes: 60,
+    quietHours: 'workingHours',
+  };
+  const team = uid => ({
+    projectCode, name: 'Nouvelle équipe', createdByUid: uid, status: 'active',
+    createdAt: '2026-12-18T08:00:00.000Z', updatedAt: '2026-12-18T08:00:00.000Z',
+  });
+  const scheduleUpdate = uid => ({ workSchedule: schedule, workScheduleUpdatedAt: serverTimestamp(), workScheduleUpdatedBy: uid });
+
+  for (const uid of ['lead-a', 'worker-a', 'direction-office']) {
+    const db = testEnv.authenticatedContext(uid).firestore();
+    await assertFails(setDoc(doc(db, 'chantier_teams', `team-by-${uid}`), team(uid)));
+    await assertFails(updateDoc(doc(db, 'chantier_teams', 'team-a'), { name: 'Renommée', updatedAt: '2026-12-18T09:00:00.000Z' }));
+    await assertFails(updateDoc(doc(db, 'chantiers', projectCode), scheduleUpdate(uid)));
+    await assertFails(updateDoc(doc(db, 'chantiers', projectCode), {
+      workSchedule: deleteField(), workScheduleUpdatedAt: serverTimestamp(), workScheduleUpdatedBy: uid,
+    }));
+    await assertFails(updateDoc(doc(db, 'chantiers', projectCode), { status: 'archived' }));
+    await assertFails(updateDoc(doc(db, 'chantiers', projectCode), { status: 'archived', archivedAt: serverTimestamp(), archivedBy: uid }));
+  }
+
+  for (const uid of ['direction-site', 'admin-a']) {
+    const db = testEnv.authenticatedContext(uid).firestore();
+    await assertSucceeds(setDoc(doc(db, 'chantier_teams', `team-by-${uid}`), team(uid)));
+    await assertSucceeds(updateDoc(doc(db, 'chantiers', projectCode), scheduleUpdate(uid)));
+    // L'archivage reste réservé à la Cloud Function setChantierArchived, même pour l'administrateur.
+    await assertFails(updateDoc(doc(db, 'chantiers', projectCode), { status: 'archived' }));
+  }
+});
