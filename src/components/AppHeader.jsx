@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  Bot,
   ChevronDown,
   Crown,
   Key,
@@ -316,7 +315,6 @@ export default function AppHeader({
   chat,
   phoneRequests,
   notifications,
-  help = null,
   user,
   restMode,
   onOpenProfile,
@@ -387,19 +385,6 @@ export default function AppHeader({
                 <Badge count={chat.unread} className="absolute -right-2 -top-2 shadow-sm" />
               </span>
               <span className="hidden xl:inline">{t('nav.chat')}</span>
-            </button>
-          )}
-
-          {help && (
-            <button
-              type="button"
-              onClick={help.onOpen}
-              aria-haspopup="dialog"
-              title={t('help.button')}
-              aria-label={t('help.button')}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-600 shadow-xs transition-colors hover:bg-slate-200"
-            >
-              <Bot className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
 
