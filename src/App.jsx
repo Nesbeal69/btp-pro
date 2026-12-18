@@ -5172,6 +5172,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       console.error(error);
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         setAuthError("Email ou mot de passe incorrect.");
+      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+        setAuthError(t('auth.appCheckBlocked'));
       } else {
         setAuthError("Erreur de connexion : " + error.message);
       }

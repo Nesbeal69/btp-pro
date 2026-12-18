@@ -3,7 +3,7 @@ const test = require("node:test");
 const { createHmac } = require("node:crypto");
 const {
   formEncode, isConfigured, priceCatalog, priceIdFor, returnOrigin, subscriptionIdFromEvent, subscriptionState,
-  verifyStripeSignature, createCheckoutSession, getBillingOffers,
+  verifyStripeSignature, createCheckoutSession, getBillingOffers, keyMatchesMode, processStripeEvent,
 } = require("./stripeBilling");
 const { companyPlanId, subscriptionPlanId } = require("./billingPlans");
 
@@ -51,6 +51,23 @@ test("price catalogue and configuration", () => {
   assert.equal(isConfigured({ secretKey: "sk_test_x", prices }), true);
   assert.equal(isConfigured({ secretKey: "", prices }), false);
   assert.equal(isConfigured({ secretKey: "sk_test_x", prices: { ...prices, pro: { month: "price_pro_m" } } }), false);
+});
+
+test("Stripe mode: a key from the other mode keeps billing closed", () => {
+  assert.equal(keyMatchesMode({ secretKey: "sk_test_x" }), true);
+  assert.equal(keyMatchesMode({ mode: "live", secretKey: "sk_test_x" }), false);
+  assert.equal(keyMatchesMode({ mode: "live", secretKey: "sk_live_x" }), true);
+  assert.equal(keyMatchesMode({ mode: "test", secretKey: "sk_live_x" }), false);
+  assert.equal(keyMatchesMode({ mode: "live", secretKey: "rk_live_x" }), false);
+  assert.equal(isConfigured({ mode: "live", secretKey: "sk_test_x", prices }), false);
+  assert.equal(isConfigured({ mode: "live", secretKey: "sk_live_x", prices }), true);
+});
+
+test("webhook: events from the other Stripe mode are ignored without any write", async () => {
+  const db = { collection: () => { throw new Error("no Firestore access expected"); } };
+  const event = livemode => ({ id: "evt_x", type: "customer.subscription.updated", livemode, data: { object: { id: "sub_x" } } });
+  assert.equal(await processStripeEvent(db, event(false), { mode: "live", secretKey: "sk_live_x", prices }), "ignored");
+  assert.equal(await processStripeEvent(db, event(true), { mode: "test", secretKey: "sk_test_x", prices }), "ignored");
 });
 
 test("return origin: only allowed origins, first one by default", () => {

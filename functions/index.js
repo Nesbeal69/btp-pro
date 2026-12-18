@@ -66,10 +66,13 @@ const stripeParams = {
   proMonth: defineString("STRIPE_PRICE_PRO_MONTHLY", { default: "" }),
   proYear: defineString("STRIPE_PRICE_PRO_YEARLY", { default: "" }),
   allowedOrigins: defineString("APP_ALLOWED_ORIGINS", { default: "" }),
+  // « live » en production réelle : la clé doit alors être sk_live_…, sinon le paiement reste fermé.
+  mode: defineString("STRIPE_MODE", { default: "test" }),
 };
 
 function stripeConfig({ withWebhookSecret = false } = {}) {
-  return {
+  const config = {
+    mode: stripeParams.mode.value(),
     secretKey: stripeSecretKey.value(),
     ...(withWebhookSecret ? { webhookSecret: stripeWebhookSecret.value() } : {}),
     prices: {
@@ -78,6 +81,10 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
     },
     allowedOrigins: stripeParams.allowedOrigins.value().split(",").map(origin => origin.trim()).filter(Boolean),
   };
+  if (config.secretKey && !stripeBilling.keyMatchesMode(config)) {
+    logger.error("Stripe : la clé secrète ne correspond pas à STRIPE_MODE, paiement fermé", { mode: stripeBilling.stripeMode(config) });
+  }
+  return config;
 }
 
 function billingCallable(handler) {

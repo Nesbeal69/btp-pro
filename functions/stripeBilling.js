@@ -51,8 +51,18 @@ function priceCatalog(prices) {
   return catalog;
 }
 
+// Mode attendu (STRIPE_MODE) : « live » ou « test » par défaut. Une clé de l'autre mode est refusée,
+// pour qu'une clé Test ne puisse jamais servir en production (et inversement).
+function stripeMode(config) {
+  return config?.mode === "live" ? "live" : "test";
+}
+
+function keyMatchesMode(config) {
+  return clean(config?.secretKey).startsWith(stripeMode(config) === "live" ? "sk_live_" : "sk_test_");
+}
+
 function isConfigured(config) {
-  return Boolean(clean(config?.secretKey)) && priceCatalog(config?.prices).size === 4;
+  return keyMatchesMode(config) && priceCatalog(config?.prices).size === 4;
 }
 
 function requireConfigured(config) {
@@ -355,6 +365,8 @@ async function findCompany(tx, db, companyId, customerId) {
 async function processStripeEvent(db, event, config) {
   const eventId = clean(event?.id);
   if (!eventId || !HANDLED_EVENTS.includes(event.type)) return "ignored";
+  // Événement de l'autre mode (Test reçu en Live ou l'inverse) : aucune écriture.
+  if ((event.livemode === true) !== (stripeMode(config) === "live")) return "ignored";
   const eventRef = db.collection("stripeEvents").doc(eventId);
   if ((await eventRef.get()).exists) return "duplicate";
 
@@ -454,6 +466,8 @@ module.exports = {
   priceIdFor,
   priceCatalog,
   isConfigured,
+  keyMatchesMode,
+  stripeMode,
   returnOrigin,
   returnPath,
   formEncode,
