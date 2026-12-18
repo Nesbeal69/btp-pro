@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Palette de la vitrine (bleu cassé / ardoise) : classes bg-brand, text-steel, bg-steel-soft… */
+@theme {
+  --color-brand: #1E3A5F;
+  --color-brand-hover: #3B608C;
+  --color-steel: #4A89B8;
+  --color-steel-soft: #E0ECF7;
+}
+
 /* Vitrine : animations légères, désactivées si l'utilisateur réduit les mouvements. */
 @keyframes vitrine-float {
   0%, 100% { transform: translateY(0); }
@@ -14,11 +22,24 @@
   opacity: 0;
   transform: translateY(18px);
   transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--reveal-delay, 0ms);
 }
 
 .vitrine-reveal-ready [data-reveal].is-visible {
   opacity: 1;
   transform: none;
+}
+
+/* Carte qui se soulève au survol. À poser sur un élément intérieur : l'apparition (data-reveal)
+   reste sur l'enveloppe, pour que les deux transitions ne se gênent pas. */
+.vitrine-lift {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  transition-delay: 0ms;
+}
+.vitrine-lift:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 40px -18px rgb(30 58 95 / 0.35);
+  border-color: rgb(74 137 184 / 0.45);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -30,6 +51,8 @@
     transform: none;
     transition: none;
   }
+
+  .vitrine-lift:hover { transform: none; }
 }
 
 /* Accueil (/onboarding) et vue Entreprise : apparition douce de chaque étape. */
