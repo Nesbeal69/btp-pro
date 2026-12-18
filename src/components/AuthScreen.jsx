@@ -263,7 +263,7 @@ function RegisterForm({ t, register, onOpenLegal }) {
                 required
                 value={register.projectCode}
                 onChange={event => register.onProjectCode(event.target.value)}
-                placeholder="CH-XXXXXX"
+                placeholder="CHT-XXXXXX"
                 autoComplete="off"
                 className={`${inputClass} font-mono uppercase tracking-wider`}
               />

@@ -113,6 +113,7 @@ import {
   resolveBillingPlan,
 } from './utils/billingPlans';
 import { callProjectAdmin } from './utils/projectAdminApi';
+import { generateChantierCode } from './utils/chantierCode';
 import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
@@ -5153,7 +5154,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     }
 
     const assignedProjectCode = isCreateMode
-      ? normalizeProjectCode(`CH-${Math.random().toString(36).substring(2, 8).toUpperCase()}`)
+      ? generateChantierCode()
       : normalizeProjectCode(regProjectCode);
 
     if (!assignedProjectCode) {
@@ -5798,16 +5799,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                   </button>
                 </form>
               </div>
-            </div>
-          </section>
-        )}
-        {currentUser?.createdProjectCode && (
-          <section role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-            <div>
-              <p className="font-semibold">Votre chantier est créé. Code à communiquer aux membres :</p>
-              <p className="mt-1 select-all font-mono font-bold tracking-wider">
-                {currentUser.createdProjectCode}
-              </p>
             </div>
           </section>
         )}
