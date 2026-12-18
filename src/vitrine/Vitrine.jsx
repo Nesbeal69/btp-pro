@@ -58,10 +58,10 @@ const fieldCatalog = [
   { icon: Smartphone, key: 'install' }
 ];
 
-const offers = [
-  { id: 'team', key: 'offer1', featured: false },
-  { id: 'multi', key: 'offer2', featured: true },
-  { id: 'custom', key: 'offer3', featured: false }
+// Formules actuelles (voir src/utils/billingPlans.js) : mêmes outils terrain, périmètre différent.
+const plans = [
+  { id: 'essentiel', items: 5, featured: false },
+  { id: 'pro', items: 4, featured: true }
 ];
 
 function useReveal() {
@@ -99,58 +99,24 @@ function SectionHeading({ eyebrow, title, text, centered = false, dark = false }
   );
 }
 
+// Vraie capture du tableau de bord (nom de l'utilisateur flouté) et deux encadrés flottants animés.
 function AppPreview({ t }) {
   return (
-    <div className="relative mx-auto w-full max-w-md sm:pt-12 lg:max-w-none" aria-hidden="true">
-      <div className="absolute -inset-6 top-6 rounded-[2.5rem] bg-sky-400/10 blur-2xl" />
+    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-6 sm:pt-12 lg:max-w-none">
+      <div className="absolute -inset-6 top-6 rounded-[2.5rem] bg-sky-400/10 blur-2xl" aria-hidden="true" />
 
-      <div className="vitrine-float relative overflow-hidden rounded-3xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50">
-        <div className="flex items-center border-b border-slate-100 bg-slate-50 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <img src="/logo-off.png" alt="" className="h-7 w-7 object-contain" />
-            <div className="leading-tight">
-              <p className="text-xs font-black text-slate-900">{t('landing.mockSite')}</p>
-              <p className="font-mono text-[10px] font-semibold text-slate-400">CH-7K2Q9P</p>
-            </div>
-          </div>
-        </div>
+      <figure className="relative overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50 ring-1 ring-black/5">
+        <img
+          src="/vitrine-dashboard.webp"
+          alt={t('landing.previewAlt')}
+          width="1600"
+          height="705"
+          decoding="async"
+          className="block h-auto w-full"
+        />
+      </figure>
 
-        <div className="space-y-4 p-5">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">{t('landing.mockToday')}</p>
-            <div className="mt-2.5 space-y-2">
-              {[
-                ['08h00 - 12h00', t('landing.mockTask1'), t('landing.mockTeam1'), 'bg-blue-600'],
-                ['13h30 - 17h00', t('landing.mockTask2'), t('landing.mockTeam2'), 'bg-sky-500']
-              ].map(([time, task, team, color]) => (
-                <div key={time} className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
-                  <span className={`h-10 w-1.5 shrink-0 rounded-full ${color}`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[10px] font-bold text-slate-500">{time}</p>
-                    <p className="truncate text-xs font-bold text-slate-900">{task}</p>
-                    <p className="truncate text-[11px] text-slate-500">{team}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-3.5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-[0.16em] text-blue-700">{t('landing.mockComplaint')}</p>
-                <p className="mt-1 text-xs font-semibold text-slate-800">{t('landing.mockComplaintText')}</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-blue-700 ring-1 ring-blue-200">{t('landing.mockStatus')}</span>
-            </div>
-            <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200">
-              <CalendarDays size={12} className="text-blue-600" /> {t('landing.mockRdv')}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className="vitrine-float-slow absolute -right-3 top-0 hidden w-64 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:block lg:-right-6">
+      <div className="vitrine-float-slow absolute right-2 top-0 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:-right-3 sm:w-64 lg:-right-6" aria-hidden="true">
         <div className="flex items-start gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white"><BellRing size={15} /></span>
           <div className="min-w-0">
@@ -160,7 +126,7 @@ function AppPreview({ t }) {
         </div>
       </div>
 
-      <div className="vitrine-float absolute -bottom-5 -right-3 hidden items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:flex lg:-right-6">
+      <div className="vitrine-float absolute bottom-0 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:left-auto sm:-right-3 lg:-right-6" aria-hidden="true">
         <CircleCheck size={17} className="text-blue-600" />
         <span className="text-xs font-bold text-slate-800">{t('landing.mockSigned')}</span>
       </div>
@@ -279,7 +245,7 @@ export default function Vitrine({ onOpenAuth }) {
             />
           </div>
 
-          <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 sm:pt-20 lg:grid-cols-[1.05fr_.95fr] lg:px-8 lg:pb-28 lg:pt-24">
+          <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 sm:pt-20 lg:grid-cols-[.95fr_1.05fr] lg:px-8 lg:pb-28 lg:pt-24">
             <div className="max-w-2xl">
               <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-sky-300/25 bg-sky-400/10 px-3 py-1.5 text-xs font-semibold text-sky-200">
                 <HardHat size={14} /> {t('landing.heroEyebrow')}
@@ -459,36 +425,36 @@ export default function Vitrine({ onOpenAuth }) {
               <SectionHeading eyebrow={t('landing.offersEyebrow')} title={t('landing.offersTitle')} text={t('landing.offersText')} />
               <p data-reveal className="max-w-xs text-xs leading-5 text-slate-500">{t('landing.noPrice')}</p>
             </div>
-            <div className="mt-10 grid gap-5 lg:grid-cols-3">
-              {offers.map(({ id, key, featured }, index) => (
+            <div className="mx-auto mt-10 grid max-w-4xl gap-5 md:grid-cols-2">
+              {plans.map(({ id, items, featured }, index) => (
                 <article
                   key={id}
                   data-reveal
                   style={{ transitionDelay: `${index * 80}ms` }}
                   className={`relative flex flex-col rounded-3xl border p-7 transition duration-300 hover:-translate-y-1 ${featured ? 'border-blue-700 bg-blue-700 text-white shadow-xl shadow-blue-700/25' : 'border-slate-200 bg-white text-slate-900 hover:shadow-lg hover:shadow-blue-900/5'}`}
                 >
-                  <p className={`text-[11px] font-black uppercase tracking-[0.16em] ${featured ? 'text-sky-200' : 'text-blue-700'}`}>{t(`landing.${key}Eyebrow`)}</p>
-                  <h3 className="mt-3 text-xl font-black">{t(`landing.${key}`)}</h3>
-                  <p className={`mt-3 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${key}Description`)}</p>
+                  <p className={`text-[11px] font-black uppercase tracking-[0.16em] ${featured ? 'text-sky-200' : 'text-blue-700'}`}>{t(`landing.${id}Eyebrow`)}</p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                    <h3 className="text-2xl font-black">{t(`billing.plans.${id}.name`)}</h3>
+                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${featured ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'}`}>
+                      {t('landing.planFree')}
+                    </span>
+                  </div>
+                  <p className={`mt-2 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Description`)}</p>
                   <ul className="mt-6 flex-1 space-y-3">
-                    {[1, 2, 3].map(item => (
+                    {Array.from({ length: items }, (_, item) => item + 1).map(item => (
                       <li key={item} className={`flex gap-2 text-sm font-semibold leading-5 ${featured ? 'text-white' : 'text-slate-700'}`}>
-                        <Check size={16} className={`mt-0.5 shrink-0 ${featured ? 'text-sky-200' : 'text-blue-600'}`} /> {t(`landing.${key}Item${item}`)}
+                        <Check size={16} className={`mt-0.5 shrink-0 ${featured ? 'text-sky-200' : 'text-blue-600'}`} /> {t(`landing.${id}Item${item}`)}
                       </li>
                     ))}
                   </ul>
-                  {id === 'team' ? (
-                    <button type="button" onClick={openCreate} className="mt-8 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-black text-white transition hover:bg-blue-800">
-                      {t(`landing.${key}Action`)} <ArrowRight size={16} />
-                    </button>
-                  ) : (
-                    <a href="#contact" className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${featured ? 'bg-white text-blue-800 hover:bg-blue-50' : 'border border-slate-300 text-slate-900 hover:bg-slate-50'}`}>
-                      {t(`landing.${key}Action`)} <ArrowRight size={16} />
-                    </a>
-                  )}
+                  <button type="button" onClick={openCreate} className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${featured ? 'bg-white text-blue-800 hover:bg-blue-50' : 'bg-blue-700 text-white hover:bg-blue-800'}`}>
+                    {t('landing.planAction')} <ArrowRight size={16} />
+                  </button>
                 </article>
               ))}
             </div>
+            <p data-reveal className="mx-auto mt-6 max-w-3xl text-center text-sm leading-6 text-slate-600">{t('landing.offersTools')}</p>
           </div>
         </section>
 
