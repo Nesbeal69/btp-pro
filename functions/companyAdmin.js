@@ -1,0 +1,308 @@
+// Vue Entreprise : chantiers de l'entreprise, accès au tableau de bord de chacun et délégation
+// d'administrateurs. Réservé aux administrateurs de l'entreprise (users.companyRole « company_admin »).
+//
+// - Un administrateur nommé sur 1 ou plusieurs chantiers reçoit une adhésion chantierRole « admin »
+//   (grantedVia « delegation ») sur chacun.
+// - « Tous les chantiers » = rôle company_admin de l'entreprise (propriétaire seulement) : il vaut aussi
+//   pour les chantiers créés ensuite ; ses adhésions d'accès portent grantedVia « company ».
+// - Le propriétaire et le créateur d'un chantier ne peuvent jamais perdre leurs droits.
+
+const { FieldValue } = require("firebase-admin/firestore");
+const { HttpsError } = require("firebase-functions/v2/https");
+const { companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
+
+const clean = value => String(value ?? "").trim();
+const MAX_USERS = 20;
+const MAX_PROJECTS = 50;
+const MAX_LISTED = 200;
+const ACTIONS = Object.freeze(["grant", "revoke"]);
+
+function fail(code, reason, message, details = {}) {
+  return new HttpsError(code, message, { reason, ...details });
+}
+
+function requireUid(auth) {
+  const uid = clean(auth?.uid);
+  if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
+  return uid;
+}
+
+const fullName = user => clean(`${clean(user?.firstName)} ${clean(user?.name)}`) || clean(user?.userName);
+const membershipId = (uid, code) => `${uid}_${code}`;
+const isAdminMembership = member => member?.status === "approved"
+  && (member.chantierRole === "admin" || member.terrainRole === "direction_chantier");
+
+// Lecture (get) seulement : utilisable dans une transaction (tx) ou hors transaction (db).
+const reader = (db, tx) => ref => (tx ? tx.get(ref) : ref.get());
+
+async function loadCompanyAdmin(db, uid, tx = null) {
+  const read = reader(db, tx);
+  const user = (await read(db.collection("users").doc(uid))).data();
+  const companyId = clean(user?.companyId);
+  if (!user || user.status !== "approved" || !companyId || user.companyRole !== "company_admin") {
+    throw fail("permission-denied", "not-company-admin", "Réservé à l'administrateur de l'entreprise.");
+  }
+  const companyRef = db.collection("companies").doc(companyId);
+  const company = (await read(companyRef)).data();
+  if (!company) throw fail("not-found", "company-not-found", "Entreprise introuvable.");
+  return { user, companyId, companyRef, company, isOwner: clean(company.ownerUid) === uid };
+}
+
+// Chantiers de l'entreprise : rattachés (companyId), payés par elle (billingCompanyId) ou créés par
+// son propriétaire. Même périmètre que le report de formule du webhook Stripe.
+async function companyProjects(db, companyId, company, tx = null) {
+  const read = reader(db, tx);
+  const queries = [
+    db.collection("chantiers").where("companyId", "==", companyId),
+    db.collection("chantiers").where("billingCompanyId", "==", companyId),
+  ];
+  if (clean(company.ownerUid)) queries.push(db.collection("chantiers").where("createdByUid", "==", clean(company.ownerUid)));
+  const snapshots = await Promise.all(queries.map(query => read(query.limit(MAX_LISTED))));
+  const byCode = new Map();
+  for (const snapshot of snapshots) for (const document of snapshot.docs) byCode.set(document.id, { ...document.data(), code: document.id });
+  return [...byCode.values()];
+}
+
+const protectedUids = (company, project) => new Set([clean(company.ownerUid), clean(project?.createdByUid)].filter(Boolean));
+
+// ---------- Liste ----------
+
+async function listCompanyChantiers(db, auth) {
+  const uid = requireUid(auth);
+  const { companyId, company, isOwner } = await loadCompanyAdmin(db, uid);
+  const projects = await companyProjects(db, companyId, company);
+  const memberSnaps = await Promise.all(projects.map(project => db.collection("chantier_members")
+    .where("projectCode", "==", project.code).where("status", "==", "approved").get()));
+
+  const people = new Map();
+  const addPerson = (personUid, name) => {
+    if (!personUid) return;
+    const current = people.get(personUid);
+    if (!current || (!current.name && name)) people.set(personUid, { uid: personUid, name: name || current?.name || "" });
+  };
+  const chantiers = projects.map((project, index) => {
+    const members = memberSnaps[index].docs.map(document => document.data());
+    const guarded = protectedUids(company, project);
+    members.forEach(member => addPerson(clean(member.userUid), fullName(member)));
+    const admins = members.filter(isAdminMembership).map(member => ({
+      uid: clean(member.userUid),
+      name: fullName(member),
+      via: member.grantedVia === "company" ? "company" : member.grantedVia === "delegation" ? "delegation" : "member",
+      locked: guarded.has(clean(member.userUid)),
+    }));
+    return {
+      code: project.code,
+      name: clean(project.name) || project.code,
+      city: clean(project.city),
+      projectType: clean(project.projectType),
+      status: isArchived(project) ? "archived" : "active",
+      billingPlan: projectPlanId(project),
+      attached: project.mode === "company" || clean(project.companyId) === companyId,
+      createdAt: clean(project.createdAt),
+      memberCount: members.length,
+      admins,
+      hasAccess: members.some(member => clean(member.userUid) === uid),
+    };
+  }).sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name, "fr") : a.status === "active" ? -1 : 1));
+
+  const companyAdmins = new Set([clean(company.ownerUid), ...(Array.isArray(company.adminUids) ? company.adminUids : [])].filter(Boolean));
+  // Noms des administrateurs « tous chantiers » absents des chantiers.
+  const missing = [...companyAdmins].filter(personUid => !people.get(personUid)?.name);
+  const missingSnaps = await Promise.all(missing.map(personUid => db.collection("users").doc(personUid).get()));
+  missingSnaps.forEach(snapshot => addPerson(snapshot.id, fullName(snapshot.data())));
+
+  return {
+    company: {
+      id: companyId,
+      name: clean(company.name),
+      scope: clean(company.scope) || "account",
+      plan: companyPlanId(company) || "essentiel",
+      subscriptionStatus: clean(company.subscriptionStatus) || null,
+      ownerUid: clean(company.ownerUid),
+    },
+    me: { uid, isOwner },
+    chantiers,
+    people: [...people.values()]
+      .map(person => ({ ...person, companyAdmin: companyAdmins.has(person.uid), owner: person.uid === clean(company.ownerUid) }))
+      .sort((a, b) => a.name.localeCompare(b.name, "fr")),
+  };
+}
+
+// ---------- Accès au tableau de bord d'un chantier ----------
+
+function adminMembershipData(person, personUid, projectCode, grantedVia, byUid, now) {
+  return {
+    userUid: personUid,
+    userIdNum: person.userIdNum || person.id || "",
+    userName: fullName(person),
+    firstName: clean(person.firstName),
+    name: clean(person.name),
+    projectCode,
+    chantierRole: "admin",
+    // Rôle terrain neutre, autorisé dans toutes les formules ; les droits viennent de chantierRole.
+    terrainRole: "intervenant",
+    specialty: clean(person.specialty).toLowerCase() || "intervenant",
+    status: "approved",
+    approvedAt: now,
+    approvedBy: byUid,
+    joinedAt: now,
+    grantedVia,
+  };
+}
+
+// Donne (ou rend) à l'administrateur de l'entreprise une adhésion d'administrateur sur un chantier de
+// l'entreprise : son tableau de bord reste ainsi isolé par chantier, sans règle Firestore nouvelle.
+async function ensureCompanyAccess(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const projectCode = clean(data.projectCode).toUpperCase();
+  if (!/^[A-Z0-9_-]{3,40}$/.test(projectCode)) throw fail("invalid-argument", "invalid-project", "Code chantier invalide.");
+
+  return db.runTransaction(async tx => {
+    const { user, companyId, company } = await loadCompanyAdmin(db, uid, tx);
+    const projects = await companyProjects(db, companyId, company, tx);
+    if (!projects.some(project => project.code === projectCode)) {
+      throw fail("permission-denied", "not-company-project", "Ce chantier n'appartient pas à l'entreprise.");
+    }
+    const memberRef = db.collection("chantier_members").doc(membershipId(uid, projectCode));
+    const member = (await tx.get(memberRef)).data();
+    if (member?.status === "approved" && member.chantierRole === "admin") return { projectCode, created: false };
+    const now = new Date().toISOString();
+    if (member) {
+      tx.update(memberRef, {
+        status: "approved", chantierRole: "admin", approvedAt: now, approvedBy: uid,
+        ...(member.status === "approved" ? {} : { grantedVia: "company" }),
+      });
+    } else {
+      tx.create(memberRef, adminMembershipData(user, uid, projectCode, "company", uid, now));
+    }
+    return { projectCode, created: !member };
+  });
+}
+
+// ---------- Délégation ----------
+
+function parseDelegation(data = {}) {
+  const userUids = [...new Set((Array.isArray(data.userUids) ? data.userUids : []).map(clean).filter(Boolean))];
+  const action = clean(data.action);
+  const all = data.target === "all";
+  const projectCodes = all ? [] : [...new Set((Array.isArray(data.target?.projectCodes) ? data.target.projectCodes : [])
+    .map(code => clean(code).toUpperCase()).filter(Boolean))];
+  if (!ACTIONS.includes(action) || !userUids.length || userUids.length > MAX_USERS
+    || (!all && (!projectCodes.length || projectCodes.length > MAX_PROJECTS))) {
+    throw fail("invalid-argument", "invalid-delegation", "Délégation invalide.");
+  }
+  return { userUids, action, all, projectCodes };
+}
+
+// data : { userUids: [uid], target: "all" | { projectCodes: [code] }, action: "grant" | "revoke" }.
+async function setChantierAdmins(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const { userUids, action, all, projectCodes } = parseDelegation(data);
+
+  return db.runTransaction(async tx => {
+    const { companyId, companyRef, company, isOwner } = await loadCompanyAdmin(db, uid, tx);
+    if (all && !isOwner) throw fail("permission-denied", "owner-required", "Réservé au propriétaire de l'entreprise.");
+    const projects = await companyProjects(db, companyId, company, tx);
+    const byCode = new Map(projects.map(project => [project.code, project]));
+    const targets = all ? projects : projectCodes.map(code => byCode.get(code));
+    if (targets.some(project => !project)) {
+      throw fail("permission-denied", "not-company-project", "Ce chantier n'appartient pas à l'entreprise.");
+    }
+
+    // Personnes connues de l'entreprise : membres approuvés d'un de ses chantiers ou déjà rattachées.
+    const userSnaps = await Promise.all(userUids.map(personUid => tx.get(db.collection("users").doc(personUid))));
+    const known = await Promise.all(userUids.map(personUid => tx.get(db.collection("chantier_members")
+      .where("userUid", "==", personUid).where("status", "==", "approved"))));
+    const people = userUids.map((personUid, index) => ({
+      uid: personUid,
+      ref: userSnaps[index].ref,
+      data: userSnaps[index].data(),
+      inCompany: clean(userSnaps[index].data()?.companyId) === companyId
+        || known[index].docs.some(document => byCode.has(clean(document.data().projectCode))),
+    }));
+    for (const person of people) {
+      if (!person.data || person.data.status !== "approved" || !person.inCompany) {
+        throw fail("failed-precondition", "not-company-member", "Cette personne ne fait pas partie de l'entreprise.", { uid: person.uid });
+      }
+      if (action === "revoke" && person.uid === clean(company.ownerUid)) {
+        throw fail("failed-precondition", "cannot-revoke-owner", "Le propriétaire garde ses droits.");
+      }
+      if (all && action === "grant" && clean(person.data.companyId) && clean(person.data.companyId) !== companyId) {
+        throw fail("failed-precondition", "other-company", "Cette personne administre déjà une autre entreprise.", { uid: person.uid });
+      }
+    }
+
+    const memberKeys = targets.flatMap(project => people.map(person => [project, person]));
+    const memberSnaps = await Promise.all(memberKeys.map(([project, person]) =>
+      tx.get(db.collection("chantier_members").doc(membershipId(person.uid, project.code)))));
+    // Administrateurs restants par chantier (au moins un, toujours).
+    const adminCounts = action === "revoke"
+      ? await Promise.all(targets.map(project => tx.get(db.collection("chantier_members")
+        .where("projectCode", "==", project.code).where("status", "==", "approved"))))
+      : [];
+
+    const now = new Date().toISOString();
+    let changed = 0;
+    if (action === "grant") {
+      memberKeys.forEach(([project, person], index) => {
+        const snap = memberSnaps[index];
+        const member = snap.data();
+        if (member?.status === "approved" && member.chantierRole === "admin") return;
+        const via = all ? "company" : "delegation";
+        if (member) {
+          tx.update(snap.ref, { status: "approved", chantierRole: "admin", approvedAt: now, approvedBy: uid, grantedVia: via });
+        } else {
+          tx.create(snap.ref, adminMembershipData(person.data, person.uid, project.code, via, uid, now));
+        }
+        changed += 1;
+      });
+      if (all) {
+        people.forEach(person => tx.update(person.ref, { companyId, companyRole: "company_admin" }));
+        tx.update(companyRef, { adminUids: FieldValue.arrayUnion(...people.map(person => person.uid)) });
+      }
+      return { action, changed };
+    }
+
+    const revoked = new Set();
+    memberKeys.forEach(([project, person], index) => {
+      const snap = memberSnaps[index];
+      const member = snap.data();
+      if (!isAdminMembership(member)) return;
+      if (protectedUids(company, project).has(person.uid)) {
+        if (all) return; // Retrait global : le créateur d'un chantier y reste administrateur.
+        throw fail("failed-precondition", "cannot-revoke-owner", "Le créateur du chantier garde ses droits.", { projectCode: project.code });
+      }
+      // Retrait global : seules les adhésions venues du rôle company_admin sont retirées ; celles
+      // nommées chantier par chantier restent (à retirer explicitement).
+      if (all && member.grantedVia !== "company") return;
+      const update = all
+        ? { status: "revoked", chantierRole: "member", removedAt: now, removedBy: uid, grantedVia: FieldValue.delete() }
+        : { chantierRole: "member", grantedVia: FieldValue.delete() };
+      if (member.terrainRole === "direction_chantier") update.terrainRole = "compagnon";
+      tx.update(snap.ref, update);
+      revoked.add(snap.id);
+      changed += 1;
+    });
+    targets.forEach((project, index) => {
+      const remaining = adminCounts[index].docs.filter(document => isAdminMembership(document.data()) && !revoked.has(document.id));
+      if (!remaining.length) throw fail("failed-precondition", "last-admin", "Un chantier garde toujours un administrateur.", { projectCode: project.code });
+    });
+    if (all) {
+      people.forEach(person => {
+        if (clean(person.data.companyId) === companyId) {
+          tx.update(person.ref, { companyId: FieldValue.delete(), companyRole: FieldValue.delete() });
+        }
+      });
+      tx.update(companyRef, { adminUids: FieldValue.arrayRemove(...people.map(person => person.uid)) });
+    }
+    return { action, changed };
+  });
+}
+
+module.exports = {
+  companyProjects,
+  listCompanyChantiers,
+  ensureCompanyAccess,
+  setChantierAdmins,
+  parseDelegation,
+};

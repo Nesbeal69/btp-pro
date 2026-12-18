@@ -569,8 +569,12 @@ service cloud.firestore {
               'restModeEnabled', 'canViewPlanning', 'canViewRequests',
               'canViewReclamations', 'canViewWorkers', 'canViewTools',
               'canViewPointage', 'canAddReclamation', 'canAddRequest',
-              'notifTabs', 'language'
+              'notifTabs', 'language', 'onboarding'
             ])
+            // Parcours d'accueil à faire (page /onboarding) : seul l'état initial est permis ici, la
+            // suite (entreprise, fin du parcours) est écrite par les Cloud Functions.
+            && (!('onboarding' in request.resource.data)
+              || request.resource.data.onboarding == { 'status': 'pending' })
             && existsAfter(chantierPath(request.resource.data.projectCode))
             && getAfter(chantierPath(request.resource.data.projectCode)).data.createdByUid == uid
             && existsAfter(membershipPath(uid, request.resource.data.projectCode))

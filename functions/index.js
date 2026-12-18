@@ -8,6 +8,8 @@ const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https")
 const { defineSecret, defineString } = require("firebase-functions/params");
 const projectAdmin = require("./projectAdmin");
 const stripeBilling = require("./stripeBilling");
+const onboarding = require("./onboarding");
+const companyAdmin = require("./companyAdmin");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -43,6 +45,13 @@ exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
 exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
+
+// Accueil d'un compte créateur (/onboarding) et vue Entreprise (/entreprise).
+exports.startOnboarding = adminCallable(onboarding.startOnboarding);
+exports.finishOnboarding = adminCallable(onboarding.finishOnboarding);
+exports.listCompanyChantiers = adminCallable(companyAdmin.listCompanyChantiers);
+exports.ensureCompanyAccess = adminCallable(companyAdmin.ensureCompanyAccess);
+exports.setChantierAdmins = adminCallable(companyAdmin.setChantierAdmins);
 
 // ---------- Abonnements Stripe (entreprise) ----------
 // Secrets (Secret Manager, jamais dans le code ni côté navigateur) :

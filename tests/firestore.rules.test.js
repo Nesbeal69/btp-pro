@@ -1500,7 +1500,7 @@ test('only project admins set a valid chantier work schedule, and nothing else o
 });
 
 // Inscription d'un compte créateur : profil, chantier et adhésion admin dans le même lot (comme handleRegister).
-function signupBatch(uid, code, chantierExtra = {}) {
+function signupBatch(uid, code, chantierExtra = {}, userExtra = {}) {
   const db = testEnv.authenticatedContext(uid).firestore();
   const batch = writeBatch(db);
   batch.set(doc(db, 'users', uid), {
@@ -1510,7 +1510,7 @@ function signupBatch(uid, code, chantierExtra = {}) {
     createdChantiersCount: 1, joinedAt: '2026-12-18', restModeEnabled: true,
     canViewPlanning: true, canViewRequests: true, canViewReclamations: true, canViewWorkers: true,
     canViewTools: true, canViewPointage: true, canAddReclamation: true, canAddRequest: true,
-    notifTabs: { planning: true },
+    notifTabs: { planning: true }, ...userExtra,
   });
   batch.set(doc(db, 'chantiers', code), {
     code, name: code, createdBy: uid, createdByUid: uid, createdAt: '2026-12-18T08:00:00.000Z', status: 'active', ...chantierExtra,
@@ -1560,6 +1560,20 @@ test('chantier plan: Essentiel at signup, then written only by the Stripe webhoo
   await assertFails(upgrade('admin-a', 'essentiel'));
   await setPlan(null);
   await assertFails(upgrade('admin-a', 'pro'));
+});
+
+test('onboarding: only the initial pending state at signup, never written by the browser afterwards', async () => {
+  const essentiel = { billingPlan: 'essentiel' };
+  await assertSucceeds(signupBatch('onb-ok', 'ONB-OK', essentiel, { onboarding: { status: 'pending' } }));
+  // Parcours déjà « terminé », champs en plus ou entreprise posée par le navigateur : refusés.
+  await assertFails(signupBatch('onb-done', 'ONB-DONE', essentiel, { onboarding: { status: 'completed' } }));
+  await assertFails(signupBatch('onb-path', 'ONB-PATH', essentiel, { onboarding: { status: 'pending', path: 'company' } }));
+  await assertFails(signupBatch('onb-co', 'ONB-CO', essentiel, { onboarding: { status: 'pending' }, companyId: 'company-a' }));
+
+  const db = testEnv.authenticatedContext('onb-ok').firestore();
+  await assertFails(updateDoc(doc(db, 'users', 'onb-ok'), { onboarding: { status: 'completed' } }));
+  await assertFails(updateDoc(doc(db, 'users', 'onb-ok'), { companyId: 'company-a', companyRole: 'company_admin' }));
+  await assertSucceeds(updateDoc(doc(db, 'users', 'onb-ok'), { firstName: 'Nouveau' }));
 });
 
 test('companies are readable by their admin only; Stripe data and event log are never written by the browser', async () => {

@@ -82,14 +82,20 @@ async function ownedProjects(tx, db, ownerUid) {
 // Formule d'un compte pour les quotas de chantiers : l'abonnement Stripe de son entreprise s'il en a
 // déjà eu un (sans abonnement actif : Essentiel), sinon la règle d'avant Stripe (formule de ses chantiers).
 // Lecture seulement : à appeler avant toute écriture de la transaction.
-async function accountPlan(tx, db, user, owned) {
+async function accountPlan(tx, db, user, owned, company = undefined) {
   const companyId = clean(user?.companyId);
   if (companyId) {
-    const company = (await tx.get(db.collection("companies").doc(companyId))).data();
-    const plan = companyPlanId(company);
+    const data = company === undefined ? (await tx.get(db.collection("companies").doc(companyId))).data() : company;
+    const plan = companyPlanId(data);
     if (plan) return plan;
   }
   return accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+}
+
+// Administrateurs « tous chantiers » d'une entreprise (propriétaire + délégués), hors `uid`.
+function companyAdminUids(company, uid) {
+  const ids = [clean(company?.ownerUid), ...(Array.isArray(company?.adminUids) ? company.adminUids : []).map(clean)];
+  return [...new Set(ids.filter(id => id && id !== uid))];
 }
 
 // Chefs d'équipe du chantier : adhésions approuvées, hors administrateur.
@@ -139,8 +145,14 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
     if (!canCreate) throw fail("permission-denied", "creator-required", "Ce compte ne peut pas créer de chantier.");
 
     const owned = await ownedProjects(tx, db, uid);
+    const companyId = clean(user.companyId);
+    const company = companyId ? (await tx.get(db.collection("companies").doc(companyId))).data() || null : null;
+    // Entreprise (parcours Entreprise) : le chantier lui est rattaché et ses administrateurs y ont accès.
+    const attachToCompany = Boolean(company) && company.scope === "company" && user.companyRole === "company_admin";
+    const otherAdmins = attachToCompany ? companyAdminUids(company, uid) : [];
+    const otherAdminSnaps = await Promise.all(otherAdmins.map(adminUid => tx.get(db.collection("users").doc(adminUid))));
     // Compte sans chantier ni abonnement : Essentiel, jamais Pro par défaut.
-    const plan = await accountPlan(tx, db, user, owned);
+    const plan = await accountPlan(tx, db, user, owned, company);
     const active = owned.filter(project => !isArchived(project)).length;
     const check = exceeds(plan, "maxActiveProjects", active);
     if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
@@ -165,7 +177,8 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
       code, name, createdBy: uid, createdByUid: uid, createdAt: now, status: "active", billingPlan: plan,
       // Entreprise qui paie l'abonnement : le webhook Stripe y reporte la formule. Ne change pas le
       // périmètre d'administration du chantier (companyId, lui, le ferait).
-      ...(clean(user.companyId) ? { billingCompanyId: clean(user.companyId) } : {}),
+      ...(companyId ? { billingCompanyId: companyId } : {}),
+      ...(attachToCompany ? { mode: "company", companyId } : {}),
       ...(detail ? { detail } : {}),
       ...filledFields(details, PUBLIC_FIELDS),
       ...(hasSchedule ? { workSchedule: data.workSchedule, workScheduleUpdatedAt: FieldValue.serverTimestamp(), workScheduleUpdatedBy: uid } : {}),
@@ -198,6 +211,26 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
       status: "approved",
       approvedAt: now,
       joinedAt: now,
+    });
+    otherAdminSnaps.forEach(snapshot => {
+      const admin = snapshot.data();
+      if (!admin || admin.status !== "approved" || clean(admin.companyId) !== companyId || admin.companyRole !== "company_admin") return;
+      tx.create(db.collection("chantier_members").doc(`${snapshot.id}_${code}`), {
+        userUid: snapshot.id,
+        userIdNum: admin.userIdNum || admin.id || "",
+        userName: clean(`${clean(admin.firstName)} ${clean(admin.name)}`),
+        firstName: clean(admin.firstName),
+        name: clean(admin.name),
+        projectCode: code,
+        chantierRole: "admin",
+        terrainRole: "intervenant",
+        specialty: lower(admin.specialty) || "intervenant",
+        status: "approved",
+        approvedAt: now,
+        approvedBy: uid,
+        joinedAt: now,
+        grantedVia: "company",
+      });
     });
     return { code, billingPlan: plan, teamId };
   });
