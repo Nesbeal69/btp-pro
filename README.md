@@ -86,6 +86,15 @@ Sans horaire (ou s'il est invalide), l'horaire par défaut s'applique : lundi–
 - **Règles** : seule la mise à jour de `workSchedule`, `workScheduleUpdatedAt` (= heure du serveur) et `workScheduleUpdatedBy` (= auteur) est permise, aux administrateurs du chantier, avec validation complète ; supprimer le champ rétablit l'horaire par défaut.
 - **Limites** : le fuseau reste Europe/Paris ; les rappels lisent l'heure du créneau saisi (`08h00` pour les anciennes feuilles sans créneau).
 
+## Assistant d'aide
+
+Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une fenêtre compacte : une recherche par mots-clés et les questions fréquentes, entièrement locale (aucun appel externe).
+
+- Contenu : `src/help/helpContent.js` (questions, profil, recherche) ; textes dans la section `help` de `src/i18n/translations.js` (FR/EN/PT/RO).
+- Les réponses citent les libellés réels des boutons via `HELP_LABEL_KEYS` (`{{assignDay}}`, `{{enterDay}}`…), donc restent justes dans chaque langue.
+- Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
+- Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
+
 ## Migration des coordonnées privées
 
 Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :

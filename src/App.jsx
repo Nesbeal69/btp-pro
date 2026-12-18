@@ -93,6 +93,8 @@ import {
 import PointageTab from './components/pointage/PointageTab';
 import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
+import HelpAssistant from './components/HelpAssistant';
+import { helpAudience } from './help/helpContent';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -585,6 +587,7 @@ function AppContent() {
   });
 
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
@@ -5627,10 +5630,25 @@ const canCreateChantiers = Boolean(
           fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
           roleLabel: isAdmin ? t('accounts.adminRole') : String(currentUser?.role || '').toUpperCase(),
         }}
+        help={{ onOpen: () => setShowHelp(true) }}
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onLogout={handleLogout}
       />
+
+      {showHelp && (
+        <HelpAssistant
+          t={t}
+          audience={helpAudience({
+            isAdmin,
+            isTeamLead: isTeamLead && Boolean(activeTeamId),
+            canManageEquipment: hasEquipmentManagementCapability,
+          })}
+          canAccess={tab => (tab === 'chat' ? hasProjectAccess : hasAccess(tab))}
+          onNavigate={navigateToTab}
+          onClose={() => setShowHelp(false)}
+        />
+      )}
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         {activeTab === 'rehab' && rehabEnabled && (
