@@ -1521,9 +1521,12 @@ function signupBatch(uid, code, chantierExtra = {}) {
   return batch.commit();
 }
 
-test('chantier plan: chosen at signup only, and only an admin upgrade from essentiel to pro', async () => {
+test('chantier plan: Essentiel at signup, then written only by the Stripe webhook (never by the browser)', async () => {
   await assertSucceeds(signupBatch('signup-e', 'PLAN-E', { billingPlan: 'essentiel' }));
-  await assertSucceeds(signupBatch('signup-p', 'PLAN-P', { billingPlan: 'pro' }));
+  // Pro passe par l'abonnement Stripe : ni choisi à l'inscription, ni rattaché à une entreprise payante.
+  await assertFails(signupBatch('signup-p', 'PLAN-P', { billingPlan: 'pro' }));
+  await assertFails(signupBatch('signup-b', 'PLAN-B', { billingPlan: 'essentiel', billingCompanyId: 'company-a' }));
+  await assertFails(signupBatch('signup-c', 'PLAN-C', { billingPlan: 'essentiel', companyId: 'company-a' }));
   await assertFails(signupBatch('signup-l', 'PLAN-L', {}));
   await assertFails(signupBatch('signup-x', 'PLAN-X', { billingPlan: 'gold' }));
   await assertFails(signupBatch('signup-a', 'PLAN-A', { billingPlan: 'essentiel', status: 'archived' }));
@@ -1547,17 +1550,40 @@ test('chantier plan: chosen at signup only, and only an admin upgrade from essen
   );
 
   await setPlan('essentiel');
-  for (const uid of ['lead-a', 'worker-a', 'pending-member']) await assertFails(upgrade(uid));
-  await assertFails(upgrade('admin-a', 'gold'));
-  await assertFails(upgrade('admin-a', 'pro', { name: 'Renamed' }));
-  await assertFails(upgrade('admin-a', 'pro', { billingPlanUpdatedBy: 'worker-a' }));
-  await assertSucceeds(upgrade('admin-a'));
-  // Pas de retour en arrière, ni de réécriture d'un chantier déjà Pro ou antérieur aux formules.
+  // Plus de passage gratuit en Pro : même l'administrateur du chantier est refusé.
+  for (const uid of ['admin-a', 'conductor-a', 'company-admin', 'lead-a', 'worker-a', 'pending-member']) {
+    await assertFails(upgrade(uid));
+  }
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('admin-a').firestore(), 'chantiers', projectCode),
+    { billingCompanyId: 'company-a' }));
+  await setPlan('pro');
   await assertFails(upgrade('admin-a', 'essentiel'));
-  await assertFails(upgrade('admin-a', 'pro'));
   await setPlan(null);
   await assertFails(upgrade('admin-a', 'pro'));
-  await assertFails(upgrade('admin-a', 'essentiel'));
+});
+
+test('companies are readable by their admin only; Stripe data and event log are never written by the browser', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'companies', 'company-a'), {
+      name: 'Entreprise A', ownerUid: 'company-admin', plan: 'pro', subscriptionStatus: 'active', stripeCustomerId: 'cus_a',
+    });
+    await setDoc(doc(db, 'stripeEvents', 'evt_1'), { type: 'customer.subscription.updated' });
+  });
+  const as = uid => testEnv.authenticatedContext(uid).firestore();
+  await assertSucceeds(getDoc(doc(as('company-admin'), 'companies', 'company-a')));
+  // Conducteur de la même entreprise, administrateur d'une autre, membres et chantier : refusés.
+  for (const uid of ['conductor-a', 'company-admin-other', 'admin-a', 'worker-a']) {
+    await assertFails(getDoc(doc(as(uid), 'companies', 'company-a')));
+  }
+  await assertFails(getDocs(collection(as('company-admin'), 'companies')));
+  await assertFails(updateDoc(doc(as('company-admin'), 'companies', 'company-a'), { plan: 'pro', subscriptionStatus: 'active' }));
+  await assertFails(setDoc(doc(as('company-admin'), 'companies', 'company-new'), { name: 'Nouvelle', ownerUid: 'company-admin' }));
+  await assertFails(getDoc(doc(as('company-admin'), 'stripeEvents', 'evt_1')));
+  await assertFails(setDoc(doc(as('company-admin'), 'stripeEvents', 'evt_2'), { type: 'x' }));
+  // Le profil ne peut pas s'attribuer une entreprise ni le rôle d'administrateur d'entreprise.
+  await assertFails(updateDoc(doc(as('worker-a'), 'users', 'worker-a'), { companyId: 'company-a', companyRole: 'company_admin' }));
+  await assertFails(updateDoc(doc(as('conductor-a'), 'users', 'conductor-a'), { companyRole: 'company_admin' }));
 });
 
 test('Essentiel chantier: Pro-only roles, team leads and direct team creation are refused to the browser', async () => {

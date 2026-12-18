@@ -3,6 +3,7 @@ import {
   Bell,
   CircleHelp,
   ChevronDown,
+  CreditCard,
   Crown,
   Key,
   Layers,
@@ -171,7 +172,7 @@ function RestModeToggle({ t, restMode }) {
   );
 }
 
-function ProfileMenu({ t, user, project, restMode, onOpenProfile, onLogout }) {
+function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDismiss(open, setOpen, ref);
@@ -211,6 +212,11 @@ function ProfileMenu({ t, user, project, restMode, onOpenProfile, onLogout }) {
             <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-slate-700 hover:bg-slate-50">
               <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('nav.profile')}
             </button>
+            {onOpenBilling && (
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenBilling(); }} className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-slate-700 hover:bg-slate-50">
+                <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('billing.subscription.menu')}
+              </button>
+            )}
             <div className="px-2.5 py-1.5">
               <LanguageSelector className="w-full justify-between" />
             </div>
@@ -278,7 +284,7 @@ function MoreMenu({ t, items, activeTab, onNavigate }) {
   );
 }
 
-function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, onLogout }) {
+function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, onOpenBilling, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDismiss(open, setOpen, ref);
@@ -328,6 +334,11 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
             <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100">
               <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('nav.profile')}
             </button>
+            {onOpenBilling && (
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenBilling(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100">
+                <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('billing.subscription.menu')}
+              </button>
+            )}
             <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-red-600 transition-colors hover:bg-red-50">
               <LogOut className="h-4 w-4" aria-hidden="true" /> {t('common.logout')}
             </button>
@@ -358,6 +369,7 @@ export default function AppHeader({
   user,
   restMode,
   onOpenProfile,
+  onOpenBilling = null,
   onLogout,
 }) {
   const primaryItems = navItems.filter(item => item.primary);
@@ -462,8 +474,8 @@ export default function AppHeader({
             {notifications.open && notifications.panel}
           </div>
 
-          <ProfileMenu t={t} user={user} project={project} restMode={restMode} onOpenProfile={onOpenProfile} onLogout={onLogout} />
-          <MobileMenu t={t} items={navItems} activeTab={activeTab} onNavigate={onNavigate} restMode={restMode} onOpenProfile={onOpenProfile} onLogout={onLogout} />
+          <ProfileMenu t={t} user={user} project={project} restMode={restMode} onOpenProfile={onOpenProfile} onOpenBilling={onOpenBilling} onLogout={onLogout} />
+          <MobileMenu t={t} items={navItems} activeTab={activeTab} onNavigate={onNavigate} restMode={restMode} onOpenProfile={onOpenProfile} onOpenBilling={onOpenBilling} onLogout={onLogout} />
         </div>
       </div>
     </header>

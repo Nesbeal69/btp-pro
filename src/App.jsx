@@ -93,7 +93,7 @@ import PointageTab from './components/pointage/PointageTab';
 import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
-import BillingPlanUpgrade from './components/BillingPlanUpgrade';
+import BillingPanel from './components/BillingPanel';
 import AuthScreen from './components/AuthScreen';
 import { helpAudience } from './help/helpContent';
 import {
@@ -114,6 +114,7 @@ import {
 } from './utils/billingPlans';
 import { callProjectAdmin } from './utils/projectAdminApi';
 import { generateChantierCode } from './utils/chantierCode';
+import { billingReturnState } from './utils/billingSubscription';
 import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
@@ -515,9 +516,19 @@ function AppContent() {
   const [registrationType, setRegistrationType] = useState('join');
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
   const [regBillingPlan, setRegBillingPlan] = useState('');
-  const [showBillingUpgrade, setShowBillingUpgrade] = useState(false);
-  // Message affiché en tête de la fenêtre « Passer en Pro » quand une limite est atteinte.
-  const [billingLimitMessage, setBillingLimitMessage] = useState('');
+  // Panneau d'abonnement Stripe de l'entreprise : { reason, highlight } quand il est ouvert.
+  // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
+  // Retour depuis Stripe (?billing=success|cancel|portal), lu une fois au chargement.
+  const billingReturnRef = useRef(billingReturnState(typeof window === 'undefined' ? '' : window.location.search));
+  // Après un paiement, le panneau s'ouvre pour montrer l'abonnement s'activer.
+  const [billingPanel, setBillingPanel] = useState(() => (
+    billingReturnState(typeof window === 'undefined' ? '' : window.location.search) === 'success'
+      ? { reason: '', highlight: '' }
+      : null
+  ));
+  const openBillingPanel = ({ reason = '', highlight = '' } = {}) => setBillingPanel({ reason, highlight });
+  // Dernier état lu de companies/{companyId} : { id, data } (pendant que le panneau est ouvert).
+  const [billingCompanySnapshot, setBillingCompanySnapshot] = useState(null);
   // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
   const [archiveDialog, setArchiveDialog] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -736,6 +747,38 @@ const isCreator = Boolean(
 
   const companyRole = getCompanyRole(currentUser);
   const isCompanyAdmin = companyRole === 'company_admin';
+  // Même droit que les Cloud Functions Stripe : administrateur de son entreprise, ou compte créateur
+  // pas encore rattaché (son entreprise est créée à la première souscription).
+  const billingCompanyId = String(currentUser?.companyId || '').trim();
+  const canManageBilling = Boolean(currentUser && (billingCompanyId ? isCompanyAdmin : isCreator));
+
+  // Abonnement à jour pendant que le panneau est ouvert (le webhook Stripe l'écrit après le paiement).
+  const billingPanelOpen = Boolean(billingPanel);
+  const watchBillingCompany = billingPanelOpen && Boolean(billingCompanyId) && isCompanyAdmin;
+  useEffect(() => {
+    if (!watchBillingCompany || !db) return undefined;
+    return onSnapshot(
+      doc(db, 'companies', billingCompanyId),
+      snapshot => setBillingCompanySnapshot({ id: billingCompanyId, data: snapshot.exists() ? snapshot.data() : null }),
+      error => console.error('Lecture de l’abonnement :', error),
+    );
+  }, [watchBillingCompany, billingCompanyId]);
+  const billingCompany = watchBillingCompany && billingCompanySnapshot?.id === billingCompanyId
+    ? billingCompanySnapshot.data
+    : null;
+
+  // Retour depuis Stripe : message, puis paramètre retiré de l'adresse.
+  useEffect(() => {
+    const state = billingReturnRef.current;
+    if (!state || !currentUser) return;
+    billingReturnRef.current = null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('billing');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    if (state === 'success') showFeedbackToast(t('billing.subscription.returned.success'), 'success');
+    if (state === 'cancel') showFeedbackToast(t('billing.subscription.returned.cancel'), 'info');
+  }, [currentUser, showFeedbackToast, t]);
+
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
     : null;
@@ -793,9 +836,8 @@ const isCreator = Boolean(
   // Firestore) les impose de toute façon ; ses refus reviennent par handleBillingError.
   const openBillingLimit = (messageKey, limit) => {
     const message = t(`billing.limitReached.${messageKey}`, { limit: limit ?? 1 });
-    if (billingUpgradeTarget) {
-      setBillingLimitMessage(message);
-      setShowBillingUpgrade(true);
+    if (canManageBilling) {
+      openBillingPanel({ reason: message, highlight: BILLING_PLAN_IDS.PRO });
     } else {
       showFeedbackToast(message, 'error');
     }
@@ -1116,12 +1158,6 @@ const myApprovedChantiers = useMemo(() => {
 
 const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
 const activeProjectArchived = isArchivedProject(activeChantierObj);
-// Chantier à passer en Pro depuis « limite atteinte » : le chantier actif s'il est Essentiel, actif et
-// administré par l'utilisateur, sinon un chantier Essentiel actif qu'il a créé (le compte devient Pro).
-const billingUpgradeTarget = [
-  ...(isAdmin ? [activeChantierObj] : []),
-  ...chantiers.filter(project => authUserUid && String(project?.createdByUid || '').trim() === authUserUid),
-].find(project => project && canUpgradeToPro(projectBillingPlanId(project)) && !isArchivedProject(project)) || null;
 
 // Même condition que la Cloud Function createChantier : compte créateur / entreprise (ou droit explicite).
 // Être administrateur d'un chantier ne suffit pas.
@@ -4966,18 +5002,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     });
   };
 
-  const upgradeToPro = async () => {
-    const targetCode = billingUpgradeTarget?.code || billingUpgradeTarget?.firestoreId;
-    if (!targetCode || !authUserUid) {
-      throw new Error('Not allowed to change the site plan');
-    }
-    await updateDoc(doc(db, 'chantiers', targetCode), {
-      billingPlan: BILLING_PLAN_IDS.PRO,
-      billingPlanUpdatedAt: serverTimestamp(),
-      billingPlanUpdatedBy: authUserUid,
-    });
-  };
-
   const planManagementContext = { isAdmin, isTeamLead, teamId: activeTeamId, uid: String(authUserUid || '').trim() };
 
   const handleDeletePlan = async (plan) => {
@@ -5235,7 +5259,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           createdByUid: authUser.uid,
           createdAt: registeredAt,
           status: 'active',
-          billingPlan: regBillingPlan,
+          // Toujours Essentiel à la création : Pro vient de l'abonnement Stripe (règles Firestore).
+          billingPlan: BILLING_PLAN_IDS.ESSENTIEL,
         });
       }
 
@@ -5265,6 +5290,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         setCurrentUser({ ...newUser, email: authUser.email || '' });
         setActiveTab('dashboard');
         setLoadingUser(false);
+        // Pro choisi à l'inscription : le chantier démarre en Essentiel, l'abonnement se prend ici.
+        if (regBillingPlan === BILLING_PLAN_IDS.PRO) openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO });
       } else {
         await signOut(auth);
         setCurrentUser(null);
@@ -5463,8 +5490,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         project={headerProject}
         plan={activeBillingPlanId ? {
           id: activeBillingPlanId,
-          onUpgrade: isAdmin && canUpgradeToPro(activeBillingPlanId) && !activeProjectArchived
-            ? () => { setBillingLimitMessage(''); setShowBillingUpgrade(true); }
+          // Seulement sur un chantier payé par l'entreprise de l'utilisateur (le sien ou rattaché).
+          onUpgrade: canManageBilling && canUpgradeToPro(activeBillingPlanId) && (
+            String(activeChantierObj?.createdByUid || '').trim() === authUserUid
+            || (billingCompanyId && String(activeChantierObj?.billingCompanyId || '').trim() === billingCompanyId)
+          )
+            ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO })
             : null,
         } : null}
         chat={{
@@ -5596,16 +5627,20 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         help={{ onOpen: () => setShowHelp(true) }}
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
+        onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
         onLogout={handleLogout}
       />
 
-      {showBillingUpgrade && (
-        <BillingPlanUpgrade
+      {billingPanel && canManageBilling && (
+        <BillingPanel
           t={t}
-          reason={billingLimitMessage}
-          onUpgrade={upgradeToPro}
-          onClose={() => { setShowBillingUpgrade(false); setBillingLimitMessage(''); }}
-          onNotify={showFeedbackToast}
+          locale={dateLocale}
+          language={language}
+          company={billingCompany}
+          reason={billingPanel.reason}
+          highlightPlan={billingPanel.highlight}
+          callBilling={callProjectAdmin}
+          onClose={() => setBillingPanel(null)}
         />
       )}
       {archiveDialog && (

@@ -42,6 +42,21 @@ function accountPlanId(ownedProjects) {
   return ids.length ? PLAN_IDS.ESSENTIEL : null;
 }
 
+// Abonnement Stripe d'une entreprise : seuls ces statuts donnent la formule payée ; tout autre statut
+// (paiement en retard ou échoué, résilié, inachevé) ramène aux limites Essentiel.
+const PAID_SUBSCRIPTION_STATUSES = Object.freeze(["active", "trialing"]);
+
+function subscriptionPlanId(plan, status) {
+  return PAID_SUBSCRIPTION_STATUSES.includes(clean(status)) ? (planId(plan) || PLAN_IDS.ESSENTIEL) : PLAN_IDS.ESSENTIEL;
+}
+
+// Formule d'une entreprise déjà passée par Stripe (subscriptionStatus renseigné), sinon null :
+// les comptes qui n'ont jamais souscrit gardent la règle d'avant (formule de leurs chantiers).
+function companyPlanId(company) {
+  if (!company || !clean(company.subscriptionStatus)) return null;
+  return subscriptionPlanId(company.plan, company.subscriptionStatus);
+}
+
 function allowedTerrainRoles(plan) {
   return projectPlanIdOrPro(plan) === PLAN_IDS.ESSENTIEL ? ESSENTIEL_TERRAIN_ROLES : ALL_TERRAIN_ROLES;
 }
@@ -70,7 +85,10 @@ module.exports = {
   ESSENTIEL_TERRAIN_ROLES,
   LEGACY_PLAN_ID,
   LIMIT_REASONS,
+  PAID_SUBSCRIPTION_STATUSES,
   planId,
+  subscriptionPlanId,
+  companyPlanId,
   projectPlanId,
   isArchived,
   accountPlanId,

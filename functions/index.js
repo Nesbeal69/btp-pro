@@ -4,8 +4,10 @@ const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onCall } = require("firebase-functions/v2/https");
+const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
+const { defineSecret, defineString } = require("firebase-functions/params");
 const projectAdmin = require("./projectAdmin");
+const stripeBilling = require("./stripeBilling");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -41,6 +43,52 @@ exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
 exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
+
+// ---------- Abonnements Stripe (entreprise) ----------
+// Secrets (Secret Manager, jamais dans le code ni côté navigateur) :
+//   firebase functions:secrets:set STRIPE_SECRET_KEY      (clé secrète sk_test_… / sk_live_…)
+//   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET  (whsec_… du point de terminaison webhook)
+// Paramètres non secrets : functions/.env.batirplus (4 price ids, origines autorisées pour le retour).
+const stripeSecretKey = defineSecret("STRIPE_SECRET_KEY");
+const stripeWebhookSecret = defineSecret("STRIPE_WEBHOOK_SECRET");
+const stripeParams = {
+  essentielMonth: defineString("STRIPE_PRICE_ESSENTIEL_MONTHLY", { default: "" }),
+  essentielYear: defineString("STRIPE_PRICE_ESSENTIEL_YEARLY", { default: "" }),
+  proMonth: defineString("STRIPE_PRICE_PRO_MONTHLY", { default: "" }),
+  proYear: defineString("STRIPE_PRICE_PRO_YEARLY", { default: "" }),
+  allowedOrigins: defineString("APP_ALLOWED_ORIGINS", { default: "" }),
+};
+
+function stripeConfig({ withWebhookSecret = false } = {}) {
+  return {
+    secretKey: stripeSecretKey.value(),
+    ...(withWebhookSecret ? { webhookSecret: stripeWebhookSecret.value() } : {}),
+    prices: {
+      essentiel: { month: stripeParams.essentielMonth.value(), year: stripeParams.essentielYear.value() },
+      pro: { month: stripeParams.proMonth.value(), year: stripeParams.proYear.value() },
+    },
+    allowedOrigins: stripeParams.allowedOrigins.value().split(",").map(origin => origin.trim()).filter(Boolean),
+  };
+}
+
+function billingCallable(handler) {
+  return onCall({ region, secrets: [stripeSecretKey] }, async request => {
+    try {
+      return await handler(db, request.auth, request.data || {}, stripeConfig());
+    } catch (error) {
+      if (error instanceof HttpsError) throw error;
+      logger.error("Stripe : échec de l'appel", { message: error?.message, stripe: error?.stripe });
+      throw new HttpsError("unavailable", "Service de paiement indisponible.", { reason: "billing-unavailable" });
+    }
+  });
+}
+exports.createCheckoutSession = billingCallable(stripeBilling.createCheckoutSession);
+exports.createPortalSession = billingCallable(stripeBilling.createPortalSession);
+exports.getBillingOffers = billingCallable(stripeBilling.getBillingOffers);
+exports.stripeWebhook = onRequest(
+  { region, secrets: [stripeSecretKey, stripeWebhookSecret] },
+  (request, response) => stripeBilling.handleStripeWebhook(db, request, response, stripeConfig({ withWebhookSecret: true })),
+);
 
 // Notifications métier créées côté serveur : le client n'écrit plus jamais de notification.
 async function dispatchIntents(intents, label, context) {

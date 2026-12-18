@@ -1099,6 +1099,21 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // Entreprise et abonnement Stripe : lisible par son administrateur, écrit uniquement par les Cloud
+    // Functions (createCheckoutSession, webhook Stripe).
+    match /companies/{companyId} {
+      allow get: if signedIn()
+        && accountApproved(request.auth.uid)
+        && get(userPath(request.auth.uid)).data.get('companyId', '') == companyId
+        && get(userPath(request.auth.uid)).data.get('companyRole', '') == 'company_admin';
+      allow list, create, update, delete: if false;
+    }
+
+    // Journal d'idempotence du webhook Stripe : serveur uniquement.
+    match /stripeEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     // A chantier document is not a public code-lookup endpoint.
     // Registration/join code checks need a trusted callable or unguessable invite token.
     match /chantiers/{projectCode} {
@@ -1178,7 +1193,9 @@ service cloud.firestore {
         && request.resource.data.code == projectCode
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.get('status', '') == 'active'
-        && request.resource.data.get('billingPlan', '') in ['essentiel', 'pro']
+        // Toujours Essentiel à l'inscription : Pro passe par l'abonnement Stripe de l'entreprise.
+        && request.resource.data.get('billingPlan', '') == 'essentiel'
+        && !request.resource.data.keys().hasAny(['companyId', 'billingCompanyId'])
         && !exists(userPath(request.auth.uid))
         && existsAfter(userPath(request.auth.uid))
         && getAfter(userPath(request.auth.uid)).data.status == 'approved'
@@ -1189,27 +1206,15 @@ service cloud.firestore {
         && getAfter(membershipPath(request.auth.uid, projectCode)).data.chantierRole == 'admin'
         && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule));
 
-      // Modifiables par un administrateur du chantier, et rien d'autre :
-      // - l'horaire de travail (le supprimer rétablit l'horaire par défaut) ;
-      // - la formule, uniquement d'Essentiel vers Pro (sans paiement pour l'instant).
-      // Le statut (archivage) n'est modifiable que par la Cloud Function setChantierArchived.
-      allow update: if projectOpen(projectCode) && (signedIn() && isProjectAdmin(projectCode) && (
-        (
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['workSchedule', 'workScheduleUpdatedAt', 'workScheduleUpdatedBy'])
-          && request.resource.data.workScheduleUpdatedAt == request.time
-          && request.resource.data.workScheduleUpdatedBy == request.auth.uid
-          && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule))
-        )
-        || (
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['billingPlan', 'billingPlanUpdatedAt', 'billingPlanUpdatedBy'])
-          && resource.data.get('billingPlan', '') == 'essentiel'
-          && request.resource.data.billingPlan == 'pro'
-          && request.resource.data.billingPlanUpdatedAt == request.time
-          && request.resource.data.billingPlanUpdatedBy == request.auth.uid
-        )
-      ));
+      // Modifiable par un administrateur du chantier : l'horaire de travail seulement (le supprimer
+      // rétablit l'horaire par défaut). Le statut (archivage) passe par setChantierArchived ; la formule
+      // (billingPlan) est écrite uniquement par le webhook Stripe, d'après l'abonnement de l'entreprise.
+      allow update: if projectOpen(projectCode) && (signedIn() && isProjectAdmin(projectCode)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['workSchedule', 'workScheduleUpdatedAt', 'workScheduleUpdatedBy'])
+        && request.resource.data.workScheduleUpdatedAt == request.time
+        && request.resource.data.workScheduleUpdatedBy == request.auth.uid
+        && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule)));
       allow delete: if false;
 
       match /rehabQuitusModels/{modelId} {

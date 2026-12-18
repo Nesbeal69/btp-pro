@@ -7,7 +7,8 @@ const { randomInt } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const {
-  ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
+  ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, exceeds, isArchived,
+  projectPlanId,
 } = require("./billingPlans");
 const { PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
@@ -78,6 +79,19 @@ async function ownedProjects(tx, db, ownerUid) {
   return snapshot.docs.map(document => ({ ...document.data(), code: document.id }));
 }
 
+// Formule d'un compte pour les quotas de chantiers : l'abonnement Stripe de son entreprise s'il en a
+// déjà eu un (sans abonnement actif : Essentiel), sinon la règle d'avant Stripe (formule de ses chantiers).
+// Lecture seulement : à appeler avant toute écriture de la transaction.
+async function accountPlan(tx, db, user, owned) {
+  const companyId = clean(user?.companyId);
+  if (companyId) {
+    const company = (await tx.get(db.collection("companies").doc(companyId))).data();
+    const plan = companyPlanId(company);
+    if (plan) return plan;
+  }
+  return accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+}
+
 // Chefs d'équipe du chantier : adhésions approuvées, hors administrateur.
 async function teamLeadIds(tx, db, projectCode) {
   const snapshot = await tx.get(db.collection("chantier_members")
@@ -125,8 +139,8 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
     if (!canCreate) throw fail("permission-denied", "creator-required", "Ce compte ne peut pas créer de chantier.");
 
     const owned = await ownedProjects(tx, db, uid);
-    // Compte sans chantier : Essentiel, jamais Pro par défaut.
-    const plan = accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+    // Compte sans chantier ni abonnement : Essentiel, jamais Pro par défaut.
+    const plan = await accountPlan(tx, db, user, owned);
     const active = owned.filter(project => !isArchived(project)).length;
     const check = exceeds(plan, "maxActiveProjects", active);
     if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
@@ -149,6 +163,9 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
     const now = new Date().toISOString();
     tx.create(db.collection("chantiers").doc(code), {
       code, name, createdBy: uid, createdByUid: uid, createdAt: now, status: "active", billingPlan: plan,
+      // Entreprise qui paie l'abonnement : le webhook Stripe y reporte la formule. Ne change pas le
+      // périmètre d'administration du chantier (companyId, lui, le ferait).
+      ...(clean(user.companyId) ? { billingCompanyId: clean(user.companyId) } : {}),
       ...(detail ? { detail } : {}),
       ...filledFields(details, PUBLIC_FIELDS),
       ...(hasSchedule ? { workSchedule: data.workSchedule, workScheduleUpdatedAt: FieldValue.serverTimestamp(), workScheduleUpdatedBy: uid } : {}),
@@ -230,7 +247,8 @@ async function setChantierArchived(db, auth, data = {}) {
       // Le quota se calcule sur le compte propriétaire du chantier.
       const owner = clean(project.createdByUid);
       const owned = await ownedProjects(tx, db, owner);
-      const plan = accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+      const ownerUser = owner ? (await tx.get(db.collection("users").doc(owner))).data() : null;
+      const plan = await accountPlan(tx, db, ownerUser, owned);
       const otherActive = owned.filter(item => item.code !== projectCode && !isArchived(item)).length;
       const check = exceeds(plan, "maxActiveProjects", otherActive);
       if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);

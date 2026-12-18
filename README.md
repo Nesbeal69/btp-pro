@@ -97,22 +97,48 @@ Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une
 
 ## Formules Essentiel / Pro (limites imposées côté serveur)
 
-Aucun paiement. Les limites sont **toujours actives** et imposées par le serveur ; il n'y a plus d'interrupteur d'environnement (`VITE_BILLING_ENFORCEMENT_ENABLED` n'est plus lu).
+Les limites sont **toujours actives** et imposées par le serveur ; la formule payée vient de l'abonnement Stripe de l'entreprise (section suivante). Il n'y a plus d'interrupteur d'environnement (`VITE_BILLING_ENFORCEMENT_ENABLED` n'est plus lu).
 
 - `essentiel` : 1 chantier actif par compte (un chantier archivé ne compte plus), 1 équipe active par chantier, 1 administrateur + 1 chef d'équipe, profils terrain compagnon / compagnon intérimaire / intervenant uniquement (direction de chantier et bureau de coordination : Pro). `pro` : illimité. Les deux incluent tous les outils terrain.
-- La formule est sur le chantier (`chantiers/{code}.billingPlan`). Chantiers sans le champ (antérieurs aux formules) : **Pro**, sans écriture en base. Formule d'un compte : Pro si l'un des chantiers qu'il a créés l'est, sinon Essentiel.
+- La formule appliquée est sur le chantier (`chantiers/{code}.billingPlan`), écrite par le webhook Stripe d'après l'abonnement de l'entreprise. Chantiers sans le champ (antérieurs aux formules) : **Pro** tant que l'entreprise n'a pas d'abonnement. Formule d'un compte (quota de chantiers) : celle de l'abonnement de son entreprise si elle en a déjà eu un (sans abonnement actif : Essentiel), sinon Pro si l'un des chantiers qu'il a créés l'est, sinon Essentiel.
 - Source de vérité : Cloud Functions appelables (`functions/projectAdmin.js`, région `europe-west9`), règles partagées dans `functions/billingPlans.js` :
   - `createChantier` : quota de chantiers actifs, code unique, adhésion administrateur (rôle Pro remplacé par chef d'équipe en Essentiel) ;
   - `setChantierArchived` : archivage / désarchivage par l'administrateur ; le désarchivage vérifie le quota du propriétaire ;
   - `createProjectTeam`, `archiveProjectTeam` : quota d'équipes et de chefs ; l'archivage détache les membres (le chef redevient compagnon) ;
   - `updateMemberAssignment` : rôle autorisé par la formule et quota de chefs.
-  Les refus portent `details.reason` (`limit-projects`, `limit-teams`, `limit-team-leads`, `role-requires-pro`), traduit côté client en message + fenêtre « Passer en Pro ».
-- Règles Firestore : création directe de chantier seulement pendant l'inscription (profil créé dans le même lot, formule obligatoire) ; statut jamais modifiable par le client ; en Essentiel, création d'équipe directe interdite et rôles limités à compagnon / intérimaire / intervenant (chef d'équipe via la fonction) ; chantier archivé : lecture seule (`projectOpen` / `projectNotArchived` en tête de chaque règle d'écriture).
+  Les refus portent `details.reason` (`limit-projects`, `limit-teams`, `limit-team-leads`, `role-requires-pro`), traduit côté client en message + panneau d'abonnement.
+- Règles Firestore : création directe de chantier seulement pendant l'inscription (profil créé dans le même lot, toujours en Essentiel) ; formule jamais modifiable par le navigateur ; statut jamais modifiable par le client ; en Essentiel, création d'équipe directe interdite et rôles limités à compagnon / intérimaire / intervenant (chef d'équipe via la fonction) ; chantier archivé : lecture seule (`projectOpen` / `projectNotArchived` en tête de chaque règle d'écriture).
 - Chantier archivé : rappels planifiés et notifications push ignorés (`functions/scheduledReminders.js`, `sendNotificationPush`).
-- Passage en Pro : badge « Essentiel » de l'en-tête ou fenêtre « limite atteinte » → Essentiel → Pro par un administrateur du chantier (règle dédiée, sans paiement). À déplacer côté serveur le jour où un paiement existe.
+- Passage en Pro : badge « Essentiel » de l'en-tête, menu « Abonnement » ou limite atteinte → panneau d'abonnement Stripe (plus de passage gratuit).
 - Client : `src/utils/billingPlans.js` (copie alignée, vérifiée par `src/utils/billingPlans.test.js`), appels dans `src/utils/projectAdminApi.js`.
 - Tests : `npm run test:rules`, `npm run test:functions-emulator` (scénarios de limites contre l'émulateur), `cd functions && node --test`.
 
+## Abonnements Stripe (entreprise)
+
+Abonnement **par entreprise** (`companies/{companyId}`), jamais par chantier. « Sur devis / BDC » reste hors Stripe. Aucun SDK : API REST Stripe avec `fetch` et vérification de signature HMAC-SHA256 (`functions/stripeBilling.js`).
+
+- Cloud Functions (`europe-west9`) :
+  - `createCheckoutSession` (appelable) : administrateur de l'entreprise, ou compte créateur sans entreprise (l'entreprise est alors créée et il en devient `company_admin` ; ses chantiers gardent leur périmètre). Crée ou réutilise le client Stripe (`stripeCustomerId`), ouvre Checkout en mode abonnement. Refus `subscription-exists` si un abonnement est en cours : changement de formule par le portail.
+  - `createPortalSession` (appelable) : portail client Stripe de l'entreprise (formule, moyen de paiement, factures).
+  - `getBillingOffers` (appelable) : tarifs lus chez Stripe pour l'affichage (montant affiché = montant facturé).
+  - `stripeWebhook` (HTTPS) : signature vérifiée, idempotence par `stripeEvents/{eventId}`. Événements : `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. L'abonnement est relu chez Stripe avant écriture (ordre des événements sans importance).
+- Écrit sur l'entreprise : `plan`, `billingInterval`, `subscriptionStatus`, `stripeCustomerId`, `stripeSubscriptionId`, `currentPeriodEnd`, plus `effectivePlan`, `stripePriceId`, `cancelAtPeriodEnd`, `lastPaymentFailedAt`. Formule effective : celle du prix si le statut est `active` ou `trialing`, sinon **Essentiel** (paiement échoué, impayé, résilié). Elle est reportée sur les chantiers de l'entreprise (`billingPlan`) : ceux de son propriétaire, ceux créés par ses comptes (`billingCompanyId`, posé par `createChantier`) et ceux rattachés (`companyId`).
+- Règles Firestore : `companies/{id}` lisible par son administrateur seulement, jamais écrit par le navigateur ; `stripeEvents` fermé.
+- Interface : `src/components/BillingPanel.jsx` (menu « Abonnement », badge Essentiel, limite atteinte), retour `?billing=success|cancel|portal`.
+
+### Configuration
+
+1. **Secrets** (Secret Manager, jamais dans le code ni côté navigateur) :
+   ```bash
+   npx firebase functions:secrets:set STRIPE_SECRET_KEY --project batirplus      # sk_test_…
+   npx firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --project batirplus  # whsec_…
+   ```
+2. **Prix et origines** : `functions/.env.batirplus` (`STRIPE_PRICE_ESSENTIEL_MONTHLY`, `STRIPE_PRICE_ESSENTIEL_YEARLY`, `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_YEARLY`, `APP_ALLOWED_ORIGINS` : adresses de l'application autorisées pour le retour depuis Stripe, la première par défaut).
+3. **Webhook** (tableau de bord Stripe → Développeurs → Webhooks) : URL de la fonction `stripeWebhook` (`https://europe-west9-batirplus.cloudfunctions.net/stripeWebhook`), les 4 événements ci-dessus ; copier son secret `whsec_…` dans `STRIPE_WEBHOOK_SECRET` puis redéployer les fonctions.
+4. **Portail client** (Stripe → Paramètres → Billing → Portail client) : activer le changement de formule entre les 4 prix, la mise à jour du moyen de paiement et l'annulation.
+5. **Sur devis / BDC** (facultatif) : `VITE_BILLING_QUOTE_URL` (Vercel), `mailto:` ou adresse d'un formulaire ; sans valeur, le panneau invite à contacter son interlocuteur.
+
+Tests : `cd functions && node --test` (signature, encodage, états), `npm run test:functions-emulator` (Checkout, portail, webhook simulés contre l'émulateur), `npm run test:rules`.
 ## Création et informations d'un chantier
 
 - Création : fenêtre en 2 étapes (`src/components/CreateChantierSheet.jsx`), créable dès l'étape 1 (seul le nom est obligatoire), puis carte avec le code d'accès à copier ou partager. Tout passe par la Cloud Function `createChantier` en une transaction : chantier, adhésion admin, informations réservées, horaires et première équipe (quota d'équipes de la formule appliqué).
