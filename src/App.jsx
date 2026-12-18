@@ -20,7 +20,6 @@ import { isRehabEnabled } from './modules/rehab/featureFlag';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 import { useTranslation } from './i18n/useTranslation';
-import LanguageSelector from './i18n/LanguageSelector';
 import { supportedLanguages } from './i18n/translations';
 import {
   buildProjectTeamFields,
@@ -96,6 +95,7 @@ import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
 import BillingPlanUpgrade from './components/BillingPlanUpgrade';
+import AuthScreen from './components/AuthScreen';
 import { helpAudience } from './help/helpContent';
 import {
   BILLING_ACTIONS,
@@ -5307,252 +5307,55 @@ const canCreateChantiers = Boolean(
     }
 
     return (
-      <div className="min-h-screen text-slate-100 flex flex-col relative overflow-hidden bg-white dark:bg-black">
-        <div className="absolute right-4 top-4 z-20">
-          <LanguageSelector alignEnd />
-        </div>
-        <div 
-          className="absolute inset-0 bg-cover bg-center z-0 filter brightness-[0.35] scale-105"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1581094288338-2314dddb7ece?q=80&w=2000&auto=format&fit=crop')` }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-900/40 to-slate-950/60 z-0" />
-
-        <div className="flex-1 flex items-center justify-center p-4 relative z-10">
-          <div className="w-full max-w-md bg-slate-900/60 backdrop-blur-md border border-white/10 rounded-3xl shadow-2xl p-8 overflow-hidden">
-            <div className="text-center mb-6">
-            <div className="w-24 h-24 mx-auto bg-white rounded-3xl p-3 shadow-xl shadow-black/30 flex items-center justify-center mb-4">
-                <img src="/logo-off.png" alt="Logo Bâtir+ Pro" className="w-24 h-24 object-contain" />
-              </div>
-              <h1 className="text-2xl font-black text-white tracking-wider">BÂTIR+ <span className="text-blue-400 font-light">PRO</span></h1>
-              <p className="text-xs text-slate-300 mt-1 font-medium tracking-wide">{t('auth.tagline')}</p>
-            </div>
-
-            {authMode === 'pending' ? (
-              <div className="text-center py-6 space-y-4">
-                <Clock className="w-12 h-12 text-amber-400 mx-auto animate-pulse" />
-                <h2 className="text-lg font-semibold text-white">{t('auth.pendingTitle')}</h2>
-                <p className="text-xs text-slate-300">{t('auth.pendingText')}</p>
-                <button onClick={() => { setAuthMode('login'); setAuthError(''); }} className="w-full py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs rounded-xl font-medium transition-colors border border-white/10">{t('auth.backToLogin')}</button>
-              </div>
-            ) : (
-              <>
-                <div className="flex rounded-xl bg-black/30 p-1 mb-6 border border-white/10">
-                  <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); setResetSent(false); }} className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${authMode === 'login' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>{t('auth.login')}</button>
-                  <button type="button" onClick={() => { setAuthMode('register'); setAuthError(''); }} className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${authMode === 'register' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}>{t('auth.register')}</button>
-                </div>
-
-                {authError && <div className="mb-4 p-3 bg-red-500/20 border border-red-500/30 rounded-xl text-xs text-red-200 font-medium">{authError}</div>}
-                {resetSent && <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-xs text-emerald-200 font-medium">✅ {t('auth.resetSent')}</div>}
-                {authMode === 'login' ? (
-                  <form onSubmit={handleLogin} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.email')}</label>
-                      <input type="email" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="votre@email.fr" className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50" />
-                    </div>
-                    <div>
-                      <div className="flex justify-between items-center mb-1">
-                        <label className="block text-xs font-medium text-slate-300">{t('auth.password')}</label>
-                        <button 
-                          type="button" 
-                          onClick={handleForgotPassword}
-                          className="text-[11px] text-blue-400 hover:underline focus:outline-none font-medium"
-                        >
-                          {t('auth.forgotPassword')}
-                        </button>
-                      </div>
-                      <div className="relative">
-                        <input 
-                          type={showLoginPassword ? "text" : "password"} 
-                          required 
-                          value={loginPassword} 
-                          onChange={e => setLoginPassword(e.target.value)} 
-                          placeholder="••••••••" 
-                          className="w-full px-4 py-2.5 pr-10 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50" 
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowLoginPassword(!showLoginPassword)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white focus:outline-none"
-                        >
-                          {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-                    <button type="submit" className="w-full py-3 bg-blue-600 hover:bg-blue-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-blue-600/30">{t('auth.signIn')}</button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleRegister} className="space-y-3">
-                    <div className="space-y-3">
-                      <label className="block text-xs font-medium text-slate-300">{t('auth.chooseAction')}</label>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          aria-pressed={registrationType === 'join'}
-                          onClick={() => { setRegistrationType('join'); setAuthError(''); }}
-                          className={`p-3 rounded-xl border text-left transition-all ${
-                            registrationType === 'join'
-                              ? 'bg-blue-600/30 border-blue-500 text-white shadow-md'
-                              : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          <span className="text-xs font-bold block mb-1">Je rejoins un chantier</span>
-                          <span className="text-[10px] opacity-80">{t('auth.enterProjectCode')}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-pressed={registrationType === 'create'}
-                          onClick={() => { setRegistrationType('create'); setAuthError(''); }}
-                          className={`p-3 rounded-xl border text-left transition-all ${
-                            registrationType === 'create'
-                              ? 'bg-emerald-600/30 border-emerald-500 text-white shadow-md'
-                              : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          <span className="text-xs font-bold block mb-1">Je crée un chantier</span>
-                          <span className="text-[10px] opacity-80">Créer un nouveau chantier et en devenir administrateur.</span>
-                        </button>
-                      </div>
-
-                      {registrationType === 'create' && (
-                        <fieldset className="space-y-2">
-                          <legend className="block text-xs font-medium text-slate-300 mb-1">{t('billing.planChoice')}</legend>
-                          <div className="grid grid-cols-2 gap-2">
-                            {[BILLING_PLAN_IDS.ESSENTIEL, BILLING_PLAN_IDS.PRO].map(planId => (
-                              <button
-                                key={planId}
-                                type="button"
-                                aria-pressed={regBillingPlan === planId}
-                                onClick={() => { setRegBillingPlan(planId); setAuthError(''); }}
-                                className={`p-3 rounded-xl border text-left transition-all ${
-                                  regBillingPlan === planId
-                                    ? 'bg-white/10 border-white/60 text-white shadow-md'
-                                    : 'bg-black/30 border-white/10 text-slate-400 hover:text-white'
-                                }`}
-                              >
-                                <span className="text-xs font-bold block mb-1">{t(`billing.plans.${planId}.name`)}</span>
-                                <span className="text-[10px] opacity-80">{t(`billing.plans.${planId}.summary`)}</span>
-                              </button>
-                            ))}
-                          </div>
-                          <p className="text-[10px] text-slate-400">{t('billing.plans.allTools')} {t('billing.noPayment')}</p>
-                        </fieldset>
-                      )}
-
-                      {registrationType === 'join' && (
-                        <div>
-                          <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.projectCode')}</label>
-                          <input
-                            type="text"
-                            required
-                            value={regProjectCode}
-                            onChange={e => setRegProjectCode(e.target.value)}
-                            placeholder="ex: CHANTIER-****"
-                            className="w-full px-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 uppercase font-mono tracking-wider focus:outline-none"
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.lastName')}</label>
-                      <input type="text" required value={regName} onChange={e => setRegName(e.target.value)} placeholder={t('auth.lastName')} className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.firstName')}</label>
-                      <input type="text" required value={regFirstName} onChange={e => setRegFirstName(e.target.value)} placeholder={t('auth.firstName')} className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.email')}</label>
-                      <input type="email" required value={regEmail} onChange={e => setRegEmail(e.target.value)} placeholder="email@batirpluspro.com" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.phone')}</label>
-                      <input type="tel" required value={regPhone} onChange={e => setRegPhone(e.target.value)} placeholder="06 12 34 56 78" className="w-full px-4 py-2 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" />
-                    </div>
-
-                    <div className="bg-black/30 p-3 rounded-xl border border-white/10 flex items-center justify-between">
-                      <div>
-                        <span className="text-xs font-bold text-white block">{t('auth.sharePhone')}</span>
-                        <span className="text-[10px] text-slate-400">{t('auth.sharePhoneHint')}</span>
-                      </div>
-                      <input 
-                        type="checkbox" 
-                        checked={regSharePhone} 
-                        onChange={e => setRegSharePhone(e.target.checked)} 
-                        className="w-4 h-4 rounded text-blue-600 bg-black/40 border-slate-700 focus:ring-blue-500 cursor-pointer" 
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">{t('auth.password')}</label>
-                      <div className="relative">
-                        <input 
-                          type={showRegPassword ? "text" : "password"} 
-                          required 
-                          value={regPassword} 
-                          onChange={e => setRegPassword(e.target.value)} 
-                          placeholder="••••••••" 
-                          className="w-full px-4 py-2 pr-10 bg-black/40 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none" 
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowRegPassword(!showRegPassword)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white focus:outline-none"
-                        >
-                          {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="bg-black/30 p-3 rounded-xl border border-white/10">
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          required
-                          checked={regAcceptTerms}
-                          onChange={e => setRegAcceptTerms(e.target.checked)}
-                          className="mt-0.5 w-4 h-4 shrink-0 rounded text-blue-600 bg-black/40 border-slate-700 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <span className="text-xs font-semibold text-white">{t('auth.acceptTerms')}</span>
-                      </label>
-                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 pl-6">
-                        <button type="button" onClick={() => openLegalDocument('cgu')} className="text-[11px] font-medium text-blue-300 underline underline-offset-2 hover:text-white">
-                          {t('auth.readTerms')}
-                        </button>
-                        <button type="button" onClick={() => openLegalDocument('privacy')} className="text-[11px] font-medium text-blue-300 underline underline-offset-2 hover:text-white">
-                          {t('auth.readPrivacy')}
-                        </button>
-                      </div>
-                    </div>
-
-                    {(registrationType === 'join' || registrationType === 'create') && (
-  <button
-    type="submit"
-    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 transition-colors font-bold rounded-xl text-xs text-white shadow-lg shadow-emerald-600/30 mt-2"
-  >
-    {registrationType === 'create'
-      ? "Créer le chantier"
-      : t('auth.registerButton')}
-  </button>
-)}
-                  </form>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="relative z-10">
-          <div className="pb-3 text-center">
-            <button type="button" onClick={() => { pushAppPath(HOME_PATH); setShowVitrine(true); }} className="text-xs font-medium text-slate-400 underline underline-offset-4 transition hover:text-white">
-              {t('auth.landingPage')}
-            </button>
-          </div>
-          <PrivacyFooter />
-        </div>
-      </div>
+      <AuthScreen
+        t={t}
+        mode={authMode}
+        onSelectMode={mode => {
+          setAuthMode(mode);
+          setAuthError('');
+          if (mode === 'login') setResetSent(false);
+        }}
+        error={authError}
+        resetSent={resetSent}
+        login={{
+          email: loginEmail,
+          onEmail: setLoginEmail,
+          password: loginPassword,
+          onPassword: setLoginPassword,
+          showPassword: showLoginPassword,
+          onTogglePassword: () => setShowLoginPassword(value => !value),
+          onSubmit: handleLogin,
+          onForgot: handleForgotPassword,
+        }}
+        register={{
+          type: registrationType,
+          onType: type => { setRegistrationType(type); setAuthError(''); },
+          projectCode: regProjectCode,
+          onProjectCode: setRegProjectCode,
+          billingPlan: regBillingPlan,
+          onBillingPlan: planId => { setRegBillingPlan(planId); setAuthError(''); },
+          lastName: regName,
+          onLastName: setRegName,
+          firstName: regFirstName,
+          onFirstName: setRegFirstName,
+          email: regEmail,
+          onEmail: setRegEmail,
+          phone: regPhone,
+          onPhone: setRegPhone,
+          sharePhone: regSharePhone,
+          onSharePhone: setRegSharePhone,
+          password: regPassword,
+          onPassword: setRegPassword,
+          showPassword: showRegPassword,
+          onTogglePassword: () => setShowRegPassword(value => !value),
+          acceptTerms: regAcceptTerms,
+          onAcceptTerms: setRegAcceptTerms,
+          onSubmit: handleRegister,
+        }}
+        onOpenLegal={openLegalDocument}
+        onBackToLogin={() => { setAuthMode('login'); setAuthError(''); }}
+        onOpenLanding={() => { pushAppPath(HOME_PATH); setShowVitrine(true); }}
+      />
     );
   }
 

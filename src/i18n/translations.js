@@ -88,6 +88,11 @@ export const translations = {
       },
     },
     auth: {
+      loginTitle: "Connexion à votre espace", registerTitle: "Créer votre compte",
+      createProjectHint: "Créer un nouveau chantier et en devenir administrateur.",
+      createProjectSubmit: "Créer le chantier", yourDetails: "Vos coordonnées",
+      emailPlaceholder: "nom@entreprise.fr", showPassword: "Afficher le mot de passe", hidePassword: "Masquer le mot de passe",
+      highlights: { planning: "Planning des équipes, jour par jour", pointage: "Pointage et validation des heures", tracking: "Réclamations, matériel et sécurité suivis par chantier", languages: "En français, anglais, portugais et roumain" },
       tagline: "La plateforme opérationnelle dédiée à l'organisation de vos équipes sur chantiers.",
       pendingTitle: 'Compte en attente de validation',
       pendingText: 'Votre inscription a bien été enregistrée. Votre administrateur doit valider votre accès avec votre code de chantier.',
@@ -737,6 +742,7 @@ export const translations = {
 
     },
     billing: {
+      signup: { allTools: "Tous les outils terrain inclus", noPayment: "Aucun paiement demandé pour l’instant", upgradeLater: "Passage d’Essentiel à Pro possible plus tard" },
       planChoice: "Formule de votre espace",
       planRequired: "Choisissez une formule : Essentiel ou Pro.",
       noPayment: "Aucun paiement n’est demandé pour le moment. Vous pourrez passer d’Essentiel à Pro plus tard.",
@@ -744,8 +750,8 @@ export const translations = {
       upgradeHint: "Formule Essentiel : passer en Pro",
       plans: {
         allTools: "Tous les outils terrain sont inclus : planning, pointage, réclamations, matériel, outillage, sécurité, tchat et aide.",
-        essentiel: { name: "Essentiel", summary: "1 chantier actif, 1 équipe et 1 chef d’équipe." },
-        pro: { name: "Pro", summary: "Plusieurs chantiers, équipes et chefs d’équipe.", projects: "Plusieurs chantiers actifs.", teams: "Plusieurs équipes et chefs d’équipe par chantier." },
+        essentiel: { name: "Essentiel", summary: "1 chantier actif, 1 équipe et 1 chef d’équipe.", scope: { s1: "1 chantier actif", s2: "1 équipe", s3: "1 chef d’équipe" } },
+        pro: { name: "Pro", summary: "Plusieurs chantiers, équipes et chefs d’équipe.", projects: "Plusieurs chantiers actifs.", teams: "Plusieurs équipes et chefs d’équipe par chantier.", scope: { s1: "Multi-chantiers", s2: "Multi-équipes", s3: "Multi-encadrants" } },
       },
       upgrade: {
         title: "Passer à la formule Pro",
@@ -1037,6 +1043,11 @@ export const translations = {
       },
     },
     auth: {
+      loginTitle: "Sign in to your workspace", registerTitle: "Create your account",
+      createProjectHint: "Create a new site and become its administrator.",
+      createProjectSubmit: "Create the site", yourDetails: "Your details",
+      emailPlaceholder: "name@company.com", showPassword: "Show password", hidePassword: "Hide password",
+      highlights: { planning: "Team planning, day by day", pointage: "Time tracking and approval", tracking: "Claims, equipment and safety tracked per site", languages: "In French, English, Portuguese and Romanian" },
       tagline: 'The operations platform for organising your site teams.',
       pendingTitle: 'Account awaiting approval',
       pendingText: 'Your registration has been recorded. Your administrator must approve your access using the site code.',
@@ -1685,6 +1696,7 @@ export const translations = {
 
     },
     billing: {
+      signup: { allTools: "All field tools included", noPayment: "No payment required for now", upgradeLater: "Switch from Essentiel to Pro later" },
       planChoice: "Plan for your workspace",
       planRequired: "Choose a plan: Essentiel or Pro.",
       noPayment: "No payment is required for now. You can switch from Essentiel to Pro later.",
@@ -1692,8 +1704,8 @@ export const translations = {
       upgradeHint: "Essentiel plan: switch to Pro",
       plans: {
         allTools: "All field tools are included: planning, time tracking, claims, equipment, tools, safety, chat and help.",
-        essentiel: { name: "Essentiel", summary: "1 active site, 1 team and 1 team lead." },
-        pro: { name: "Pro", summary: "Several sites, teams and team leads.", projects: "Several active sites.", teams: "Several teams and team leads per site." },
+        essentiel: { name: "Essentiel", summary: "1 active site, 1 team and 1 team lead.", scope: { s1: "1 active site", s2: "1 team", s3: "1 team lead" } },
+        pro: { name: "Pro", summary: "Several sites, teams and team leads.", projects: "Several active sites.", teams: "Several teams and team leads per site.", scope: { s1: "Multiple sites", s2: "Multiple teams", s3: "Multiple supervisors" } },
       },
       upgrade: {
         title: "Switch to the Pro plan",
@@ -1986,6 +1998,11 @@ export const translations = {
       },
     },
     auth: {
+      loginTitle: "Entrar no seu espaço", registerTitle: "Criar a sua conta",
+      createProjectHint: "Criar uma nova obra e tornar-se o seu administrador.",
+      createProjectSubmit: "Criar a obra", yourDetails: "Os seus dados",
+      emailPlaceholder: "nome@empresa.pt", showPassword: "Mostrar a palavra-passe", hidePassword: "Ocultar a palavra-passe",
+      highlights: { planning: "Planeamento das equipas, dia a dia", pointage: "Registo e validação das horas", tracking: "Reclamações, material e segurança acompanhados por obra", languages: "Em francês, inglês, português e romeno" },
       tagline: 'A plataforma operacional dedicada à organização das suas equipas em obra.',
       pendingTitle: 'Conta a aguardar aprovação',
       pendingText: 'O seu registo foi efetuado. O administrador tem de aprovar o acesso com o código da obra.',
@@ -2636,6 +2653,7 @@ export const translations = {
 
     },
     billing: {
+      signup: { allTools: "Todas as ferramentas de terreno incluídas", noPayment: "Nenhum pagamento pedido por agora", upgradeLater: "Passagem de Essentiel para Pro possível mais tarde" },
       planChoice: "Fórmula do seu espaço",
       planRequired: "Escolha uma fórmula: Essentiel ou Pro.",
       noPayment: "Nenhum pagamento é pedido por agora. Poderá passar de Essentiel para Pro mais tarde.",
@@ -2643,8 +2661,8 @@ export const translations = {
       upgradeHint: "Fórmula Essentiel: passar para Pro",
       plans: {
         allTools: "Todas as ferramentas de terreno estão incluídas: planeamento, registo de horas, reclamações, material, ferramentas, segurança, chat e ajuda.",
-        essentiel: { name: "Essentiel", summary: "1 obra ativa, 1 equipa e 1 chefe de equipa." },
-        pro: { name: "Pro", summary: "Várias obras, equipas e chefes de equipa.", projects: "Várias obras ativas.", teams: "Várias equipas e chefes de equipa por obra." },
+        essentiel: { name: "Essentiel", summary: "1 obra ativa, 1 equipa e 1 chefe de equipa.", scope: { s1: "1 obra ativa", s2: "1 equipa", s3: "1 chefe de equipa" } },
+        pro: { name: "Pro", summary: "Várias obras, equipas e chefes de equipa.", projects: "Várias obras ativas.", teams: "Várias equipas e chefes de equipa por obra.", scope: { s1: "Várias obras", s2: "Várias equipas", s3: "Vários encarregados" } },
       },
       upgrade: {
         title: "Passar para a fórmula Pro",
@@ -2937,6 +2955,11 @@ export const translations = {
       },
     },
     auth: {
+      loginTitle: "Conectare la spațiul dvs.", registerTitle: "Creați-vă contul",
+      createProjectHint: "Creați un șantier nou și deveniți administratorul lui.",
+      createProjectSubmit: "Creează șantierul", yourDetails: "Datele dvs.",
+      emailPlaceholder: "nume@firma.ro", showPassword: "Afișează parola", hidePassword: "Ascunde parola",
+      highlights: { planning: "Planificarea echipelor, zi de zi", pointage: "Pontaj și validarea orelor", tracking: "Reclamații, materiale și securitate urmărite pe șantier", languages: "În franceză, engleză, portugheză și română" },
       tagline: 'Platforma operațională dedicată organizării echipelor de pe șantier.',
       pendingTitle: 'Cont în așteptarea aprobării',
       pendingText: 'Înregistrarea a fost salvată. Administratorul trebuie să aprobe accesul folosind codul șantierului.',
@@ -3590,6 +3613,7 @@ export const translations = {
 
     },
     billing: {
+      signup: { allTools: "Toate instrumentele de teren incluse", noPayment: "Nicio plată cerută deocamdată", upgradeLater: "Trecerea de la Essentiel la Pro, posibilă mai târziu" },
       planChoice: "Abonamentul spațiului dvs.",
       planRequired: "Alegeți un abonament: Essentiel sau Pro.",
       noPayment: "Deocamdată nu se cere nicio plată. Puteți trece de la Essentiel la Pro mai târziu.",
@@ -3597,8 +3621,8 @@ export const translations = {
       upgradeHint: "Abonament Essentiel: treceți la Pro",
       plans: {
         allTools: "Toate instrumentele de teren sunt incluse: planificare, pontaj, reclamații, materiale, scule, securitate, chat și ajutor.",
-        essentiel: { name: "Essentiel", summary: "1 șantier activ, 1 echipă și 1 șef de echipă." },
-        pro: { name: "Pro", summary: "Mai multe șantiere, echipe și șefi de echipă.", projects: "Mai multe șantiere active.", teams: "Mai multe echipe și șefi de echipă pe șantier." },
+        essentiel: { name: "Essentiel", summary: "1 șantier activ, 1 echipă și 1 șef de echipă.", scope: { s1: "1 șantier activ", s2: "1 echipă", s3: "1 șef de echipă" } },
+        pro: { name: "Pro", summary: "Mai multe șantiere, echipe și șefi de echipă.", projects: "Mai multe șantiere active.", teams: "Mai multe echipe și șefi de echipă pe șantier.", scope: { s1: "Mai multe șantiere", s2: "Mai multe echipe", s3: "Mai mulți coordonatori" } },
       },
       upgrade: {
         title: "Treceți la abonamentul Pro",
