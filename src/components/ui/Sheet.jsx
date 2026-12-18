@@ -1,7 +1,20 @@
 import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
-export function Sheet({ title, subtitle, onClose, closeLabel, children, footer }) {
+// placement 'side' : panneau latéral (bas d'écran sur mobile) ; 'center' : petite fenêtre centrée.
+const PLACEMENTS = {
+  side: {
+    overlay: 'items-end justify-center md:items-stretch md:justify-end',
+    panel: 'max-h-[92vh] w-full rounded-t-3xl md:max-h-none md:h-full md:max-w-md md:rounded-none md:rounded-l-3xl',
+  },
+  center: {
+    overlay: 'items-end justify-center md:items-center md:p-6',
+    panel: 'max-h-[92vh] w-full rounded-t-3xl md:max-h-[85vh] md:max-w-lg md:rounded-3xl',
+  },
+};
+
+export function Sheet({ title, subtitle, onClose, closeLabel, children, footer, placement = 'side' }) {
+  const layout = PLACEMENTS[placement] || PLACEMENTS.side;
   const titleId = useId();
   const panelRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -20,7 +33,7 @@ export function Sheet({ title, subtitle, onClose, closeLabel, children, footer }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-xs md:items-stretch md:justify-end"
+      className={`fixed inset-0 z-50 flex bg-slate-900/50 backdrop-blur-xs ${layout.overlay}`}
       onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div
@@ -29,7 +42,7 @@ export function Sheet({ title, subtitle, onClose, closeLabel, children, footer }
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl outline-none md:max-h-none md:h-full md:max-w-md md:rounded-none md:rounded-l-3xl"
+        className={`flex flex-col overflow-hidden bg-white shadow-2xl outline-none ${layout.panel}`}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">

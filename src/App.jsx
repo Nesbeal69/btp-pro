@@ -7767,16 +7767,27 @@ const canCreateChantiers = Boolean(
                   <h3 className="text-sm font-bold text-slate-900">Équipes du chantier</h3>
                   <p className="mt-1 text-xs text-slate-500">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetProjectTeamDraft();
-                    setShowCreateProjectTeamModal(true);
-                  }}
-                  className="self-start rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
-                >
-                  Créer une équipe
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetProjectTeamDraft();
+                      setShowCreateProjectTeamModal(true);
+                    }}
+                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                  >
+                    Créer une équipe
+                  </button>
+                  <WorkScheduleSettings
+                    t={t}
+                    locale={dateLocale}
+                    schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                    isCustom={hasCustomWorkSchedule}
+                    onSave={saveWorkSchedule}
+                    onReset={() => saveWorkSchedule(null)}
+                    onNotify={showFeedbackToast}
+                  />
+                </div>
 
                 {projectTeams.length > 0 && (
                   <div className="flex flex-wrap gap-2">
@@ -7818,19 +7829,6 @@ const canCreateChantiers = Boolean(
                   </div>
                 )}
               </section>
-            )}
-
-            {isAdmin && (
-              <WorkScheduleSettings
-                key={`${myProjectCode}:${JSON.stringify(activeChantierObj?.workSchedule ?? null)}`}
-                t={t}
-                locale={dateLocale}
-                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
-                isCustom={hasCustomWorkSchedule}
-                onSave={saveWorkSchedule}
-                onReset={() => saveWorkSchedule(null)}
-                onNotify={showFeedbackToast}
-              />
             )}
 
             <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
