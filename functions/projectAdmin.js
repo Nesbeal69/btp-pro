@@ -9,6 +9,8 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const {
   ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
 } = require("./billingPlans");
+const { PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
+const { isValidWorkSchedule } = require("./workSchedule");
 
 const clean = value => String(value ?? "").trim();
 const lower = value => clean(value).toLowerCase();
@@ -85,6 +87,15 @@ async function teamLeadIds(tx, db, projectCode) {
     .map(document => document.id);
 }
 
+function detailsError(errors) {
+  return fail("invalid-argument", "invalid-details", "Informations du chantier invalides.", { errors });
+}
+
+// Champs renseignés seulement (création) : un champ vide n'est pas écrit.
+function filledFields(values, keys) {
+  return Object.fromEntries(keys.filter(key => values[key]).map(key => [key, values[key]]));
+}
+
 function randomCode() {
   let suffix = "";
   for (let index = 0; index < 6; index += 1) suffix += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
@@ -95,11 +106,16 @@ function randomCode() {
 
 async function createChantier(db, auth, data = {}, { generateCode = randomCode } = {}) {
   const uid = requireUid(auth);
-  const name = clean(data.name);
+  const { values: details, errors } = parseChantierDetails(data);
+  // Ancien champ libre « Précision », encore accepté pour les clients non rechargés.
   const detail = clean(data.detail);
-  if (!name || name.length > 120 || detail.length > 500) {
-    throw fail("invalid-argument", "invalid-name", "Nom de chantier invalide.");
-  }
+  if (detail.length > 500) errors.push("detail:tooLong");
+  const firstTeam = parseFirstTeam(data.firstTeam);
+  if (firstTeam) errors.push(...firstTeam.errors);
+  const hasSchedule = data.workSchedule != null;
+  if (hasSchedule && !isValidWorkSchedule(data.workSchedule)) errors.push("workSchedule:invalid");
+  if (errors.length) throw detailsError(errors);
+  const name = details.name;
 
   return db.runTransaction(async tx => {
     const userSnap = await tx.get(db.collection("users").doc(uid));
@@ -124,10 +140,34 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
 
     const requestedRole = lower(data.terrainRole);
     const terrainRole = allowedTerrainRoles(plan).includes(requestedRole) ? requestedRole : "chef_equipe";
+    if (firstTeam) {
+      // Chantier neuf : aucune équipe encore, le quota se vérifie quand même avec la règle commune.
+      const teamCheck = exceeds(plan, "maxActiveTeamsPerProject", 0);
+      if (teamCheck.exceeded) throw limitError(LIMIT_REASONS.TEAMS, plan, teamCheck.limit);
+    }
+
     const now = new Date().toISOString();
     tx.create(db.collection("chantiers").doc(code), {
-      code, name, detail, createdBy: uid, createdByUid: uid, createdAt: now, status: "active", billingPlan: plan,
+      code, name, createdBy: uid, createdByUid: uid, createdAt: now, status: "active", billingPlan: plan,
+      ...(detail ? { detail } : {}),
+      ...filledFields(details, PUBLIC_FIELDS),
+      ...(hasSchedule ? { workSchedule: data.workSchedule, workScheduleUpdatedAt: FieldValue.serverTimestamp(), workScheduleUpdatedBy: uid } : {}),
     });
+    const privateFields = filledFields(details, PRIVATE_FIELDS);
+    if (Object.keys(privateFields).length) {
+      tx.create(db.collection("chantier_private").doc(code), {
+        projectCode: code, ...privateFields, updatedAt: now, updatedBy: uid,
+      });
+    }
+    let teamId = null;
+    if (firstTeam) {
+      const teamRef = db.collection("chantier_teams").doc();
+      teamId = teamRef.id;
+      tx.create(teamRef, {
+        projectCode: code, name: firstTeam.values.name, createdByUid: uid, status: "active", createdAt: now, updatedAt: now,
+        ...(firstTeam.values.specialty ? { specialty: firstTeam.values.specialty } : {}),
+      });
+    }
     tx.create(db.collection("chantier_members").doc(`${uid}_${code}`), {
       userUid: uid,
       userIdNum: user.userIdNum || user.id || "",
@@ -142,7 +182,36 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
       approvedAt: now,
       joinedAt: now,
     });
-    return { code, billingPlan: plan };
+    return { code, billingPlan: plan, teamId };
+  });
+}
+
+// ---------- Informations du chantier (administrateur) ----------
+
+// Remplace l'ensemble des informations : un champ vide est effacé.
+async function updateChantierDetails(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const projectCode = requireProjectCode(data.projectCode);
+  const { values, errors } = parseChantierDetails(data);
+  if (errors.length) throw detailsError(errors);
+
+  return db.runTransaction(async tx => {
+    const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    const setOrDelete = keys => Object.fromEntries(keys.map(key => [key, values[key] || FieldValue.delete()]));
+    tx.update(projectRef, {
+      name: values.name,
+      ...setOrDelete(PUBLIC_FIELDS),
+      detailsUpdatedAt: FieldValue.serverTimestamp(),
+      detailsUpdatedBy: uid,
+    });
+    tx.set(db.collection("chantier_private").doc(projectCode), {
+      projectCode,
+      ...setOrDelete(PRIVATE_FIELDS),
+      updatedAt: new Date().toISOString(),
+      updatedBy: uid,
+    }, { merge: true });
+    return { projectCode };
   });
 }
 
@@ -313,6 +382,7 @@ async function updateMemberAssignment(db, auth, data = {}) {
 module.exports = {
   canAdministerProject,
   createChantier,
+  updateChantierDetails,
   setChantierArchived,
   createProjectTeam,
   archiveProjectTeam,

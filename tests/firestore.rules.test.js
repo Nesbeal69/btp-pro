@@ -1629,6 +1629,24 @@ test('archived chantier stays readable by its members but refuses every client w
   }));
 });
 
+test('admin-only chantier details are hidden from team leads and workers and never written by the browser', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), 'chantier_private', projectCode), {
+      projectCode, clientName: 'Client Démo', reference: 'AFF-001',
+    });
+  });
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  assert.equal((await assertSucceeds(getDoc(doc(adminDb, 'chantier_private', projectCode)))).data().reference, 'AFF-001');
+  for (const uid of ['lead-a', 'worker-a', 'pending-member']) {
+    await assertFails(getDoc(doc(testEnv.authenticatedContext(uid).firestore(), 'chantier_private', projectCode)));
+  }
+  await assertFails(getDocs(collection(adminDb, 'chantier_private')));
+  await assertFails(updateDoc(doc(adminDb, 'chantier_private', projectCode), { reference: 'X' }));
+  await assertFails(setDoc(doc(adminDb, 'chantier_private', 'SITE-2'), { projectCode: 'SITE-2', reference: 'X' }));
+  // Les nouvelles informations publiques ne s'écrivent pas non plus directement sur le chantier.
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), { city: 'Lyon' }));
+});
+
 test('nominating a team lead requires an active team on the same project', async () => {
   const db = testEnv.authenticatedContext('admin-a').firestore();
   const member = doc(db, 'chantier_members', `worker-c_${projectCode}`);

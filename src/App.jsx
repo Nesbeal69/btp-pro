@@ -114,6 +114,9 @@ import {
 } from './utils/billingPlans';
 import { callProjectAdmin } from './utils/projectAdminApi';
 import { Sheet } from './components/ui/Sheet';
+import ConfirmSheet from './components/ConfirmSheet';
+import CreateChantierSheet from './components/CreateChantierSheet';
+import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -195,7 +198,10 @@ import {
   Send,
   PenLine,
   Eraser,
-  Lock
+  Lock,
+  MapPin,
+  CalendarRange,
+  Pencil
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -710,8 +716,9 @@ function AppContent() {
   const [membershipsLoadedForUserId, setMembershipsLoadedForUserId] = useState(null);
   const [projectMembershipsLoaded, setProjectMembershipsLoaded] = useState(false);
   const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
-  const [newChantierName, setNewChantierName] = useState('');
-  const [newChantierDetail, setNewChantierDetail] = useState('');
+  const [showEditChantierDetails, setShowEditChantierDetails] = useState(false);
+  // Confirmation en cours (ConfirmSheet) : { title, body, confirmLabel, danger, resolve }.
+  const [confirmRequest, setConfirmRequest] = useState(null);
   const [showJoinChantierModal, setShowJoinChantierModal] = useState(false);
   const [joinChantierCodeInput, setJoinChantierCodeInput] = useState('');
   const [showCreatorUpgradeModal, setShowCreatorUpgradeModal] = useState(false);
@@ -1161,69 +1168,68 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     }
   };
 
-  const handleCreateNewChantier = async (e) => {
-  e.preventDefault();
-  if (!currentUser || !membershipsLoaded) return;
+  // Confirmation d'une action importante (remplace window.confirm) : résout true si l'utilisateur confirme.
+  const askConfirm = options => new Promise(resolve => setConfirmRequest({ ...options, resolve }));
+  const settleConfirm = confirmed => {
+    confirmRequest?.resolve(confirmed);
+    setConfirmRequest(null);
+  };
 
-  if (!canCreateChantiers) {
-    setShowCreateChantierModal(false);
-    setShowCreatorUpgradeModal(true);
-    return;
-  }
-  if (projectCreationLocked) {
-    setShowCreateChantierModal(false);
-    openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
-    return;
-  }
-
-  const trimmedName = newChantierName.trim();
-  const trimmedDetail = newChantierDetail.trim();
-  if (!trimmedName) return;
-
-  // Création côté serveur : quota de la formule, code unique et adhésion administrateur en une transaction.
-  let chantierCreated = false;
-  let createdProjectCode = '';
-  try {
+  // Création d'un chantier depuis CreateChantierSheet. Renvoie { code } ; null si une limite de formule
+  // a interrompu l'action (fenêtre « Passer en Pro » ouverte). Les autres erreurs remontent au formulaire.
+  const createChantierFromSheet = async details => {
+    if (!currentUser || !membershipsLoaded) return null;
+    if (!canCreateChantiers) {
+      setShowCreateChantierModal(false);
+      setShowCreatorUpgradeModal(true);
+      return null;
+    }
+    if (projectCreationLocked) {
+      setShowCreateChantierModal(false);
+      openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+      return null;
+    }
     const uid = String(authUserUid).trim();
     if (!uid || uid !== String(currentUser.uid || currentUser.firestoreId || '').trim()) {
       throw new Error("La session Firebase ne correspond pas au compte connecté.");
     }
-    const { code: projectCode } = await callProjectAdmin('createChantier', {
-      name: trimmedName,
-      detail: trimmedDetail,
-      terrainRole: getTerrainRole({}, currentUser) || 'chef_equipe',
-    });
-    createdProjectCode = projectCode;
-    chantierCreated = true;
 
-    setNewChantierName('');
-    setNewChantierDetail('');
-    setShowCreateChantierModal(false);
-    await updateDoc(doc(db, 'users', uid), {
-      activeChantierCode: projectCode,
-      projectCode,
-    });
-    setCurrentUser(prev => ({
-      ...prev,
-      activeChantierCode: projectCode,
-      projectCode,
-    }));
-    setProjectSpecialtyFilter('all');
-    setPlanningTeamFilter('all');
-    setActiveTab('dashboard');
-
-    showFeedbackToast(t('auth.projectCreated', { name: trimmedName, code: projectCode }), 'success');
-  } catch (err) {
-    console.error(chantierCreated ? 'Erreur activation du chantier créé :' : 'Erreur création chantier :', err);
-    if (!chantierCreated && handleBillingError(err)) {
-      setShowCreateChantierModal(false);
-      return;
+    // Création côté serveur : quota de la formule, code unique, adhésion administrateur, informations
+    // réservées et première équipe dans une seule transaction.
+    let result;
+    try {
+      result = await callProjectAdmin('createChantier', {
+        ...details,
+        terrainRole: getTerrainRole({}, currentUser) || 'chef_equipe',
+      });
+    } catch (err) {
+      if (handleBillingError(err)) {
+        setShowCreateChantierModal(false);
+        return null;
+      }
+      throw err;
     }
-    showFeedbackToast(t(chantierCreated
-      ? 'auth.projectCreatedButSelectionFailed'
-      : 'auth.projectCreateFailed', { code: createdProjectCode }), 'error');
-  }
-};
+
+    // Bascule sur le nouveau chantier ; la carte de confirmation reste affichée par-dessus.
+    try {
+      await updateDoc(doc(db, 'users', uid), { activeChantierCode: result.code, projectCode: result.code });
+      setCurrentUser(prev => ({ ...prev, activeChantierCode: result.code, projectCode: result.code }));
+      setProjectSpecialtyFilter('all');
+      setPlanningTeamFilter('all');
+      setActiveTab('dashboard');
+    } catch (err) {
+      console.error('Erreur activation du chantier créé :', err);
+      showFeedbackToast(t('auth.projectCreatedButSelectionFailed', { code: result.code }), 'error');
+    }
+    return result;
+  };
+
+  const loadChantierPrivateDetails = async () => {
+    const snapshot = await getDoc(doc(db, 'chantier_private', myProjectCode));
+    return snapshot.exists() ? snapshot.data() : {};
+  };
+
+  const saveChantierDetails = details => callProjectAdmin('updateChantierDetails', { projectCode: myProjectCode, ...details });
 
   const handleJoinAdditionalChantier = async (e) => {
     e.preventDefault();
@@ -3773,7 +3779,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   };
 
   const handleArchiveReclamation = async (item) => {
-    if (!isAdmin || !item?.firestoreId || !window.confirm("Archiver cette réclamation ? Elle restera disponible dans les archives et pourra être restaurée.")) return;
+    if (!isAdmin || !item?.firestoreId) return;
+    if (!(await askConfirm({
+      title: t('confirmActions.archiveComplaintTitle'),
+      body: t('confirmActions.archiveComplaintBody'),
+      confirmLabel: t('confirmActions.archiveComplaintConfirm'),
+    }))) return;
     try {
       await updateDoc(doc(db, "reclamations", item.firestoreId), {
         archivedAt: new Date().toISOString(),
@@ -4103,7 +4114,13 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   };
 
   const handleDeleteRequest = async (firestoreId) => {
-    if (!firestoreId || !window.confirm("Supprimer définitivement cette demande de matériel ?")) return;
+    if (!firestoreId) return;
+    if (!(await askConfirm({
+      title: t('confirmActions.deleteRequestTitle'),
+      body: t('confirmActions.deleteRequestBody'),
+      confirmLabel: t('confirmActions.deleteRequestConfirm'),
+      danger: true,
+    }))) return;
     try {
       await deleteDoc(doc(db, "requests", firestoreId));
     } catch (e) {
@@ -4277,7 +4294,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       return;
     }
     const memberName = `${userObj.firstName || ''} ${userObj.name || ''}`.trim();
-    if (!window.confirm(t('accounts.removeMemberConfirm', { name: memberName }))) return;
+    if (!(await askConfirm({
+      title: t('confirmActions.removeMemberTitle', { name: memberName }),
+      body: t('accounts.removeMemberConfirm', { name: memberName }),
+      confirmLabel: t('confirmActions.removeMemberConfirm'),
+      danger: true,
+    }))) return;
 
     const removalEvent = {
       removedAt: new Date().toISOString(),
@@ -5586,44 +5608,42 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         />
       )}
       {archiveDialog && (
-        <Sheet
-          placement="center"
+        <ConfirmSheet
+          t={t}
+          busy={archiveBusy}
           title={archiveDialog.kind === 'team'
             ? t('billing.teamArchive.confirmTitle', { name: archiveDialog.team.name })
             : t(archiveDialog.archived ? 'billing.archive.confirmTitle' : 'billing.archive.unarchiveTitle')}
-          closeLabel={t('common.close')}
-          onClose={() => { if (!archiveBusy) setArchiveDialog(null); }}
-          footer={(
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={archiveBusy}
-                onClick={() => setArchiveDialog(null)}
-                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={archiveBusy}
-                onClick={confirmArchiveDialog}
-                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
-              >
-                {archiveBusy
-                  ? t('billing.archive.saving')
-                  : t(archiveDialog.kind === 'team'
-                    ? 'billing.teamArchive.confirm'
-                    : archiveDialog.archived ? 'billing.archive.confirm' : 'billing.archive.confirmUnarchive')}
-              </button>
-            </div>
-          )}
-        >
-          <p className="text-xs leading-relaxed text-slate-700">
-            {t(archiveDialog.kind === 'team'
-              ? 'billing.teamArchive.confirmBody'
-              : archiveDialog.archived ? 'billing.archive.confirmBody' : 'billing.archive.unarchiveBody')}
-          </p>
-        </Sheet>
+          body={t(archiveDialog.kind === 'team'
+            ? 'billing.teamArchive.confirmBody'
+            : archiveDialog.archived ? 'billing.archive.confirmBody' : 'billing.archive.unarchiveBody')}
+          confirmLabel={t(archiveDialog.kind === 'team'
+            ? 'billing.teamArchive.confirm'
+            : archiveDialog.archived ? 'billing.archive.confirm' : 'billing.archive.confirmUnarchive')}
+          onConfirm={confirmArchiveDialog}
+          onCancel={() => setArchiveDialog(null)}
+        />
+      )}
+      {confirmRequest && (
+        <ConfirmSheet
+          t={t}
+          title={confirmRequest.title}
+          body={confirmRequest.body}
+          confirmLabel={confirmRequest.confirmLabel}
+          danger={confirmRequest.danger}
+          onConfirm={() => settleConfirm(true)}
+          onCancel={() => settleConfirm(false)}
+        />
+      )}
+      {showEditChantierDetails && activeChantierObj && (
+        <EditChantierDetailsSheet
+          t={t}
+          project={activeChantierObj}
+          loadPrivateDetails={loadChantierPrivateDetails}
+          onSave={saveChantierDetails}
+          onClose={() => setShowEditChantierDetails(false)}
+          onNotify={showFeedbackToast}
+        />
       )}
       {showHelp && (
         <HelpAssistant
@@ -6329,6 +6349,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                     </span>
                   )}
                 </div>
+                <ChantierSummaryLine
+                  t={t}
+                  project={activeChantierObj}
+                  locale={dateLocale}
+                  onEdit={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
+                />
               </div>
 
               <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
@@ -10101,146 +10127,95 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   );
 })()}
 
-{/* --- MODALE 1 : CRÉER UN NOUVEAU CHANTIER --- */}
 {showCreateChantierModal && (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-slate-900">Créer un nouveau projet / chantier</h3>
-        <button onClick={() => setShowCreateChantierModal(false)} className="text-slate-400 hover:text-slate-600">
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <form onSubmit={handleCreateNewChantier} className="space-y-4">
-        <div>
-           <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
-            Nom du projet / chantier *
-           </label>
-           <input
-            type="text"
-            required
-            placeholder="Ex : Résidence Les Oliviers"
-            value={newChantierName}
-            onChange={(e) => setNewChantierName(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-slate-900 focus:outline-none"
-           />
-        </div>
-        <div>
-  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
-    Précision (corps d'état / chef d'équipe)
-  </label>
-  <input
-    type="text"
-    value={newChantierDetail}
-    onChange={(e) => setNewChantierDetail(e.target.value)}
-    placeholder="Ex : Plomberie — Eric"
-    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-slate-900"
+  <CreateChantierSheet
+    t={t}
+    locale={dateLocale}
+    onCreate={createChantierFromSheet}
+    onOpenProject={() => {
+      setShowCreateChantierModal(false);
+      setActiveTab('dashboard');
+    }}
+    onClose={() => setShowCreateChantierModal(false)}
   />
-</div>
-          <div>
-          <p className="text-xs text-slate-500">
-            Un code unique CHANTIER sera généré automatiquement.
-          </p>
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => setShowCreateChantierModal(false)}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            Annuler
-          </button>
-          <button
-            type="submit"
-            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            Créer le chantier
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
 )}
 
-
-{/* --- MODALE 2 : REJOINDRE UN AUTRE CHANTIER --- */}
+{/* --- REJOINDRE UN AUTRE CHANTIER --- */}
 {showJoinChantierModal && (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-slate-900">Rejoindre un projet / chantier</h3>
-        <button onClick={() => setShowJoinChantierModal(false)} className="text-slate-400 hover:text-slate-600">
-          <X className="h-5 w-5" />
+  <Sheet
+    placement="center"
+    title={t('joinForm.title')}
+    subtitle={t('joinForm.subtitle')}
+    closeLabel={t('common.close')}
+    onClose={() => setShowJoinChantierModal(false)}
+    footer={(
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setShowJoinChantierModal(false)}
+          className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+        >
+          {t('common.cancel')}
+        </button>
+        <button
+          type="submit"
+          form="join-chantier-form"
+          className="min-h-11 rounded-xl bg-slate-900 px-5 py-2 text-sm font-bold text-white hover:bg-slate-800"
+        >
+          {t('joinForm.submit')}
         </button>
       </div>
-      <form onSubmit={handleJoinAdditionalChantier} className="space-y-4">
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
-            Code Projet / Chantier *
-          </label>
-          <input
-            type="text"
-            required
-            placeholder="Ex : CHANTIER-XXXX"
-            value={joinChantierCodeInput}
-            onChange={(e) => setJoinChantierCodeInput(e.target.value.toUpperCase())}
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm uppercase focus:border-slate-900 focus:outline-none"
-          />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => setShowJoinChantierModal(false)}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            Annuler
-          </button>
-          <button
-            type="submit"
-            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            Envoyer la demande
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
+    )}
+  >
+    <form id="join-chantier-form" onSubmit={handleJoinAdditionalChantier}>
+      <label htmlFor="join-chantier-code" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+        {t('joinForm.codeLabel')} <span aria-hidden="true">*</span>
+      </label>
+      <input
+        id="join-chantier-code"
+        type="text"
+        required
+        autoFocus
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        placeholder={t('joinForm.codePlaceholder')}
+        value={joinChantierCodeInput}
+        onChange={(e) => setJoinChantierCodeInput(e.target.value.toUpperCase())}
+        className="block min-h-11 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-base uppercase tracking-wider focus:border-slate-900 focus:outline-none sm:text-sm"
+      />
+    </form>
+  </Sheet>
 )}
 
-{/* --- MODALE 3 : PASSER EN COMPTE CRÉATEUR --- */}
+{/* --- PASSER EN COMPTE CRÉATEUR --- */}
 {showCreatorUpgradeModal && (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Crown className="h-5 w-5 text-amber-500" />
-          <h3 className="text-lg font-bold text-slate-900">Devenir Créateur de chantier</h3>
-        </div>
-        <button onClick={() => setShowCreatorUpgradeModal(false)} className="text-slate-400 hover:text-slate-600">
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <p className="text-sm text-slate-600 mb-5">
-        La création d'un chantier et l'activation du compte créateur doivent être autorisées côté serveur. Contactez un administrateur pour demander cette activation.
-      </p>
-      <div className="flex justify-end gap-2">
+  <Sheet
+    placement="center"
+    title={t('creatorAccess.title')}
+    closeLabel={t('common.close')}
+    onClose={() => setShowCreatorUpgradeModal(false)}
+    footer={(
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => setShowCreatorUpgradeModal(false)}
-          className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
         >
-          Fermer
+          {t('common.close')}
         </button>
         <button
           type="button"
           onClick={handleActivateCreatorTestAccess}
-          className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600"
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-500 px-5 py-2 text-sm font-bold text-white hover:bg-amber-600"
         >
-          Demander l'activation à un administrateur
+          <Crown className="h-4 w-4" aria-hidden="true" /> {t('creatorAccess.request')}
         </button>
       </div>
-    </div>
-  </div>
+    )}
+  >
+    <p className="text-sm leading-relaxed text-slate-700">{t('creatorAccess.body')}</p>
+  </Sheet>
 )}
       {pushPromptMode && (
         <div
@@ -10324,5 +10299,42 @@ export default function App() {
     <AppErrorBoundary>
       <AppContent />
     </AppErrorBoundary>
+  );
+}
+
+// Ville / adresse, type et dates prévues du chantier actif (visibles par tous les membres).
+// Le client et la référence interne ne sont jamais affichés ici : ils restent dans la fenêtre administrateur.
+function ChantierSummaryLine({ t, project, locale, onEdit }) {
+  if (!project) return null;
+  const formatDate = value => (value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  const place = [project.address, project.city].filter(Boolean).join(', ');
+  const start = formatDate(project.plannedStartDate);
+  const end = formatDate(project.plannedEndDate);
+  const dates = start && end ? `${start} → ${end}` : start || (end ? `→ ${end}` : '');
+  if (!place && !dates && !project.projectType && !onEdit) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-300">
+      {place && (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-300" aria-hidden="true" />
+          <span className="break-words">{place}</span>
+        </span>
+      )}
+      {project.projectType && <span>{t(`projectForm.types.${project.projectType}`)}</span>}
+      {dates && (
+        <span className="inline-flex items-center gap-1">
+          <CalendarRange className="h-3.5 w-3.5 shrink-0 text-blue-300" aria-hidden="true" /> {dates}
+        </span>
+      )}
+      {onEdit && (
+        <button
+          type="button"
+          onClick={onEdit}
+          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+        >
+          <Pencil className="h-3 w-3" aria-hidden="true" /> {t('projectForm.infoButton')}
+        </button>
+      )}
+    </div>
   );
 }

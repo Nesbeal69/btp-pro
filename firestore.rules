@@ -1092,6 +1092,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Informations réservées à l'administrateur (maître d'ouvrage / client, référence interne) :
+    // écrites uniquement par les Cloud Functions createChantier / updateChantierDetails.
+    match /chantier_private/{projectCode} {
+      allow get: if signedIn() && isProjectAdmin(projectCode);
+      allow list, create, update, delete: if false;
+    }
+
     // A chantier document is not a public code-lookup endpoint.
     // Registration/join code checks need a trusted callable or unguessable invite token.
     match /chantiers/{projectCode} {

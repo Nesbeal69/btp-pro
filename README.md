@@ -113,6 +113,14 @@ Aucun paiement. Les limites sont **toujours actives** et imposées par le serveu
 - Client : `src/utils/billingPlans.js` (copie alignée, vérifiée par `src/utils/billingPlans.test.js`), appels dans `src/utils/projectAdminApi.js`.
 - Tests : `npm run test:rules`, `npm run test:functions-emulator` (scénarios de limites contre l'émulateur), `cd functions && node --test`.
 
+## Création et informations d'un chantier
+
+- Création : fenêtre en 2 étapes (`src/components/CreateChantierSheet.jsx`), créable dès l'étape 1 (seul le nom est obligatoire), puis carte avec le code d'accès à copier ou partager. Tout passe par la Cloud Function `createChantier` en une transaction : chantier, adhésion admin, informations réservées, horaires et première équipe (quota d'équipes de la formule appliqué).
+- Champs publics sur `chantiers/{code}`, lisibles par tous les membres : `city`, `address`, `projectType`, `plannedStartDate`, `plannedEndDate`. Maître d'ouvrage / client et référence interne : `chantier_private/{code}`, lisible par l'administrateur seul, jamais écrit par le navigateur.
+- Correction après création : bouton « Informations » du tableau de bord (admin) → Cloud Function `updateChantierDetails` (un champ vidé est effacé ; refusée sur un chantier archivé).
+- Validation commune : `functions/chantierDetails.js` et sa copie `src/utils/chantierDetails.js` (test de parité).
+- Confirmations : `src/components/ConfirmSheet.jsx` remplace `window.confirm` dans l'application (le module Réhab en garde encore).
+
 ## Migration des coordonnées privées
 
 Les nouveaux profils stockent le téléphone dans `userPrivateContacts/{uid}` et l’e-mail dans `userPrivateEmails/{uid}`. Avant de déployer les nouvelles règles, migrez les profils existants et les anciennes demandes de téléphone :

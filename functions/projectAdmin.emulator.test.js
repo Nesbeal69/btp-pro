@@ -4,8 +4,9 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
+const { DEFAULT_WORK_SCHEDULE } = require("./workSchedule");
 const {
-  createChantier, setChantierArchived, createProjectTeam, archiveProjectTeam, updateMemberAssignment,
+  createChantier, updateChantierDetails, setChantierArchived, createProjectTeam, archiveProjectTeam, updateMemberAssignment,
 } = require("./projectAdmin");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -128,4 +129,64 @@ test("only the project admin can archive or manage teams; archived chantier is f
 test("member accounts cannot create a chantier", { skip }, async () => {
   const member = await seedUser(`plain-member-${run}`, { accountTier: "member" });
   await rejectsWith(createChantier(db, member, { name: "Interdit" }, { generateCode: nextCode }), "creator-required");
+});
+
+test("creation stores public details on the chantier, client and reference apart, and the first team in the same transaction", { skip }, async () => {
+  const owner = await seedUser(`details-owner-${run}`);
+  const schedule = JSON.parse(JSON.stringify(DEFAULT_WORK_SCHEDULE));
+  const { code, teamId } = await createChantier(db, owner, {
+    name: "  Résidence Démo ", city: "Lyon", address: "1 rue de l'Exemple", projectType: "renovation",
+    plannedStartDate: "2027-01-04", plannedEndDate: "2027-06-30", clientName: "Client Démo", reference: "AFF-001",
+    workSchedule: schedule, firstTeam: { name: "Équipe 1", specialty: "Plomberie" },
+  }, { generateCode: nextCode });
+
+  const project = (await db.doc(`chantiers/${code}`).get()).data();
+  assert.equal(project.name, "Résidence Démo");
+  assert.equal(project.city, "Lyon");
+  assert.equal(project.projectType, "renovation");
+  assert.equal(project.plannedEndDate, "2027-06-30");
+  assert.deepEqual(project.workSchedule, schedule);
+  assert.equal(project.clientName, undefined, "client is not on the member-readable chantier");
+  assert.equal(project.reference, undefined);
+  const privateDetails = (await db.doc(`chantier_private/${code}`).get()).data();
+  assert.equal(privateDetails.clientName, "Client Démo");
+  assert.equal(privateDetails.reference, "AFF-001");
+  const team = (await db.doc(`chantier_teams/${teamId}`).get()).data();
+  assert.equal(team.projectCode, code);
+  assert.equal(team.status, "active");
+
+  // Essentiel : la première équipe occupe la place.
+  await rejectsWith(createProjectTeam(db, owner, { projectCode: code, name: "Équipe 2" }), "limit-teams");
+});
+
+test("invalid details are refused before anything is written", { skip }, async () => {
+  const owner = await seedUser(`invalid-owner-${run}`);
+  const create = data => createChantier(db, owner, data, { generateCode: nextCode });
+  await rejectsWith(create({ name: "A", plannedStartDate: "2027-05-01", plannedEndDate: "2027-04-01" }), "invalid-details");
+  await rejectsWith(create({ name: "A", workSchedule: { days: {} } }), "invalid-details");
+  await rejectsWith(create({ name: "A", firstTeam: { name: "" } }), "invalid-details");
+  const owned = await db.collection("chantiers").where("createdByUid", "==", owner.uid).get();
+  assert.equal(owned.size, 0);
+});
+
+test("updateChantierDetails: admin only, empty fields are cleared, archived chantier refused", { skip }, async () => {
+  const owner = await seedUser(`update-owner-${run}`);
+  const { code } = await createChantier(db, owner, { name: "Avant", city: "Lyon", clientName: "Client" }, { generateCode: nextCode });
+  const memberUid = `update-member-${run}`;
+  await seedUser(memberUid, { accountTier: "member" });
+  await seedMember(memberUid, code);
+
+  await rejectsWith(updateChantierDetails(db, { uid: memberUid }, { projectCode: code, name: "Intrus" }), "not-project-admin");
+  await rejectsWith(updateChantierDetails(db, owner, { projectCode: code, name: "" }), "invalid-details");
+  await updateChantierDetails(db, owner, { projectCode: code, name: "Après", address: "2 avenue Démo", reference: "REF-9" });
+  const project = (await db.doc(`chantiers/${code}`).get()).data();
+  assert.equal(project.name, "Après");
+  assert.equal(project.city, undefined, "emptied field is removed");
+  assert.equal(project.address, "2 avenue Démo");
+  const privateDetails = (await db.doc(`chantier_private/${code}`).get()).data();
+  assert.equal(privateDetails.clientName, undefined);
+  assert.equal(privateDetails.reference, "REF-9");
+
+  await setChantierArchived(db, owner, { projectCode: code, archived: true });
+  await rejectsWith(updateChantierDetails(db, owner, { projectCode: code, name: "Archivé" }), "project-archived");
 });

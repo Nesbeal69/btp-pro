@@ -36,6 +36,7 @@ function adminCallable(handler) {
   return onCall({ region }, request => handler(db, request.auth, request.data || {}));
 }
 exports.createChantier = adminCallable(projectAdmin.createChantier);
+exports.updateChantierDetails = adminCallable(projectAdmin.updateChantierDetails);
 exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
 exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);

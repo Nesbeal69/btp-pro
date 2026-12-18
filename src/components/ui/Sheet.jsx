@@ -13,6 +13,9 @@ const PLACEMENTS = {
   },
 };
 
+// Fenêtres ouvertes, de la plus ancienne à la plus récente : Échap ne ferme que celle du dessus.
+const openSheets = [];
+
 export function Sheet({ title, subtitle, onClose, closeLabel, children, footer, placement = 'side' }) {
   const layout = PLACEMENTS[placement] || PLACEMENTS.side;
   const titleId = useId();
@@ -22,10 +25,15 @@ export function Sheet({ title, subtitle, onClose, closeLabel, children, footer, 
 
   useEffect(() => {
     const previousFocus = document.activeElement;
+    const token = {};
+    openSheets.push(token);
     panelRef.current?.focus();
-    const onKeyDown = event => { if (event.key === 'Escape') onCloseRef.current(); };
+    const onKeyDown = event => {
+      if (event.key === 'Escape' && openSheets[openSheets.length - 1] === token) onCloseRef.current();
+    };
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      openSheets.splice(openSheets.indexOf(token), 1);
       document.removeEventListener('keydown', onKeyDown);
       if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
     };
