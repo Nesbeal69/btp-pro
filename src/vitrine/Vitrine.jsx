@@ -99,10 +99,28 @@ function SectionHeading({ eyebrow, title, text, centered = false, dark = false }
   );
 }
 
-// Vraie capture du tableau de bord (nom de l'utilisateur flouté) et deux encadrés flottants animés.
+// Téléphone (style iPhone sobre) affichant la capture mobile. L'image doit être anonymisée AVANT
+// d'être placée dans public/ : un flou CSS ne protège rien, le fichier reste téléchargeable tel quel.
+function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
+  return (
+    <div className={`pointer-events-none select-none ${className}`}>
+      <div className="rounded-[1.6rem] bg-slate-950 p-[5px] shadow-2xl shadow-blue-950/60 ring-1 ring-white/15">
+        <div className="relative overflow-hidden rounded-[1.3rem] bg-white">
+          <div className="flex h-4 items-center justify-center bg-white" aria-hidden="true">
+            <span className="h-[7px] w-9 rounded-full bg-slate-950" />
+          </div>
+          <img src={src} alt={alt} width="600" height="1222" decoding="async" className="block aspect-[600/1100] w-full object-cover object-top" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Captures réelles anonymisées (tableau de bord ordinateur + mobile) et deux encadrés flottants animés.
+// Téléphone en bas à droite (masqué sous 640 px), encadrés à gauche pour ne pas se chevaucher.
 function AppPreview({ t }) {
   return (
-    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-6 sm:pt-12 lg:max-w-none">
+    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-12 sm:pt-12 lg:max-w-none">
       <div className="absolute -inset-6 top-6 rounded-[2.5rem] bg-sky-400/10 blur-2xl" aria-hidden="true" />
 
       <figure className="relative overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50 ring-1 ring-black/5">
@@ -116,7 +134,12 @@ function AppPreview({ t }) {
         />
       </figure>
 
-      <div className="vitrine-float-slow absolute right-2 top-0 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:-right-3 sm:w-64 lg:-right-6" aria-hidden="true">
+      <PhoneMockup
+        alt={t('landing.mobilePreviewAlt')}
+        className="absolute bottom-0 right-1 hidden w-[6.5rem] rotate-[4deg] sm:block lg:-right-3 xl:w-28"
+      />
+
+      <div className="vitrine-float-slow absolute right-2 top-0 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:-left-3 sm:right-auto sm:w-64 lg:-left-6" aria-hidden="true">
         <div className="flex items-start gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white"><BellRing size={15} /></span>
           <div className="min-w-0">
@@ -126,7 +149,7 @@ function AppPreview({ t }) {
         </div>
       </div>
 
-      <div className="vitrine-float absolute bottom-0 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:left-auto sm:-right-3 lg:-right-6" aria-hidden="true">
+      <div className="vitrine-float absolute bottom-0 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:-left-3 sm:bottom-4 lg:-left-6" aria-hidden="true">
         <CircleCheck size={17} className="text-blue-600" />
         <span className="text-xs font-bold text-slate-800">{t('landing.mockSigned')}</span>
       </div>

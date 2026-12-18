@@ -821,6 +821,7 @@ export const translations = {
     },
     landing: {
       previewAlt: "Tableau de bord BÂTIR+ PRO : planning, demandes de matériel et réclamations du chantier.",
+      mobilePreviewAlt: "Application BÂTIR+ PRO sur mobile : tableau de bord et planning du jour.",
       offersEyebrow: "Formules",
       offersTitle: "Deux formules, les mêmes outils terrain.",
       offersText: "Essentiel pour un chantier et une équipe, Pro pour plusieurs chantiers, équipes et encadrants. La formule se choisit à la création du compte.",
@@ -1760,6 +1761,7 @@ export const translations = {
     },
     landing: {
       previewAlt: "BÂTIR+ PRO dashboard: site planning, material requests and claims.",
+      mobilePreviewAlt: "BÂTIR+ PRO on mobile: dashboard and today’s planning.",
       offersEyebrow: "Plans",
       offersTitle: "Two plans, the same field tools.",
       offersText: "Essentiel for one site and one team, Pro for several sites, teams and supervisors. You choose your plan when you create your account.",
@@ -2703,6 +2705,7 @@ export const translations = {
     },
     landing: {
       previewAlt: "Painel BÂTIR+ PRO: planeamento, pedidos de material e reclamações da obra.",
+      mobilePreviewAlt: "BÂTIR+ PRO no telemóvel: painel e planeamento do dia.",
       offersEyebrow: "Fórmulas",
       offersTitle: "Duas fórmulas, as mesmas ferramentas de terreno.",
       offersText: "Essentiel para uma obra e uma equipa, Pro para várias obras, equipas e encarregados. A fórmula escolhe-se ao criar a conta.",
@@ -3650,6 +3653,7 @@ export const translations = {
     },
     landing: {
       previewAlt: "Tabloul de bord BÂTIR+ PRO: planificare, cereri de materiale și reclamații pe șantier.",
+      mobilePreviewAlt: "BÂTIR+ PRO pe mobil: tablou de bord și planificarea zilei.",
       offersEyebrow: "Abonamente",
       offersTitle: "Două abonamente, aceleași instrumente de teren.",
       offersText: "Essentiel pentru un șantier și o echipă, Pro pentru mai multe șantiere, echipe și coordonatori. Abonamentul se alege la crearea contului.",
