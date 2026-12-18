@@ -20,6 +20,7 @@ import { isRehabEnabled } from './modules/rehab/featureFlag';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
+const CompanyWorkspace = React.lazy(() => import('./pages/CompanyWorkspace'));
 import { useTranslation } from './i18n/useTranslation';
 import { supportedLanguages } from './i18n/translations';
 import {
@@ -46,6 +47,7 @@ import {
   hasProjectTabPermission,
   normalizeProjectMembership,
   normalizeProjectScope,
+  companyChantiers,
   normalizeProjectTeam,
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
@@ -84,7 +86,9 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
-import { HOME_PATH, LOGIN_PATH, ONBOARDING_PATH, expectedPath, initialShowVitrine, pathUrl, showVitrineForPath } from './utils/appRoute';
+import {
+  COMPANY_PATH, HOME_PATH, LOGIN_PATH, ONBOARDING_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
+} from './utils/appRoute';
 import { emptyDraft, onboardingPending, saveDraft } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
@@ -536,6 +540,9 @@ function AppContent() {
       : null
   ));
   const openBillingPanel = ({ reason = '', highlight = '' } = {}) => setBillingPanel({ reason, highlight });
+  // Vue Entreprise (/entreprise) ouverte ; chantier ouvert depuis cette vue, en attente de l'adhésion.
+  const [companyViewOpen, setCompanyViewOpen] = useState(() => isCompanyPath(currentPathname()));
+  const [companySwitchTarget, setCompanySwitchTarget] = useState('');
   // Dernier état lu de companies/{companyId} : { id, data } (pendant que le panneau est ouvert).
   const [billingCompanySnapshot, setBillingCompanySnapshot] = useState(null);
   // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
@@ -1095,20 +1102,22 @@ const myApprovedChantiers = useMemo(() => {
     direction_chantier: t('scope.roles.siteDirection'),
     bureau_coordination: t('scope.roles.officeCoordination'),
   }[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
+  // « Chantiers accessibles » : même périmètre que la vue Entreprise (rattachés, payés par l'entreprise
+  // ou créés par son propriétaire), parmi les chantiers où l'utilisateur a accès.
   const companyVisibleChantiers = useMemo(() => {
-    const companyId = String(currentUser?.companyId || '').trim();
-    if (!isCompanyAdmin || !companyId) return [];
-
-    return myApprovedChantiers.filter(chantier => {
-      const projectScope = normalizeProjectScope(chantier);
-      if (projectScope.companyId !== companyId) return false;
-      const membership = myMemberships.find(record =>
-        String(record.projectCode || '').trim().toUpperCase()
-          === String(chantier.code || chantier.firestoreId || '').trim().toUpperCase()
-      );
-      return canManageProjectScope(projectScope, currentUser, membership);
-    });
-  }, [currentUser, isCompanyAdmin, myApprovedChantiers, myMemberships]);
+    if (!isCompanyAdmin || !billingCompanyId) return [];
+    return companyChantiers(myApprovedChantiers, { companyId: billingCompanyId, ownerUid: companyOwnerUid });
+  }, [isCompanyAdmin, billingCompanyId, companyOwnerUid, myApprovedChantiers]);
+  // Entreprise « company » (parcours Entreprise) ou entreprise antérieure ayant des chantiers rattachés.
+  const isEnterpriseCompany = isCompanyAdmin && Boolean(billingCompanyId) && (
+    billingCompany?.scope === 'company'
+    || (!billingCompany?.scope && myApprovedChantiers.some(chantier => normalizeProjectScope(chantier).companyId === billingCompanyId))
+  );
+  const companyLoading = watchBillingCompany && billingCompanySnapshot?.id !== billingCompanyId;
+  // La vue se ferme d'elle-même quand le chantier ouvert depuis elle est accessible.
+  const companySwitchDone = Boolean(companySwitchTarget) && myProjectCode === companySwitchTarget && hasProjectAccess;
+  const companyViewPending = companyViewOpen && companyLoading && !showOnboarding;
+  const showCompanyView = companyViewOpen && isEnterpriseCompany && !showOnboarding && !companySwitchDone;
 
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
   // Une alerte (toast, push au premier plan) s'affiche si le mode repos le permet, selon l'horaire
@@ -1209,6 +1218,30 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     } catch (e) {
       console.error("Erreur changement chantier :", e);
     }
+  };
+
+  const openCompanyView = () => {
+    setCompanySwitchTarget('');
+    setCompanyViewOpen(true);
+    pushAppPath(COMPANY_PATH);
+  };
+  const closeCompanyView = () => {
+    setCompanyViewOpen(false);
+    pushAppPath(HOME_PATH);
+  };
+  // Tableau de bord d'un chantier de l'entreprise : accès (adhésion d'administrateur créée côté serveur
+  // si besoin), puis bascule ; la vue se ferme quand l'adhésion est arrivée (companySwitchDone).
+  const openCompanyChantier = async code => {
+    const target = String(code || '').trim().toUpperCase();
+    await callProjectAdmin('ensureCompanyAccess', { projectCode: target });
+    if (target !== String(myProjectCode || '').trim().toUpperCase()) {
+      await updateDoc(doc(db, 'users', currentUser.firestoreId), { activeChantierCode: target, projectCode: target });
+      setCurrentUser(previous => ({ ...previous, activeChantierCode: target, projectCode: target }));
+    }
+    setProjectSpecialtyFilter('all');
+    setPlanningTeamFilter('all');
+    setActiveTab('dashboard');
+    setCompanySwitchTarget(target);
   };
 
   // Confirmation d'une action importante (remplace window.confirm) : résout true si l'utilisateur confirme.
@@ -1654,12 +1687,18 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   const isAuthenticatedView = Boolean(currentUser);
   useEffect(() => {
     if (loadingUser) return;
-    replaceAppPath(expectedPath({ authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding }));
-  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding]);
+    replaceAppPath(expectedPath({
+      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: showCompanyView || companyViewPending,
+    }));
+  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, showCompanyView, companyViewPending]);
 
   // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
   useEffect(() => {
-    const handlePopState = () => setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
+    const handlePopState = () => {
+      setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
+      setCompanyViewOpen(isCompanyPath(currentPathname()));
+      setCompanySwitchTarget('');
+    };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
@@ -5520,6 +5559,23 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     );
   }
 
+  if (showCompanyView || companyViewPending) {
+    return (
+      <Suspense fallback={<FullPageSkeleton />}>
+        {companyViewPending ? <FullPageSkeleton /> : (
+          <CompanyWorkspace
+            t={t}
+            company={billingCompany}
+            callFunction={callProjectAdmin}
+            onOpenChantier={openCompanyChantier}
+            onBack={closeCompanyView}
+            onOpenBilling={canManageBilling ? () => { closeCompanyView(); openBillingPanel(); } : null}
+          />
+        )}
+      </Suspense>
+    );
+  }
+
   return (
     <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
       <AppHeader
@@ -5668,6 +5724,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
+        onOpenCompany={isEnterpriseCompany ? openCompanyView : null}
         onLogout={handleLogout}
       />
 
@@ -6357,13 +6414,13 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           </section>
         )}
 
-        {activeTab === 'dashboard' && isCompanyAdmin && (
+        {activeTab === 'dashboard' && isEnterpriseCompany && (
           <section className="rounded-2xl border border-violet-200 bg-white p-4 shadow-sm md:rounded-3xl md:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <h2 className="text-sm font-black text-slate-900">{t('scope.companyWorkspace')}</h2>
                 <p className="mt-1 truncate text-xs text-slate-500">
-                  {currentUser.companyName || t('scope.accessibleCompanyProjects')}
+                  {billingCompany?.name || t('scope.accessibleCompanyProjects')}
                 </p>
               </div>
               <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-bold text-violet-700">
@@ -6386,9 +6443,16 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             ) : (
               <p className="mt-3 text-xs text-slate-500">{t('scope.noAccessibleCompanyProjects')}</p>
             )}
-            <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-500">
-              {t('scope.conductorAssignmentsPending')}
-            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <p className="text-[11px] leading-relaxed text-slate-500">{t('companyView.dashboardHint')}</p>
+              <button
+                type="button"
+                onClick={openCompanyView}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-700"
+              >
+                {t('companyView.open')}
+              </button>
+            </div>
           </section>
         )}
 

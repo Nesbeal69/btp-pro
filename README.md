@@ -118,7 +118,7 @@ Les limites sont **toujours actives** et imposées par le serveur ; la formule p
 Abonnement **par entreprise** (`companies/{companyId}`), jamais par chantier. « Sur devis / BDC » reste hors Stripe. Aucun SDK : API REST Stripe avec `fetch` et vérification de signature HMAC-SHA256 (`functions/stripeBilling.js`).
 
 - Cloud Functions (`europe-west9`) :
-  - `createCheckoutSession` (appelable) : administrateur de l'entreprise, ou compte créateur sans entreprise (l'entreprise est alors créée et il en devient `company_admin` ; ses chantiers gardent leur périmètre). Crée ou réutilise le client Stripe (`stripeCustomerId`), ouvre Checkout en mode abonnement. Refus `subscription-exists` si un abonnement est en cours : changement de formule par le portail.
+  - `createCheckoutSession` (appelable) : propriétaire de l'entreprise (un administrateur délégué n'a pas accès à la facturation), ou compte créateur sans entreprise (l'entreprise est alors créée et il en devient `company_admin` ; ses chantiers gardent leur périmètre). Crée ou réutilise le client Stripe (`stripeCustomerId`), ouvre Checkout en mode abonnement. Refus `subscription-exists` si un abonnement est en cours : changement de formule par le portail.
   - `createPortalSession` (appelable) : portail client Stripe de l'entreprise (formule, moyen de paiement, factures).
   - `getBillingOffers` (appelable) : tarifs lus chez Stripe pour l'affichage (montant affiché = montant facturé).
   - `stripeWebhook` (HTTPS) : signature vérifiée, idempotence par `stripeEvents/{eventId}`. Événements : `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. L'abonnement est relu chez Stripe avant écriture (ordre des événements sans importance).
@@ -139,6 +139,18 @@ Abonnement **par entreprise** (`companies/{companyId}`), jamais par chantier. «
 5. **Sur devis / BDC** (facultatif) : `VITE_BILLING_QUOTE_URL` (Vercel), `mailto:` ou adresse d'un formulaire ; sans valeur, le panneau invite à contacter son interlocuteur.
 
 Tests : `cd functions && node --test` (signature, encodage, états), `npm run test:functions-emulator` (Checkout, portail, webhook simulés contre l'émulateur), `npm run test:rules`.
+
+## Accueil d'un compte créateur (/onboarding) et vue Entreprise (/entreprise)
+
+- **Inscription créateur** : profil, 1er chantier (Essentiel, code `CHT-`) et adhésion d'administrateur, avec `onboarding = { status: 'pending' }` (seule valeur que les règles acceptent du navigateur). Les comptes invités et les comptes antérieurs n'ont pas ce champ : ils vont directement au tableau de bord.
+- **Page `/onboarding`** (plein écran, `src/pages/Onboarding.jsx`) : parcours **solo** (Essentiel par défaut, entreprise de facturation `scope: 'account'`, chantier individuel) ou **Entreprise** (Pro par défaut, `scope: 'company'`, raison sociale / SIRET, 1er chantier rattaché : `mode: 'company'` + `companyId`). Paiement facultatif : « Continuer sans abonnement » applique les limites Essentiel. Brouillon dans le navigateur (`localStorage`, par compte) : un abandon sur Stripe ne perd rien.
+- **Retour de Stripe** sur `/onboarding?billing=success|cancel` : la page attend l'abonnement écrit par le webhook (jamais déduit de l'adresse) ; au-delà de 60 s, l'accès est proposé et la formule s'applique dès réception.
+- Cloud Functions : `startOnboarding` (idempotente : entreprise, rattachement, informations du chantier, `onboarding.status` `awaiting_payment` ou `completed`), `finishOnboarding`. `createCheckoutSession` accepte `returnPath` (`/` ou `/onboarding` seulement).
+- **Vue `/entreprise`** (`src/pages/CompanyWorkspace.jsx`, administrateurs d'une entreprise « company ») : chantiers de l'entreprise (rattachés, payés par elle ou créés par son propriétaire), statut, formule, membres, administrateurs ; « Ouvrir le tableau de bord » via `ensureCompanyAccess` (adhésion d'administrateur créée si besoin : le tableau de bord reste isolé par chantier, sans nouvelle règle).
+- **Délégation** (`setChantierAdmins`) : nommer / retirer des administrateurs sur 1, plusieurs ou **tous** les chantiers. « Tous » = rôle `company_admin` (propriétaire seulement), qui vaut aussi pour les chantiers créés ensuite (`createChantier` leur donne accès). Le propriétaire, le créateur d'un chantier et le dernier administrateur sont protégés ; un retrait global ne touche pas aux nominations faites chantier par chantier.
+- Le compteur « Chantiers accessibles » du tableau de bord utilise le même périmètre que la vue (`companyChantiers`, `src/utils/projectScope.js`).
+
+Tests : `functions/onboarding.test.js`, `functions/onboarding.emulator.test.js` (parcours, délégation, retour Stripe), `src/utils/onboarding.test.js`, `src/utils/companyWorkspace.test.js`, `npm run test:rules` (champ `onboarding`).
 ## Création et informations d'un chantier
 
 - Création : fenêtre en 2 étapes (`src/components/CreateChantierSheet.jsx`), créable dès l'étape 1 (seul le nom est obligatoire), puis carte avec le code d'accès à copier ou partager. Tout passe par la Cloud Function `createChantier` en une transaction : chantier, adhésion admin, informations réservées, horaires et première équipe (quota d'équipes de la formule appliqué).

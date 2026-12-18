@@ -453,6 +453,23 @@ export function normalizeProjectScope(project = {}) {
   };
 }
 
+// Chantier d'une entreprise : rattaché (companyId), payé par elle (billingCompanyId) ou créé par son
+// propriétaire. Même périmètre que listCompanyChantiers et le webhook Stripe (functions/).
+export function isCompanyChantier(project, { companyId, ownerUid } = {}) {
+  const p = asObject(project);
+  const id = cleanId(companyId);
+  if (!id) return false;
+  const owner = cleanId(ownerUid);
+  return cleanId(p.companyId) === id
+    || cleanId(p.billingCompanyId) === id
+    || Boolean(owner && cleanId(p.createdByUid) === owner);
+}
+
+// Compteur « Chantiers accessibles » : chantiers de l'entreprise parmi ceux où l'utilisateur a accès.
+export function companyChantiers(projects, company = {}) {
+  return (Array.isArray(projects) ? projects : []).filter(project => isCompanyChantier(project, company));
+}
+
 export function buildProjectScopeFields({
   mode = PROJECT_MODES.INDIVIDUAL,
   ownerId,

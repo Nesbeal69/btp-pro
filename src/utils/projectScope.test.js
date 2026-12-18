@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  companyChantiers,
+  isCompanyChantier,
   PROJECT_TEAM_COLLECTION,
   PROJECT_MODES,
   TERRAIN_ROLES,
@@ -494,4 +496,19 @@ test('individual planning tasks are only visible to the assignee while team and 
     teamId: 'team-a',
     isTeamLead: true,
   }).map(plan => plan.id), ['team-a', 'global']);
+});
+
+test('company chantiers: attached, paid by the company or created by its owner (counter = company view)', () => {
+  const company = { companyId: 'co-1', ownerUid: 'owner-1' };
+  const projects = [
+    { code: 'A', companyId: 'co-1', mode: 'company' },
+    { code: 'B', billingCompanyId: 'co-1' },
+    { code: 'C', createdByUid: 'owner-1' },
+    { code: 'D', companyId: 'co-2', billingCompanyId: 'co-2' },
+    { code: 'E', createdByUid: 'someone-else' },
+  ];
+  assert.deepEqual(companyChantiers(projects, company).map(project => project.code), ['A', 'B', 'C']);
+  assert.equal(isCompanyChantier({ billingCompanyId: 'co-1' }, { companyId: '' }), false);
+  assert.equal(isCompanyChantier({ createdByUid: '' }, { companyId: 'co-1', ownerUid: '' }), false);
+  assert.deepEqual(companyChantiers(null, company), []);
 });
