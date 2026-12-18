@@ -25,8 +25,7 @@ function Section({ title, icon: Icon, highlighted = false, children }) {
   );
 }
 
-// showBar = false : seulement la fenêtre légale (ouverte par openLegalDocument), sans la barre.
-export default function PrivacyFooter({ showLogo = false, showBar = true }) {
+export default function PrivacyFooter({ showLogo = false }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('privacy');
@@ -72,7 +71,6 @@ export default function PrivacyFooter({ showLogo = false, showBar = true }) {
   return (
     <>
       {/* Pied de page discret */}
-      {showBar && (
       <footer className="w-full border-t border-slate-200 bg-slate-50 py-4 px-4 mt-auto">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
           <div className="flex items-center gap-2">
@@ -100,7 +98,6 @@ export default function PrivacyFooter({ showLogo = false, showBar = true }) {
           </div>
         </div>
       </footer>
-      )}
 
       {/* Fenêtre modale de consultation */}
       {isOpen && (
