@@ -107,13 +107,8 @@ function Highlights({ t }) {
 
 function BrandPanel({ t }) {
   return (
-    <aside className="relative isolate overflow-hidden bg-slate-900 px-6 py-7 text-white sm:px-8 lg:px-10 lg:py-10">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 -z-10 bg-cover bg-center opacity-25"
-        style={{ backgroundImage: "url('https://images.unsplash.com/photo-1581094288338-2314dddb7ece?q=80&w=1400&auto=format&fit=crop')" }}
-      />
-      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-b from-slate-900/70 via-slate-900/85 to-slate-950" />
+    // Panneau translucide : l'illustration du fond de page reste visible derrière, sous un voile sombre.
+    <aside className="relative bg-slate-950/70 px-6 py-7 text-white backdrop-blur-sm sm:px-8 lg:px-10 lg:py-10">
 
       <div className="flex items-center gap-3">
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5 shadow-lg shadow-black/20">
@@ -366,12 +361,16 @@ export default function AuthScreen({
   const isPending = mode === 'pending';
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-100 text-slate-900">
+    <div className="relative isolate flex min-h-screen flex-col bg-slate-950 text-slate-900">
+      {/* Fond : illustration locale de chantier (public/auth-bg.svg), fixe, sous un voile de contraste. */}
+      <div aria-hidden="true" className="fixed inset-0 -z-10 bg-[url('/auth-bg.svg')] bg-cover bg-bottom" />
+      <div aria-hidden="true" className="fixed inset-0 -z-10 bg-gradient-to-b from-slate-950/70 via-slate-950/35 to-slate-950/60" />
+
       <main className="flex flex-1 items-start justify-center px-3 py-5 sm:px-6 sm:py-10 lg:items-center">
-        <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-xl shadow-slate-900/5 ring-1 ring-slate-200 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl shadow-2xl shadow-black/40 ring-1 ring-white/10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           <BrandPanel t={t} />
 
-          <section className="px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+          <section className="bg-white px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {isPending ? <span /> : <ModeTabs t={t} mode={mode} onSelectMode={onSelectMode} />}
               <LanguageSelector alignEnd />
@@ -415,7 +414,7 @@ export default function AuthScreen({
       </main>
 
       <div className="pb-4 text-center">
-        <button type="button" onClick={onOpenLanding} className="text-xs font-medium text-slate-500 underline underline-offset-4 transition hover:text-slate-800">
+        <button type="button" onClick={onOpenLanding} className="text-xs font-medium text-slate-300 underline underline-offset-4 transition hover:text-white">
           {t('auth.landingPage')}
         </button>
       </div>
