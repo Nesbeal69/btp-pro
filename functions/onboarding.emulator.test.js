@@ -210,7 +210,7 @@ test("checkout can return to the onboarding page", { skip }, async () => {
   };
   const config = { secretKey: "sk_test_fake", allowedOrigins: ["https://app.example.test"], fetch,
     prices: { essentiel: { month: "p1", year: "p2" }, pro: { month: "p3", year: "p4" } } };
-  await createCheckoutSession(db, { uid, token: {} }, { plan: "essentiel", interval: "year", returnPath: "/onboarding" }, config);
+  await createCheckoutSession(db, { uid, token: {} }, { plan: "pro", interval: "year", returnPath: "/onboarding" }, config);
   const session = calls.find(call => call.path === "checkout/sessions").params;
   assert.equal(session.get("success_url"), "https://app.example.test/onboarding?billing=success");
   assert.equal(session.get("cancel_url"), "https://app.example.test/onboarding?billing=cancel");
@@ -241,7 +241,7 @@ test("new account: subscription chosen in the app after onboarding, for the onbo
 
   const offers = await getBillingOffers(db, { uid }, {}, config, { now: Date.now() + 10 * 60_000 });
   assert.equal(offers.configured, true);
-  assert.equal(offers.offers.length, 4);
+  assert.equal(offers.offers.length, 2, "Pro monthly and yearly only");
   await assert.rejects(createPortalSession(db, { uid }, {}, config), reason("no-billing-account"), "no portal before the first payment");
 
   await createCheckoutSession(db, { uid, token: { email: "new@example.test" } }, { plan: "pro", interval: "month" }, config);

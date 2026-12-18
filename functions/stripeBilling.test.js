@@ -47,8 +47,11 @@ test("form encoding follows Stripe nested parameters", () => {
 test("price catalogue and configuration", () => {
   assert.equal(priceIdFor(prices, "pro", "year"), "price_pro_y");
   assert.equal(priceIdFor(prices, "pro", "week"), null);
-  assert.deepEqual(priceCatalog(prices).get("price_ess_m"), { plan: "essentiel", interval: "month" });
+  assert.equal(priceCatalog(prices).get("price_ess_m"), undefined, "Essentiel is free: no price");
+  assert.deepEqual(priceCatalog(prices).get("price_pro_m"), { plan: "pro", interval: "month" });
+  assert.equal(priceCatalog(prices).size, 2);
   assert.equal(isConfigured({ secretKey: "sk_test_x", prices }), true);
+  assert.equal(isConfigured({ secretKey: "sk_test_x", prices: { pro: prices.pro } }), true, "Pro prices are enough");
   assert.equal(isConfigured({ secretKey: "", prices }), false);
   assert.equal(isConfigured({ secretKey: "sk_test_x", prices: { ...prices, pro: { month: "price_pro_m" } } }), false);
 });
@@ -96,7 +99,7 @@ test("subscription state reads both API shapes", () => {
   }, catalog);
   assert.equal(recent.currentPeriodEnd, 1_900_000_500);
   assert.equal(recent.customerId, "cus_2");
-  assert.equal(recent.plan, null, "unknown price never grants a plan");
+  assert.equal(recent.plan, "essentiel", "unknown price (e.g. a former paid Essentiel) never grants a paid plan");
   assert.equal(recent.interval, "month");
 });
 
@@ -131,6 +134,7 @@ test("checkout refuses unauthenticated calls, missing configuration and unknown 
   await reason(createCheckoutSession(null, null, { plan: "pro", interval: "month" }, config), "unauthenticated");
   await reason(createCheckoutSession(null, { uid: "u1" }, { plan: "pro", interval: "month" }, { ...config, secretKey: "" }), "billing-not-configured");
   await reason(createCheckoutSession(null, { uid: "u1" }, { plan: "gold", interval: "month" }, config), "invalid-offer");
+  await reason(createCheckoutSession(null, { uid: "u1" }, { plan: "essentiel", interval: "month" }, config), "invalid-offer");
   await reason(createCheckoutSession(null, { uid: "u1" }, { plan: "pro", interval: "week" }, config), "invalid-offer");
 });
 
@@ -147,8 +151,9 @@ test("offers are read from Stripe prices, and reported as not configured otherwi
   assert.equal(result.configured, true);
   assert.deepEqual(result.offers.find(offer => offer.plan === "pro" && offer.interval === "year"),
     { plan: "pro", interval: "year", amount: 89000, currency: "EUR" });
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 2, "only the paid plan (Pro) is read");
+  assert.equal(result.offers.some(offer => offer.plan === "essentiel"), false);
   await getBillingOffers(null, { uid: "u1" }, {}, config, { now: 2 });
-  assert.equal(calls.length, 4, "cached");
+  assert.equal(calls.length, 2, "cached");
   assert.deepEqual(await getBillingOffers(null, { uid: "u1" }, {}, { prices }), { configured: false, offers: [] });
 });

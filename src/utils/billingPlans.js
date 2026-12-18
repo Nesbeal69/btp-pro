@@ -8,6 +8,8 @@
 // src/utils/billingPlans.test.js vérifie que cette copie reste alignée sur celle du serveur.
 
 export const BILLING_PLAN_IDS = Object.freeze({ ESSENTIEL: 'essentiel', PRO: 'pro' });
+// Essentiel est gratuit (sans abonnement) ; Pro est la seule formule payante.
+export const PAID_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.PRO]);
 
 // Outils terrain inclus dans les deux formules, sans retrait de fonctionnalité.
 export const FIELD_FEATURES = Object.freeze([
@@ -21,6 +23,8 @@ export const BILLING_PLANS = Object.freeze({
     maxActiveProjects: 1,
     maxTeamsPerProject: 1,
     maxTeamLeadsPerProject: 1,
+    // Membres approuvés hors administrateur (chef d'équipe compris) : 1 admin + 5 = 6 comptes.
+    maxMembersPerProject: 5,
     features: FIELD_FEATURES,
   }),
   pro: Object.freeze({
@@ -28,6 +32,7 @@ export const BILLING_PLANS = Object.freeze({
     maxActiveProjects: null,
     maxTeamsPerProject: null,
     maxTeamLeadsPerProject: null,
+    maxMembersPerProject: null,
     features: FIELD_FEATURES,
   }),
 });
@@ -43,12 +48,14 @@ export const BILLING_ACTIONS = Object.freeze({
   CREATE_TEAM: 'createTeam',
   ASSIGN_TEAM_LEAD: 'assignTeamLead',
   ASSIGN_PRO_ROLE: 'assignProRole',
+  ADD_MEMBER: 'addMember',
 });
 
 const LIMIT_BY_ACTION = {
   createProject: 'maxActiveProjects',
   createTeam: 'maxTeamsPerProject',
   assignTeamLead: 'maxTeamLeadsPerProject',
+  addMember: 'maxMembersPerProject',
 };
 
 // Codes renvoyés par les Cloud Functions (details.reason) → action affichée à l'utilisateur.
@@ -57,6 +64,7 @@ export const LIMIT_REASON_ACTIONS = Object.freeze({
   'limit-teams': BILLING_ACTIONS.CREATE_TEAM,
   'limit-team-leads': BILLING_ACTIONS.ASSIGN_TEAM_LEAD,
   'role-requires-pro': BILLING_ACTIONS.ASSIGN_PRO_ROLE,
+  'limit-members': BILLING_ACTIONS.ADD_MEMBER,
 });
 
 // Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro, sans rien écrire en base.
@@ -126,6 +134,15 @@ export function countActiveTeams(teams, projectCode) {
   const code = upper(projectCode);
   return (teams || []).filter(team => team && upper(team.projectCode) === code
     && clean(team.status).toLowerCase() === 'active').length;
+}
+
+// Membres du chantier occupant une place : adhésions approuvées, hors administrateur.
+export function countApprovedMembers(memberships, projectCode) {
+  const code = upper(projectCode);
+  return (memberships || []).filter(membership => membership
+    && upper(membership.projectCode) === code
+    && clean(membership.status).toLowerCase() === 'approved'
+    && clean(membership.chantierRole).toLowerCase() !== 'admin').length;
 }
 
 // Chefs d'équipe du chantier : adhésions approuvées, non administrateur, terrainRole chef_equipe.

@@ -3,11 +3,15 @@
 // src/utils/billingPlans.test.js vérifie que les deux restent alignées.
 
 const PLAN_IDS = Object.freeze({ ESSENTIEL: "essentiel", PRO: "pro" });
+// Essentiel est gratuit (sans abonnement) ; Pro est la seule formule payante.
+const PAID_PLAN_IDS = Object.freeze([PLAN_IDS.PRO]);
 
 // null = illimité.
+// maxMembersPerProject : membres approuvés hors administrateur (chef d'équipe compris).
+// Essentiel (gratuit) : 1 administrateur + 5 membres, soit 6 comptes au plus.
 const PLAN_LIMITS = Object.freeze({
-  essentiel: Object.freeze({ maxActiveProjects: 1, maxActiveTeamsPerProject: 1, maxTeamLeadsPerProject: 1 }),
-  pro: Object.freeze({ maxActiveProjects: null, maxActiveTeamsPerProject: null, maxTeamLeadsPerProject: null }),
+  essentiel: Object.freeze({ maxActiveProjects: 1, maxActiveTeamsPerProject: 1, maxTeamLeadsPerProject: 1, maxMembersPerProject: 5 }),
+  pro: Object.freeze({ maxActiveProjects: null, maxActiveTeamsPerProject: null, maxTeamLeadsPerProject: null, maxMembersPerProject: null }),
 });
 
 // Rôles terrain attribuables selon la formule. L'administrateur (chantierRole « admin ») est à part.
@@ -75,11 +79,13 @@ const LIMIT_REASONS = Object.freeze({
   PROJECTS: "limit-projects",
   TEAMS: "limit-teams",
   TEAM_LEADS: "limit-team-leads",
+  MEMBERS: "limit-members",
   ROLE: "role-requires-pro",
 });
 
 module.exports = {
   PLAN_IDS,
+  PAID_PLAN_IDS,
   PLAN_LIMITS,
   ALL_TERRAIN_ROLES,
   ESSENTIEL_TERRAIN_ROLES,

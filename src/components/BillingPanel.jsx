@@ -5,9 +5,10 @@ import {
   BILLING_INTERVALS, annualSavings, billingErrorKey, findOffer, formatAmount, subscriptionView,
 } from '../utils/billingSubscription';
 
+// Essentiel : gratuit, sans abonnement (aucun prix ni bouton). Pro : seule formule payante.
 const PLANS = Object.freeze([
-  { id: 'essentiel', scope: ['s1', 's2', 's3'] },
-  { id: 'pro', scope: ['s1', 's2', 's3'] },
+  { id: 'essentiel', paid: false, scope: ['s1', 's2', 's3', 's4'] },
+  { id: 'pro', paid: true, scope: ['s1', 's2', 's3'] },
 ]);
 
 const TONES = {
@@ -204,7 +205,9 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                 >
                   <h5 className="text-sm font-black text-slate-900">{planName}</h5>
                   <p className="mt-1 min-h-8 text-slate-900">
-                    {offer ? (
+                    {!plan.paid ? (
+                      <span className="text-2xl font-black tracking-tight">{t('billing.subscription.free')}</span>
+                    ) : offer ? (
                       <>
                         <span className="text-2xl font-black tracking-tight">{formatAmount(offer.amount, offer.currency, locale)}</span>
                         <span className="ml-1 text-xs font-semibold text-slate-500">
@@ -214,7 +217,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                     ) : <span className="text-sm text-slate-400">—</span>}
                   </p>
                   <p className="min-h-4 text-[11px] font-bold text-emerald-700">
-                    {saving ? t('billing.subscription.savings', { amount: formatAmount(saving.amount, saving.currency, locale) }) : ''}
+                    {!plan.paid ? '' : saving ? t('billing.subscription.savings', { amount: formatAmount(saving.amount, saving.currency, locale) }) : ''}
                   </p>
                   <ul className="mt-3 flex-1 space-y-1.5">
                     {plan.scope.map(key => (
@@ -224,6 +227,11 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                       </li>
                     ))}
                   </ul>
+                  {!plan.paid ? (
+                    <p className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-slate-50 px-4 py-2 text-center text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
+                      {t('billing.subscription.freeHint')}
+                    </p>
+                  ) : (
                   <button
                     type="button"
                     disabled={!canSubscribe || !offer || Boolean(busy)}
@@ -237,6 +245,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                     {busy === plan.id && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                     {busy === plan.id ? t('billing.subscription.redirecting') : t('billing.subscription.choose', { plan: planName })}
                   </button>
+                  )}
                 </article>
               );
             })}

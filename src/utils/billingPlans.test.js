@@ -17,6 +17,8 @@ import {
   countActiveProjects,
   countActiveTeams,
   countTeamLeads,
+  countApprovedMembers,
+  PAID_BILLING_PLAN_IDS,
   isArchivedProject,
   isFeatureIncluded,
   isTerrainRoleAllowed,
@@ -34,6 +36,7 @@ test('la copie navigateur reste alignée sur les règles du serveur', () => {
     assert.equal(front.maxActiveProjects, back.maxActiveProjects, id);
     assert.equal(front.maxTeamsPerProject, back.maxActiveTeamsPerProject, id);
     assert.equal(front.maxTeamLeadsPerProject, back.maxTeamLeadsPerProject, id);
+    assert.equal(front.maxMembersPerProject, back.maxMembersPerProject, id);
   }
   assert.deepEqual(Object.keys(BILLING_PLANS).sort(), Object.keys(server.PLAN_LIMITS).sort());
   assert.deepEqual([...ALL_TERRAIN_ROLES], [...server.ALL_TERRAIN_ROLES]);
@@ -160,4 +163,24 @@ test('erreurs des Cloud Functions → message de limite et lien vers Pro', () =>
   assert.equal(billingActionFromError({ details: { reason: 'role-requires-pro' } }), BILLING_ACTIONS.ASSIGN_PRO_ROLE);
   assert.equal(billingActionFromError({ details: { reason: 'not-project-admin' } }), null);
   assert.equal(billingActionFromError(new Error('réseau')), null);
+});
+
+test('Essentiel gratuit : 1 administrateur + 5 membres (chef d’équipe compris), le 6e membre est refusé', () => {
+  assert.deepEqual([...PAID_BILLING_PLAN_IDS], [...server.PAID_PLAN_IDS]);
+  assert.deepEqual([...PAID_BILLING_PLAN_IDS], ['pro']);
+  const code = 'CHT-1';
+  const memberships = [
+    { projectCode: code, status: 'approved', chantierRole: 'admin' },
+    { projectCode: code, status: 'approved', chantierRole: 'member', terrainRole: 'chef_equipe' },
+    ...Array.from({ length: 4 }, () => ({ projectCode: code, status: 'approved', chantierRole: 'member' })),
+    { projectCode: code, status: 'pending', chantierRole: 'member' },
+    { projectCode: 'CHT-2', status: 'approved', chantierRole: 'member' },
+  ];
+  assert.equal(countApprovedMembers(memberships, code), 5, 'admin, pending and other sites are not counted');
+  const sixth = checkBillingLimit({ action: BILLING_ACTIONS.ADD_MEMBER, plan: BILLING_PLANS.essentiel, used: 5 });
+  assert.equal(sixth.allowed, false);
+  assert.equal(sixth.limit, 5);
+  assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.ADD_MEMBER, plan: BILLING_PLANS.essentiel, used: 4 }).allowed, true);
+  assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.ADD_MEMBER, plan: BILLING_PLANS.pro, used: 500 }).allowed, true);
+  assert.equal(billingActionFromError({ details: { reason: 'limit-members' } }), BILLING_ACTIONS.ADD_MEMBER);
 });

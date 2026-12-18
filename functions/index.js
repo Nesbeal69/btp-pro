@@ -45,6 +45,7 @@ exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
 exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
+exports.approveMember = adminCallable(projectAdmin.approveMember);
 
 // Accueil d'un compte créateur (/onboarding) et vue Entreprise (/entreprise).
 exports.startOnboarding = adminCallable(onboarding.startOnboarding);
@@ -57,12 +58,10 @@ exports.setChantierAdmins = adminCallable(companyAdmin.setChantierAdmins);
 // Secrets (Secret Manager, jamais dans le code ni côté navigateur) :
 //   firebase functions:secrets:set STRIPE_SECRET_KEY      (clé secrète sk_test_… / sk_live_…)
 //   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET  (whsec_… du point de terminaison webhook)
-// Paramètres non secrets : functions/.env.batirplus (4 price ids, origines autorisées pour le retour).
+// Paramètres non secrets : functions/.env.batirplus (2 price ids Pro, origines autorisées pour le retour).
 const stripeSecretKey = defineSecret("STRIPE_SECRET_KEY");
 const stripeWebhookSecret = defineSecret("STRIPE_WEBHOOK_SECRET");
 const stripeParams = {
-  essentielMonth: defineString("STRIPE_PRICE_ESSENTIEL_MONTHLY", { default: "" }),
-  essentielYear: defineString("STRIPE_PRICE_ESSENTIEL_YEARLY", { default: "" }),
   proMonth: defineString("STRIPE_PRICE_PRO_MONTHLY", { default: "" }),
   proYear: defineString("STRIPE_PRICE_PRO_YEARLY", { default: "" }),
   allowedOrigins: defineString("APP_ALLOWED_ORIGINS", { default: "" }),
@@ -76,7 +75,6 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
     secretKey: stripeSecretKey.value(),
     ...(withWebhookSecret ? { webhookSecret: stripeWebhookSecret.value() } : {}),
     prices: {
-      essentiel: { month: stripeParams.essentielMonth.value(), year: stripeParams.essentielYear.value() },
       pro: { month: stripeParams.proMonth.value(), year: stripeParams.proYear.value() },
     },
     allowedOrigins: stripeParams.allowedOrigins.value().split(",").map(origin => origin.trim()).filter(Boolean),

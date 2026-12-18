@@ -1028,7 +1028,7 @@ export const translations = {
       upgradeHint: "Formule Essentiel : passer en Pro",
       plans: {
         allTools: "Tous les outils terrain sont inclus : planning, pointage, réclamations, matériel, outillage, sécurité, tchat et aide.",
-        essentiel: { name: "Essentiel", summary: "1 chantier actif, 1 équipe et 1 chef d’équipe.", scope: { s1: "1 chantier actif", s2: "1 équipe", s3: "1 chef d’équipe" } },
+        essentiel: { name: "Essentiel", summary: "Gratuit : 1 chantier actif, 1 équipe, 1 chef d’équipe et 5 membres en plus de l’administrateur.", scope: { s1: "1 chantier actif", s2: "1 équipe", s3: "1 chef d’équipe", s4: "5 membres en plus de l’administrateur" } },
         pro: { name: "Pro", summary: "Plusieurs chantiers, équipes et chefs d’équipe.", projects: "Plusieurs chantiers actifs.", teams: "Plusieurs équipes et chefs d’équipe par chantier.", scope: { s1: "Multi-chantiers", s2: "Multi-équipes", s3: "Multi-encadrants" } },
       },
       subscription: {
@@ -1048,6 +1048,8 @@ export const translations = {
         chooseTitle: "Choisir une formule",
         monthly: "Mensuel",
         yearly: "Annuel",
+        free: "Gratuit",
+        freeHint: "Formule incluse, sans abonnement.",
         perMonth: "/ mois",
         perYear: "/ an",
         savings: "Économisez {{amount}} par an",
@@ -1088,6 +1090,7 @@ export const translations = {
         createTeam: "Votre formule permet {{limit}} équipe(s) par chantier. Passez à la formule Pro pour en créer davantage.",
         assignTeamLead: "Votre formule permet {{limit}} chef(s) d’équipe par chantier. Passez à la formule Pro pour en nommer davantage.",
         assignProRole: "Les profils Direction de chantier et Bureau de coordination sont inclus dans la formule Pro.",
+        addMember: "La formule Essentiel (gratuite) accepte {{limit}} membres en plus de l’administrateur, chef d’équipe compris. Passez à Pro pour accepter de nouveaux membres.",
         unarchiveProject: "Votre formule permet {{limit}} chantier(s) actif(s). Archivez un autre chantier ou passez à la formule Pro pour réactiver celui-ci.",
       },
       proOnly: "Pro",
@@ -2320,7 +2323,7 @@ export const translations = {
       upgradeHint: "Essentiel plan: switch to Pro",
       plans: {
         allTools: "All field tools are included: planning, time tracking, claims, equipment, tools, safety, chat and help.",
-        essentiel: { name: "Essentiel", summary: "1 active site, 1 team and 1 team lead.", scope: { s1: "1 active site", s2: "1 team", s3: "1 team lead" } },
+        essentiel: { name: "Essentiel", summary: "Free: 1 active site, 1 team, 1 team lead and 5 members besides the administrator.", scope: { s1: "1 active site", s2: "1 team", s3: "1 team lead", s4: "5 members besides the administrator" } },
         pro: { name: "Pro", summary: "Several sites, teams and team leads.", projects: "Several active sites.", teams: "Several teams and team leads per site.", scope: { s1: "Multiple sites", s2: "Multiple teams", s3: "Multiple supervisors" } },
       },
       subscription: {
@@ -2340,6 +2343,8 @@ export const translations = {
         chooseTitle: "Choose a plan",
         monthly: "Monthly",
         yearly: "Yearly",
+        free: "Free",
+        freeHint: "Included plan, no subscription.",
         perMonth: "/ month",
         perYear: "/ year",
         savings: "Save {{amount}} per year",
@@ -2380,6 +2385,7 @@ export const translations = {
         createTeam: "Your plan allows {{limit}} team(s) per site. Upgrade to Pro to create more.",
         assignTeamLead: "Your plan allows {{limit}} team lead(s) per site. Upgrade to Pro to name more.",
         assignProRole: "Site management and Coordination office profiles are included in the Pro plan.",
+        addMember: "The free Essentiel plan accepts {{limit}} members besides the administrator, team lead included. Upgrade to Pro to accept new members.",
         unarchiveProject: "Your plan allows {{limit}} active site(s). Archive another site or upgrade to Pro to reactivate this one.",
       },
       proOnly: "Pro",
@@ -3615,7 +3621,7 @@ export const translations = {
       upgradeHint: "Fórmula Essentiel: passar para Pro",
       plans: {
         allTools: "Todas as ferramentas de terreno estão incluídas: planeamento, registo de horas, reclamações, material, ferramentas, segurança, chat e ajuda.",
-        essentiel: { name: "Essentiel", summary: "1 obra ativa, 1 equipa e 1 chefe de equipa.", scope: { s1: "1 obra ativa", s2: "1 equipa", s3: "1 chefe de equipa" } },
+        essentiel: { name: "Essentiel", summary: "Grátis: 1 obra ativa, 1 equipa, 1 chefe de equipa e 5 membros além do administrador.", scope: { s1: "1 obra ativa", s2: "1 equipa", s3: "1 chefe de equipa", s4: "5 membros além do administrador" } },
         pro: { name: "Pro", summary: "Várias obras, equipas e chefes de equipa.", projects: "Várias obras ativas.", teams: "Várias equipas e chefes de equipa por obra.", scope: { s1: "Várias obras", s2: "Várias equipas", s3: "Vários encarregados" } },
       },
       subscription: {
@@ -3635,6 +3641,8 @@ export const translations = {
         chooseTitle: "Escolher um plano",
         monthly: "Mensal",
         yearly: "Anual",
+        free: "Grátis",
+        freeHint: "Fórmula incluída, sem subscrição.",
         perMonth: "/ mês",
         perYear: "/ ano",
         savings: "Poupe {{amount}} por ano",
@@ -3675,6 +3683,7 @@ export const translations = {
         createTeam: "A sua fórmula permite {{limit}} equipa(s) por obra. Mude para a fórmula Pro para criar mais.",
         assignTeamLead: "A sua fórmula permite {{limit}} chefe(s) de equipa por obra. Mude para a fórmula Pro para nomear mais.",
         assignProRole: "Os perfis Direção de obra e Gabinete de coordenação estão incluídos na fórmula Pro.",
+        addMember: "A fórmula Essentiel (grátis) aceita {{limit}} membros além do administrador, chefe de equipa incluído. Passe para Pro para aceitar novos membros.",
         unarchiveProject: "A sua fórmula permite {{limit}} obra(s) ativa(s). Arquive outra obra ou mude para a fórmula Pro para reativar esta.",
       },
       proOnly: "Pro",
@@ -4913,7 +4922,7 @@ export const translations = {
       upgradeHint: "Abonament Essentiel: treceți la Pro",
       plans: {
         allTools: "Toate instrumentele de teren sunt incluse: planificare, pontaj, reclamații, materiale, scule, securitate, chat și ajutor.",
-        essentiel: { name: "Essentiel", summary: "1 șantier activ, 1 echipă și 1 șef de echipă.", scope: { s1: "1 șantier activ", s2: "1 echipă", s3: "1 șef de echipă" } },
+        essentiel: { name: "Essentiel", summary: "Gratuit: 1 șantier activ, 1 echipă, 1 șef de echipă și 5 membri pe lângă administrator.", scope: { s1: "1 șantier activ", s2: "1 echipă", s3: "1 șef de echipă", s4: "5 membri pe lângă administrator" } },
         pro: { name: "Pro", summary: "Mai multe șantiere, echipe și șefi de echipă.", projects: "Mai multe șantiere active.", teams: "Mai multe echipe și șefi de echipă pe șantier.", scope: { s1: "Mai multe șantiere", s2: "Mai multe echipe", s3: "Mai mulți coordonatori" } },
       },
       subscription: {
@@ -4933,6 +4942,8 @@ export const translations = {
         chooseTitle: "Alegeți un plan",
         monthly: "Lunar",
         yearly: "Anual",
+        free: "Gratuit",
+        freeHint: "Abonament inclus, fără plată.",
         perMonth: "/ lună",
         perYear: "/ an",
         savings: "Economisiți {{amount}} pe an",
@@ -4973,6 +4984,7 @@ export const translations = {
         createTeam: "Abonamentul dvs. permite {{limit}} echipă(e) pe șantier. Treceți la Pro pentru a crea mai multe.",
         assignTeamLead: "Abonamentul dvs. permite {{limit}} șef(i) de echipă pe șantier. Treceți la Pro pentru a numi mai mulți.",
         assignProRole: "Profilurile Conducere șantier și Birou de coordonare sunt incluse în abonamentul Pro.",
+        addMember: "Abonamentul gratuit Essentiel acceptă {{limit}} membri pe lângă administrator, inclusiv șeful de echipă. Treceți la Pro pentru a accepta membri noi.",
         unarchiveProject: "Abonamentul dvs. permite {{limit}} șantier(e) active. Arhivați alt șantier sau treceți la Pro pentru a-l reactiva pe acesta.",
       },
       proOnly: "Pro",

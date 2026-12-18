@@ -89,7 +89,7 @@ import { getAuthCurrentUser } from './utils/authSession';
 import {
   COMPANY_PATH, HOME_PATH, LOGIN_PATH, ONBOARDING_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
-import { DEFAULT_PLAN_BY_PATH, onboardingPending } from './utils/onboarding';
+import { onboardingPending } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
@@ -113,6 +113,7 @@ import {
   countActiveProjects,
   countActiveTeams,
   countTeamLeads,
+  countApprovedMembers,
   billingActionFromError,
   isArchivedProject,
   isTerrainRoleAllowed,
@@ -4655,21 +4656,13 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       showFeedbackToast(t('accounts.membershipNeedsMigration'), 'error');
       return;
     }
+    // Places de la formule (Essentiel : 5 membres en plus de l'administrateur), recomptées par le serveur.
+    if (!billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
     try {
-      await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
-        status: 'approved',
-        chantierRole: 'member',
-        teamId: null,
-        terrainRole: 'compagnon',
-        canManageEquipment: false,
-        canDispatchReclamations: false,
-        allowedTeamIds: [],
-        approvedAt: new Date().toISOString(),
-        approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
-      });
+      await callProjectAdmin('approveMember', { membershipId: membership.firestoreId });
     } catch (e) {
       console.error("Erreur approbation de la demande d'accès :", e);
-      showFeedbackToast(t('accounts.approveFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
     }
   };
 
@@ -4722,12 +4715,13 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       return;
     }
 
+    if (!billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+
     try {
-      const approvalBatch = writeBatch(db);
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
 
-      const userUpdates = {
-        status: 'approved',
+      // Profil du nouveau compte, validé et écrit par la Cloud Function approveMember avec l'adhésion.
+      const profile = {
         role: finalRole,
         canViewPlanning: approvePermissions.canViewPlanning,
         canViewRequests: approvePermissions.canViewRequests,
@@ -4764,29 +4758,15 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           return;
         }
 
-        userUpdates.projectCode = myProjectCode;
-        userUpdates.activeChantierCode = myProjectCode;
-        approvalBatch.update(doc(db, "chantier_members", membershipToApprove.firestoreId), {
-          status: 'approved',
-          chantierRole: 'member',
-          teamId: null,
-          terrainRole: 'compagnon',
-          canManageEquipment: false,
-          canDispatchReclamations: false,
-          allowedTeamIds: [],
-          approvedAt: new Date().toISOString(),
-          approvedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
-        });
       }
 
-      approvalBatch.update(doc(db, "users", userToApprove.firestoreId), userUpdates);
-      await approvalBatch.commit();
+      await callProjectAdmin('approveMember', { membershipId: membershipToApprove.firestoreId, profile });
       setShowApproveModal(false);
       setUserToApprove(null);
       setMembershipToApprove(null);
-    } catch (e) { 
+    } catch (e) {
       console.error("Erreur approbation :", e);
-      showFeedbackToast(t('accounts.approveFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
     }
   };
 
@@ -5546,7 +5526,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             setActiveTab('dashboard');
             showFeedbackToast(t('onboarding.done'), 'success');
             // Choix de l'abonnement : modale ouverte une fois, refermable ; ensuite menu « Abonnement ».
-            if (path) openBillingPanel({ highlight: DEFAULT_PLAN_BY_PATH[path] || '', welcome: true });
+            if (path) openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO, welcome: true });
           }}
           onLogout={handleLogout}
         />

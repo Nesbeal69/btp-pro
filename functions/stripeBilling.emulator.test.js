@@ -75,7 +75,9 @@ test("checkout creates the company once, reuses the Stripe customer and refuses 
   assert.equal(session.get("subscription_data[metadata][companyId]"), user.companyId);
   assert.equal(session.get("success_url"), "https://app.example.test/?billing=success", "unknown origin falls back");
 
-  await createCheckoutSession(db, { uid, token: {} }, { plan: "essentiel", interval: "month" }, stripe.config);
+  await assert.rejects(createCheckoutSession(db, { uid, token: {} }, { plan: "essentiel", interval: "month" }, stripe.config),
+    error => error.details?.reason === "invalid-offer", "Essentiel is free: no checkout");
+  await createCheckoutSession(db, { uid, token: {} }, { plan: "pro", interval: "month" }, stripe.config);
   assert.equal(stripe.calls.filter(call => call.path === "customers").length, 1, "customer reused");
   assert.equal((await db.collection("companies").where("ownerUid", "==", uid).get()).size, 1, "single company");
 

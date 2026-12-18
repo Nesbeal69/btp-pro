@@ -7,6 +7,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { DEFAULT_WORK_SCHEDULE } = require("./workSchedule");
 const {
   createChantier, updateChantierDetails, setChantierArchived, createProjectTeam, archiveProjectTeam, updateMemberAssignment,
+  approveMember,
 } = require("./projectAdmin");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -218,4 +219,84 @@ test("team leads are refused every chantier administration callable; site direct
   await setChantierArchived(db, direction, { projectCode: code, archived: true });
   await setChantierArchived(db, direction, { projectCode: code, archived: false });
   assert.equal((await db.doc(`chantiers/${code}`).get()).data().status, "active");
+});
+
+test("Essentiel (free): 1 admin + 5 members; the 6th approval is refused, Pro is unlimited", { skip }, async () => {
+  const owner = await seedUser(`owner-members-${run}`);
+  const code = nextCode();
+  await seedProject(code, owner.uid, { billingPlan: "essentiel" });
+  // 4 membres déjà approuvés, dont le chef d'équipe (compté dans les 5 places) ; une demande d'un autre chantier.
+  await seedMember(`lead-${run}`, code, { terrainRole: "chef_equipe" });
+  for (const index of [1, 2, 3]) await seedMember(`worker${index}-${run}`, code);
+  await seedMember(`elsewhere-${run}`, nextCode());
+
+  // 5e membre : compte déjà validé qui rejoint le chantier.
+  const fifth = `fifth-${run}`;
+  await seedUser(fifth, { accountTier: "member" });
+  const fifthId = await seedMember(fifth, code, { status: "pending", terrainRole: null });
+  const accepted = await approveMember(db, owner, { membershipId: fifthId });
+  assert.equal(accepted.members, 5);
+  const fifthDoc = (await db.doc(`chantier_members/${fifthId}`).get()).data();
+  assert.equal(fifthDoc.status, "approved");
+  assert.equal(fifthDoc.terrainRole, "compagnon");
+  assert.equal(fifthDoc.approvedBy, owner.uid);
+
+  // 6e membre : nouveau compte en attente, refusé avec le motif de limite ; rien n'est écrit.
+  const sixth = `sixth-${run}`;
+  await seedUser(sixth, { status: "pending", accountTier: "member", projectCode: code, activeChantierCode: code, canAddRequest: false });
+  const sixthId = await seedMember(sixth, code, { status: "pending", terrainRole: null });
+  const profile = {
+    role: "Compagnon", canViewPlanning: true, canViewRequests: true, canViewReclamations: true, canViewWorkers: false,
+    canViewTools: true, canViewPointage: true, canAddReclamation: false, canAddRequest: false, notifTabs: { planning: true },
+  };
+  await assert.rejects(approveMember(db, owner, { membershipId: sixthId, profile }), error => {
+    assert.equal(error.details?.reason, "limit-members");
+    assert.equal(error.details?.limit, 5);
+    assert.equal(error.details?.plan, "essentiel");
+    return true;
+  });
+  assert.equal((await db.doc(`chantier_members/${sixthId}`).get()).data().status, "pending");
+  assert.equal((await db.doc(`users/${sixth}`).get()).data().status, "pending");
+
+  // Une place libérée (membre retiré) : le nouveau compte est validé avec son profil.
+  await db.doc(`chantier_members/worker1-${run}_${code}`).update({ status: "revoked" });
+  await approveMember(db, owner, { membershipId: sixthId, profile });
+  const sixthUser = (await db.doc(`users/${sixth}`).get()).data();
+  assert.equal(sixthUser.status, "approved");
+  assert.equal(sixthUser.role, "Compagnon");
+  assert.equal(sixthUser.activeChantierCode, code);
+  assert.deepEqual(sixthUser.notifTabs, { planning: true });
+
+  // Pro : pas de limite de membres.
+  await db.doc(`chantiers/${code}`).update({ billingPlan: "pro" });
+  const seventh = `seventh-${run}`;
+  await seedUser(seventh, { accountTier: "member" });
+  const seventhId = await seedMember(seventh, code, { status: "pending", terrainRole: null });
+  assert.equal((await approveMember(db, owner, { membershipId: seventhId })).limit, null);
+});
+
+test("approveMember: admin only, pending requests only, profile checked like the security rules", { skip }, async () => {
+  const owner = await seedUser(`owner-approve-${run}`);
+  const code = nextCode();
+  await seedProject(code, owner.uid, { billingPlan: "essentiel" });
+  const memberUid = `plain-${run}`;
+  await seedUser(memberUid, { accountTier: "member" });
+  await seedMember(memberUid, code);
+  const pendingUid = `pending-${run}`;
+  await seedUser(pendingUid, { status: "pending", accountTier: "member", projectCode: code, activeChantierCode: code, canAddRequest: false });
+  const pendingId = await seedMember(pendingUid, code, { status: "pending", terrainRole: null });
+  const profile = {
+    role: "Compagnon", canViewPlanning: true, canViewRequests: true, canViewReclamations: true, canViewWorkers: false,
+    canViewTools: true, canViewPointage: true, canAddReclamation: false, canAddRequest: false,
+  };
+
+  await rejectsWith(approveMember(db, { uid: memberUid, token: {} }, { membershipId: pendingId, profile }), "not-project-admin");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId }), "account-not-approved");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, role: " Admin " } }), "invalid-profile");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canViewTools: "yes" } }), "invalid-profile");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canAddRequest: true } }), "invalid-profile");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, notifTabs: { evil: true } } }), "invalid-profile");
+  await rejectsWith(approveMember(db, owner, { membershipId: `${memberUid}_${code}` }), "request-not-pending");
+  await approveMember(db, owner, { membershipId: pendingId, profile });
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile }), "request-not-pending");
 });

@@ -914,6 +914,9 @@ service cloud.firestore {
             resource.data.projectCode is string
             && isProjectAdmin(resource.data.projectCode)
             && request.resource.data.status in ['approved', 'rejected', 'revoked']
+            // Validation d'une demande (passage à « approved ») : uniquement par la Cloud Function
+            // approveMember, qui compte les places de la formule (Essentiel : 5 membres).
+            && (request.resource.data.status != 'approved' || resource.data.status == 'approved')
             && request.resource.data.get('chantierRole', null) == resource.data.get('chantierRole', null)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'chantierRole', 'approvedAt', 'approvedBy',

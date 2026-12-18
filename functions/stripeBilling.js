@@ -12,7 +12,7 @@
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, planId, subscriptionPlanId } = require("./billingPlans");
+const { PAID_PLAN_IDS, PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, planId, subscriptionPlanId } = require("./billingPlans");
 
 const clean = value => String(value ?? "").trim();
 const STRIPE_API = "https://api.stripe.com/v1/";
@@ -35,14 +35,15 @@ function fail(code, reason, message, details = {}) {
 
 // ---------- Configuration ----------
 
-// prices : { essentiel: { month, year }, pro: { month, year } } (price ids Stripe).
+// prices : { pro: { month, year } } (price ids Stripe). Essentiel est gratuit : aucun prix, aucune
+// souscription possible ; une clé essentiel éventuelle est ignorée.
 function priceIdFor(prices, plan, interval) {
   return clean(prices?.[plan]?.[interval]) || null;
 }
 
 function priceCatalog(prices) {
   const catalog = new Map();
-  for (const plan of Object.values(PLAN_IDS)) {
+  for (const plan of PAID_PLAN_IDS) {
     for (const interval of INTERVALS) {
       const priceId = priceIdFor(prices, plan, interval);
       if (priceId) catalog.set(priceId, { plan, interval });
@@ -65,7 +66,7 @@ function keyMatchesMode(config) {
 }
 
 function isConfigured(config) {
-  return keyMatchesMode(config) && priceCatalog(config?.prices).size === 4;
+  return keyMatchesMode(config) && priceCatalog(config?.prices).size === PAID_PLAN_IDS.length * INTERVALS.length;
 }
 
 function requireConfigured(config) {
@@ -171,7 +172,8 @@ function subscriptionState(subscription, catalog) {
     customerId: idOf(subscription?.customer),
     status: clean(subscription?.status) || null,
     priceId,
-    plan: entry?.plan || null,
+    // Prix inconnu (ex. ancien abonnement Essentiel payant) : aucune formule payante, donc Essentiel.
+    plan: entry?.plan || PLAN_IDS.ESSENTIEL,
     interval: entry?.interval || clean(item?.price?.recurring?.interval) || null,
     currentPeriodEnd: Number.isFinite(periodEnd) && periodEnd > 0 ? periodEnd : null,
     cancelAtPeriodEnd: subscription?.cancel_at_period_end === true,
@@ -270,7 +272,8 @@ async function createCheckoutSession(db, auth, data = {}, config) {
   const uid = clean(auth?.uid);
   if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
   requireConfigured(config);
-  const plan = planId(data.plan);
+  const requested = planId(data.plan);
+  const plan = PAID_PLAN_IDS.includes(requested) ? requested : null;
   const interval = INTERVALS.includes(clean(data.interval)) ? clean(data.interval) : null;
   const priceId = plan && interval ? priceIdFor(config.prices, plan, interval) : null;
   if (!priceId) throw fail("invalid-argument", "invalid-offer", "Formule inconnue.");

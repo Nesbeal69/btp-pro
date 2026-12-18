@@ -382,6 +382,103 @@ async function archiveProjectTeam(db, auth, data = {}) {
   });
 }
 
+// ---------- Validation d'une demande d'accès ----------
+//
+// Seul chemin pour passer une adhésion « pending » à « approved » (les règles Firestore l'interdisent
+// depuis le navigateur) : la place est comptée ici, dans la transaction.
+// - compte déjà validé qui rejoint un autre chantier : { membershipId } ;
+// - nouveau compte (profil « pending ») : { membershipId, profile } — rôle et droits du profil,
+//   mêmes contrôles que la règle accountApprovalIsPaired de firestore.rules.
+
+const PROFILE_PERMISSIONS = Object.freeze([
+  "canViewPlanning", "canViewRequests", "canViewReclamations", "canViewWorkers",
+  "canViewTools", "canViewPointage", "canAddReclamation", "canAddRequest",
+]);
+const NOTIFICATION_TABS = Object.freeze(["planning", "requests", "reclamations", "workers", "tools", "pointage", "security"]);
+
+function parseApprovalProfile(input, user) {
+  const source = input && typeof input === "object" ? input : null;
+  const role = typeof source?.role === "string" ? source.role.trim() : "";
+  const invalid = () => fail("invalid-argument", "invalid-profile", "Profil invalide.");
+  if (!source || !role || lower(role) === "admin") throw invalid();
+  const updates = { role };
+  for (const key of PROFILE_PERMISSIONS) {
+    if (typeof source[key] !== "boolean") throw invalid();
+    updates[key] = source[key];
+  }
+  // Droit de faire des demandes : seulement s'il était déjà accordé au profil.
+  if (updates.canAddRequest && user.canAddRequest !== true) throw invalid();
+  const tabs = source.notifTabs ?? {};
+  if (!tabs || typeof tabs !== "object" || Array.isArray(tabs)
+    || Object.entries(tabs).some(([key, value]) => !NOTIFICATION_TABS.includes(key) || typeof value !== "boolean")) {
+    throw invalid();
+  }
+  updates.notifTabs = tabs;
+  return updates;
+}
+
+// Membres approuvés du chantier, hors administrateur (chef d'équipe compris).
+async function approvedMemberIds(tx, db, projectCode) {
+  const snapshot = await tx.get(db.collection("chantier_members").where("projectCode", "==", projectCode));
+  return snapshot.docs
+    .filter(document => document.data().status === "approved" && document.data().chantierRole !== "admin")
+    .map(document => document.id);
+}
+
+async function approveMember(db, auth, data = {}, { now = () => new Date() } = {}) {
+  const uid = requireUid(auth);
+  const membershipId = clean(data.membershipId);
+  if (!membershipId) throw fail("invalid-argument", "invalid-membership", "Demande invalide.");
+
+  return db.runTransaction(async tx => {
+    const memberRef = db.collection("chantier_members").doc(membershipId);
+    const member = (await tx.get(memberRef)).data();
+    if (!member) throw fail("not-found", "member-not-found", "Demande introuvable.");
+    const projectCode = requireProjectCode(member.projectCode);
+    const { project } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    if (membershipId !== `${clean(member.userUid)}_${projectCode}` || member.status !== "pending" || member.chantierRole !== "member") {
+      throw fail("failed-precondition", "request-not-pending", "Cette demande n'est plus en attente.");
+    }
+
+    const userRef = db.collection("users").doc(clean(member.userUid));
+    const user = (await tx.get(userRef)).data();
+    if (!user) throw fail("not-found", "member-not-found", "Compte introuvable.");
+    const newAccount = data.profile != null;
+    let profileUpdates = null;
+    if (newAccount) {
+      if (user.status !== "pending" || upper(user.projectCode) !== projectCode
+        || upper(user.activeChantierCode || user.projectCode) !== projectCode) {
+        throw fail("failed-precondition", "request-not-pending", "Cette demande n'est plus en attente.");
+      }
+      profileUpdates = parseApprovalProfile(data.profile, user);
+    } else if (user.status !== "approved") {
+      throw fail("failed-precondition", "account-not-approved", "Ce compte doit d'abord être validé.");
+    }
+
+    const plan = projectPlanId(project);
+    const members = (await approvedMemberIds(tx, db, projectCode)).filter(id => id !== membershipId);
+    const check = exceeds(plan, "maxMembersPerProject", members.length);
+    if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
+
+    tx.update(memberRef, {
+      status: "approved",
+      chantierRole: "member",
+      teamId: null,
+      terrainRole: "compagnon",
+      canManageEquipment: false,
+      canDispatchReclamations: false,
+      allowedTeamIds: [],
+      approvedAt: now().toISOString(),
+      approvedBy: uid,
+    });
+    if (profileUpdates) {
+      tx.update(userRef, { ...profileUpdates, status: "approved", projectCode, activeChantierCode: projectCode });
+    }
+    return { membershipId, projectCode, members: members.length + 1, limit: check.limit };
+  });
+}
+
 // ---------- Rôle et équipe d'un membre ----------
 
 async function updateMemberAssignment(db, auth, data = {}) {
@@ -438,4 +535,5 @@ module.exports = {
   createProjectTeam,
   archiveProjectTeam,
   updateMemberAssignment,
+  approveMember,
 };
