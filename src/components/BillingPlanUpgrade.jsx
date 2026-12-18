@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Sheet } from './ui/Sheet';
 
 // Passage de la formule Essentiel à Pro pour le chantier actif. Aucun paiement : la formule est
-// seulement enregistrée sur le chantier.
-export default function BillingPlanUpgrade({ t, onUpgrade, onClose, onNotify }) {
+// seulement enregistrée sur le chantier. `reason` : limite atteinte qui a ouvert la fenêtre (facultatif).
+export default function BillingPlanUpgrade({ t, reason = '', onUpgrade, onClose, onNotify }) {
   const [busy, setBusy] = useState(false);
 
   const confirm = async () => {
@@ -47,6 +47,9 @@ export default function BillingPlanUpgrade({ t, onUpgrade, onClose, onNotify }) 
         </div>
       )}
     >
+      {reason && (
+        <p role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{reason}</p>
+      )}
       <ul className="space-y-1.5 text-xs text-slate-700">
         <li>{t('billing.plans.pro.projects')}</li>
         <li>{t('billing.plans.pro.teams')}</li>

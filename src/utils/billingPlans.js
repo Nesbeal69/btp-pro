@@ -1,13 +1,11 @@
-// Structure d'abonnement — EN VEILLE.
+// Formules Essentiel / Pro — copie navigateur des règles appliquées par le serveur.
 //
-// Deux formules (« essentiel », « pro ») et un contrôle centralisé des limites. Tant que
-// l'interrupteur global est désactivé (par défaut), aucune limite ne bloque quoi que ce soit :
-// `checkBillingLimit` renvoie toujours `allowed: true` et indique seulement si la limite serait
-// dépassée (`wouldExceed`).
-//
-// Activation (plus tard, après décision) : VITE_BILLING_ENFORCEMENT_ENABLED=true au build Vite.
-// Ce contrôle est un confort d'interface : une vraie limite devra aussi être imposée côté serveur
-// (règles Firestore / Cloud Functions) à partir d'une formule que l'utilisateur ne peut pas modifier.
+// La source de vérité est côté serveur : Cloud Functions (functions/billingPlans.js,
+// functions/projectAdmin.js) et règles Firestore. Ce module sert seulement à prévenir
+// l'utilisateur avant d'envoyer une action qui serait refusée (bouton verrouillé, message,
+// lien vers Pro). Il n'existe plus d'interrupteur d'environnement : les limites sont toujours
+// actives, et le serveur les impose de toute façon.
+// src/utils/billingPlans.test.js vérifie que cette copie reste alignée sur celle du serveur.
 
 export const BILLING_PLAN_IDS = Object.freeze({ ESSENTIEL: 'essentiel', PRO: 'pro' });
 
@@ -34,10 +32,17 @@ export const BILLING_PLANS = Object.freeze({
   }),
 });
 
+// Rôles terrain attribuables. Essentiel : ni direction de chantier ni bureau de coordination.
+export const ALL_TERRAIN_ROLES = Object.freeze([
+  'chef_equipe', 'compagnon', 'compagnon_interimaire', 'intervenant', 'direction_chantier', 'bureau_coordination',
+]);
+export const ESSENTIEL_TERRAIN_ROLES = Object.freeze(['chef_equipe', 'compagnon', 'compagnon_interimaire', 'intervenant']);
+
 export const BILLING_ACTIONS = Object.freeze({
   CREATE_PROJECT: 'createProject',
   CREATE_TEAM: 'createTeam',
   ASSIGN_TEAM_LEAD: 'assignTeamLead',
+  ASSIGN_PRO_ROLE: 'assignProRole',
 });
 
 const LIMIT_BY_ACTION = {
@@ -46,27 +51,22 @@ const LIMIT_BY_ACTION = {
   assignTeamLead: 'maxTeamLeadsPerProject',
 };
 
-function viteEnv() {
-  try {
-    return import.meta.env || {};
-  } catch {
-    return {};
-  }
-}
-
-// Interrupteur global : seule la valeur exacte « true » l'active. Absent, vide ou autre → désactivé.
-export function isBillingEnforcementEnabled(env = viteEnv()) {
-  return String(env?.VITE_BILLING_ENFORCEMENT_ENABLED ?? '').trim().toLowerCase() === 'true';
-}
-
-export const BILLING_ENFORCEMENT_ENABLED = isBillingEnforcementEnabled();
+// Codes renvoyés par les Cloud Functions (details.reason) → action affichée à l'utilisateur.
+export const LIMIT_REASON_ACTIONS = Object.freeze({
+  'limit-projects': BILLING_ACTIONS.CREATE_PROJECT,
+  'limit-teams': BILLING_ACTIONS.CREATE_TEAM,
+  'limit-team-leads': BILLING_ACTIONS.ASSIGN_TEAM_LEAD,
+  'role-requires-pro': BILLING_ACTIONS.ASSIGN_PRO_ROLE,
+});
 
 // Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro, sans rien écrire en base.
-// Tout nouveau chantier enregistre une formule explicite, ce repli ne vaut donc que pour l'existant.
 export const LEGACY_BILLING_PLAN_ID = BILLING_PLAN_IDS.PRO;
 
+const clean = value => String(value ?? '').trim();
+const upper = value => clean(value).toUpperCase();
+
 export function billingPlanId(value) {
-  const id = String(value ?? '').trim().toLowerCase();
+  const id = clean(value).toLowerCase();
   return BILLING_PLANS[id] ? id : null;
 }
 
@@ -76,12 +76,13 @@ export function projectBillingPlanId(project) {
   return billingPlanId(project.billingPlan) || LEGACY_BILLING_PLAN_ID;
 }
 
-// Formule applicable : chantier (explicite), puis compte, puis repli « existant » du chantier.
-// Ni chantier ni formule → null, c'est-à-dire aucune limite.
-export function resolveBillingPlan({ project = null, user = null } = {}) {
-  const id = billingPlanId(project?.billingPlan) || billingPlanId(user?.billingPlan)
-    || projectBillingPlanId(project);
+export function resolveBillingPlan({ project = null } = {}) {
+  const id = projectBillingPlanId(project);
   return id ? BILLING_PLANS[id] : null;
+}
+
+export function isArchivedProject(project) {
+  return clean(project?.status).toLowerCase() === 'archived';
 }
 
 export function canUpgradeToPro(planId) {
@@ -92,31 +93,31 @@ export function isFeatureIncluded(plan, feature) {
   return !plan || plan.features.includes(feature);
 }
 
-// ---- Comptages (données déjà chargées par l'application) ----
+export function allowedTerrainRoles(planId) {
+  return billingPlanId(planId) === BILLING_PLAN_IDS.ESSENTIEL ? ESSENTIEL_TERRAIN_ROLES : ALL_TERRAIN_ROLES;
+}
 
-const clean = value => String(value ?? '').trim();
-const upper = value => clean(value).toUpperCase();
+export function isTerrainRoleAllowed(planId, role) {
+  return allowedTerrainRoles(planId).includes(clean(role).toLowerCase());
+}
 
-// Chantiers actifs rattachés au même périmètre : même entreprise (mode entreprise),
-// sinon créés ou possédés par l'utilisateur. Un chantier sans statut est actif.
-function ownedActiveProjects(projects, { uid, companyId = null } = {}) {
+// ---- Comptages (mêmes périmètres que le serveur) ----
+
+// Chantiers créés par le compte, archivés compris.
+function ownedProjects(projects, { uid } = {}) {
   const ownerUid = clean(uid);
-  const company = clean(companyId);
-  return (projects || []).filter(project => {
-    if (!project || ['archived', 'closed', 'inactive'].includes(clean(project.status).toLowerCase())) return false;
-    if (company && clean(project.companyId) === company) return true;
-    return Boolean(ownerUid) && (clean(project.ownerId) === ownerUid || clean(project.createdByUid) === ownerUid);
-  });
+  if (!ownerUid) return [];
+  return (projects || []).filter(project => project && clean(project.createdByUid) === ownerUid);
 }
 
 export function countActiveProjects(projects, scope = {}) {
-  return ownedActiveProjects(projects, scope).length;
+  return ownedProjects(projects, scope).filter(project => !isArchivedProject(project)).length;
 }
 
-// Formule du compte, déduite des chantiers actifs qu'il possède : Pro si l'un d'eux l'est (ou est
-// antérieur aux formules), Essentiel si tous le sont, null s'il n'en possède aucun.
+// Formule du compte : Pro si l'un de ses chantiers l'est (ou est antérieur aux formules),
+// Essentiel si tous le sont, null s'il n'en a créé aucun.
 export function accountBillingPlanId(projects, scope = {}) {
-  const ids = ownedActiveProjects(projects, scope).map(projectBillingPlanId);
+  const ids = ownedProjects(projects, scope).map(projectBillingPlanId);
   if (ids.includes(BILLING_PLAN_IDS.PRO)) return BILLING_PLAN_IDS.PRO;
   return ids.length ? BILLING_PLAN_IDS.ESSENTIEL : null;
 }
@@ -141,22 +142,18 @@ export function countTeamLeads(memberships, projectCode) {
 
 /**
  * Vérifie une action au regard de la formule. `used` = nombre actuel, `adding` = nombre ajouté par l'action.
- * Interrupteur désactivé (défaut) : toujours autorisé ; `wouldExceed` indique seulement ce qui bloquerait.
+ * Toujours appliqué ; le serveur refuse de toute façon une action au-delà de la limite.
  */
-export function checkBillingLimit({
-  action, plan, used = 0, adding = 1, enforced = BILLING_ENFORCEMENT_ENABLED,
-} = {}) {
+export function checkBillingLimit({ action, plan, used = 0, adding = 1 } = {}) {
   const limitKey = LIMIT_BY_ACTION[action];
   if (!limitKey) throw new TypeError(`Unknown billing action: ${action}`);
   const limit = plan ? plan[limitKey] : null;
-  const wouldExceed = limit != null && Number(used) + Number(adding) > limit;
-  return {
-    action,
-    planId: plan?.id ?? null,
-    limit,
-    used: Number(used),
-    wouldExceed,
-    enforced: Boolean(enforced),
-    allowed: !(enforced && wouldExceed),
-  };
+  const exceeded = limit != null && Number(used) + Number(adding) > limit;
+  return { action, planId: plan?.id ?? null, limit, used: Number(used), allowed: !exceeded };
+}
+
+// Erreur d'une Cloud Function → action de formule concernée (ou null si ce n'est pas une limite).
+export function billingActionFromError(error) {
+  const reason = clean(error?.details?.reason);
+  return LIMIT_REASON_ACTIONS[reason] || null;
 }

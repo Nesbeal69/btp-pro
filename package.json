@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "test:rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test tests/firestore.rules.test.js\"",
+    "test:functions-emulator": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test functions/projectAdmin.emulator.test.js functions/scheduledReminders.emulator.test.js\"",
     "preview": "vite preview"
   },
   "dependencies": {

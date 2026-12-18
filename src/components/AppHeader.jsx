@@ -12,6 +12,7 @@ import {
   Moon,
   Phone,
   Plus,
+  Lock,
   Settings,
   X
 } from 'lucide-react';
@@ -78,8 +79,8 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
       >
         <ProjectIcon className={`h-3.5 w-3.5 shrink-0 ${project.canCreate ? 'text-amber-500' : 'text-slate-500'}`} aria-hidden="true" />
         <span className="min-w-0 truncate">{project.name}</span>
-        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-        <span className="sr-only">{t('common.active')}</span>
+        <span className={`h-2 w-2 shrink-0 rounded-full ${project.archived ? 'bg-slate-400' : 'bg-emerald-500'}`} aria-hidden="true" />
+        <span className="sr-only">{project.archived ? t('billing.archive.badge') : t('common.active')}</span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
 
@@ -97,7 +98,10 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
                   className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition ${item.isCurrent ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-700 hover:bg-slate-50'}`}
                 >
                   <span className="truncate">{item.name}</span>
-                  {item.isCurrent && (
+                  {item.archived && (
+                    <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{t('billing.archive.badge')}</span>
+                  )}
+                  {item.isCurrent && !item.archived && (
                     <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">{t('common.active')}</span>
                   )}
                 </button>
@@ -107,6 +111,12 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
           <div className="space-y-1 border-t border-slate-100 pt-1">
             <button type="button" role="menuitem" onClick={() => run(project.onCreate)} className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-900 transition hover:bg-slate-50">
               <Plus className="h-3.5 w-3.5 text-slate-700" aria-hidden="true" /> {t('dashboard.createProject')}
+              {!project.canCreate && <Lock className="ml-auto h-3 w-3 text-slate-400" aria-hidden="true" />}
+              {project.canCreate && project.createLocked && (
+                <span title={t('billing.locked')} className="ml-auto inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  <Lock className="h-3 w-3" aria-hidden="true" /> {t('billing.proOnly')}
+                </span>
+              )}
             </button>
             <button type="button" role="menuitem" onClick={() => run(project.onJoin)} className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
               <Key className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> {t('dashboard.joinProject')}

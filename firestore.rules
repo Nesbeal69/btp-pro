@@ -32,10 +32,35 @@ service cloud.firestore {
     function approvedMembership(uid, projectCode) {
       return signedIn()
         && projectCode is string
-        && exists(membershipPath(uid, projectCode))
-        && get(membershipPath(uid, projectCode)).data.userUid == uid
-        && get(membershipPath(uid, projectCode)).data.projectCode == projectCode
-        && get(membershipPath(uid, projectCode)).data.status == 'approved';
+        && approvedMembershipDocument(get(membershipPath(uid, projectCode)), uid, projectCode);
+    }
+
+    // Une seule lecture et un seul chemin construit : ces contrôles sont répétés dans les règles les plus lourdes.
+    function approvedMembershipDocument(membership, uid, projectCode) {
+      return membership != null
+        && membership.data.userUid == uid
+        && membership.data.projectCode == projectCode
+        && membership.data.status == 'approved';
+    }
+
+    // Chantier archivé : consultable, mais plus aucune écriture client (désarchivage via Cloud Function).
+    // Vérifié une seule fois en tête de chaque règle d'écriture liée à un chantier (budget d'expressions).
+    function projectOpen(projectCode) {
+      return !(projectCode is string)
+        || projectCode.size() == 0
+        || !exists(chantierPath(projectCode))
+        || get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
+    }
+
+    // Variante légère pour les règles proches de la limite d'expressions (chantier toujours renseigné).
+    function projectNotArchived(projectCode) {
+      return get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
+    }
+
+    // Formule du chantier : sans billingPlan (chantiers antérieurs) = Pro.
+    function projectIsPro(projectCode) {
+      return !exists(chantierPath(projectCode))
+        || get(chantierPath(projectCode)).data.get('billingPlan', 'pro') != 'essentiel';
     }
 
     function hasProjectAccess(projectCode) {
@@ -847,7 +872,7 @@ service cloud.firestore {
         )
       );
 
-      allow create: if signedIn() && (
+      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (signedIn() && (
         pendingMembershipRequest(request.resource.data, request.auth.uid)
         || (
           request.resource.data.userUid == request.auth.uid
@@ -859,9 +884,9 @@ service cloud.firestore {
           && existsAfter(userPath(request.auth.uid))
           && getAfter(userPath(request.auth.uid)).data.status == 'approved'
         )
-      );
+      ));
 
-      allow update: if signedIn()
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (signedIn()
         && resource != null
         && request.resource.data.userUid == resource.data.userUid
         && request.resource.data.projectCode == resource.data.projectCode
@@ -931,6 +956,13 @@ service cloud.firestore {
               ]
             )
             && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['terrainRole'])
+              || projectIsPro(resource.data.projectCode)
+              || request.resource.data.get('terrainRole', null) in [
+                'compagnon', 'compagnon_interimaire', 'intervenant'
+              ]
+            )
+            && (
               !request.resource.data.keys().hasAny(['canManageEquipment'])
               || request.resource.data.canManageEquipment is bool
             )
@@ -960,7 +992,7 @@ service cloud.firestore {
               )
             )
           )
-        );
+        ));
 
       allow delete: if false;
     }
@@ -1009,9 +1041,12 @@ service cloud.firestore {
           || canDispatchReclamationToTeam(resource.data.projectCode, teamId)
         );
 
-      allow create: if signedIn()
+      // Création directe réservée aux chantiers Pro ; en Essentiel, Cloud Function createProjectTeam (quota).
+      // L'archivage d'une équipe passe par archiveProjectTeam (membres détachés dans la même transaction).
+      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (signedIn()
         && request.resource.data.projectCode is string
         && isProjectAdmin(request.resource.data.projectCode)
+        && projectIsPro(request.resource.data.projectCode)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
@@ -1039,9 +1074,9 @@ service cloud.firestore {
             request.resource.data.zone is string
             && request.resource.data.zone.size() <= 100
           )
-        );
+        ));
 
-      allow update: if signedIn()
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (signedIn()
         && resource.data.projectCode is string
         && isProjectAdmin(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
@@ -1052,7 +1087,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'updatedAt'
         ])
-        && request.resource.data.updatedAt is string;
+        && request.resource.data.updatedAt is string);
 
       allow delete: if false;
     }
@@ -1130,30 +1165,28 @@ service cloud.firestore {
       );
       allow list: if false;
 
+      // Création directe uniquement pendant l'inscription d'un compte créateur (profil créé dans le même lot).
+      // Tout autre chantier passe par la Cloud Function createChantier, qui applique le quota de la formule.
       allow create: if signedIn()
         && request.resource.data.code == projectCode
         && request.resource.data.createdByUid == request.auth.uid
-        && (
-          (
-            accountApproved(request.auth.uid)
-            && request.auth.token.canCreateChantiers == true
-          )
-          || (
-            existsAfter(userPath(request.auth.uid))
-            && getAfter(userPath(request.auth.uid)).data.status == 'approved'
-            && getAfter(userPath(request.auth.uid)).data.accountTier in ['creator', 'enterprise']
-            && existsAfter(membershipPath(request.auth.uid, projectCode))
-            && getAfter(membershipPath(request.auth.uid, projectCode)).data.status == 'approved'
-            && getAfter(membershipPath(request.auth.uid, projectCode)).data.chantierRole == 'admin'
-          )
-        )
-        && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule))
-        && (!('billingPlan' in request.resource.data) || request.resource.data.billingPlan in ['essentiel', 'pro']);
+        && request.resource.data.get('status', '') == 'active'
+        && request.resource.data.get('billingPlan', '') in ['essentiel', 'pro']
+        && !exists(userPath(request.auth.uid))
+        && existsAfter(userPath(request.auth.uid))
+        && getAfter(userPath(request.auth.uid)).data.status == 'approved'
+        && getAfter(userPath(request.auth.uid)).data.accountTier in ['creator', 'enterprise']
+        && getAfter(userPath(request.auth.uid)).data.get('createdProjectCode', '') == projectCode
+        && existsAfter(membershipPath(request.auth.uid, projectCode))
+        && getAfter(membershipPath(request.auth.uid, projectCode)).data.status == 'approved'
+        && getAfter(membershipPath(request.auth.uid, projectCode)).data.chantierRole == 'admin'
+        && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule));
 
       // Modifiables par un administrateur du chantier, et rien d'autre :
       // - l'horaire de travail (le supprimer rétablit l'horaire par défaut) ;
       // - la formule, uniquement d'Essentiel vers Pro (sans paiement pour l'instant).
-      allow update: if signedIn() && isProjectAdmin(projectCode) && (
+      // Le statut (archivage) n'est modifiable que par la Cloud Function setChantierArchived.
+      allow update: if projectOpen(projectCode) && (signedIn() && isProjectAdmin(projectCode) && (
         (
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['workSchedule', 'workScheduleUpdatedAt', 'workScheduleUpdatedBy'])
@@ -1169,50 +1202,50 @@ service cloud.firestore {
           && request.resource.data.billingPlanUpdatedAt == request.time
           && request.resource.data.billingPlanUpdatedBy == request.auth.uid
         )
-      );
+      ));
       allow delete: if false;
 
       match /rehabQuitusModels/{modelId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);
-        allow create, update: if isRehabOwner() && isProjectAdmin(projectCode)
+        allow create, update: if projectOpen(projectCode) && (isRehabOwner() && isProjectAdmin(projectCode)
           && request.resource.data.keys().hasOnly(['payload'])
           && request.resource.data.payload is map
-          && request.resource.data.payload.id == modelId;
-        allow delete: if isRehabOwner() && isProjectAdmin(projectCode);
+          && request.resource.data.payload.id == modelId);
+        allow delete: if projectOpen(projectCode) && (isRehabOwner() && isProjectAdmin(projectCode));
       }
 
       match /rehabPresets/{presetId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);
-        allow create, update: if isRehabOwner() && isProjectAdmin(projectCode)
+        allow create, update: if projectOpen(projectCode) && (isRehabOwner() && isProjectAdmin(projectCode)
           && request.resource.data.keys().hasOnly(['payload'])
           && request.resource.data.payload is map
-          && request.resource.data.payload.id == presetId;
-        allow delete: if isRehabOwner() && isProjectAdmin(projectCode);
+          && request.resource.data.payload.id == presetId);
+        allow delete: if projectOpen(projectCode) && (isRehabOwner() && isProjectAdmin(projectCode));
       }
 
       match /rehabHousingKeys/{keyId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);
-        allow create: if isRehabOwner() && hasProjectAccess(projectCode)
+        allow create: if projectOpen(projectCode) && (isRehabOwner() && hasProjectAccess(projectCode)
           && request.resource.data.keys().hasOnly(['housingId'])
-          && request.resource.data.housingId is string;
+          && request.resource.data.housingId is string);
         allow update, delete: if false;
       }
 
       match /rehabHousing/{housingId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);
-        allow create: if isRehabOwner() && hasProjectAccess(projectCode)
+        allow create: if projectOpen(projectCode) && (isRehabOwner() && hasProjectAccess(projectCode)
           && request.resource.data.keys().hasOnly(['payload'])
           && request.resource.data.payload is map
-          && request.resource.data.payload.id == housingId;
+          && request.resource.data.payload.id == housingId);
         allow update, delete: if false;
 
         match /tasks/{taskId} {
           allow read: if isRehabOwner() && hasProjectAccess(projectCode);
-          allow create: if isRehabOwner() && hasProjectAccess(projectCode)
+          allow create: if projectOpen(projectCode) && (isRehabOwner() && hasProjectAccess(projectCode)
             && exists(/databases/$(database)/documents/chantiers/$(projectCode)/rehabHousing/$(housingId))
             && request.resource.data.keys().hasOnly(['payload'])
             && request.resource.data.payload is map
-            && request.resource.data.payload.id == taskId;
+            && request.resource.data.payload.id == taskId);
           // Migration is create-only: signed snapshots cannot be replaced or removed.
           allow update, delete: if false;
         }
@@ -1284,11 +1317,11 @@ service cloud.firestore {
           );
         allow list: if validChannelDocument(resource.data)
           && canAccessChatChannel(projectCode, channelId, resource.data);
-        allow create: if validChannelDocument(request.resource.data)
-          && canAccessChatChannel(projectCode, channelId, request.resource.data);
-        allow update: if validChannelDocument(resource.data)
+        allow create: if projectOpen(projectCode) && (validChannelDocument(request.resource.data)
+          && canAccessChatChannel(projectCode, channelId, request.resource.data));
+        allow update: if projectOpen(projectCode) && (validChannelDocument(resource.data)
           && canAccessChatChannel(projectCode, channelId, resource.data)
-          && request.resource.data == resource.data;
+          && request.resource.data == resource.data);
         allow delete: if false;
 
         match /messages/{messageId} {
@@ -1302,7 +1335,7 @@ service cloud.firestore {
           }
 
           allow get, list: if parentChannelIsReadable();
-          allow create: if parentChannelIsReadable()
+          allow create: if projectOpen(projectCode) && (parentChannelIsReadable()
             && request.resource.data.keys().hasAll([
               'text', 'authorUid', 'authorName', 'createdAt'
             ])
@@ -1317,7 +1350,7 @@ service cloud.firestore {
             && request.resource.data.authorName.size() > 0
             && request.resource.data.authorName.size() <= 80
             && currentUserAuthorNameMatches(request.resource.data.authorName)
-            && request.resource.data.createdAt == request.time;
+            && request.resource.data.createdAt == request.time);
           allow update, delete: if false;
         }
       }
@@ -1375,7 +1408,7 @@ service cloud.firestore {
         }
 
         allow get, list: if canReadSecurityTalkData(projectCode, resource.data);
-        allow create: if signedIn()
+        allow create: if projectOpen(projectCode) && (signedIn()
           && validSecurityTalk(request.resource.data)
           && request.resource.data.authorUid == request.auth.uid
           && request.resource.data.createdAt == request.time
@@ -1395,7 +1428,7 @@ service cloud.firestore {
           && (
             currentUserAuthorNameMatches(request.resource.data.authorName)
             || request.resource.data.authorName == get(userPath(request.auth.uid)).data.get('firstName', '')
-          );
+          ));
         allow update, delete: if false;
 
         match /signatures/{signerUid} {
@@ -1435,9 +1468,9 @@ service cloud.firestore {
           }
 
           allow get, list: if parentTalkIsReadable();
-          allow create: if parentTalkIsReadable()
+          allow create: if projectOpen(projectCode) && (parentTalkIsReadable()
             && signerUid == request.auth.uid
-            && validSecuritySignature(request.resource.data);
+            && validSecuritySignature(request.resource.data));
           allow update, delete: if false;
         }
       }
@@ -1528,7 +1561,7 @@ service cloud.firestore {
       }
 
       allow get, list: if canReadEquipment(resource.data);
-      allow create: if (
+      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && ((
           (
             isTeamLeadMembership(request.resource.data.projectCode)
             && accountApproved(request.auth.uid)
@@ -1540,7 +1573,7 @@ service cloud.firestore {
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
-        && validEquipmentAssignment(request.resource.data.projectCode, request.resource.data);
+        && validEquipmentAssignment(request.resource.data.projectCode, request.resource.data));
       // Contrôles de champs d'abord (peu coûteux), droits ensuite : le budget de 1000 expressions est partagé.
       function equipmentTrackedUpdate() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
@@ -1576,8 +1609,8 @@ service cloud.firestore {
           );
       }
 
-      allow update: if request.resource.data.projectCode == resource.data.projectCode
-        && (equipmentTrackedUpdate() || equipmentLegacyUpdate());
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
+        && (equipmentTrackedUpdate() || equipmentLegacyUpdate()));
 
       function equipmentLegacyUpdate() {
         return canUpdateEquipment(resource.data)
@@ -1605,7 +1638,7 @@ service cloud.firestore {
           )
         );
       }
-      allow delete: if isProjectAdmin(resource.data.projectCode);
+      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
     }
 
     // Photo de regroupement (marque + modèle) d'un chantier, distincte des photos de chaque appareil.
@@ -1625,13 +1658,13 @@ service cloud.firestore {
 
       allow get, list: if resource.data.projectCode is string
         && canReadTab(resource.data.projectCode, 'canViewTools');
-      allow create: if validEquipmentModel(request.resource.data)
-        && isProjectAdmin(request.resource.data.projectCode);
-      allow update: if validEquipmentModel(request.resource.data)
+      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (validEquipmentModel(request.resource.data)
+        && isProjectAdmin(request.resource.data.projectCode));
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (validEquipmentModel(request.resource.data)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.key == resource.data.key
-        && isProjectAdmin(resource.data.projectCode);
-      allow delete: if isProjectAdmin(resource.data.projectCode);
+        && isProjectAdmin(resource.data.projectCode));
+      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
     }
 
     match /requests/{documentId} {
@@ -1648,7 +1681,7 @@ service cloud.firestore {
           )
           || isProjectAdmin(resource.data.projectCode)
         );
-      allow create: if canReadTab(request.resource.data.projectCode, 'canViewRequests')
+      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (canReadTab(request.resource.data.projectCode, 'canViewRequests')
         && request.resource.data.requesterUid == request.auth.uid
         && (
           request.resource.data.get('requesterId', null) == null
@@ -1656,13 +1689,13 @@ service cloud.firestore {
         )
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.status == 'En attente'
-        && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data);
-      allow update: if isProjectAdmin(resource.data.projectCode)
+        && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data));
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'receivedDate'
-        ]);
-      allow delete: if isProjectAdmin(resource.data.projectCode);
+        ]));
+      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
     }
 
     match /plans/{documentId} {
@@ -1735,7 +1768,7 @@ service cloud.firestore {
       }
 
       allow get, list: if canReadPlan(resource.data);
-      allow create: if request.resource.data.projectCode is string
+      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.projectCode is string
         && (
           (
             isTeamLeadMembership(request.resource.data.projectCode)
@@ -1793,7 +1826,7 @@ service cloud.firestore {
             )
             && request.resource.data.get('isGlobalAdminBroadcast', false) == false
           )
-        );
+        ));
       // Feuille d'équipe créée par le chef d'équipe lui-même, toujours dans son équipe.
       function isOwnTeamLeadPlan(data) {
         return data.get('createdByUid', '') == request.auth.uid
@@ -1803,7 +1836,7 @@ service cloud.firestore {
           && currentUserTeamMatchesDocument(data);
       }
 
-      allow update: if request.resource.data.projectCode == resource.data.projectCode
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
         && (
           (
             isOwnTeamLeadPlan(resource.data)
@@ -1818,8 +1851,8 @@ service cloud.firestore {
               'targetUserId', 'targetUserIds', 'targetName'
             ])
           )
-        );
-      allow delete: if isOwnTeamLeadPlan(resource.data) || isProjectAdmin(resource.data.projectCode);
+        ));
+      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isOwnTeamLeadPlan(resource.data) || isProjectAdmin(resource.data.projectCode));
     }
 
     match /reclamations/{documentId} {
@@ -2025,7 +2058,7 @@ service cloud.firestore {
             )
           )
         );
-      allow create: if request.resource.data.createdBy is string
+      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdBy is string
         && request.resource.data.createdByUid == request.auth.uid
         && (
           (
@@ -2049,8 +2082,8 @@ service cloud.firestore {
               || canCreateStandardReclamation(request.resource.data.projectCode, request.resource.data)
             )
           )
-        );
-      allow update: if canReadTab(resource.data.projectCode, 'canViewReclamations')
+        ));
+      allow update: if projectNotArchived(resource.data.projectCode) && (canReadTab(resource.data.projectCode, 'canViewReclamations')
         && request.resource.data.projectCode == resource.data.projectCode
         && (
           (
@@ -2081,7 +2114,7 @@ service cloud.firestore {
               )
             )
           )
-        );
+        ));
       allow delete: if false;
     }
 
@@ -2191,7 +2224,7 @@ service cloud.firestore {
         );
       // Ordre voulu : le chemin compagnon (le plus fréquent) passe avant les contrôles
       // administrateur, plus coûteux, pour rester sous la limite d'expressions évaluées.
-      allow create: if request.resource.data.createdByUid == request.auth.uid
+      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.projectCode is string
         && pointageOwnerMatchesProject(request.resource.data)
         && (
@@ -2216,8 +2249,8 @@ service cloud.firestore {
             && isProjectAdmin(request.resource.data.projectCode)
             && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data)
           )
-        );
-      allow update: if hasProjectAccess(resource.data.projectCode)
+        ));
+      allow update: if projectNotArchived(resource.data.projectCode) && (hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && (
           (
@@ -2267,7 +2300,7 @@ service cloud.firestore {
             ])
             && isProjectAdmin(resource.data.projectCode)
           )
-        );
+        ));
       allow delete: if false;
     }
 
@@ -2364,7 +2397,7 @@ service cloud.firestore {
           || resource.data.get('requesterUid', '') == request.auth.uid
           || resource.data.get('targetUid', '') == request.auth.uid
         );
-      allow create: if signedIn()
+      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (signedIn()
         && request.resource.data.projectCode is string
         && canReadTab(request.resource.data.projectCode, 'canViewWorkers')
         && request.resource.data.requesterUid == request.auth.uid
@@ -2381,8 +2414,8 @@ service cloud.firestore {
         )
         && get(userPath(request.resource.data.targetUid)).data.get('sharePhone', true) == false
         && documentId == request.resource.data.projectCode
-          + '_' + request.auth.uid + '_' + request.resource.data.targetUid;
-      allow update: if hasProjectAccess(resource.data.projectCode)
+          + '_' + request.auth.uid + '_' + request.resource.data.targetUid);
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && (hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && resource.data.status == 'pending'
@@ -2392,7 +2425,7 @@ service cloud.firestore {
           || resource.data.targetUid == request.auth.uid
         )
         && documentId == resource.data.projectCode
-          + '_' + resource.data.requesterUid + '_' + resource.data.targetUid;
+          + '_' + resource.data.requesterUid + '_' + resource.data.targetUid);
       allow delete: if false;
     }
 

@@ -95,20 +95,23 @@ Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une
 - Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
 - Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
 
-## Formules d'abonnement (en veille)
+## Formules Essentiel / Pro (limites imposées côté serveur)
 
-La structure des formules existe mais **ne bloque rien** tant que `VITE_BILLING_ENFORCEMENT_ENABLED` n'est pas exactement `true` au build (absent par défaut).
+Aucun paiement. Les limites sont **toujours actives** et imposées par le serveur ; il n'y a plus d'interrupteur d'environnement (`VITE_BILLING_ENFORCEMENT_ENABLED` n'est plus lu).
 
-- Modèle et contrôle : `src/utils/billingPlans.js` (`BILLING_PLANS`, `checkBillingLimit`, comptages), tests dans `src/utils/billingPlans.test.js`.
-- `essentiel` : 1 chantier actif, 1 équipe par chantier, 1 chef d'équipe par chantier. `pro` : illimité. Les deux incluent tous les outils terrain (planning, pointage, réclamations, matériel, outillage, sécurité, tchat, aide).
-- Points de contrôle dans `App.jsx` : création de chantier, création d'équipe (et de son chef), nomination d'un chef d'équipe. Interrupteur désactivé : `allowed` est toujours vrai.
-- La formule est enregistrée sur le chantier (`chantiers/{code}.billingPlan`, `essentiel` ou `pro`). Aucun paiement.
-  - Chantiers existants (sans le champ) : considérés `pro` par `projectBillingPlanId`, sans aucune écriture en base.
-  - Inscription « Je crée un chantier » : choix obligatoire Essentiel / Pro, sans valeur présélectionnée.
-  - Nouveau chantier d'un admin existant : formule de son compte (`accountBillingPlanId` : Pro si l'un de ses chantiers l'est, sinon Essentiel).
-  - Passage en Pro : badge « Essentiel » de l'en-tête (admins) → fenêtre de confirmation. Les règles n'autorisent qu'Essentiel → Pro, par un admin du chantier, avec `billingPlanUpdatedAt` / `billingPlanUpdatedBy`.
-  - En-tête : mention « PRO » discrète à côté du chantier actif.
-- Avant activation : une vraie limite doit aussi être imposée côté serveur (règles / Cloud Functions), à partir d'une formule non modifiable par l'utilisateur ; le contrôle client n'est qu'un confort d'interface.
+- `essentiel` : 1 chantier actif par compte (un chantier archivé ne compte plus), 1 équipe active par chantier, 1 administrateur + 1 chef d'équipe, profils terrain compagnon / compagnon intérimaire / intervenant uniquement (direction de chantier et bureau de coordination : Pro). `pro` : illimité. Les deux incluent tous les outils terrain.
+- La formule est sur le chantier (`chantiers/{code}.billingPlan`). Chantiers sans le champ (antérieurs aux formules) : **Pro**, sans écriture en base. Formule d'un compte : Pro si l'un des chantiers qu'il a créés l'est, sinon Essentiel.
+- Source de vérité : Cloud Functions appelables (`functions/projectAdmin.js`, région `europe-west9`), règles partagées dans `functions/billingPlans.js` :
+  - `createChantier` : quota de chantiers actifs, code unique, adhésion administrateur (rôle Pro remplacé par chef d'équipe en Essentiel) ;
+  - `setChantierArchived` : archivage / désarchivage par l'administrateur ; le désarchivage vérifie le quota du propriétaire ;
+  - `createProjectTeam`, `archiveProjectTeam` : quota d'équipes et de chefs ; l'archivage détache les membres (le chef redevient compagnon) ;
+  - `updateMemberAssignment` : rôle autorisé par la formule et quota de chefs.
+  Les refus portent `details.reason` (`limit-projects`, `limit-teams`, `limit-team-leads`, `role-requires-pro`), traduit côté client en message + fenêtre « Passer en Pro ».
+- Règles Firestore : création directe de chantier seulement pendant l'inscription (profil créé dans le même lot, formule obligatoire) ; statut jamais modifiable par le client ; en Essentiel, création d'équipe directe interdite et rôles limités à compagnon / intérimaire / intervenant (chef d'équipe via la fonction) ; chantier archivé : lecture seule (`projectOpen` / `projectNotArchived` en tête de chaque règle d'écriture).
+- Chantier archivé : rappels planifiés et notifications push ignorés (`functions/scheduledReminders.js`, `sendNotificationPush`).
+- Passage en Pro : badge « Essentiel » de l'en-tête ou fenêtre « limite atteinte » → Essentiel → Pro par un administrateur du chantier (règle dédiée, sans paiement). À déplacer côté serveur le jour où un paiement existe.
+- Client : `src/utils/billingPlans.js` (copie alignée, vérifiée par `src/utils/billingPlans.test.js`), appels dans `src/utils/projectAdminApi.js`.
+- Tests : `npm run test:rules`, `npm run test:functions-emulator` (scénarios de limites contre l'émulateur), `cd functions && node --test`.
 
 ## Migration des coordonnées privées
 

@@ -4,6 +4,9 @@ const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onCall } = require("firebase-functions/v2/https");
+const projectAdmin = require("./projectAdmin");
+const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
 const {
@@ -27,6 +30,16 @@ const invalidTokenCodes = new Set([
   "messaging/invalid-registration-token",
   "messaging/registration-token-not-registered",
 ]);
+
+// Mutations soumises aux limites de la formule : le serveur est la seule source de vérité.
+function adminCallable(handler) {
+  return onCall({ region }, request => handler(db, request.auth, request.data || {}));
+}
+exports.createChantier = adminCallable(projectAdmin.createChantier);
+exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
+exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
+exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
+exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
 
 // Notifications métier créées côté serveur : le client n'écrit plus jamais de notification.
 async function dispatchIntents(intents, label, context) {
@@ -325,6 +338,8 @@ exports.sendNotificationPush = onDocumentCreated(
     // Le chantier sert à l'horaire (mode repos) puis au nom affiché dans le push.
     const projectSnapshot = await db.doc(`chantiers/${projectCode}`).get();
     const project = projectSnapshot.exists ? projectSnapshot.data() : null;
+    // Chantier archivé : plus aucune alerte.
+    if (isArchived(project)) return;
     const recipients = typeof notification.targetUserUid === "string" && notification.targetUserUid
       ? await getPersonalRecipient(projectCode, project, tabName, notification.targetUserUid, event.time)
       : await getEligibleRecipients(

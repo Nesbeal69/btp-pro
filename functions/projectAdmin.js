@@ -1,0 +1,320 @@
+// Mutations sensibles d'un chantier, exécutées côté serveur dans une transaction :
+// création de chantier, archivage, création / archivage d'équipe, rôle et équipe d'un membre.
+// Les quotas de la formule (Essentiel / Pro) sont vérifiés ici ; les règles Firestore
+// interdisent les mêmes écritures directes depuis le navigateur quand elles pourraient les contourner.
+
+const { randomInt } = require("node:crypto");
+const { FieldValue } = require("firebase-admin/firestore");
+const { HttpsError } = require("firebase-functions/v2/https");
+const {
+  ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
+} = require("./billingPlans");
+
+const clean = value => String(value ?? "").trim();
+const lower = value => clean(value).toLowerCase();
+const upper = value => clean(value).toUpperCase();
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function fail(code, reason, message, details = {}) {
+  return new HttpsError(code, message, { reason, ...details });
+}
+
+function requireUid(auth) {
+  const uid = clean(auth?.uid);
+  if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
+  return uid;
+}
+
+function requireProjectCode(value) {
+  const code = upper(value);
+  if (!/^[A-Z0-9_-]{3,40}$/.test(code)) throw fail("invalid-argument", "invalid-project", "Code chantier invalide.");
+  return code;
+}
+
+function limitError(reason, plan, limit) {
+  return fail("failed-precondition", reason, "Limite de la formule atteinte.", { plan, limit });
+}
+
+// Même périmètre d'administration que isProjectAdmin dans firestore.rules.
+function canAdministerProject({ uid, user, membership, project }) {
+  if (!user || user.status !== "approved") return false;
+  if (!membership || membership.userUid !== uid || membership.status !== "approved") return false;
+  if (membership.chantierRole === "admin" || membership.terrainRole === "direction_chantier") return true;
+  const companyId = project.companyId;
+  const isCompany = project.mode === "company" || (project.mode !== "individual" && typeof companyId === "string" && companyId);
+  if (!isCompany) return project.ownerId === uid || project.createdByUid === uid;
+  if (user.companyId !== companyId) return false;
+  if (user.companyRole === "company_admin") return true;
+  const conductorIds = Array.isArray(project.conductorIds) ? project.conductorIds : [];
+  return user.companyRole === "conducteur_travaux" && (
+    project.ownerId === uid || project.createdByUid === uid || project.conductorId === uid
+    || conductorIds.includes(uid) || membership.chantierRole === "conducteur_travaux"
+  );
+}
+
+async function loadAdminContext(tx, db, uid, projectCode) {
+  const [projectSnap, userSnap, membershipSnap] = await Promise.all([
+    tx.get(db.collection("chantiers").doc(projectCode)),
+    tx.get(db.collection("users").doc(uid)),
+    tx.get(db.collection("chantier_members").doc(`${uid}_${projectCode}`)),
+  ]);
+  if (!projectSnap.exists) throw fail("not-found", "project-not-found", "Chantier introuvable.");
+  const context = {
+    uid, projectCode, projectRef: projectSnap.ref, project: projectSnap.data(),
+    user: userSnap.data() || null, membership: membershipSnap.data() || null,
+  };
+  if (!canAdministerProject(context)) throw fail("permission-denied", "not-project-admin", "Action réservée à l'administrateur du chantier.");
+  return context;
+}
+
+function requireActiveProject(project) {
+  if (isArchived(project)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+}
+
+async function ownedProjects(tx, db, ownerUid) {
+  const snapshot = await tx.get(db.collection("chantiers").where("createdByUid", "==", ownerUid));
+  return snapshot.docs.map(document => ({ ...document.data(), code: document.id }));
+}
+
+// Chefs d'équipe du chantier : adhésions approuvées, hors administrateur.
+async function teamLeadIds(tx, db, projectCode) {
+  const snapshot = await tx.get(db.collection("chantier_members")
+    .where("projectCode", "==", projectCode).where("terrainRole", "==", "chef_equipe"));
+  return snapshot.docs
+    .filter(document => document.data().status === "approved" && document.data().chantierRole !== "admin")
+    .map(document => document.id);
+}
+
+function randomCode() {
+  let suffix = "";
+  for (let index = 0; index < 6; index += 1) suffix += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return `CHT-${suffix}`;
+}
+
+// ---------- Création de chantier ----------
+
+async function createChantier(db, auth, data = {}, { generateCode = randomCode } = {}) {
+  const uid = requireUid(auth);
+  const name = clean(data.name);
+  const detail = clean(data.detail);
+  if (!name || name.length > 120 || detail.length > 500) {
+    throw fail("invalid-argument", "invalid-name", "Nom de chantier invalide.");
+  }
+
+  return db.runTransaction(async tx => {
+    const userSnap = await tx.get(db.collection("users").doc(uid));
+    const user = userSnap.data();
+    if (!user || user.status !== "approved") throw fail("permission-denied", "account-not-approved", "Compte non validé.");
+    const canCreate = ["creator", "enterprise"].includes(user.accountTier) || auth.token?.canCreateChantiers === true;
+    if (!canCreate) throw fail("permission-denied", "creator-required", "Ce compte ne peut pas créer de chantier.");
+
+    const owned = await ownedProjects(tx, db, uid);
+    // Compte sans chantier : Essentiel, jamais Pro par défaut.
+    const plan = accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+    const active = owned.filter(project => !isArchived(project)).length;
+    const check = exceeds(plan, "maxActiveProjects", active);
+    if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
+
+    let code = "";
+    for (let attempt = 0; attempt < 5 && !code; attempt += 1) {
+      const candidate = generateCode();
+      if (!(await tx.get(db.collection("chantiers").doc(candidate))).exists) code = candidate;
+    }
+    if (!code) throw fail("aborted", "code-collision", "Réessayez.");
+
+    const requestedRole = lower(data.terrainRole);
+    const terrainRole = allowedTerrainRoles(plan).includes(requestedRole) ? requestedRole : "chef_equipe";
+    const now = new Date().toISOString();
+    tx.create(db.collection("chantiers").doc(code), {
+      code, name, detail, createdBy: uid, createdByUid: uid, createdAt: now, status: "active", billingPlan: plan,
+    });
+    tx.create(db.collection("chantier_members").doc(`${uid}_${code}`), {
+      userUid: uid,
+      userIdNum: user.userIdNum || user.id || "",
+      userName: clean(`${clean(user.firstName)} ${clean(user.name)}`),
+      firstName: clean(user.firstName),
+      name: clean(user.name),
+      projectCode: code,
+      chantierRole: "admin",
+      terrainRole,
+      specialty: lower(user.specialty) || "intervenant",
+      status: "approved",
+      approvedAt: now,
+      joinedAt: now,
+    });
+    return { code, billingPlan: plan };
+  });
+}
+
+// ---------- Archivage / désarchivage ----------
+
+async function setChantierArchived(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const projectCode = requireProjectCode(data.projectCode);
+  const archived = data.archived === true;
+
+  return db.runTransaction(async tx => {
+    const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
+    if (isArchived(project) === archived) return { projectCode, status: project.status || "active" };
+
+    if (!archived) {
+      // Le quota se calcule sur le compte propriétaire du chantier.
+      const owner = clean(project.createdByUid);
+      const owned = await ownedProjects(tx, db, owner);
+      const plan = accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+      const otherActive = owned.filter(item => item.code !== projectCode && !isArchived(item)).length;
+      const check = exceeds(plan, "maxActiveProjects", otherActive);
+      if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
+    }
+
+    tx.update(projectRef, archived
+      ? { status: "archived", archivedAt: FieldValue.serverTimestamp(), archivedBy: uid }
+      : { status: "active", unarchivedAt: FieldValue.serverTimestamp(), unarchivedBy: uid });
+    return { projectCode, status: archived ? "archived" : "active" };
+  });
+}
+
+// ---------- Équipes ----------
+
+async function createProjectTeam(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const projectCode = requireProjectCode(data.projectCode);
+  const name = clean(data.name);
+  const specialty = clean(data.specialty);
+  const zone = clean(data.zone);
+  const leadId = clean(data.leadMembershipId);
+  const memberIds = [...new Set([...(Array.isArray(data.memberIds) ? data.memberIds : []), leadId].map(clean).filter(Boolean))];
+  if (!name || name.length > 80 || specialty.length > 80 || zone.length > 100 || memberIds.length > 100) {
+    throw fail("invalid-argument", "invalid-team", "Équipe invalide.");
+  }
+
+  return db.runTransaction(async tx => {
+    const { project } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    const plan = projectPlanId(project);
+
+    const activeTeams = await tx.get(db.collection("chantier_teams")
+      .where("projectCode", "==", projectCode).where("status", "==", "active"));
+    const teamCheck = exceeds(plan, "maxActiveTeamsPerProject", activeTeams.size);
+    if (teamCheck.exceeded) throw limitError(LIMIT_REASONS.TEAMS, plan, teamCheck.limit);
+
+    const memberSnaps = await Promise.all(memberIds.map(id => tx.get(db.collection("chantier_members").doc(id))));
+    const members = memberSnaps.map(snapshot => ({ id: snapshot.id, data: snapshot.data() }));
+    if (members.some(({ id, data: member }) => !member
+      || id !== `${member.userUid}_${projectCode}`
+      || member.projectCode !== projectCode
+      || member.status !== "approved"
+      || member.chantierRole === "admin")) {
+      throw fail("failed-precondition", "member-list-changed", "La liste des membres a changé.");
+    }
+
+    // Les chefs rattachés à la nouvelle équipe sans en être le chef redeviennent compagnons.
+    const demoted = new Set(members.filter(({ id, data: member }) => id !== leadId && member.terrainRole === "chef_equipe").map(({ id }) => id));
+    if (leadId) {
+      const leads = (await teamLeadIds(tx, db, projectCode)).filter(id => !demoted.has(id) && id !== leadId);
+      const leadCheck = exceeds(plan, "maxTeamLeadsPerProject", leads.length);
+      if (leadCheck.exceeded) throw limitError(LIMIT_REASONS.TEAM_LEADS, plan, leadCheck.limit);
+    }
+
+    const now = new Date().toISOString();
+    const teamRef = db.collection("chantier_teams").doc();
+    tx.create(teamRef, {
+      projectCode, name, createdByUid: uid, status: "active", createdAt: now, updatedAt: now,
+      ...(specialty ? { specialty } : {}),
+      ...(zone ? { zone } : {}),
+    });
+    members.forEach(({ id, data: member }) => {
+      tx.update(db.collection("chantier_members").doc(id), {
+        teamId: teamRef.id,
+        terrainRole: id === leadId ? "chef_equipe" : demoted.has(id) ? "compagnon" : (member.terrainRole || "compagnon"),
+      });
+    });
+    return { teamId: teamRef.id };
+  });
+}
+
+async function archiveProjectTeam(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const teamId = clean(data.teamId);
+  if (!teamId) throw fail("invalid-argument", "invalid-team", "Équipe invalide.");
+
+  return db.runTransaction(async tx => {
+    const teamRef = db.collection("chantier_teams").doc(teamId);
+    const teamSnap = await tx.get(teamRef);
+    if (!teamSnap.exists) throw fail("not-found", "team-not-found", "Équipe introuvable.");
+    const team = teamSnap.data();
+    const projectCode = requireProjectCode(team.projectCode);
+    const { project } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    if (team.status === "archived") return { teamId, status: "archived" };
+
+    // Les membres sont détachés ; le chef de cette équipe redevient compagnon.
+    const members = await tx.get(db.collection("chantier_members")
+      .where("projectCode", "==", projectCode).where("teamId", "==", teamId));
+    members.docs.forEach(document => {
+      tx.update(document.ref, {
+        teamId: null,
+        ...(document.data().terrainRole === "chef_equipe" ? { terrainRole: "compagnon" } : {}),
+      });
+    });
+    tx.update(teamRef, { status: "archived", updatedAt: new Date().toISOString(), archivedBy: uid });
+    return { teamId, status: "archived", detachedMembers: members.size };
+  });
+}
+
+// ---------- Rôle et équipe d'un membre ----------
+
+async function updateMemberAssignment(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const membershipId = clean(data.membershipId);
+  const teamId = clean(data.teamId) || null;
+  const terrainRole = lower(data.terrainRole);
+  if (!membershipId || !ALL_TERRAIN_ROLES.includes(terrainRole)) {
+    throw fail("invalid-argument", "invalid-assignment", "Affectation invalide.");
+  }
+
+  return db.runTransaction(async tx => {
+    const memberRef = db.collection("chantier_members").doc(membershipId);
+    const memberSnap = await tx.get(memberRef);
+    const member = memberSnap.data();
+    if (!member) throw fail("not-found", "member-not-found", "Membre introuvable.");
+    const projectCode = requireProjectCode(member.projectCode);
+    const { project } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    if (membershipId !== `${member.userUid}_${projectCode}` || member.status !== "approved" || member.chantierRole === "admin") {
+      throw fail("failed-precondition", "member-not-assignable", "Ce membre ne peut pas être modifié.");
+    }
+
+    const plan = projectPlanId(project);
+    if (!allowedTerrainRoles(plan).includes(terrainRole)) {
+      throw fail("failed-precondition", LIMIT_REASONS.ROLE, "Rôle réservé à la formule Pro.", { plan, role: terrainRole });
+    }
+    if (teamId) {
+      const teamSnap = await tx.get(db.collection("chantier_teams").doc(teamId));
+      const team = teamSnap.data();
+      if (!team || team.projectCode !== projectCode || team.status !== "active") {
+        throw fail("failed-precondition", "invalid-team", "Équipe invalide.");
+      }
+    }
+    if (terrainRole === "chef_equipe") {
+      if (!teamId) throw fail("failed-precondition", "lead-requires-team", "Un chef d'équipe doit avoir une équipe.");
+      if (member.terrainRole !== "chef_equipe") {
+        const leads = (await teamLeadIds(tx, db, projectCode)).filter(id => id !== membershipId);
+        const check = exceeds(plan, "maxTeamLeadsPerProject", leads.length);
+        if (check.exceeded) throw limitError(LIMIT_REASONS.TEAM_LEADS, plan, check.limit);
+      }
+    }
+
+    tx.update(memberRef, { teamId, terrainRole });
+    return { membershipId, teamId, terrainRole };
+  });
+}
+
+module.exports = {
+  canAdministerProject,
+  createChantier,
+  setChantierArchived,
+  createProjectTeam,
+  archiveProjectTeam,
+  updateMemberAssignment,
+};

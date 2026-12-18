@@ -22,7 +22,6 @@ const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 import { useTranslation } from './i18n/useTranslation';
 import { supportedLanguages } from './i18n/translations';
 import {
-  buildProjectTeamFields,
   buildProjectMembershipFields,
   canonicalMembershipId,
   canManageProjectScope,
@@ -108,8 +107,13 @@ import {
   countActiveProjects,
   countActiveTeams,
   countTeamLeads,
+  billingActionFromError,
+  isArchivedProject,
+  isTerrainRoleAllowed,
   resolveBillingPlan,
 } from './utils/billingPlans';
+import { callProjectAdmin } from './utils/projectAdminApi';
+import { Sheet } from './components/ui/Sheet';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -190,7 +194,8 @@ import {
   MessageCircle,
   Send,
   PenLine,
-  Eraser
+  Eraser,
+  Lock
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -504,6 +509,11 @@ function AppContent() {
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
   const [regBillingPlan, setRegBillingPlan] = useState('');
   const [showBillingUpgrade, setShowBillingUpgrade] = useState(false);
+  // Message affiché en tête de la fenêtre « Passer en Pro » quand une limite est atteinte.
+  const [billingLimitMessage, setBillingLimitMessage] = useState('');
+  // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
+  const [archiveDialog, setArchiveDialog] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [regProjectCode, setRegProjectCode] = useState('');
   const [authError, setAuthError] = useState('');
 
@@ -771,12 +781,28 @@ const isCreator = Boolean(
     [chantiers]
   );
 
-  // Abonnement EN VEILLE (VITE_BILLING_ENFORCEMENT_ENABLED absent ou ≠ « true ») : checkBillingLimit
-  // autorise toujours ; une fois activé, il bloque l'action au-delà de la limite de la formule.
-  const billingAllows = (action, used, { adding = 1, plan = resolveBillingPlan({ project: activeChantierObj, user: currentUser }) } = {}) => {
+  // Limites de formule : contrôle d'interface avant l'envoi. Le serveur (Cloud Functions et règles
+  // Firestore) les impose de toute façon ; ses refus reviennent par handleBillingError.
+  const openBillingLimit = (messageKey, limit) => {
+    const message = t(`billing.limitReached.${messageKey}`, { limit: limit ?? 1 });
+    if (billingUpgradeTarget) {
+      setBillingLimitMessage(message);
+      setShowBillingUpgrade(true);
+    } else {
+      showFeedbackToast(message, 'error');
+    }
+  };
+  const billingAllows = (action, used, { adding = 1, plan = resolveBillingPlan({ project: activeChantierObj }) } = {}) => {
     const result = checkBillingLimit({ action, plan, used, adding });
-    if (!result.allowed) showFeedbackToast(t(`billing.limitReached.${action}`, { limit: result.limit }), 'error');
+    if (!result.allowed) openBillingLimit(action, result.limit);
     return result.allowed;
+  };
+  // Refus d'une Cloud Function pour cause de formule → message et lien vers Pro. false sinon.
+  const handleBillingError = (error, projectMessageKey = BILLING_ACTIONS.CREATE_PROJECT) => {
+    const action = billingActionFromError(error);
+    if (!action) return false;
+    openBillingLimit(action === BILLING_ACTIONS.CREATE_PROJECT ? projectMessageKey : action, error?.details?.limit);
+    return true;
   };
 
   const myMemberships = useMemo(() => {
@@ -1080,9 +1106,25 @@ const myApprovedChantiers = useMemo(() => {
       );
     }, [isTeamLead, activeTeamId, myProjectCode, isAdmin]);
 
-const canCreateChantiers = Boolean(
-  currentUser && (isCreator || isAdmin || currentUser.role === 'admin' || currentUser.canCreateChantiers)
-);
+const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
+const activeProjectArchived = isArchivedProject(activeChantierObj);
+// Chantier à passer en Pro depuis « limite atteinte » : le chantier actif s'il est Essentiel, actif et
+// administré par l'utilisateur, sinon un chantier Essentiel actif qu'il a créé (le compte devient Pro).
+const billingUpgradeTarget = [
+  ...(isAdmin ? [activeChantierObj] : []),
+  ...chantiers.filter(project => authUserUid && String(project?.createdByUid || '').trim() === authUserUid),
+].find(project => project && canUpgradeToPro(projectBillingPlanId(project)) && !isArchivedProject(project)) || null;
+
+// Même condition que la Cloud Function createChantier : compte créateur / entreprise (ou droit explicite).
+// Être administrateur d'un chantier ne suffit pas.
+const canCreateChantiers = isCreator;
+const ownedProjectsScope = { uid: authUserUid };
+const newChantierPlanId = accountBillingPlanId(chantiers, ownedProjectsScope) || BILLING_PLAN_IDS.ESSENTIEL;
+const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
+  action: BILLING_ACTIONS.CREATE_PROJECT,
+  plan: BILLING_PLANS[newChantierPlanId],
+  used: countActiveProjects(chantiers, ownedProjectsScope),
+}).allowed;
 
   // --- BLOC 2A : FONCTIONS MULTI-CHANTIERS ---
   const handleSwitchChantier = async (targetCode) => {
@@ -1128,19 +1170,17 @@ const canCreateChantiers = Boolean(
     setShowCreatorUpgradeModal(true);
     return;
   }
-  const ownedProjectsScope = { uid: authUserUid, companyId: currentUser?.companyId };
-  // Compte sans chantier possédé : Essentiel (choix prudent), jamais Pro par défaut.
-  const newChantierPlanId = accountBillingPlanId(chantiers, ownedProjectsScope) || BILLING_PLAN_IDS.ESSENTIEL;
-  if (!billingAllows(
-    BILLING_ACTIONS.CREATE_PROJECT,
-    countActiveProjects(chantiers, ownedProjectsScope),
-    { plan: BILLING_PLANS[newChantierPlanId] },
-  )) return;
+  if (projectCreationLocked) {
+    setShowCreateChantierModal(false);
+    openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+    return;
+  }
 
   const trimmedName = newChantierName.trim();
   const trimmedDetail = newChantierDetail.trim();
   if (!trimmedName) return;
 
+  // Création côté serveur : quota de la formule, code unique et adhésion administrateur en une transaction.
   let chantierCreated = false;
   let createdProjectCode = '';
   try {
@@ -1148,40 +1188,12 @@ const canCreateChantiers = Boolean(
     if (!uid || uid !== String(currentUser.uid || currentUser.firestoreId || '').trim()) {
       throw new Error("La session Firebase ne correspond pas au compte connecté.");
     }
-    const randomPart = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const projectCode = `CHT-${randomPart}`;
-    createdProjectCode = projectCode;
-    const nowIso = new Date().toISOString();
-    const membershipId = canonicalMembershipId(uid, projectCode);
-    const membershipData = {
-      userUid: uid,
-      userIdNum: currentUser.userIdNum || currentUser.id || '',
-      userName: currentUser.fullName || currentUser.name || currentUser.displayName || '',
-      firstName: currentUser.firstName || '',
-      name: currentUser.name || '',
-      projectCode,
-      chantierRole: 'admin',
-      ...buildProjectMembershipFields({
-        terrainRole: getTerrainRole({}, currentUser) || 'chef_equipe',
-        specialty: currentUser.specialty || '',
-      }),
-      status: 'approved',
-      approvedAt: nowIso,
-      joinedAt: nowIso,
-    };
-    const creationBatch = writeBatch(db);
-    creationBatch.set(doc(db, 'chantiers', projectCode), {
-      code: projectCode,
+    const { code: projectCode } = await callProjectAdmin('createChantier', {
       name: trimmedName,
       detail: trimmedDetail,
-      createdBy: uid,
-      createdByUid: uid,
-      createdAt: nowIso,
-      status: 'active',
-      billingPlan: newChantierPlanId,
+      terrainRole: getTerrainRole({}, currentUser) || 'chef_equipe',
     });
-    creationBatch.set(doc(db, 'chantier_members', membershipId), membershipData);
-    await creationBatch.commit();
+    createdProjectCode = projectCode;
     chantierCreated = true;
 
     setNewChantierName('');
@@ -1203,6 +1215,10 @@ const canCreateChantiers = Boolean(
     showFeedbackToast(t('auth.projectCreated', { name: trimmedName, code: projectCode }), 'success');
   } catch (err) {
     console.error(chantierCreated ? 'Erreur activation du chantier créé :' : 'Erreur création chantier :', err);
+    if (!chantierCreated && handleBillingError(err)) {
+      setShowCreateChantierModal(false);
+      return;
+    }
     showFeedbackToast(t(chantierCreated
       ? 'auth.projectCreatedButSelectionFailed'
       : 'auth.projectCreateFailed', { code: createdProjectCode }), 'error');
@@ -4334,45 +4350,27 @@ const canCreateChantiers = Boolean(
       return;
     }
 
-    const teamRef = doc(collection(db, PROJECT_TEAM_COLLECTION));
-    let teamWasCreated = false;
     setIsCreatingProjectTeam(true);
     try {
-      const timestamp = new Date().toISOString();
-      await setDoc(teamRef, {
-        ...buildProjectTeamFields({ projectCode: myProjectCode, name, createdByUid }),
-        ...(specialty ? { specialty } : {}),
-        ...(zone ? { zone } : {}),
-        createdAt: timestamp,
-        updatedAt: timestamp,
+      // Création côté serveur : quota d'équipes et de chefs, équipe et affectations dans une transaction.
+      await callProjectAdmin('createProjectTeam', {
+        projectCode: myProjectCode,
+        name,
+        specialty,
+        zone,
+        leadMembershipId: newProjectTeamLeadId || '',
+        memberIds: assignments.map(({ membership }) => membership.firestoreId),
       });
-      teamWasCreated = true;
-
-      if (assignments.length > 0) {
-        const batch = writeBatch(db);
-        assignments.forEach(({ member, membership }) => {
-          const isTeamLead = membership.firestoreId === newProjectTeamLeadId;
-          const currentTerrainRole = getTerrainRole(membership, member) || 'compagnon';
-          batch.update(doc(db, "chantier_members", membership.firestoreId), {
-            teamId: teamRef.id,
-            terrainRole: isTeamLead
-              ? 'chef_equipe'
-              : currentTerrainRole === 'chef_equipe' ? 'compagnon' : currentTerrainRole,
-          });
-        });
-        await batch.commit();
-      }
-
       setShowCreateProjectTeamModal(false);
       resetProjectTeamDraft();
     } catch (error) {
       console.error("Erreur création équipe :", error);
-      if (teamWasCreated) {
+      if (handleBillingError(error)) {
         setShowCreateProjectTeamModal(false);
-        resetProjectTeamDraft();
-        showFeedbackToast(t('accounts.teamCreatePartial'), 'error');
       } else {
-        showFeedbackToast(t('accounts.teamCreateFailed'), 'error');
+        showFeedbackToast(t(error?.details?.reason === 'member-list-changed'
+          ? 'accounts.memberListChanged'
+          : 'accounts.teamCreateFailed'), 'error');
       }
     } finally {
       setIsCreatingProjectTeam(false);
@@ -4416,18 +4414,57 @@ const canCreateChantiers = Boolean(
       || !TERRAIN_ROLES.includes(normalizedRole)
       || !validTeam
     ) return;
-    if (normalizedRole === 'chef_equipe'
-      && String(membership.terrainRole || '').trim().toLowerCase() !== 'chef_equipe'
+    if (!isTerrainRoleAllowed(activeBillingPlanId, normalizedRole)) {
+      openBillingLimit(BILLING_ACTIONS.ASSIGN_PRO_ROLE);
+      return;
+    }
+    const becomesTeamLead = normalizedRole === 'chef_equipe'
+      && String(membership.terrainRole || '').trim().toLowerCase() !== 'chef_equipe';
+    if (becomesTeamLead
       && !billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, projectCode))) return;
 
     try {
-      await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
-        teamId: normalizedTeamId || null,
-        terrainRole: normalizedRole,
-      });
+      // En Essentiel, nommer un chef d'équipe passe par le serveur (quota) ; le reste est une écriture
+      // directe que les règles Firestore limitent aux rôles de la formule.
+      if (becomesTeamLead && activeBillingPlanId === BILLING_PLAN_IDS.ESSENTIEL) {
+        await callProjectAdmin('updateMemberAssignment', {
+          membershipId: membership.firestoreId,
+          teamId: normalizedTeamId || null,
+          terrainRole: normalizedRole,
+        });
+      } else {
+        await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
+          teamId: normalizedTeamId || null,
+          terrainRole: normalizedRole,
+        });
+      }
     } catch (error) {
       console.error("Erreur affectation équipe / rôle :", error);
-      showFeedbackToast(t('accounts.teamAssignmentFailed'), 'error');
+      if (!handleBillingError(error)) showFeedbackToast(t('accounts.teamAssignmentFailed'), 'error');
+    }
+  };
+
+  // Archivage : Cloud Functions (le statut n'est jamais écrit par le navigateur).
+  const confirmArchiveDialog = async () => {
+    if (!archiveDialog || archiveBusy) return;
+    setArchiveBusy(true);
+    try {
+      if (archiveDialog.kind === 'project') {
+        await callProjectAdmin('setChantierArchived', { projectCode: myProjectCode, archived: archiveDialog.archived });
+        showFeedbackToast(t(archiveDialog.archived ? 'billing.archive.done' : 'billing.archive.undone'), 'success');
+      } else {
+        await callProjectAdmin('archiveProjectTeam', { teamId: archiveDialog.team.firestoreId });
+        showFeedbackToast(t('billing.teamArchive.done'), 'success');
+      }
+      setArchiveDialog(null);
+    } catch (error) {
+      console.error('Erreur archivage :', error);
+      setArchiveDialog(null);
+      if (!handleBillingError(error, archiveDialog.kind === 'project' ? 'unarchiveProject' : undefined)) {
+        showFeedbackToast(t(archiveDialog.kind === 'project' ? 'billing.archive.failed' : 'billing.teamArchive.failed'), 'error');
+      }
+    } finally {
+      setArchiveBusy(false);
     }
   };
 
@@ -4906,12 +4943,12 @@ const canCreateChantiers = Boolean(
     });
   };
 
-  const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
   const upgradeToPro = async () => {
-    if (!isAdmin || !myProjectCode || !authUserUid || !canUpgradeToPro(activeBillingPlanId)) {
+    const targetCode = billingUpgradeTarget?.code || billingUpgradeTarget?.firestoreId;
+    if (!targetCode || !authUserUid) {
       throw new Error('Not allowed to change the site plan');
     }
-    await updateDoc(doc(db, 'chantiers', myProjectCode), {
+    await updateDoc(doc(db, 'chantiers', targetCode), {
       billingPlan: BILLING_PLAN_IDS.PRO,
       billingPlanUpdatedAt: serverTimestamp(),
       billingPlanUpdatedBy: authUserUid,
@@ -5378,9 +5415,17 @@ const canCreateChantiers = Boolean(
     ? {
         name: activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER',
         canCreate: canCreateChantiers,
-        list: myApprovedChantiers.map(c => ({ code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode })),
+        createLocked: projectCreationLocked,
+        archived: activeProjectArchived,
+        list: myApprovedChantiers.map(c => ({
+          code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode, archived: isArchivedProject(c),
+        })),
         onSwitch: handleSwitchChantier,
-        onCreate: () => (canCreateChantiers ? setShowCreateChantierModal(true) : setShowCreatorUpgradeModal(true)),
+        onCreate: () => {
+          if (!canCreateChantiers) setShowCreatorUpgradeModal(true);
+          else if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+          else setShowCreateChantierModal(true);
+        },
         onJoin: () => setShowJoinChantierModal(true),
       }
     : null;
@@ -5395,7 +5440,9 @@ const canCreateChantiers = Boolean(
         project={headerProject}
         plan={activeBillingPlanId ? {
           id: activeBillingPlanId,
-          onUpgrade: isAdmin && canUpgradeToPro(activeBillingPlanId) ? () => setShowBillingUpgrade(true) : null,
+          onUpgrade: isAdmin && canUpgradeToPro(activeBillingPlanId) && !activeProjectArchived
+            ? () => { setBillingLimitMessage(''); setShowBillingUpgrade(true); }
+            : null,
         } : null}
         chat={{
           visible: hasProjectAccess,
@@ -5532,10 +5579,51 @@ const canCreateChantiers = Boolean(
       {showBillingUpgrade && (
         <BillingPlanUpgrade
           t={t}
+          reason={billingLimitMessage}
           onUpgrade={upgradeToPro}
-          onClose={() => setShowBillingUpgrade(false)}
+          onClose={() => { setShowBillingUpgrade(false); setBillingLimitMessage(''); }}
           onNotify={showFeedbackToast}
         />
+      )}
+      {archiveDialog && (
+        <Sheet
+          placement="center"
+          title={archiveDialog.kind === 'team'
+            ? t('billing.teamArchive.confirmTitle', { name: archiveDialog.team.name })
+            : t(archiveDialog.archived ? 'billing.archive.confirmTitle' : 'billing.archive.unarchiveTitle')}
+          closeLabel={t('common.close')}
+          onClose={() => { if (!archiveBusy) setArchiveDialog(null); }}
+          footer={(
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={archiveBusy}
+                onClick={() => setArchiveDialog(null)}
+                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={archiveBusy}
+                onClick={confirmArchiveDialog}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {archiveBusy
+                  ? t('billing.archive.saving')
+                  : t(archiveDialog.kind === 'team'
+                    ? 'billing.teamArchive.confirm'
+                    : archiveDialog.archived ? 'billing.archive.confirm' : 'billing.archive.confirmUnarchive')}
+              </button>
+            </div>
+          )}
+        >
+          <p className="text-xs leading-relaxed text-slate-700">
+            {t(archiveDialog.kind === 'team'
+              ? 'billing.teamArchive.confirmBody'
+              : archiveDialog.archived ? 'billing.archive.confirmBody' : 'billing.archive.unarchiveBody')}
+          </p>
+        </Sheet>
       )}
       {showHelp && (
         <HelpAssistant
@@ -5552,6 +5640,23 @@ const canCreateChantiers = Boolean(
       )}
 
       <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+        {activeProjectArchived && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
+            <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
+              <Archive className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+              {t('billing.archive.banner')}
+            </p>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setArchiveDialog({ kind: 'project', archived: false })}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+              >
+                {t('billing.archive.unarchive')}
+              </button>
+            )}
+          </div>
+        )}
         {activeTab === 'rehab' && rehabEnabled && (
           <Suspense fallback={null}>
             <RehabModule
@@ -7689,14 +7794,34 @@ const canCreateChantiers = Boolean(
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    disabled={activeProjectArchived}
                     onClick={() => {
+                      if (!billingAllows(BILLING_ACTIONS.CREATE_TEAM, countActiveTeams(projectTeams, myProjectCode))) return;
                       resetProjectTeamDraft();
                       setShowCreateProjectTeamModal(true);
                     }}
-                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                   >
                     Créer une équipe
+                    {!checkBillingLimit({
+                      action: BILLING_ACTIONS.CREATE_TEAM,
+                      plan: resolveBillingPlan({ project: activeChantierObj }),
+                      used: countActiveTeams(projectTeams, myProjectCode),
+                    }).allowed && (
+                      <span title={t('billing.locked')} className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">
+                        <Lock className="h-3 w-3" aria-hidden="true" /> {t('billing.proOnly')}
+                      </span>
+                    )}
                   </button>
+                  {!activeProjectArchived && (
+                    <button
+                      type="button"
+                      onClick={() => setArchiveDialog({ kind: 'project', archived: true })}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      <Archive className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.archive.action')}
+                    </button>
+                  )}
                   <WorkScheduleSettings
                     t={t}
                     locale={dateLocale}
@@ -7727,7 +7852,10 @@ const canCreateChantiers = Boolean(
                           </form>
                         ) : (
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className="max-w-40 truncate text-xs font-semibold text-slate-700">{team.name}</span>
+                            <span className={`max-w-40 truncate text-xs font-semibold ${team.status === 'active' ? 'text-slate-700' : 'text-slate-400'}`}>{team.name}</span>
+                            {team.status !== 'active' && (
+                              <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{t('billing.teamArchive.badge')}</span>
+                            )}
                             <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500">
                               {projectRoster.filter(member => member.teamId === team.teamId).length}
                             </span>
@@ -7741,6 +7869,15 @@ const canCreateChantiers = Boolean(
                             >
                               Renommer
                             </button>
+                            {team.status === 'active' && !activeProjectArchived && (
+                              <button
+                                type="button"
+                                onClick={() => setArchiveDialog({ kind: 'team', team })}
+                                className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-red-700"
+                              >
+                                {t('billing.teamArchive.action')}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -7791,6 +7928,7 @@ const canCreateChantiers = Boolean(
                 const canSeePhone = hasAccessToPhone(user);
                 const membership = memberships.find(record => record.firestoreId === user.membershipId);
                 const canManageTeamAssignment = isAdmin
+                  && !activeProjectArchived
                   && user.membershipStatus === 'approved'
                   && user.membershipId
                   && user.chantierRole !== 'admin'
@@ -7882,7 +8020,7 @@ const canCreateChantiers = Boolean(
                                   >
                                     <option value="">Sans équipe</option>
                                     {projectTeams.map(team => (
-                                      <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>
+                                      <option key={team.firestoreId} value={team.firestoreId} disabled={team.status !== 'active'}>{team.name}</option>
                                     ))}
                                   </select>
                                 </label>
@@ -7906,8 +8044,12 @@ const canCreateChantiers = Boolean(
                                     <option value="compagnon_interimaire">{t('scope.roles.interimCompanion')}</option>
                                     <option value="chef_equipe" disabled={!user.teamId}>Chef d'équipe</option>
                                     {!user.teamId && <option value="__create_team__">Créer une équipe et nommer chef</option>}
-                                    <option value="direction_chantier">{t('scope.roles.siteDirection')}</option>
-                                    <option value="bureau_coordination">{t('scope.roles.officeCoordination')}</option>
+                                    {['direction_chantier', 'bureau_coordination'].map(role => (
+                                      <option key={role} value={role}>
+                                        {t(role === 'direction_chantier' ? 'scope.roles.siteDirection' : 'scope.roles.officeCoordination')}
+                                        {isTerrainRoleAllowed(activeBillingPlanId, role) ? '' : ` · ${t('billing.proOnly')}`}
+                                      </option>
+                                    ))}
                                     <option value="intervenant">{t('scope.roles.intervenant')}</option>
                                   </select>
                                 </label>

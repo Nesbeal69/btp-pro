@@ -1499,15 +1499,44 @@ test('only project admins set a valid chantier work schedule, and nothing else o
   await assertFails(deleteDoc(doc(adminDb, 'chantiers', projectCode)));
 });
 
-test('chantier plan: valid value on creation, and only an admin upgrade from essentiel to pro', async () => {
-  const creatorDb = testEnv.authenticatedContext('admin-a', { canCreateChantiers: true }).firestore();
-  const newChantier = (code, extra) => setDoc(doc(creatorDb, 'chantiers', code), {
-    code, name: code, createdBy: 'admin-a', createdByUid: 'admin-a', createdAt: '2026-12-18T08:00:00.000Z', status: 'active', ...extra,
+// Inscription d'un compte créateur : profil, chantier et adhésion admin dans le même lot (comme handleRegister).
+function signupBatch(uid, code, chantierExtra = {}) {
+  const db = testEnv.authenticatedContext(uid).firestore();
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', uid), {
+    uid, firestoreId: uid, id: 900, userIdNum: 900, name: 'Créateur', firstName: 'Test', sharePhone: false,
+    language: 'fr', createdProjectCode: code, role: 'Admin', team: 'Direction', status: 'approved',
+    projectCode: code, activeChantierCode: code, canCreateChantiers: true, accountTier: 'creator',
+    createdChantiersCount: 1, joinedAt: '2026-12-18', restModeEnabled: true,
+    canViewPlanning: true, canViewRequests: true, canViewReclamations: true, canViewWorkers: true,
+    canViewTools: true, canViewPointage: true, canAddReclamation: true, canAddRequest: true,
+    notifTabs: { planning: true },
   });
-  await assertSucceeds(newChantier('PLAN-E', { billingPlan: 'essentiel' }));
-  await assertSucceeds(newChantier('PLAN-P', { billingPlan: 'pro' }));
-  await assertSucceeds(newChantier('PLAN-L', {}));
-  await assertFails(newChantier('PLAN-X', { billingPlan: 'gold' }));
+  batch.set(doc(db, 'chantiers', code), {
+    code, name: code, createdBy: uid, createdByUid: uid, createdAt: '2026-12-18T08:00:00.000Z', status: 'active', ...chantierExtra,
+  });
+  batch.set(doc(db, 'chantier_members', `${uid}_${code}`), {
+    userUid: uid, projectCode: code, chantierRole: 'admin', terrainRole: 'chef_equipe', status: 'approved',
+  });
+  return batch.commit();
+}
+
+test('chantier plan: chosen at signup only, and only an admin upgrade from essentiel to pro', async () => {
+  await assertSucceeds(signupBatch('signup-e', 'PLAN-E', { billingPlan: 'essentiel' }));
+  await assertSucceeds(signupBatch('signup-p', 'PLAN-P', { billingPlan: 'pro' }));
+  await assertFails(signupBatch('signup-l', 'PLAN-L', {}));
+  await assertFails(signupBatch('signup-x', 'PLAN-X', { billingPlan: 'gold' }));
+  await assertFails(signupBatch('signup-a', 'PLAN-A', { billingPlan: 'essentiel', status: 'archived' }));
+
+  // Après l'inscription, un nouveau chantier passe par la Cloud Function createChantier (quota) :
+  // ni le compte créateur ni un jeton canCreateChantiers ne peuvent l'écrire directement.
+  for (const [uid, token] of [['signup-e', {}], ['admin-a', { canCreateChantiers: true }]]) {
+    const db = testEnv.authenticatedContext(uid, token).firestore();
+    await assertFails(setDoc(doc(db, 'chantiers', `DIRECT-${uid}`), {
+      code: `DIRECT-${uid}`, name: 'Direct', createdBy: uid, createdByUid: uid,
+      createdAt: '2026-12-18T08:00:00.000Z', status: 'active', billingPlan: 'pro',
+    }));
+  }
 
   const setPlan = async (billingPlan) => testEnv.withSecurityRulesDisabled(async context => {
     await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan: billingPlan ?? deleteField() });
@@ -1529,6 +1558,75 @@ test('chantier plan: valid value on creation, and only an admin upgrade from ess
   await setPlan(null);
   await assertFails(upgrade('admin-a', 'pro'));
   await assertFails(upgrade('admin-a', 'essentiel'));
+});
+
+test('Essentiel chantier: Pro-only roles, team leads and direct team creation are refused to the browser', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan: 'essentiel' });
+  });
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const member = doc(adminDb, 'chantier_members', `worker-c_${projectCode}`);
+  await assertFails(updateDoc(member, { terrainRole: 'direction_chantier' }));
+  await assertFails(updateDoc(member, { terrainRole: 'bureau_coordination' }));
+  // Un 2e chef d'équipe se nomme par la Cloud Function updateMemberAssignment, qui compte les chefs.
+  await assertFails(updateDoc(member, { terrainRole: 'chef_equipe', teamId: 'team-a' }));
+  await assertSucceeds(updateDoc(member, { terrainRole: 'compagnon_interimaire', teamId: 'team-a' }));
+  await assertSucceeds(updateDoc(member, { terrainRole: 'intervenant' }));
+  await assertFails(setDoc(doc(adminDb, 'chantier_teams', 'team-essentiel'), {
+    projectCode, name: 'Équipe 2', createdByUid: 'admin-a', status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }));
+  // Ni archivage ni changement de statut par le navigateur.
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), { status: 'archived' }));
+  await assertFails(updateDoc(doc(adminDb, 'chantier_teams', 'team-a'), { status: 'archived', updatedAt: 'x' }));
+});
+
+test('legacy chantier without billingPlan keeps every Pro role and team creation', async () => {
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const member = doc(adminDb, 'chantier_members', `worker-c_${projectCode}`);
+  await assertSucceeds(updateDoc(member, { terrainRole: 'bureau_coordination' }));
+  await assertSucceeds(updateDoc(member, { terrainRole: 'direction_chantier' }));
+  await assertSucceeds(setDoc(doc(adminDb, 'chantier_teams', 'team-legacy'), {
+    projectCode, name: 'Équipe legacy', createdByUid: 'admin-a', status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }));
+});
+
+test('archived chantier stays readable by its members but refuses every client write', async () => {
+  const leadDb = testEnv.authenticatedContext('lead-a').firestore();
+  const plan = {
+    projectCode, teamId: 'team-a', scopeType: 'team', createdByUid: 'lead-a',
+    targetUserId: 301, targetUserIds: [301], assignedUserIds: [301], targetUserUid: 'worker-a',
+  };
+  // Mêmes écritures acceptées avant l'archivage (contrôle des données de test).
+  await assertSucceeds(setDoc(doc(leadDb, 'plans', 'before-archive'), plan));
+  await assertSucceeds(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), { hours: 8 }));
+  await assertSucceeds(updateDoc(doc(leadDb, 'reclamations', 'reclamation-a'), { observation: 'Avant' }));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { status: 'archived' });
+  });
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  const workerDb = testEnv.authenticatedContext('worker-a').firestore();
+  await assertSucceeds(getDoc(doc(workerDb, 'chantiers', projectCode)));
+  await assertSucceeds(getDoc(doc(adminDb, 'chantier_teams', 'team-a')));
+  await assertSucceeds(getDocs(query(collection(adminDb, 'chantier_members'), where('projectCode', '==', projectCode))));
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), { status: 'active' }));
+  await assertFails(updateDoc(doc(adminDb, 'chantier_members', `worker-c_${projectCode}`), { terrainRole: 'intervenant' }));
+  await assertFails(updateDoc(doc(adminDb, 'chantier_teams', 'team-a'), { name: 'Renommée', updatedAt: 'x' }));
+  await assertFails(setDoc(doc(adminDb, 'chantier_teams', 'team-archived'), {
+    projectCode, name: 'Après archivage', createdByUid: 'admin-a', status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), {
+    workSchedule: deleteField(), workScheduleUpdatedAt: serverTimestamp(), workScheduleUpdatedBy: 'admin-a',
+  }));
+  await assertSucceeds(getDoc(doc(leadDb, 'plans', 'before-archive')));
+  await assertFails(setDoc(doc(leadDb, 'plans', 'after-archive'), plan));
+  await assertFails(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), { hours: 7 }));
+  await assertFails(updateDoc(doc(leadDb, 'reclamations', 'reclamation-a'), { observation: 'Après' }));
+  await assertFails(setDoc(doc(leadDb, 'reclamations', 'after-archive'), {
+    projectCode, teamId: 'team-a', targetTeamIds: ['team-a'], scopeType: 'team', createdByUid: 'lead-a', createdBy: 'Chef',
+  }));
 });
 
 test('nominating a team lead requires an active team on the same project', async () => {
