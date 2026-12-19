@@ -11,6 +11,7 @@ export const translations = {
   fr: {
     language: { select: 'Choisir la langue' },
     nav: {
+      sidebar: 'Navigation du chantier', sidebarModules: 'Modules', sidebarManagement: 'Gestion',
       home: 'Accueil', planning: 'Planning', material: 'Matériel', complaints: 'Réclamations',
       workers: 'Effectifs', tools: 'Outillage', attendance: 'Pointage', accounts: 'Comptes',
       notifications: 'Notifications', profile: 'Mon profil', menu: 'Ouvrir le menu', chat: 'Tchat',
@@ -154,6 +155,7 @@ export const translations = {
         calmTitle: "Rien à traiter aujourd’hui",
         calmText: "Tout est à jour.",
         placesLeft: "Essentiel : {{count}} place(s) restante(s)",
+        showAll: "Voir tout ({{count}})", showLess: "Réduire", activityTitle: "Activité récente",
         kpis: {
           reclamationsOpen: "Réclamations ouvertes",
           rdvToday: "RDV aujourd’hui",
@@ -1362,6 +1364,7 @@ export const translations = {
   en: {
     language: { select: 'Choose language' },
     nav: {
+      sidebar: 'Site navigation', sidebarModules: 'Modules', sidebarManagement: 'Management',
       home: 'Home', planning: 'Schedule', material: 'Materials', complaints: 'Snagging',
       workers: 'Workforce', tools: 'Equipment', attendance: 'Time tracking', accounts: 'Accounts',
       notifications: 'Notifications', profile: 'My profile', menu: 'Open menu', chat: 'Chat',
@@ -1504,6 +1507,7 @@ export const translations = {
         calmTitle: "Nothing to handle today",
         calmText: "Everything is up to date.",
         placesLeft: "Essentiel: {{count}} seat(s) left",
+        showAll: "Show all ({{count}})", showLess: "Show less", activityTitle: "Recent activity",
         kpis: {
           reclamationsOpen: "Open claims",
           rdvToday: "Appointments today",
@@ -2710,6 +2714,7 @@ export const translations = {
   pt: {
     language: { select: 'Escolher idioma' },
     nav: {
+      sidebar: 'Navegação da obra', sidebarModules: 'Módulos', sidebarManagement: 'Gestão',
       home: 'Início', planning: 'Planeamento', material: 'Materiais', complaints: 'Reclamações',
       workers: 'Equipas', tools: 'Ferramentas', attendance: 'Horas', accounts: 'Contas',
       notifications: 'Notificações', profile: 'O meu perfil', menu: 'Abrir menu', chat: 'Chat',
@@ -2855,6 +2860,7 @@ export const translations = {
         calmTitle: "Nada a tratar hoje",
         calmText: "Está tudo em dia.",
         placesLeft: "Essentiel: {{count}} lugar(es) disponível(is)",
+        showAll: "Ver tudo ({{count}})", showLess: "Reduzir", activityTitle: "Atividade recente",
         kpis: {
           reclamationsOpen: "Reclamações abertas",
           rdvToday: "Marcações hoje",
@@ -4062,6 +4068,7 @@ export const translations = {
   ro: {
     language: { select: 'Alegeți limba' },
     nav: {
+      sidebar: 'Navigare șantier', sidebarModules: 'Module', sidebarManagement: 'Administrare',
       home: 'Acasă', planning: 'Planificare', material: 'Materiale', complaints: 'Reclamații',
       workers: 'Echipă', tools: 'Unelte', attendance: 'Pontaj', accounts: 'Conturi',
       notifications: 'Notificări', profile: 'Profilul meu', menu: 'Deschide meniul', chat: 'Chat',
@@ -4207,6 +4214,7 @@ export const translations = {
         calmTitle: "Nimic de rezolvat azi",
         calmText: "Totul este la zi.",
         placesLeft: "Essentiel: {{count}} loc(uri) disponibil(e)",
+        showAll: "Vezi tot ({{count}})", showLess: "Restrânge", activityTitle: "Activitate recentă",
         kpis: {
           reclamationsOpen: "Reclamații deschise",
           rdvToday: "Programări azi",

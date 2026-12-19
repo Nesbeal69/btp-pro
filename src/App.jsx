@@ -12,6 +12,8 @@ import {
 
 import PrivacyFooter from './components/PrivacyFooter';
 import AppHeader from './components/AppHeader';
+import AppSidebar from './components/AppSidebar';
+import DashboardActivity from './components/DashboardActivity';
 import { openLegalDocument } from './components/legalDocuments';
 import DashboardModules from './components/DashboardModules';
 import DashboardToday from './components/DashboardToday';
@@ -5525,7 +5527,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
 
   // Navigation du header : onglets prioritaires (toujours visibles) puis secondaires (« Plus » sous 1536px).
   const headerNavItems = [
-    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, activeClass: 'text-slate-900', visible: true },
+    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, activeClass: 'text-slate-900', visible: true, group: 'home' },
     { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, activeClass: 'text-cyan-700', visible: hasAccess('planning') },
     { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, activeClass: 'text-red-700', visible: hasAccess('reclamations') },
     { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, activeClass: 'text-amber-700', visible: hasAccess('requests') },
@@ -5533,9 +5535,16 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     { tab: 'workers', label: t('nav.workers'), Icon: Users, activeClass: 'text-emerald-700', visible: hasAccess('workers') },
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
-    { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length },
+    { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length, group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, activeClass: 'text-slate-900', visible: rehabEnabled },
   ].filter(item => item.visible);
+  // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
+  const showSidebar = headerNavItems.length > 1;
+  // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
+  const openDashboardActivity = async (notification) => {
+    await markNotificationsAsRead([notification]);
+    if (headerNavItems.some(item => item.tab === notification.tabName)) navigateToTab(notification.tabName);
+  };
 
   const activeProjectCode = activeChantierObj?.code || myProjectCode;
   const headerProject = hasProjectAccess
@@ -5607,6 +5616,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       <AppHeader
         t={t}
         navItems={headerNavItems}
+        sidebar={showSidebar}
         activeTab={activeTab}
         onNavigate={navigateToTab}
         project={headerProject}
@@ -5819,7 +5829,9 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         />
       )}
 
-      <main className={`flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+      <div className="flex min-w-0 flex-1">
+      {showSidebar && <AppSidebar t={t} items={headerNavItems} activeTab={activeTab} onNavigate={navigateToTab} />}
+      <main className={`min-w-0 flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         {activeProjectArchived && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
@@ -6547,6 +6559,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
               )}
             </div>
 
+            <div className={`grid min-w-0 gap-4 md:gap-6 ${projectNotifications.length ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : ''}`}>
+            <div className="min-w-0 space-y-4 md:space-y-6">
             <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
@@ -6726,7 +6740,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
               </div>
             </section>
 
-            <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')}>
+            <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')} narrow={projectNotifications.length > 0}>
               {hasAccess('planning') && (
                 <div onClick={() => navigateToTab('planning')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-cyan-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>
@@ -6895,6 +6909,15 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                 </button>
               )}
             </DashboardModules>
+            </div>
+            <DashboardActivity
+              t={t}
+              items={projectNotifications}
+              locale={dateLocale}
+              isRead={notification => isNotificationRead(notification, authUserUid)}
+              onOpen={openDashboardActivity}
+            />
+            </div>
           </div>
         )}
 
@@ -8461,6 +8484,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           </div>
         )}
       </main>
+      </div>
 
       <PrivacyFooter />
 

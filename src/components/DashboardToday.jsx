@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import {
-  AlertTriangle, ArrowUpRight, Calendar, CheckCircle2, ClipboardList, Clock, Shield, UserCheck, Users, Wrench,
+  AlertTriangle, ChevronDown, ArrowUpRight, Calendar, CheckCircle2, ClipboardList, Clock, Shield, UserCheck, Users, Wrench,
 } from 'lucide-react';
 
 // Accueil : 4 indicateurs sur une ligne et « À traiter aujourd'hui » (ou « Mes actions » pour un compagnon).
@@ -29,6 +30,10 @@ const SEVERITY_STYLES = Object.freeze({
   low: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
 });
 
+// Ordinateur : seules les premières priorités sont visibles, le reste derrière « Voir tout (N) ».
+// Mobile : liste complète (inchangée).
+const DESKTOP_VISIBLE_ACTIONS = 4;
+
 const SHORTCUT_LABELS = Object.freeze({
   planning: 'nav.planning',
   reclamations: 'nav.complaints',
@@ -37,10 +42,12 @@ const SHORTCUT_LABELS = Object.freeze({
 });
 
 export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
+  const [expanded, setExpanded] = useState(false);
   if (!view) return null;
   const terrain = view.profile === 'terrain';
   // Compagnon sans action : rien n'est ajouté (l'accueil mobile reste épuré).
   if (terrain && view.actions.length === 0) return null;
+  const hiddenCount = view.calm ? 0 : Math.max(0, view.actions.length - DESKTOP_VISIBLE_ACTIONS);
 
   return (
     <div className="space-y-3 md:space-y-4">
@@ -66,10 +73,24 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
         </div>
       )}
 
-      <section aria-labelledby="dashboard-today-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:rounded-3xl md:p-5">
-        <h2 id="dashboard-today-title" className="text-sm font-black text-slate-900 md:text-base">
-          {t(terrain ? 'dashboard.today.myTitle' : 'dashboard.today.title')}
-        </h2>
+      <section aria-labelledby="dashboard-today-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:rounded-3xl md:px-5 md:py-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="dashboard-today-title" className="text-sm font-black text-slate-900 md:text-base">
+            {t(terrain ? 'dashboard.today.myTitle' : 'dashboard.today.title')}
+          </h2>
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded(value => !value)}
+              aria-expanded={expanded}
+              aria-controls="dashboard-today-list"
+              className="hidden items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-blue-700 transition hover:bg-blue-50 md:inline-flex"
+            >
+              {expanded ? t('dashboard.today.showLess') : t('dashboard.today.showAll', { count: view.actions.length })}
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+          )}
+        </div>
 
         {view.calm ? (
           <div className="mt-3 rounded-2xl bg-emerald-50 px-4 py-5 text-center ring-1 ring-inset ring-emerald-200">
@@ -92,13 +113,16 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
             )}
           </div>
         ) : (
-          <ul className="mt-2 divide-y divide-slate-100">
-            {view.actions.map(action => {
+          <ul id="dashboard-today-list" className="mt-2 divide-y divide-slate-100 md:mt-1">
+            {view.actions.map((action, index) => {
               const Icon = ACTION_ICONS[action.module] || ArrowUpRight;
               const hint = hints[action.id];
               return (
-                <li key={action.id} className="flex items-center gap-3 py-2.5">
-                  <span className={`flex h-9 min-w-9 shrink-0 items-center justify-center rounded-xl px-2 text-sm font-black ring-1 ring-inset ${SEVERITY_STYLES[action.severity]}`}>
+                <li
+                  key={action.id}
+                  className={`flex items-center gap-3 py-2.5 md:py-2 ${!expanded && index >= DESKTOP_VISIBLE_ACTIONS ? 'md:hidden' : ''}`}
+                >
+                  <span className={`flex h-9 min-w-9 shrink-0 md:h-8 md:min-w-8 md:rounded-lg md:text-xs items-center justify-center rounded-xl px-2 text-sm font-black ring-1 ring-inset ${SEVERITY_STYLES[action.severity]}`}>
                     {action.count}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -111,9 +135,10 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
                   <button
                     type="button"
                     onClick={() => onNavigate(action.target)}
-                    className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-800"
+                    className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-800 md:min-h-8 md:rounded-lg md:bg-transparent md:px-2.5 md:py-1 md:text-blue-700 md:hover:bg-blue-50"
                   >
                     {t(`dashboard.today.verbs.${action.verb}`)}
+                    <ArrowUpRight className="hidden h-3.5 w-3.5 md:block" aria-hidden="true" />
                   </button>
                 </li>
               );

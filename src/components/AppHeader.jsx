@@ -363,6 +363,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
 /**
  * Barre du haut de l'application connectée.
  * - Onglets prioritaires toujours visibles, les autres dans « Plus » sous 1536px (2xl).
+ *   Avec `sidebar`, les onglets passent dans la barre latérale (AppSidebar) dès 1024px : la barre du haut reste sobre.
  * - Langue, mode repos, profil et déconnexion regroupés dans le menu avatar (≥ 1024px)
  *   ou dans le menu mobile (< 1024px).
  */
@@ -383,6 +384,7 @@ export default function AppHeader({
   onOpenBilling = null,
   onOpenCompany = null,
   onLogout,
+  sidebar = false,
 }) {
   const primaryItems = navItems.filter(item => item.primary);
   const secondaryItems = navItems.filter(item => !item.primary);
@@ -404,6 +406,7 @@ export default function AppHeader({
         </div>
 
         {/* Onglets (ordinateur) */}
+        {sidebar ? <div className="hidden flex-1 lg:block" /> : (
         <nav className="hidden min-w-0 flex-1 justify-center lg:flex" aria-label={t('nav.menu')}>
           <div className="flex items-center gap-1 rounded-2xl border border-slate-200/60 bg-slate-100 p-1 dark:bg-slate-100">
             {primaryItems.map(item => (
@@ -421,6 +424,7 @@ export default function AppHeader({
             <MoreMenu t={t} items={secondaryItems} activeTab={activeTab} onNavigate={onNavigate} />
           </div>
         </nav>
+        )}
 
         {/* Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
