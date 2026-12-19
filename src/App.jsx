@@ -15,7 +15,6 @@ import AppHeader from './components/AppHeader';
 import AppSidebar from './components/AppSidebar';
 import DashboardActivity from './components/DashboardActivity';
 import { openLegalDocument } from './components/legalDocuments';
-import DashboardModules from './components/DashboardModules';
 import DashboardToday from './components/DashboardToday';
 import { buildTodayDashboard, dashboardProfile } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
@@ -6560,17 +6559,20 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             </div>
 
             <div className={`grid min-w-0 gap-4 md:gap-6 ${projectNotifications.length ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : ''}`}>
-            <div className="min-w-0 space-y-4 md:space-y-6">
-            <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+            {/* Compagnon : « Mes actions » sous le résumé du jour sur téléphone, au-dessus sur ordinateur. */}
+            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+            <div className={`min-w-0 empty:hidden ${dashboardTodayProfile === 'terrain' ? 'order-2 md:order-1' : ''}`}>
+              <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+            </div>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
+            <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm ${dashboardTodayProfile === 'terrain' ? 'order-1 md:order-2 md:rounded-3xl md:p-5' : 'md:hidden'}`}>
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
                 <span className="shrink-0 text-[10px] font-semibold text-slate-500">
                   {new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 md:gap-3">
+              <div className={`grid grid-cols-2 gap-2 md:gap-3 ${dashboardTodayProfile === 'terrain' ? 'md:grid-cols-3' : ''}`}>
                 {hasAccess('planning') && (
                   (() => {
                     const task = todayPlanTasks[0];
@@ -6585,7 +6587,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                           : 'bg-blue-100 text-blue-800 border-blue-200';
 
                     return (
-                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15 md:hidden">
+                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15 md:row-span-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-base font-black tracking-tight text-slate-950">{t('dashboard.todayPlanning')}</h3>
                           <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
@@ -6740,175 +6742,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
               </div>
             </section>
 
-            <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')} narrow={projectNotifications.length > 0} desktopHidden={showSidebar}>
-              {hasAccess('planning') && (
-                <div onClick={() => navigateToTab('planning')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-cyan-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-cyan-50 text-cyan-600 rounded-2xl"><CalendarIcon className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-cyan-50 text-cyan-700 text-xs font-bold rounded-full">{projectPlans.length} {t('dashboard.available')}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-cyan-600">{t('nav.planning')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.scheduleDescription')}</p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-cyan-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-
-              {hasAccess('requests') && (
-                <div onClick={() => setActiveTab('requests')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-amber-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-amber-50 text-amber-600 rounded-2xl"><ClipboardList className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-full">{t('common.request', { count: projectRequests.length })}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-amber-600">{t('requests.title')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.materialDescription')}</p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-
-              {hasAccess('reclamations') && (
-                <div onClick={() => {setReclamationView('cards'); setActiveTab('reclamations');}} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-red-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-red-50 text-red-600 rounded-2xl"><AlertTriangle className="w-6 h-6" /></div>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className="px-2.5 py-1 bg-red-50 text-red-700 text-xs font-bold rounded-full">
-                          {projectActiveReclamations.filter(r => r.status !== 'Fait').length} {t('dashboard.inProgress')}
-                        </span>
-                        <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded-full">
-                          📅 {reclamationRdvSummary.upcomingCount} {t('dashboard.upcomingAppointments')}
-                        </span>
-                        {reclamationRdvSummary.overdueCount > 0 && (
-                          <span className="px-2.5 py-1 bg-rose-100 text-rose-800 text-[10px] font-bold rounded-full">
-                            ⚠️ {reclamationRdvSummary.overdueCount} {t('dashboard.overdue')}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-red-600">{t('nav.complaints')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.complaintsDescription')}</p>
-                    <p className="mt-2 line-clamp-2 text-[11px] text-slate-600" title={upcomingAppointmentReminder}>
-                      {upcomingAppointmentReminder}
-                    </p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-red-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-
-              {hasAccess('workers') && (
-                <div onClick={() => setActiveTab('workers')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-emerald-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-2xl"><Users className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full">{t('dashboard.activeCount', { count: fieldWorkers.length })}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-600">{t('nav.workers')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.workersDescription')}</p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-emerald-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-
-              {hasAccess('tools') && (
-                <div onClick={() => setActiveTab('tools')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-indigo-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-indigo-50 text-indigo-600 rounded-2xl"><Wrench className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full">{t('dashboard.equipmentCount', { count: projectEquipment.length })}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-600">{t('nav.tools')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.equipmentDescription')}</p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-indigo-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-
-              {hasAccess('security') && (
-                <div
-                  onClick={() => setActiveTab('security')}
-                  className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-amber-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl"
-                >
-                  <div>
-                    <div className="mb-4 flex items-start justify-between gap-2">
-                      <div className="rounded-2xl bg-amber-50 p-3.5 text-amber-600">
-                        <Shield className="h-6 w-6" aria-hidden="true" />
-                      </div>
-                      {pendingSecurityTalkSignatureCount > 0 && (
-                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">
-                          {t('security.pendingSignaturesCount', { count: pendingSecurityTalkSignatureCount })}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-amber-600">
-                      {t('nav.security')}
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500">{t('security.dashboardDescription')}</p>
-                  </div>
-                  <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-amber-600">
-                    <span>{t('common.open')}</span>
-                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                </div>
-              )}
-
-              {hasAccess('pointage') && (
-                <div onClick={() => navigateToTab('pointage')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-blue-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-blue-50 text-blue-600 rounded-2xl"><Clock className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-xs font-bold rounded-full">{t('nav.attendance')}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600">{t('attendance.title')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.attendanceDescription')}</p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-blue-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-
-              {isAdmin && (
-                <div onClick={() => setActiveTab('accounts')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-purple-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
-                  <div>
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="p-3.5 bg-purple-50 text-purple-600 rounded-2xl"><UserCheck className="w-6 h-6" /></div>
-                      <span className="px-2.5 py-1 bg-purple-50 text-purple-700 text-xs font-bold rounded-full">{t('dashboard.pendingCount', { count: pendingUsers.length })}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 group-hover:text-purple-600">{t('accounts.title')}</h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('dashboard.accountsDescription')}</p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-600">
-                    <span>{t('common.open')}</span> <ArrowUpRight className="w-4 h-4" />
-                  </div>
-                </div>
-              )}
-              {rehabEnabled && (
-                <button type="button" onClick={() => navigateToTab('rehab')} className="group flex min-h-[150px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm transition-all active:scale-[0.99] hover:border-slate-500/60 hover:shadow-lg md:min-h-0 md:rounded-3xl md:p-6">
-                  <div>
-                    <div className="mb-4 inline-flex rounded-2xl bg-slate-100 p-3.5 text-slate-600"><Layers className="h-6 w-6" aria-hidden="true" /></div>
-                    <h3 className="text-base font-bold text-slate-900">Réhab</h3>
-                    <p className="mt-1 text-xs text-slate-500">Gestion de réhabilitation multi-logements</p>
-                    <p className="mt-2 text-xs font-bold text-amber-700">{t('dashboard.rehabInDevelopment')}</p>
-                  </div>
-                  <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-slate-600">
-                    <span>{t('common.open')}</span><ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                </button>
-              )}
-            </DashboardModules>
             </div>
             <DashboardActivity
               t={t}
