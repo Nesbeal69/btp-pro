@@ -6740,7 +6740,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
               </div>
             </section>
 
-            <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')} narrow={projectNotifications.length > 0}>
+            <DashboardModules title={t('dashboard.allModules')} hint={t('dashboard.tapCard')} narrow={projectNotifications.length > 0} desktopHidden={showSidebar}>
               {hasAccess('planning') && (
                 <div onClick={() => navigateToTab('planning')} className="group flex min-h-[150px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-all active:scale-[0.99] hover:border-cyan-500/60 hover:shadow-lg dark:bg-white dark:border-slate-200 md:min-h-0 md:rounded-3xl md:p-6 md:hover:shadow-xl">
                   <div>

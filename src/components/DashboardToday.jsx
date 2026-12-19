@@ -32,7 +32,7 @@ const SEVERITY_STYLES = Object.freeze({
 
 // Ordinateur : seules les premières priorités sont visibles, le reste derrière « Voir tout (N) ».
 // Mobile : liste complète (inchangée).
-const DESKTOP_VISIBLE_ACTIONS = 4;
+const DESKTOP_VISIBLE_ACTIONS = 6;
 
 const SHORTCUT_LABELS = Object.freeze({
   planning: 'nav.planning',
