@@ -7,8 +7,8 @@ const { randomInt } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const {
-  ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, exceeds, isArchived,
-  projectPlanId,
+  ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, countsTowardQuota, exceeds,
+  isArchived, isLegacyProject, projectPlanId,
 } = require("./billingPlans");
 const { PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
@@ -149,11 +149,13 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
     const company = companyId ? (await tx.get(db.collection("companies").doc(companyId))).data() || null : null;
     // Entreprise (parcours Entreprise) : le chantier lui est rattaché et ses administrateurs y ont accès.
     const attachToCompany = Boolean(company) && company.scope === "company" && user.companyRole === "company_admin";
-    const otherAdmins = attachToCompany ? companyAdminUids(company, uid) : [];
-    const otherAdminSnaps = await Promise.all(otherAdmins.map(adminUid => tx.get(db.collection("users").doc(adminUid))));
-    // Compte sans chantier ni abonnement : Essentiel, jamais Pro par défaut.
+    // Compte sans chantier ni abonnement : Essentiel, jamais Pro par défaut ; les chantiers historiques
+    // (sans billingPlan) ne rendent pas le compte Pro et ne comptent pas dans le quota.
     const plan = await accountPlan(tx, db, user, owned, company);
-    const active = owned.filter(project => !isArchived(project)).length;
+    // Administrateurs « tous chantiers » ajoutés au nouveau chantier : délégation réservée à Pro.
+    const otherAdmins = attachToCompany && plan === PLAN_IDS.PRO ? companyAdminUids(company, uid) : [];
+    const otherAdminSnaps = await Promise.all(otherAdmins.map(adminUid => tx.get(db.collection("users").doc(adminUid))));
+    const active = owned.filter(countsTowardQuota).length;
     const check = exceeds(plan, "maxActiveProjects", active);
     if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
 
@@ -276,13 +278,14 @@ async function setChantierArchived(db, auth, data = {}) {
     const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
     if (isArchived(project) === archived) return { projectCode, status: project.status || "active" };
 
-    if (!archived) {
-      // Le quota se calcule sur le compte propriétaire du chantier.
+    // Chantier historique (sans billingPlan) : hors quota, il se réactive librement.
+    if (!archived && !isLegacyProject(project)) {
+      // Le quota se calcule sur le compte propriétaire du chantier (chantiers historiques exclus).
       const owner = clean(project.createdByUid);
       const owned = await ownedProjects(tx, db, owner);
       const ownerUser = owner ? (await tx.get(db.collection("users").doc(owner))).data() : null;
       const plan = await accountPlan(tx, db, ownerUser, owned);
-      const otherActive = owned.filter(item => item.code !== projectCode && !isArchived(item)).length;
+      const otherActive = owned.filter(item => item.code !== projectCode && countsTowardQuota(item)).length;
       const check = exceeds(plan, "maxActiveProjects", otherActive);
       if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
     }

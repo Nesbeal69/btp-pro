@@ -109,24 +109,28 @@ test('formule du compte et passage en Pro', () => {
   const owned = extra => ({ createdByUid: 'u1', status: 'active', ...extra });
   assert.equal(accountBillingPlanId([], { uid: 'u1' }), null);
   assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' })], { uid: 'u1' }), 'essentiel');
-  assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), owned({})], { uid: 'u1' }), 'pro');
+  // Chantier historique (sans billingPlan) : isolé, il ne rend pas le compte Pro.
+  assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), owned({})], { uid: 'u1' }), 'essentiel');
+  assert.equal(accountBillingPlanId([owned({})], { uid: 'u1' }), null);
+  assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), owned({ billingPlan: 'pro' })], { uid: 'u1' }), 'pro');
   assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), { createdByUid: 'u2', billingPlan: 'pro' }], { uid: 'u1' }), 'essentiel');
   // Un chantier archivé garde sa formule pour le compte (même calcul que le serveur).
-  assert.equal(accountBillingPlanId([owned({ status: 'archived' }), owned({ billingPlan: 'essentiel' })], { uid: 'u1' }), 'pro');
+  assert.equal(accountBillingPlanId([owned({ status: 'archived', billingPlan: 'pro' }), owned({ billingPlan: 'essentiel' })], { uid: 'u1' }), 'pro');
   assert.equal(canUpgradeToPro('essentiel'), true);
   assert.equal(canUpgradeToPro('pro'), false);
   assert.equal(canUpgradeToPro(null), false);
 });
 
-test('chantiers actifs : un chantier archivé ne compte plus', () => {
+test('chantiers actifs : un chantier archivé ou historique ne compte plus', () => {
   const projects = [
-    { code: 'A', createdByUid: 'u1', status: 'active' },
-    { code: 'B', createdByUid: 'u1' },
-    { code: 'C', createdByUid: 'u1', status: 'archived' },
-    { code: 'E', createdByUid: 'u2', status: 'active' },
+    { code: 'A', createdByUid: 'u1', status: 'active', billingPlan: 'essentiel' },
+    { code: 'B', createdByUid: 'u1', billingPlan: 'pro' },
+    { code: 'C', createdByUid: 'u1', status: 'archived', billingPlan: 'essentiel' },
+    { code: 'D', createdByUid: 'u1', status: 'active' },
+    { code: 'E', createdByUid: 'u2', status: 'active', billingPlan: 'essentiel' },
     null,
   ];
-  assert.equal(countActiveProjects(projects, { uid: 'u1' }), 2);
+  assert.equal(countActiveProjects(projects, { uid: 'u1' }), 2, 'D (historique) hors quota');
   assert.equal(countActiveProjects(projects, {}), 0);
   assert.equal(countActiveProjects(undefined, { uid: 'u1' }), 0);
   assert.equal(isArchivedProject(projects[2]), true);

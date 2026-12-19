@@ -57,7 +57,13 @@ const ERROR_KEYS = Object.freeze({
   'not-company-admin': 'companyView.errors.notAdmin',
   'not-company-project': 'companyView.errors.notCompanyProject',
   'invalid-delegation': 'companyView.errors.invalid',
+  'delegation-requires-pro': 'billing.limitReached.delegateAdmin',
 });
+
+// Refus « réservé à Pro » : le message propose le passage à Pro.
+export function isProRequiredError(error) {
+  return clean(error?.details?.reason) === 'delegation-requires-pro';
+}
 
 export function companyErrorKey(error) {
   return ERROR_KEYS[clean(error?.details?.reason)] || 'companyView.errors.failed';

@@ -120,8 +120,9 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   const { companyId } = await startOnboarding(db, { uid: owner }, {
     path: "company", company: { legalName: "Entreprise Démo" }, chantier: { name: "Chantier A" },
   });
-  // Formule Pro (abonnement simulé) : quota de chantiers illimité.
+  // Formule Pro (abonnement et report du webhook simulés) : quota illimité, délégation permise.
   await db.doc(`companies/${companyId}`).set({ subscriptionStatus: "active", plan: "pro" }, { merge: true });
+  await db.doc(`chantiers/${first}`).set({ billingPlan: "pro" }, { merge: true });
   const second = (await createChantier(db, { uid: owner }, { name: "Chantier B" }, { generateCode: nextCode })).code;
   const createdB = (await db.doc(`chantiers/${second}`).get()).data();
   assert.equal(createdB.mode, "company", "new company chantiers are attached");
@@ -233,4 +234,30 @@ test("new account: subscription chosen in the app after onboarding, for the onbo
 
   const portal = await createPortalSession(db, { uid }, {}, config);
   assert.equal(portal.url, "https://billing.stripe.test/p_1");
+});
+
+test("Essentiel company (no subscription): delegating administrators requires Pro, removing stays possible", { skip }, async () => {
+  const owner = `ess-owner-${run}`;
+  const first = await seedSignup(owner);
+  const { companyId } = await startOnboarding(db, { uid: owner }, {
+    path: "company", company: { legalName: "Entreprise Essentiel" }, chantier: { name: "Chantier E1" },
+  });
+  const worker = `ess-worker-${run}`;
+  await seedMember(worker, first);
+
+  await assert.rejects(setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [first] }, action: "grant" }),
+    reason("delegation-requires-pro"));
+  await assert.rejects(setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: "all", action: "grant" }),
+    reason("delegation-requires-pro"));
+  assert.equal((await member(worker, first)).chantierRole, "member", "nothing granted");
+
+  // Ancien délégué (nommé quand l'entreprise était Pro) : le retrait reste possible en Essentiel.
+  await db.doc(`chantier_members/${worker}_${first}`).set({ chantierRole: "admin", grantedVia: "delegation" }, { merge: true });
+  await setChantierAdmins(db, { uid: owner }, { userUids: [worker], target: { projectCodes: [first] }, action: "revoke" });
+  assert.equal((await member(worker, first)).chantierRole, "member");
+
+  // Administrateur « tous chantiers » resté d'une période Pro : pas d'accès ajouté sur un chantier Essentiel.
+  await db.doc(`users/${worker}`).set({ status: "approved", companyId, companyRole: "company_admin" }, { merge: true });
+  await assert.rejects(ensureCompanyAccess(db, { uid: worker }, { projectCode: first }), reason("delegation-requires-pro"));
+  assert.equal((await ensureCompanyAccess(db, { uid: owner }, { projectCode: first })).created, false, "the creator keeps access");
 });

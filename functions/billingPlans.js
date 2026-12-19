@@ -20,7 +20,8 @@ const ALL_TERRAIN_ROLES = Object.freeze([
 ]);
 const ESSENTIEL_TERRAIN_ROLES = Object.freeze(["chef_equipe", "compagnon", "compagnon_interimaire", "intervenant"]);
 
-// Chantiers antérieurs aux formules (sans billingPlan) : Pro.
+// Chantiers antérieurs aux formules (sans billingPlan) : Pro pour eux-mêmes seulement. Ils restent isolés :
+// ils ne donnent pas Pro au compte (donc aux nouveaux chantiers) et ne comptent pas dans son quota.
 const LEGACY_PLAN_ID = PLAN_IDS.PRO;
 
 const clean = value => String(value ?? "").trim();
@@ -35,13 +36,23 @@ function projectPlanId(project) {
   return planId(project.billingPlan) || LEGACY_PLAN_ID;
 }
 
+function isLegacyProject(project) {
+  return Boolean(project) && !planId(project.billingPlan);
+}
+
+// Chantiers actifs du compte comptés dans le quota (les chantiers historiques sont exclus).
+function countsTowardQuota(project) {
+  return Boolean(project) && !isArchived(project) && !isLegacyProject(project);
+}
+
 function isArchived(project) {
   return clean(project?.status).toLowerCase() === "archived";
 }
 
-// Formule d'un compte d'après les chantiers qu'il a créés (archivés compris) : Pro si l'un l'est.
+// Formule d'un compte d'après les chantiers qu'il a créés (archivés compris, historiques exclus) :
+// Pro si l'un l'est.
 function accountPlanId(ownedProjects) {
-  const ids = (ownedProjects || []).filter(Boolean).map(projectPlanId);
+  const ids = (ownedProjects || []).filter(project => project && !isLegacyProject(project)).map(projectPlanId);
   if (ids.includes(PLAN_IDS.PRO)) return PLAN_IDS.PRO;
   return ids.length ? PLAN_IDS.ESSENTIEL : null;
 }
@@ -81,6 +92,7 @@ const LIMIT_REASONS = Object.freeze({
   TEAM_LEADS: "limit-team-leads",
   MEMBERS: "limit-members",
   ROLE: "role-requires-pro",
+  DELEGATION: "delegation-requires-pro",
 });
 
 module.exports = {
@@ -97,6 +109,8 @@ module.exports = {
   companyPlanId,
   projectPlanId,
   isArchived,
+  isLegacyProject,
+  countsTowardQuota,
   accountPlanId,
   allowedTerrainRoles,
   exceeds,

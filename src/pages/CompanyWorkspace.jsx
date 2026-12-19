@@ -325,6 +325,16 @@ export default function CompanyWorkspace({ t, company, callFunction, onOpenChant
                   </button>
                 )}
               </div>
+              {data && plan !== 'pro' && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-900 ring-1 ring-inset ring-indigo-200">
+                  <p className="min-w-0 flex-1">{t('companyView.delegationPro')}</p>
+                  {onOpenBilling && (
+                    <button type="button" onClick={onOpenBilling} className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700">
+                      {t('billing.goPro')}
+                    </button>
+                  )}
+                </div>
+              )}
               <ul className="mt-4 divide-y divide-slate-100">
                 {state.loading && !data && <li className="py-3"><Skeleton className="h-8 w-1/2" /></li>}
                 {companyAdmins.map(person => (
@@ -364,6 +374,7 @@ export default function CompanyWorkspace({ t, company, callFunction, onOpenChant
           initialScope={panel.scope}
           onSubmit={delegate}
           onClose={() => setPanel(null)}
+          onUpgrade={onOpenBilling}
         />
       )}
       {revoking && (

@@ -70,13 +70,22 @@ test("Essentiel: second active chantier refused, archive then new chantier accep
   await rejectsWith(setChantierArchived(db, owner, { projectCode: first, archived: false }), "limit-projects");
 });
 
-test("Legacy chantier without billingPlan stays Pro: no project, team or role limit", { skip }, async () => {
+test("Legacy chantier without billingPlan stays Pro for itself only: isolated from the account plan and quota", { skip }, async () => {
   const owner = await seedUser(`legacy-owner-${run}`);
   const legacy = nextCode();
   await seedProject(legacy, owner.uid);
+  const legacyTwo = nextCode();
+  await seedProject(legacyTwo, owner.uid);
 
-  const { billingPlan } = await createChantier(db, owner, { name: "Encore un" }, { generateCode: nextCode });
-  assert.equal(billingPlan, "pro");
+  // Ne propage plus Pro : le nouveau chantier est Essentiel, et les historiques ne prennent pas la place.
+  const { billingPlan, code: fresh } = await createChantier(db, owner, { name: "Encore un" }, { generateCode: nextCode });
+  assert.equal(billingPlan, "essentiel");
+  await rejectsWith(createChantier(db, owner, { name: "Un de trop" }, { generateCode: nextCode }), "limit-projects");
+  // Un chantier historique se réactive librement ; un chantier Essentiel reste soumis au quota.
+  await setChantierArchived(db, owner, { projectCode: legacyTwo, archived: true });
+  await setChantierArchived(db, owner, { projectCode: legacyTwo, archived: false });
+  assert.equal((await db.doc(`chantiers/${legacyTwo}`).get()).data().status, "active");
+  assert.equal((await db.doc(`chantiers/${fresh}`).get()).data().billingPlan, "essentiel");
 
   const a = await seedMember(`legacy-a-${run}`, legacy);
   const b = await seedMember(`legacy-b-${run}`, legacy);

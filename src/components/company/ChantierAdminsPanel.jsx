@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Crown, Loader2, Search, ShieldCheck, UserCog } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
-import { companyErrorKey, delegationCandidates } from '../../utils/companyWorkspace';
+import { companyErrorKey, delegationCandidates, isProRequiredError } from '../../utils/companyWorkspace';
 
 const ACTIONS = Object.freeze(['grant', 'revoke']);
 
@@ -32,8 +32,9 @@ const toggle = (set, value) => {
 // Nommer ou retirer des administrateurs sur 1, plusieurs ou tous les chantiers de l'entreprise.
 // « Tous les chantiers » (propriétaire seulement) = rôle administrateur d'entreprise, chantiers futurs compris.
 // `onSubmit({ userUids, target, action })` : appel de setChantierAdmins ; rejette en cas de refus serveur.
+// `onUpgrade` (facultatif) : ouvre l'abonnement quand la délégation est refusée faute de formule Pro.
 export default function ChantierAdminsPanel({
-  t, people, chantiers, isOwner, initialCodes = [], initialScope = 'some', onSubmit, onClose,
+  t, people, chantiers, isOwner, initialCodes = [], initialScope = 'some', onSubmit, onClose, onUpgrade = null,
 }) {
   const [action, setAction] = useState('grant');
   const [scope, setScope] = useState(isOwner ? initialScope : 'some');
@@ -42,6 +43,7 @@ export default function ChantierAdminsPanel({
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [proRequired, setProRequired] = useState(false);
 
   const needle = search.trim().toLowerCase();
   const candidates = delegationCandidates(people, action)
@@ -55,6 +57,7 @@ export default function ChantierAdminsPanel({
     if (!ready || busy) return;
     setBusy(true);
     setError('');
+    setProRequired(false);
     try {
       await onSubmit({
         userUids: selectedUsers,
@@ -64,6 +67,7 @@ export default function ChantierAdminsPanel({
     } catch (submitError) {
       console.error('Délégation des administrateurs :', submitError);
       setError(t(companyErrorKey(submitError)));
+      setProRequired(isProRequiredError(submitError));
       setBusy(false);
     }
   };
@@ -211,7 +215,16 @@ export default function ChantierAdminsPanel({
         )}
       </section>
 
-      {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">{error}</p>}
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">
+          <p className="min-w-0 flex-1">{error}</p>
+          {proRequired && onUpgrade && (
+            <button type="button" onClick={onUpgrade} className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700">
+              {t('billing.goPro')}
+            </button>
+          )}
+        </div>
+      )}
     </Sheet>
   );
 }

@@ -23,7 +23,7 @@ const COMPARISON = Object.freeze([
   { key: 'members', solo: 'five', company: 'unlimitedPro' },
   { key: 'tools', solo: 'included', company: 'included' },
   { key: 'workspace', solo: null, company: 'included' },
-  { key: 'delegation', solo: null, company: 'included' },
+  { key: 'delegation', solo: null, company: 'withPro' },
 ]);
 
 const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/30 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60';

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-  ALL_TERRAIN_ROLES, ESSENTIEL_TERRAIN_ROLES, accountPlanId, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
+  ALL_TERRAIN_ROLES, ESSENTIEL_TERRAIN_ROLES, accountPlanId, countsTowardQuota, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
 } = require("./billingPlans");
 
 test("chantiers without billingPlan stay Pro, unknown values too", () => {
@@ -12,10 +12,14 @@ test("chantiers without billingPlan stay Pro, unknown values too", () => {
   assert.equal(projectPlanId(null), null);
 });
 
-test("account plan follows owned chantiers, Essentiel only when all are Essentiel", () => {
+test("account plan follows owned chantiers; legacy chantiers (no billingPlan) are isolated", () => {
   assert.equal(accountPlanId([]), null);
   assert.equal(accountPlanId([{ billingPlan: "essentiel" }]), "essentiel");
-  assert.equal(accountPlanId([{ billingPlan: "essentiel" }, {}]), "pro");
+  assert.equal(accountPlanId([{ billingPlan: "essentiel" }, {}]), "essentiel", "a legacy chantier does not make the account Pro");
+  assert.equal(accountPlanId([{}]), null);
+  assert.equal(countsTowardQuota({ status: "active" }), false, "legacy chantiers are outside the quota");
+  assert.equal(countsTowardQuota({ status: "active", billingPlan: "essentiel" }), true);
+  assert.equal(countsTowardQuota({ status: "archived", billingPlan: "essentiel" }), false);
   assert.equal(accountPlanId([{ billingPlan: "essentiel", status: "archived" }, { billingPlan: "pro" }]), "pro");
 });
 

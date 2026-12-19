@@ -49,6 +49,7 @@ export const BILLING_ACTIONS = Object.freeze({
   ASSIGN_TEAM_LEAD: 'assignTeamLead',
   ASSIGN_PRO_ROLE: 'assignProRole',
   ADD_MEMBER: 'addMember',
+  DELEGATE_ADMIN: 'delegateAdmin',
 });
 
 const LIMIT_BY_ACTION = {
@@ -65,9 +66,11 @@ export const LIMIT_REASON_ACTIONS = Object.freeze({
   'limit-team-leads': BILLING_ACTIONS.ASSIGN_TEAM_LEAD,
   'role-requires-pro': BILLING_ACTIONS.ASSIGN_PRO_ROLE,
   'limit-members': BILLING_ACTIONS.ADD_MEMBER,
+  'delegation-requires-pro': BILLING_ACTIONS.DELEGATE_ADMIN,
 });
 
-// Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro, sans rien écrire en base.
+// Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro pour eux-mêmes, sans rien
+// écrire en base. Ils restent isolés : ni Pro pour le compte, ni place dans son quota (comme le serveur).
 export const LEGACY_BILLING_PLAN_ID = BILLING_PLAN_IDS.PRO;
 
 const clean = value => String(value ?? '').trim();
@@ -87,6 +90,10 @@ export function projectBillingPlanId(project) {
 export function resolveBillingPlan({ project = null } = {}) {
   const id = projectBillingPlanId(project);
   return id ? BILLING_PLANS[id] : null;
+}
+
+export function isLegacyProject(project) {
+  return Boolean(project) && !billingPlanId(project.billingPlan);
 }
 
 export function isArchivedProject(project) {
@@ -118,14 +125,15 @@ function ownedProjects(projects, { uid } = {}) {
   return (projects || []).filter(project => project && clean(project.createdByUid) === ownerUid);
 }
 
+// Chantiers actifs comptés dans le quota (chantiers historiques exclus).
 export function countActiveProjects(projects, scope = {}) {
-  return ownedProjects(projects, scope).filter(project => !isArchivedProject(project)).length;
+  return ownedProjects(projects, scope).filter(project => !isArchivedProject(project) && !isLegacyProject(project)).length;
 }
 
-// Formule du compte : Pro si l'un de ses chantiers l'est (ou est antérieur aux formules),
-// Essentiel si tous le sont, null s'il n'en a créé aucun.
+// Formule du compte : Pro si l'un de ses chantiers (hors historiques) l'est, Essentiel sinon,
+// null s'il n'en a créé aucun.
 export function accountBillingPlanId(projects, scope = {}) {
-  const ids = ownedProjects(projects, scope).map(projectBillingPlanId);
+  const ids = ownedProjects(projects, scope).filter(project => !isLegacyProject(project)).map(projectBillingPlanId);
   if (ids.includes(BILLING_PLAN_IDS.PRO)) return BILLING_PLAN_IDS.PRO;
   return ids.length ? BILLING_PLAN_IDS.ESSENTIEL : null;
 }

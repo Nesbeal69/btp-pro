@@ -9,7 +9,7 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
+const { LIMIT_REASONS, PLAN_IDS, companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
 
 const clean = value => String(value ?? "").trim();
 const MAX_USERS = 20;
@@ -61,6 +61,11 @@ async function companyProjects(db, companyId, company, tx = null) {
   const byCode = new Map();
   for (const snapshot of snapshots) for (const document of snapshot.docs) byCode.set(document.id, { ...document.data(), code: document.id });
   return [...byCode.values()];
+}
+
+// Délégation d'administrateurs réservée à Pro : même forme que les refus de limite (details.reason).
+function delegationError(plan) {
+  return fail("failed-precondition", LIMIT_REASONS.DELEGATION, "La délégation d'administrateurs est incluse dans la formule Pro.", { plan });
 }
 
 const protectedUids = (company, project) => new Set([clean(company.ownerUid), clean(project?.createdByUid)].filter(Boolean));
@@ -166,6 +171,9 @@ async function ensureCompanyAccess(db, auth, data = {}) {
     const memberRef = db.collection("chantier_members").doc(membershipId(uid, projectCode));
     const member = (await tx.get(memberRef)).data();
     if (member?.status === "approved" && member.chantierRole === "admin") return { projectCode, created: false };
+    // Ajouter un administrateur à un chantier Essentiel (1 administrateur) : réservé à Pro.
+    const project = projects.find(item => item.code === projectCode);
+    if (projectPlanId(project) !== PLAN_IDS.PRO && clean(project.createdByUid) !== uid) throw delegationError(projectPlanId(project));
     const now = new Date().toISOString();
     if (member) {
       tx.update(memberRef, {
@@ -207,6 +215,13 @@ async function setChantierAdmins(db, auth, data = {}) {
     const targets = all ? projects : projectCodes.map(code => byCode.get(code));
     if (targets.some(project => !project)) {
       throw fail("permission-denied", "not-company-project", "Ce chantier n'appartient pas à l'entreprise.");
+    }
+    // Nommer : réservé à Pro (« Tous » : abonnement Pro de l'entreprise ; sinon chaque chantier visé en Pro).
+    // Retirer reste toujours possible, par exemple après un retour en Essentiel.
+    if (action === "grant") {
+      if (all && companyPlanId(company) !== PLAN_IDS.PRO) throw delegationError(companyPlanId(company) || PLAN_IDS.ESSENTIEL);
+      const essentiel = targets.find(project => projectPlanId(project) !== PLAN_IDS.PRO);
+      if (essentiel) throw delegationError(projectPlanId(essentiel));
     }
 
     // Personnes connues de l'entreprise : membres approuvés d'un de ses chantiers ou déjà rattachées.

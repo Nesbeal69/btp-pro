@@ -893,7 +893,7 @@ export const translations = {
           plan: "Formule Pro conseillée, à activer depuis votre espace",
           f1: "Chantiers, équipes et chefs d’équipe sans limite avec Pro",
           f2: "Vue Entreprise : tous vos chantiers et leur statut",
-          f3: "Administrateurs nommés par chantier ou sur tous les chantiers",
+          f3: "Administrateurs nommés par chantier ou sur tous les chantiers (Pro)",
         },
       },
       compare: {
@@ -906,6 +906,7 @@ export const translations = {
         five: "5",
         unlimitedPro: "Sans limite (Pro)",
         included: "Inclus",
+        withPro: "Avec Pro",
         rows: {
           projects: "Chantiers actifs",
           members: "Membres en plus de l’administrateur",
@@ -948,6 +949,7 @@ export const translations = {
       done: "Votre espace est prêt.",
     },
     companyView: {
+      delegationPro: "Nommer d’autres administrateurs est réservé à la formule Pro. Vous pouvez toujours retirer un administrateur.",
       menu: "Vue Entreprise",
       open: "Ouvrir la vue Entreprise",
       back: "Tableau de bord",
@@ -1038,6 +1040,7 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "Tous les outils terrain inclus", noPayment: "Aucun paiement à l’inscription", upgradeLater: "Abonnement en ligne sécurisé (Stripe) depuis votre espace" },
+      goPro: "Passer à Pro",
       badgeTitle: "Formule {{plan}}",
       upgradeHint: "Formule Essentiel : passer en Pro",
       plans: {
@@ -1106,6 +1109,7 @@ export const translations = {
         assignProRole: "Les profils Direction de chantier et Bureau de coordination sont inclus dans la formule Pro.",
         addMember: "La formule Essentiel (gratuite) accepte {{limit}} membres en plus de l’administrateur, chef d’équipe compris. Passez à Pro pour accepter de nouveaux membres.",
         unarchiveProject: "Votre formule permet {{limit}} chantier(s) actif(s). Archivez un autre chantier ou passez à la formule Pro pour réactiver celui-ci.",
+        delegateAdmin: "La délégation d’administrateurs est incluse dans la formule Pro. Sur un chantier Essentiel, l’administrateur reste seul.",
       },
       proOnly: "Pro",
       locked: "Limite de la formule Essentiel atteinte",
@@ -2203,7 +2207,7 @@ export const translations = {
           plan: "Pro plan recommended, activate it from your workspace",
           f1: "Unlimited sites, teams and team leads with Pro",
           f2: "Company view: all your sites and their status",
-          f3: "Administrators per site or on every site",
+          f3: "Administrators per site or on every site (Pro)",
         },
       },
       compare: {
@@ -2216,6 +2220,7 @@ export const translations = {
         five: "5",
         unlimitedPro: "Unlimited (Pro)",
         included: "Included",
+        withPro: "With Pro",
         rows: {
           projects: "Active sites",
           members: "Members besides the administrator",
@@ -2258,6 +2263,7 @@ export const translations = {
       done: "Your workspace is ready.",
     },
     companyView: {
+      delegationPro: "Naming other administrators requires the Pro plan. You can still remove an administrator.",
       menu: "Company view",
       open: "Open the company view",
       back: "Dashboard",
@@ -2348,6 +2354,7 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "All field tools included", noPayment: "No payment at sign-up", upgradeLater: "Secure online subscription (Stripe) from your workspace" },
+      goPro: "Upgrade to Pro",
       badgeTitle: "{{plan}} plan",
       upgradeHint: "Essentiel plan: switch to Pro",
       plans: {
@@ -2416,6 +2423,7 @@ export const translations = {
         assignProRole: "Site management and Coordination office profiles are included in the Pro plan.",
         addMember: "The free Essentiel plan accepts {{limit}} members besides the administrator, team lead included. Upgrade to Pro to accept new members.",
         unarchiveProject: "Your plan allows {{limit}} active site(s). Archive another site or upgrade to Pro to reactivate this one.",
+        delegateAdmin: "Delegating administrators is included in the Pro plan. On an Essentiel site, the administrator stays the only one.",
       },
       proOnly: "Pro",
       locked: "Essentiel plan limit reached",
@@ -3516,7 +3524,7 @@ export const translations = {
           plan: "Plano Pro recomendado, a ativar no seu espaço",
           f1: "Obras, equipas e chefes de equipa sem limite com Pro",
           f2: "Vista Empresa: todas as suas obras e o seu estado",
-          f3: "Administradores por obra ou em todas as obras",
+          f3: "Administradores por obra ou em todas as obras (Pro)",
         },
       },
       compare: {
@@ -3529,6 +3537,7 @@ export const translations = {
         five: "5",
         unlimitedPro: "Sem limite (Pro)",
         included: "Incluído",
+        withPro: "Com Pro",
         rows: {
           projects: "Obras ativas",
           members: "Membros além do administrador",
@@ -3571,6 +3580,7 @@ export const translations = {
       done: "O seu espaço está pronto.",
     },
     companyView: {
+      delegationPro: "Nomear outros administradores está reservado ao plano Pro. Pode sempre retirar um administrador.",
       menu: "Vista Empresa",
       open: "Abrir a vista Empresa",
       back: "Painel",
@@ -3661,6 +3671,7 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "Todas as ferramentas de terreno incluídas", noPayment: "Nenhum pagamento na inscrição", upgradeLater: "Subscrição online segura (Stripe) a partir do seu espaço" },
+      goPro: "Mudar para Pro",
       badgeTitle: "Fórmula {{plan}}",
       upgradeHint: "Fórmula Essentiel: passar para Pro",
       plans: {
@@ -3729,6 +3740,7 @@ export const translations = {
         assignProRole: "Os perfis Direção de obra e Gabinete de coordenação estão incluídos na fórmula Pro.",
         addMember: "A fórmula Essentiel (grátis) aceita {{limit}} membros além do administrador, chefe de equipa incluído. Passe para Pro para aceitar novos membros.",
         unarchiveProject: "A sua fórmula permite {{limit}} obra(s) ativa(s). Arquive outra obra ou mude para a fórmula Pro para reativar esta.",
+        delegateAdmin: "A delegação de administradores está incluída no plano Pro. Numa obra Essentiel, o administrador continua a ser o único.",
       },
       proOnly: "Pro",
       locked: "Limite da fórmula Essentiel atingido",
@@ -4832,7 +4844,7 @@ export const translations = {
           plan: "Abonament Pro recomandat, de activat din spațiul dvs.",
           f1: "Șantiere, echipe și șefi de echipă fără limită cu Pro",
           f2: "Vizualizare Firmă: toate șantierele și starea lor",
-          f3: "Administratori pe șantier sau pe toate șantierele",
+          f3: "Administratori pe șantier sau pe toate șantierele (Pro)",
         },
       },
       compare: {
@@ -4845,6 +4857,7 @@ export const translations = {
         five: "5",
         unlimitedPro: "Fără limită (Pro)",
         included: "Inclus",
+        withPro: "Cu Pro",
         rows: {
           projects: "Șantiere active",
           members: "Membri pe lângă administrator",
@@ -4887,6 +4900,7 @@ export const translations = {
       done: "Spațiul dvs. este gata.",
     },
     companyView: {
+      delegationPro: "Numirea altor administratori este rezervată abonamentului Pro. Puteți oricând retrage un administrator.",
       menu: "Vizualizare Firmă",
       open: "Deschideți vizualizarea Firmă",
       back: "Tablou de bord",
@@ -4977,6 +4991,7 @@ export const translations = {
     },
     billing: {
       signup: { allTools: "Toate instrumentele de teren incluse", noPayment: "Nicio plată la înregistrare", upgradeLater: "Abonament online securizat (Stripe) din contul dvs." },
+      goPro: "Treceți la Pro",
       badgeTitle: "Abonament {{plan}}",
       upgradeHint: "Abonament Essentiel: treceți la Pro",
       plans: {
@@ -5045,6 +5060,7 @@ export const translations = {
         assignProRole: "Profilurile Conducere șantier și Birou de coordonare sunt incluse în abonamentul Pro.",
         addMember: "Abonamentul gratuit Essentiel acceptă {{limit}} membri pe lângă administrator, inclusiv șeful de echipă. Treceți la Pro pentru a accepta membri noi.",
         unarchiveProject: "Abonamentul dvs. permite {{limit}} șantier(e) active. Arhivați alt șantier sau treceți la Pro pentru a-l reactiva pe acesta.",
+        delegateAdmin: "Delegarea administratorilor este inclusă în abonamentul Pro. Pe un șantier Essentiel, administratorul rămâne singurul.",
       },
       proOnly: "Pro",
       locked: "Limita abonamentului Essentiel a fost atinsă",
