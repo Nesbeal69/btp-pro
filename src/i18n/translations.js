@@ -880,8 +880,8 @@ export const translations = {
       selected: "Sélectionné",
       paths: {
         solo: {
-          title: "Compte solo",
-          tagline: "Vous pilotez vos chantiers vous-même.",
+          title: "Essentiel",
+          tagline: "Un chantier et son équipe, gratuitement.",
           plan: "Gratuit · formule Essentiel",
           f1: "1 chantier actif, 1 équipe, jusqu’à 5 membres dont 1 chef d’équipe",
           f2: "Tous les outils terrain inclus",
@@ -897,9 +897,9 @@ export const translations = {
         },
       },
       compare: {
-        title: "Solo ou Entreprise : en bref",
+        title: "Essentiel ou Entreprise : en bref",
         feature: "Fonction",
-        solo: "Solo",
+        solo: "Essentiel",
         company: "Entreprise",
         notIncluded: "Non inclus",
         one: "1",
@@ -2194,8 +2194,8 @@ export const translations = {
       selected: "Selected",
       paths: {
         solo: {
-          title: "Solo account",
-          tagline: "You run your sites yourself.",
+          title: "Essentiel",
+          tagline: "One site and its team, free of charge.",
           plan: "Free · Essentiel plan",
           f1: "1 active site, 1 team, up to 5 members including 1 team lead",
           f2: "All field tools included",
@@ -2211,9 +2211,9 @@ export const translations = {
         },
       },
       compare: {
-        title: "Solo or Company at a glance",
+        title: "Essentiel or Company at a glance",
         feature: "Feature",
-        solo: "Solo",
+        solo: "Essentiel",
         company: "Company",
         notIncluded: "Not included",
         one: "1",
@@ -3511,8 +3511,8 @@ export const translations = {
       selected: "Selecionado",
       paths: {
         solo: {
-          title: "Conta individual",
-          tagline: "Gere as suas obras sozinho.",
+          title: "Essentiel",
+          tagline: "Uma obra e a sua equipa, gratuitamente.",
           plan: "Gratuito · plano Essentiel",
           f1: "1 obra ativa, 1 equipa, até 5 membros, incluindo 1 chefe de equipa",
           f2: "Todas as ferramentas de terreno incluídas",
@@ -3528,9 +3528,9 @@ export const translations = {
         },
       },
       compare: {
-        title: "Individual ou Empresa: resumo",
+        title: "Essentiel ou Empresa: resumo",
         feature: "Função",
-        solo: "Individual",
+        solo: "Essentiel",
         company: "Empresa",
         notIncluded: "Não incluído",
         one: "1",
@@ -4831,8 +4831,8 @@ export const translations = {
       selected: "Selectat",
       paths: {
         solo: {
-          title: "Cont individual",
-          tagline: "Vă gestionați singur șantierele.",
+          title: "Essentiel",
+          tagline: "Un șantier și echipa lui, gratuit.",
           plan: "Gratuit · abonament Essentiel",
           f1: "1 șantier activ, 1 echipă, până la 5 membri, inclusiv 1 șef de echipă",
           f2: "Toate instrumentele de teren incluse",
@@ -4848,9 +4848,9 @@ export const translations = {
         },
       },
       compare: {
-        title: "Individual sau Firmă, pe scurt",
+        title: "Essentiel sau Firmă, pe scurt",
         feature: "Funcție",
-        solo: "Individual",
+        solo: "Essentiel",
         company: "Firmă",
         notIncluded: "Neinclus",
         one: "1",

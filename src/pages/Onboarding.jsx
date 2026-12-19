@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, Hash, Loader2, LogOut,
-  Minus, UserRound,
+  Minus, Users,
 } from 'lucide-react';
 import { ChantierIdentityFields, Field } from '../components/ChantierDetailsFields';
 import { chantierDetailsFromProject, fieldErrors, parseChantierDetails } from '../utils/chantierDetails';
@@ -12,11 +12,11 @@ import {
 const storage = () => (typeof window === 'undefined' ? null : window.localStorage);
 
 const PATHS = Object.freeze([
-  { id: 'solo', icon: UserRound, features: ['f1', 'f2', 'f3'] },
+  { id: 'solo', icon: Users, features: ['f1', 'f2', 'f3'] },
   { id: 'company', icon: Building2, features: ['f1', 'f2', 'f3'] },
 ]);
 
-// Essentiel (solo) / Entreprise (Pro) en bref : valeurs tirées des limites des formules.
+// Essentiel (parcours « solo ») / Entreprise (Pro) en bref : valeurs tirées des limites des formules.
 const COMPARISON = Object.freeze([
   { key: 'projects', solo: 'one', company: 'unlimitedPro' },
   { key: 'teams', solo: 'one', company: 'unlimitedPro' },
