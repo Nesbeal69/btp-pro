@@ -882,7 +882,7 @@ export const translations = {
         solo: {
           title: "Essentiel",
           tagline: "Un chantier et son équipe, gratuitement.",
-          plan: "Gratuit · formule Essentiel",
+          plan: "Gratuit",
           f1: "1 chantier actif, 1 équipe, jusqu’à 5 membres dont 1 chef d’équipe",
           f2: "Tous les outils terrain inclus",
           f3: "Passage en Pro à tout moment depuis votre espace",
@@ -2196,7 +2196,7 @@ export const translations = {
         solo: {
           title: "Essentiel",
           tagline: "One site and its team, free of charge.",
-          plan: "Free · Essentiel plan",
+          plan: "Free",
           f1: "1 active site, 1 team, up to 5 members including 1 team lead",
           f2: "All field tools included",
           f3: "Upgrade to Pro anytime from your workspace",
@@ -3513,7 +3513,7 @@ export const translations = {
         solo: {
           title: "Essentiel",
           tagline: "Uma obra e a sua equipa, gratuitamente.",
-          plan: "Gratuito · plano Essentiel",
+          plan: "Gratuito",
           f1: "1 obra ativa, 1 equipa, até 5 membros, incluindo 1 chefe de equipa",
           f2: "Todas as ferramentas de terreno incluídas",
           f3: "Passagem a Pro a qualquer momento a partir do seu espaço",
@@ -4833,7 +4833,7 @@ export const translations = {
         solo: {
           title: "Essentiel",
           tagline: "Un șantier și echipa lui, gratuit.",
-          plan: "Gratuit · abonament Essentiel",
+          plan: "Gratuit",
           f1: "1 șantier activ, 1 echipă, până la 5 membri, inclusiv 1 șef de echipă",
           f2: "Toate instrumentele de teren incluse",
           f3: "Trecere la Pro oricând din spațiul dvs.",
