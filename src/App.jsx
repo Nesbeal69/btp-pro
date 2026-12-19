@@ -416,6 +416,9 @@ class AppErrorBoundary extends React.Component {
 
 function AppContent() {
   const { t, dateLocale, language, setLanguage } = useTranslation();
+  // Dernière fonction de traduction, pour les effets qui ne doivent pas se relancer au changement de langue.
+  const translateRef = useRef(t);
+  useEffect(() => { translateRef.current = t; }, [t]);
   const languageProfileUidRef = useRef(null);
   const authUser = getAuthCurrentUser(auth);
   const authUserUid = authUser?.uid || '';
@@ -439,6 +442,8 @@ function AppContent() {
   const [chatError, setChatError] = useState('');
   const [loadingUser, setLoadingUser] = useState(true);
   const [firebaseReady, setFirebaseReady] = useState(false);
+  // authError et firebaseError : clés de traduction, traduites à l'affichage (la langue peut changer).
+  // reportFirebaseError y place encore un texte libre, affiché tel quel (t renvoie la valeur inconnue).
   const [firebaseError, setFirebaseError] = useState('');
   const [membershipVerificationFailed, setMembershipVerificationFailed] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState(null);
@@ -1580,8 +1585,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     }).catch(error => {
       console.error("Erreur d'initialisation Firebase :", error);
       if (!active) return;
-      setFirebaseError("Les services de connexion ne sont pas disponibles. Vérifiez votre connexion puis réessayez.");
-      setAuthError("Impossible d'initialiser les services de connexion. Vous pouvez réessayer en rechargeant la page.");
+      setFirebaseError('auth.errors.servicesUnavailable');
+      setAuthError('auth.errors.initFailed');
       setShowVitrine(false);
       setLoadingUser(false);
     });
@@ -1601,8 +1606,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       console.error("Erreur de suivi de la session utilisateur :", error);
       if (!active) return;
       setCurrentUser(null);
-      setAuthError("La session n'a pas pu être vérifiée. Vérifiez votre connexion puis réessayez.");
-      setFirebaseError("La vérification de session ou du profil a échoué. Les données privées restent masquées.");
+      setAuthError('auth.errors.sessionCheckFailed');
+      setFirebaseError('auth.errors.sessionBanner');
       setLoadingUser(false);
     };
 
@@ -1631,7 +1636,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             const userSnap = await getDoc(doc(db, "users", user.uid));
             if (!active || callbackGeneration !== authGeneration) return;
             if (!userSnap.exists()) {
-              setAuthError("Compte authentifié, mais profil introuvable dans la base.");
+              setAuthError('auth.errors.profileMissing');
               return;
             }
 
@@ -1705,7 +1710,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     }).catch(error => {
       if (active) {
         console.error("Impossible de synchroniser les notifications de cet appareil :", error);
-        showFeedbackToast("Impossible de synchroniser les notifications de cet appareil.", 'error');
+        showFeedbackToast(translateRef.current('auth.errors.notificationsSyncFailed'), 'error');
       }
     });
     return () => { active = false; };
@@ -1742,7 +1747,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       setPushPromptMode(null);
     } catch (error) {
       console.error("Impossible d'activer les notifications :", error);
-      showFeedbackToast("Impossible d'activer les notifications.", 'error');
+      showFeedbackToast(t('auth.errors.notificationsEnableFailed'), 'error');
     } finally {
       setPushPromptBusy(false);
     }
@@ -5103,7 +5108,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     e.preventDefault();
     setAuthError('');
     if (!firebaseReady || !auth || !db) {
-      setAuthError(firebaseError || "Les services de connexion ne sont pas prêts. Réessayez dans quelques instants.");
+      setAuthError(firebaseError || 'auth.errors.notReady');
       return;
     }
     try {
@@ -5114,7 +5119,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       const userSnap = await getDoc(userDocRef);
 
       if (!userSnap.exists()) {
-        setAuthError("Compte authentifié, mais profil introuvable dans la base.");
+        setAuthError('auth.errors.profileMissing');
         return;
       }
 
@@ -5141,22 +5146,22 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     } catch (error) {
       console.error(error);
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-        setAuthError("Email ou mot de passe incorrect.");
+        setAuthError('auth.errors.invalidCredentials');
       } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
-        setAuthError(t('auth.appCheckBlocked'));
+        setAuthError('auth.appCheckBlocked');
       } else {
-        setAuthError("Erreur de connexion : " + error.message);
+        setAuthError('auth.errors.loginFailed');
       }
     }
   };
 
   const handleForgotPassword = async () => {
     if (!firebaseReady || !auth) {
-      setAuthError(firebaseError || "Les services de connexion ne sont pas prêts. Réessayez dans quelques instants.");
+      setAuthError(firebaseError || 'auth.errors.notReady');
       return;
     }
     if (!loginEmail.trim()) {
-      setAuthError("Veuillez d'abord saisir votre adresse email dans le champ ci-dessus.");
+      setAuthError('auth.errors.emailFirst');
       return;
     }
     setAuthError('');
@@ -5166,11 +5171,11 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     } catch (error) {
       console.error(error);
       if (error.code === 'auth/user-not-found') {
-        setAuthError("Cet e-mail n'est associé à aucun compte Firebase Auth.");
+        setAuthError('auth.errors.resetUnknownEmail');
       } else if (error.code === 'auth/invalid-email') {
-        setAuthError("L'adresse e-mail saisie n'est pas valide.");
+        setAuthError('auth.errors.invalidEmail');
       } else {
-        setAuthError("Erreur lors de l'envoi du mail de réinitialisation.");
+        setAuthError('auth.errors.resetFailed');
       }
     }
   };
@@ -5180,17 +5185,17 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     setAuthError('');
 
     if (!firebaseReady || !auth || !db) {
-      setAuthError(firebaseError || "Les services d'inscription ne sont pas prêts. Réessayez dans quelques instants.");
+      setAuthError(firebaseError || 'auth.errors.signupNotReady');
       return;
     }
 
     const isCreateMode = registrationType === 'create';
     if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
-      setAuthError('Veuillez remplir tous les champs (Nom, Prénom, Email, Tél, Mot de passe).');
+      setAuthError('auth.errors.missingFields');
       return;
     }
     if (!regAcceptTerms) {
-      setAuthError(t('auth.termsRequired'));
+      setAuthError('auth.termsRequired');
       return;
     }
 
@@ -5199,7 +5204,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       : normalizeProjectCode(regProjectCode);
 
     if (!assignedProjectCode) {
-      setAuthError("Saisissez un code chantier valide.");
+      setAuthError('auth.errors.invalidProjectCode');
       return;
     }
 
@@ -5326,23 +5331,19 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           } catch (signOutError) {
             console.error("Erreur déconnexion après échec du nettoyage Auth :", signOutError);
           }
-          setAuthError("L'inscription Firestore a échoué et le compte Auth n'a pas pu être supprimé. Contactez un administrateur avant de réessayer.");
+          setAuthError('auth.errors.signupCleanupFailed');
           return;
         }
       }
 
       if (error.code === 'auth/email-already-in-use') {
-        setAuthError('Cette adresse email est déjà utilisée.');
+        setAuthError('auth.errors.emailInUse');
       } else if (error.code === 'auth/weak-password') {
-        setAuthError('Le mot de passe doit contenir au moins 6 caractères.');
-     } else if (error.code === 'permission-denied') {
-        setAuthError(
-          isCreateMode
-            ? "Accès refusé par les règles Firestore lors de la création de l'espace."
-            : "Code chantier invalide ou accès refusé. Vérifiez le code puis réessayez."
-        );
+        setAuthError('auth.errors.weakPassword');
+      } else if (error.code === 'permission-denied') {
+        setAuthError(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
       } else {
-        setAuthError("Erreur lors de l'inscription : " + error.message);
+        setAuthError('auth.errors.signupFailed');
       }
     }
   };
@@ -5369,7 +5370,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       setResetSent(false);
     } catch (error) {
       reportFirebaseError("Impossible de fermer complètement la session", error);
-      showFeedbackToast("Déconnexion impossible : vérifiez votre connexion et réessayez.", 'error');
+      showFeedbackToast(t('auth.errors.logoutFailed'), 'error');
     } finally {
       notifications?.terminerDeconnexionNotifications();
       logoutInProgressRef.current = false;
@@ -5379,7 +5380,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         await notifications.synchroniserNotificationsSession(cleanedUserId);
       } catch (error) {
         console.error("Impossible de rétablir les notifications après l'échec de déconnexion :", error);
-        showFeedbackToast("Déconnexion échouée : les notifications de cet appareil n'ont pas pu être rétablies.", 'error');
+        showFeedbackToast(t('auth.errors.logoutNotificationsFailed'), 'error');
       }
     }
   };
@@ -5419,7 +5420,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           setAuthError('');
           if (mode === 'login') setResetSent(false);
         }}
-        error={authError}
+        error={authError ? t(authError) : ''}
         resetSent={resetSent}
         login={{
           email: loginEmail,
@@ -5901,9 +5902,9 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         )}
         {firebaseError && (
           <section role="alert" className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <p>{firebaseError}</p>
+            <p>{t(firebaseError)}</p>
             <button type="button" onClick={() => setFirebaseError('')} className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold hover:bg-amber-100">
-              Fermer
+              {t('common.close')}
             </button>
           </section>
         )}
