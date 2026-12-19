@@ -910,20 +910,6 @@ export const translations = {
       back: "Retour",
       next: "Continuer",
       finish: "Terminer et accéder à mon espace",
-      sync: {
-        title: "Activation de votre abonnement",
-        waiting: "Nous attendons la confirmation de Stripe. Cela prend en général quelques secondes.",
-        pending: "Paiement en cours de validation par votre banque.",
-        paid: "Formule {{plan}} active",
-        paidHint: "Ouverture de votre espace…",
-        slow: "La confirmation tarde. Vous pouvez accéder à votre espace : la formule s’appliquera automatiquement dès sa réception.",
-        continue: "Accéder à mon espace",
-        steps: {
-          payment: "Retour de la page de paiement Stripe",
-          confirm: "Confirmation de l’abonnement",
-          space: "Préparation de votre espace",
-        },
-      },
       errors: {
         choosePath: "Choisissez un parcours pour continuer.",
         invalid: "Vérifiez les informations saisies.",
@@ -2206,20 +2192,6 @@ export const translations = {
       back: "Back",
       next: "Continue",
       finish: "Finish and open my workspace",
-      sync: {
-        title: "Activating your subscription",
-        waiting: "Waiting for Stripe’s confirmation. This usually takes a few seconds.",
-        pending: "Your bank is still validating the payment.",
-        paid: "{{plan}} plan active",
-        paidHint: "Opening your workspace…",
-        slow: "Confirmation is taking longer. You can open your workspace: the plan will apply automatically once confirmed.",
-        continue: "Open my workspace",
-        steps: {
-          payment: "Back from the Stripe payment page",
-          confirm: "Subscription confirmation",
-          space: "Preparing your workspace",
-        },
-      },
       errors: {
         choosePath: "Choose a setup to continue.",
         invalid: "Check the information entered.",
@@ -3505,20 +3477,6 @@ export const translations = {
       back: "Voltar",
       next: "Continuar",
       finish: "Concluir e aceder ao meu espaço",
-      sync: {
-        title: "Ativação da sua subscrição",
-        waiting: "A aguardar a confirmação da Stripe. Normalmente demora alguns segundos.",
-        pending: "O pagamento está a ser validado pelo seu banco.",
-        paid: "Plano {{plan}} ativo",
-        paidHint: "A abrir o seu espaço…",
-        slow: "A confirmação está a demorar. Pode aceder ao seu espaço: o plano será aplicado automaticamente assim que for recebida.",
-        continue: "Aceder ao meu espaço",
-        steps: {
-          payment: "Regresso da página de pagamento Stripe",
-          confirm: "Confirmação da subscrição",
-          space: "Preparação do seu espaço",
-        },
-      },
       errors: {
         choosePath: "Escolha um percurso para continuar.",
         invalid: "Verifique as informações introduzidas.",
@@ -4807,20 +4765,6 @@ export const translations = {
       back: "Înapoi",
       next: "Continuați",
       finish: "Finalizați și deschideți spațiul meu",
-      sync: {
-        title: "Activarea abonamentului",
-        waiting: "Așteptăm confirmarea Stripe. De obicei durează câteva secunde.",
-        pending: "Plata este în curs de validare de către banca dvs.",
-        paid: "Abonamentul {{plan}} este activ",
-        paidHint: "Se deschide spațiul dvs.…",
-        slow: "Confirmarea întârzie. Puteți accesa spațiul dvs.: abonamentul se va aplica automat la primire.",
-        continue: "Accesați spațiul meu",
-        steps: {
-          payment: "Revenire de pe pagina de plată Stripe",
-          confirm: "Confirmarea abonamentului",
-          space: "Pregătirea spațiului dvs.",
-        },
-      },
       errors: {
         choosePath: "Alegeți un parcurs pentru a continua.",
         invalid: "Verificați informațiile introduse.",

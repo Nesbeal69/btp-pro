@@ -1,14 +1,10 @@
 // Parcours d'accueil d'un compte créateur (page /onboarding). Les décisions sont prises côté serveur
-// (functions/onboarding.js) ; ce module gère l'affichage : étapes, brouillon local, attente du webhook.
-import { PAID_SUBSCRIPTION_STATUSES } from './billingSubscription.js';
+// (functions/onboarding.js) ; ce module gère l'affichage : étapes et brouillon local.
 import { EMPTY_CHANTIER_DETAILS } from './chantierDetails.js';
 
 export const ONBOARDING_PATHS = Object.freeze(['solo', 'company']);
-// Formule proposée par défaut selon le parcours (l'autre reste possible).
-export const DEFAULT_PLAN_BY_PATH = Object.freeze({ solo: 'essentiel', company: 'pro' });
+// « awaiting_payment » : ancien parcours avec paiement, terminé en refaisant l'accueil.
 export const OPEN_ONBOARDING_STATUSES = Object.freeze(['pending', 'awaiting_payment']);
-// Au-delà, l'écran de synchronisation propose de continuer (l'écoute de l'abonnement se poursuit).
-export const PAYMENT_SYNC_TIMEOUT_MS = 60_000;
 export const COMPANY_LIMITS = Object.freeze({ legalName: 120 });
 
 const clean = value => String(value ?? '').trim();
@@ -35,13 +31,6 @@ export function companyErrors({ legalName, siret } = {}, path) {
   else if (name.length > COMPANY_LIMITS.legalName) errors.legalName = 'tooLong';
   if (digits && !/^\d{14}$/.test(digits)) errors.siret = 'invalid';
   return errors;
-}
-
-// État de l'attente après Stripe : 'paid' (abonnement actif), 'slow' (webhook pas encore arrivé
-// après le délai), 'waiting'. Le paiement n'est jamais déduit de l'adresse de retour.
-export function paymentSyncState(company, { startedAt, now }) {
-  if (PAID_SUBSCRIPTION_STATUSES.includes(clean(company?.subscriptionStatus))) return 'paid';
-  return Number(now) - Number(startedAt) >= PAYMENT_SYNC_TIMEOUT_MS ? 'slow' : 'waiting';
 }
 
 // ---------- Brouillon (navigateur seulement) ----------

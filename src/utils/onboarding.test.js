@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import {
-  PAYMENT_SYNC_TIMEOUT_MS, clearDraft, companyErrors, draftKey, emptyDraft, loadDraft, onboardingErrorKey,
-  onboardingPending, onboardingSteps, paymentSyncState, saveDraft,
+  clearDraft, companyErrors, draftKey, emptyDraft, loadDraft, onboardingErrorKey,
+  onboardingPending, onboardingSteps, saveDraft,
 } from './onboarding.js';
 
 const require = createRequire(import.meta.url);
@@ -41,15 +41,6 @@ test('steps depend on the path (no plan step: the subscription is chosen in the 
     assert.deepEqual(client, server.parseCompany(input, path).errors, JSON.stringify(input));
   }
   assert.deepEqual(server.PATHS, ['solo', 'company']);
-});
-
-test('payment sync waits for the webhook and never trusts the return URL', () => {
-  const startedAt = 1_000;
-  assert.equal(paymentSyncState(null, { startedAt, now: startedAt + 10 }), 'waiting');
-  assert.equal(paymentSyncState({ subscriptionStatus: 'incomplete' }, { startedAt, now: startedAt + 10 }), 'waiting');
-  assert.equal(paymentSyncState({ subscriptionStatus: 'past_due' }, { startedAt, now: startedAt + PAYMENT_SYNC_TIMEOUT_MS }), 'slow');
-  assert.equal(paymentSyncState({ subscriptionStatus: 'active' }, { startedAt, now: startedAt }), 'paid');
-  assert.equal(paymentSyncState({ subscriptionStatus: 'trialing' }, { startedAt, now: startedAt }), 'paid');
 });
 
 test('the draft survives a reload and ignores corrupted or foreign values', () => {

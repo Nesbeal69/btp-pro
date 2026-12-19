@@ -18,8 +18,6 @@ const clean = value => String(value ?? "").trim();
 const STRIPE_API = "https://api.stripe.com/v1/";
 const INTERVALS = Object.freeze(["month", "year"]);
 const CHECKOUT_LOCALES = Object.freeze({ fr: "fr", en: "en", pt: "pt", ro: "ro" });
-// Pages de l'application où Stripe peut renvoyer (liste fermée) ; « / » par défaut.
-const RETURN_PATHS = Object.freeze(["/", "/onboarding"]);
 // Statuts d'un abonnement encore en vie : une nouvelle souscription passe alors par le portail client.
 const OPEN_SUBSCRIPTION_STATUSES = Object.freeze(["active", "trialing", "past_due", "unpaid", "paused"]);
 const HANDLED_EVENTS = Object.freeze([
@@ -76,11 +74,6 @@ function requireConfigured(config) {
 }
 
 // Adresse de retour après Stripe : l'origine du navigateur si elle est autorisée, sinon la première autorisée.
-function returnPath(requested) {
-  const path = clean(requested);
-  return RETURN_PATHS.includes(path) ? path : "/";
-}
-
 function returnOrigin(config, requested) {
   const allowed = (config?.allowedOrigins || []).map(origin => clean(origin).replace(/\/+$/, "")).filter(Boolean);
   const wanted = clean(requested).replace(/\/+$/, "");
@@ -298,8 +291,8 @@ async function createCheckoutSession(db, auth, data = {}, config) {
     customer_update: { address: "auto", name: "auto" },
     tax_id_collection: { enabled: true },
     locale,
-    success_url: `${origin}${returnPath(data.returnPath)}?billing=success`,
-    cancel_url: `${origin}${returnPath(data.returnPath)}?billing=cancel`,
+    success_url: `${origin}/?billing=success`,
+    cancel_url: `${origin}/?billing=cancel`,
   });
   return { url: session.url };
 }
@@ -475,7 +468,6 @@ module.exports = {
   keyMatchesMode,
   stripeMode,
   returnOrigin,
-  returnPath,
   formEncode,
   stripeRequest,
   verifyStripeSignature,

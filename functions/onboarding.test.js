@@ -2,7 +2,6 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { parseCompany, startOnboarding } = require("./onboarding");
 const { parseDelegation } = require("./companyAdmin");
-const { returnPath } = require("./stripeBilling");
 
 test("company details: legal name required for the company path only, SIRET optional and 14 digits", () => {
   assert.deepEqual(parseCompany({}, "solo").errors, []);
@@ -35,11 +34,4 @@ test("delegation payload: users, action and target are bounded", () => {
   ]) {
     assert.throws(() => parseDelegation(bad), error => error.details.reason === "invalid-delegation");
   }
-});
-
-test("Stripe return path is limited to known pages", () => {
-  assert.equal(returnPath("/onboarding"), "/onboarding");
-  assert.equal(returnPath(""), "/");
-  assert.equal(returnPath("https://evil.example/"), "/");
-  assert.equal(returnPath("/entreprise"), "/");
 });

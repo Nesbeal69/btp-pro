@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, CircleCheck, Clock, Hash, Loader2, LogOut,
+  ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, Hash, Loader2, LogOut,
   Minus, UserRound,
 } from 'lucide-react';
 import { ChantierIdentityFields, Field } from '../components/ChantierDetailsFields';
 import { chantierDetailsFromProject, fieldErrors, parseChantierDetails } from '../utils/chantierDetails';
 import {
-  COMPANY_LIMITS, clearDraft, companyErrors, loadDraft, onboardingErrorKey, onboardingSteps,
-  paymentSyncState, saveDraft,
+  COMPANY_LIMITS, clearDraft, companyErrors, loadDraft, onboardingErrorKey, onboardingSteps, saveDraft,
 } from '../utils/onboarding';
 
 const storage = () => (typeof window === 'undefined' ? null : window.localStorage);
@@ -132,85 +131,10 @@ function Comparison({ t, selected }) {
   );
 }
 
-// Attente de la confirmation de l'abonnement (webhook Stripe → companies/{id}), jamais déduite de l'URL.
-function PaymentSync({ t, company, onContinue }) {
-  const [startedAt] = useState(() => Date.now());
-  const [now, setNow] = useState(() => Date.now());
-  const [busy, setBusy] = useState(false);
-  const finished = useRef(false);
-  const state = paymentSyncState(company, { startedAt, now });
-
-  useEffect(() => {
-    if (state === 'paid') return undefined;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [state]);
-
-  useEffect(() => {
-    if (state !== 'paid' || finished.current) return;
-    finished.current = true;
-    onContinue();
-  }, [state, onContinue]);
-
-  const pending = String(company?.subscriptionStatus || '') === 'incomplete';
-  const steps = [
-    { key: 'payment', done: true },
-    { key: 'confirm', done: state === 'paid' },
-    { key: 'space', done: false, active: state === 'paid' },
-  ];
-  return (
-    <div className="mx-auto w-full max-w-md onboarding-step-in">
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-xl shadow-slate-900/5 sm:p-8">
-        <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl transition-colors duration-500 ${state === 'paid' ? 'bg-emerald-100 text-emerald-600' : 'bg-indigo-50 text-indigo-600'}`}>
-          {state === 'paid'
-            ? <CircleCheck className="h-8 w-8" aria-hidden="true" />
-            : <Loader2 className="h-8 w-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
-        </div>
-        <h1 className="mt-5 text-lg font-black text-slate-900" aria-live="polite">
-          {state === 'paid'
-            ? t('onboarding.sync.paid', { plan: t(`billing.plans.${company?.plan === 'pro' ? 'pro' : 'essentiel'}.name`) })
-            : t('onboarding.sync.title')}
-        </h1>
-        <p className="mt-2 text-sm text-slate-600">
-          {state === 'paid' ? t('onboarding.sync.paidHint') : pending ? t('onboarding.sync.pending') : t('onboarding.sync.waiting')}
-        </p>
-        <ol className="mt-6 space-y-2.5 text-left">
-          {steps.map(step => (
-            <li key={step.key} className="flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
-              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${step.done ? 'bg-emerald-500 text-white' : 'bg-white text-slate-400 ring-1 ring-slate-200'}`}>
-                {step.done ? <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  : step.active || (step.key === 'confirm' && state !== 'paid')
-                    ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                    : <Clock className="h-3.5 w-3.5" aria-hidden="true" />}
-              </span>
-              <span className={`text-xs font-semibold ${step.done ? 'text-slate-900' : 'text-slate-500'}`}>{t(`onboarding.sync.steps.${step.key}`)}</span>
-            </li>
-          ))}
-        </ol>
-        {state === 'slow' && (
-          <div className="mt-6 space-y-3 onboarding-step-in">
-            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-left text-xs leading-relaxed text-amber-900 ring-1 ring-amber-200">{t('onboarding.sync.slow')}</p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => { setBusy(true); finished.current = true; onContinue(); }}
-              className={`${primaryButton} w-full`}
-            >
-              {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {t('onboarding.sync.continue')}
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // Page plein écran d'accueil d'un compte créateur (jamais une fenêtre modale).
-// `company` : companies/{id} à jour (null tant qu'elle n'existe pas) ; `returnState` : retour de Stripe
-// sur /onboarding (« success » ou « cancel »), lu une fois au chargement.
+// `company` : companies/{id} à jour (null tant qu'elle n'existe pas).
 export default function Onboarding({
-  t, user, project, company, returnState, callFunction, onStarted, onFinished, onLogout,
+  t, user, project, company, callFunction, onStarted, onFinished, onLogout,
 }) {
   const uid = String(user?.uid || user?.firestoreId || '');
   const [draft, setDraft] = useState(() => loadDraft(storage(), uid));
@@ -218,10 +142,6 @@ export default function Onboarding({
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [phase, setPhase] = useState(() => (
-    user?.onboarding?.status === 'awaiting_payment' && returnState === 'success' ? 'sync' : 'form'
-  ));
-  const finishing = useRef(false);
 
   useEffect(() => { saveDraft(storage(), uid, draft); }, [uid, draft]);
 
@@ -232,21 +152,6 @@ export default function Onboarding({
   const lastStep = stepIndex === steps.length - 1;
   const update = patch => setDraft(current => ({ ...current, ...patch }));
   const goTo = step => { setErrors({}); setError(''); update({ step }); };
-
-  const finish = async () => {
-    if (finishing.current) return;
-    finishing.current = true;
-    try {
-      await callFunction('finishOnboarding', {});
-      clearDraft(storage(), uid);
-      onFinished();
-    } catch (finishError) {
-      console.error('Fin de l’accueil :', finishError);
-      finishing.current = false;
-      setPhase('form');
-      setError(t(onboardingErrorKey(finishError)));
-    }
-  };
 
   const next = () => {
     if (draft.step === 'path') {
@@ -304,109 +209,103 @@ export default function Onboarding({
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> {t('common.logout')}
           </button>
         </div>
-        {phase === 'form' && (
-          <div className="relative mx-auto w-full max-w-5xl px-4 pb-5 sm:px-6">
-            <StepPills t={t} steps={steps} current={draft.step} />
-          </div>
-        )}
+        <div className="relative mx-auto w-full max-w-5xl px-4 pb-5 sm:px-6">
+          <StepPills t={t} steps={steps} current={draft.step} />
+        </div>
       </header>
 
       <main className="flex flex-1 flex-col px-4 py-6 sm:px-6 sm:py-10">
-        {phase === 'sync' ? (
-          <PaymentSync t={t} company={company} onContinue={finish} />
-        ) : (
-          <div key={draft.step} className="mx-auto w-full max-w-5xl onboarding-step-in">
-            {draft.step === 'path' && (
-              <section aria-labelledby="onboarding-path-title">
-                <p className="text-sm font-semibold text-indigo-700">{t('onboarding.welcome', { name: firstName })}</p>
-                <h1 id="onboarding-path-title" className="mt-1 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">{t('onboarding.pathTitle')}</h1>
-                <p className="mt-2 max-w-2xl text-sm text-slate-600">{t('onboarding.intro')}</p>
-                <div className="mt-6 grid gap-4 md:grid-cols-2">
-                  {PATHS.map(path => (
-                    <PathCard
-                      key={path.id}
-                      t={t}
-                      path={path}
-                      selected={draft.path === path.id}
-                      onSelect={() => { setError(''); update({ path: path.id }); }}
-                    />
-                  ))}
-                </div>
-                <div className="mt-6"><Comparison t={t} selected={draft.path} /></div>
-              </section>
-            )}
+        <div key={draft.step} className="mx-auto w-full max-w-5xl onboarding-step-in">
+          {draft.step === 'path' && (
+            <section aria-labelledby="onboarding-path-title">
+              <p className="text-sm font-semibold text-indigo-700">{t('onboarding.welcome', { name: firstName })}</p>
+              <h1 id="onboarding-path-title" className="mt-1 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">{t('onboarding.pathTitle')}</h1>
+              <p className="mt-2 max-w-2xl text-sm text-slate-600">{t('onboarding.intro')}</p>
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                {PATHS.map(path => (
+                  <PathCard
+                    key={path.id}
+                    t={t}
+                    path={path}
+                    selected={draft.path === path.id}
+                    onSelect={() => { setError(''); update({ path: path.id }); }}
+                  />
+                ))}
+              </div>
+              <div className="mt-6"><Comparison t={t} selected={draft.path} /></div>
+            </section>
+          )}
 
-            {draft.step === 'company' && (
-              <section aria-labelledby="onboarding-company-title" className="mx-auto max-w-xl">
-                <h1 id="onboarding-company-title" className="text-2xl font-black tracking-tight text-slate-900">{t('onboarding.company.title')}</h1>
-                <p className="mt-2 text-sm text-slate-600">{t('onboarding.company.subtitle')}</p>
-                <div className="mt-6 space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                  <Field label={t('onboarding.company.legalName')} required icon={Building2}
-                    error={errors.legalName ? t(`onboarding.company.errors.${errors.legalName}`) : ''}>
-                    {props => (
-                      <input {...props} type="text" autoFocus required maxLength={COMPANY_LIMITS.legalName} autoComplete="organization"
-                        placeholder={t('onboarding.company.legalNamePlaceholder')} value={draft.legalName}
-                        onChange={event => update({ legalName: event.target.value })} />
-                    )}
-                  </Field>
-                  <Field label={t('onboarding.company.siret')} icon={Hash} hint={t('onboarding.company.siretHint')}
-                    error={errors.siret ? t(`onboarding.company.errors.${errors.siret}`) : ''}>
-                    {props => (
-                      <input {...props} type="text" inputMode="numeric" maxLength={20} autoComplete="off"
-                        placeholder={t('onboarding.company.siretPlaceholder')} value={draft.siret}
-                        onChange={event => update({ siret: event.target.value })} />
-                    )}
-                  </Field>
-                </div>
-              </section>
-            )}
-
-            {draft.step === 'chantier' && (
-              <section aria-labelledby="onboarding-chantier-title" className="mx-auto max-w-2xl">
-                <h1 id="onboarding-chantier-title" className="text-2xl font-black tracking-tight text-slate-900">{t('onboarding.chantier.title')}</h1>
-                <p className="mt-2 text-sm text-slate-600">
-                  {t('onboarding.chantier.subtitle')}
-                  {draft.path === 'company' && companyName ? ` ${t('onboarding.chantier.companyHint', { company: companyName })}` : ''}
-                </p>
-                <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                  {project || chantierEdited ? (
-                    <ChantierIdentityFields
-                      t={t}
-                      values={chantier}
-                      errors={errors}
-                      autoFocus
-                      onChange={values => { setChantierEdited(true); update({ chantier: values }); }}
-                    />
-                  ) : (
-                    <div className="space-y-4" aria-busy="true">
-                      <Skeleton className="h-11 w-full" /><Skeleton className="h-11 w-full" /><Skeleton className="h-28 w-full" />
-                    </div>
+          {draft.step === 'company' && (
+            <section aria-labelledby="onboarding-company-title" className="mx-auto max-w-xl">
+              <h1 id="onboarding-company-title" className="text-2xl font-black tracking-tight text-slate-900">{t('onboarding.company.title')}</h1>
+              <p className="mt-2 text-sm text-slate-600">{t('onboarding.company.subtitle')}</p>
+              <div className="mt-6 space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                <Field label={t('onboarding.company.legalName')} required icon={Building2}
+                  error={errors.legalName ? t(`onboarding.company.errors.${errors.legalName}`) : ''}>
+                  {props => (
+                    <input {...props} type="text" autoFocus required maxLength={COMPANY_LIMITS.legalName} autoComplete="organization"
+                      placeholder={t('onboarding.company.legalNamePlaceholder')} value={draft.legalName}
+                      onChange={event => update({ legalName: event.target.value })} />
                   )}
-                </div>
-              </section>
+                </Field>
+                <Field label={t('onboarding.company.siret')} icon={Hash} hint={t('onboarding.company.siretHint')}
+                  error={errors.siret ? t(`onboarding.company.errors.${errors.siret}`) : ''}>
+                  {props => (
+                    <input {...props} type="text" inputMode="numeric" maxLength={20} autoComplete="off"
+                      placeholder={t('onboarding.company.siretPlaceholder')} value={draft.siret}
+                      onChange={event => update({ siret: event.target.value })} />
+                  )}
+                </Field>
+              </div>
+            </section>
+          )}
+
+          {draft.step === 'chantier' && (
+            <section aria-labelledby="onboarding-chantier-title" className="mx-auto max-w-2xl">
+              <h1 id="onboarding-chantier-title" className="text-2xl font-black tracking-tight text-slate-900">{t('onboarding.chantier.title')}</h1>
+              <p className="mt-2 text-sm text-slate-600">
+                {t('onboarding.chantier.subtitle')}
+                {draft.path === 'company' && companyName ? ` ${t('onboarding.chantier.companyHint', { company: companyName })}` : ''}
+              </p>
+              <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                {project || chantierEdited ? (
+                  <ChantierIdentityFields
+                    t={t}
+                    values={chantier}
+                    errors={errors}
+                    autoFocus
+                    onChange={values => { setChantierEdited(true); update({ chantier: values }); }}
+                  />
+                ) : (
+                  <div className="space-y-4" aria-busy="true">
+                    <Skeleton className="h-11 w-full" /><Skeleton className="h-11 w-full" /><Skeleton className="h-28 w-full" />
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {error && <p role="alert" className="mx-auto mt-5 max-w-2xl rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">{error}</p>}
+
+          <div className={`mx-auto mt-6 flex items-center justify-between gap-3 ${draft.step === 'path' ? 'max-w-5xl' : 'max-w-2xl'}`}>
+            {stepIndex > 0 ? (
+              <button type="button" onClick={() => goTo(steps[stepIndex - 1])} disabled={Boolean(busy)} className={ghostButton}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('onboarding.back')}
+              </button>
+            ) : <span />}
+            {lastStep ? (
+              <button type="button" onClick={submit} disabled={Boolean(busy)} className={primaryButton}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
+                {t('onboarding.finish')}
+              </button>
+            ) : (
+              <button type="button" onClick={next} className={primaryButton}>
+                {t('onboarding.next')} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
             )}
-
-            {error && <p role="alert" className="mx-auto mt-5 max-w-2xl rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">{error}</p>}
-
-            <div className={`mx-auto mt-6 flex items-center justify-between gap-3 ${draft.step === 'path' ? 'max-w-5xl' : 'max-w-2xl'}`}>
-              {stepIndex > 0 ? (
-                <button type="button" onClick={() => goTo(steps[stepIndex - 1])} disabled={Boolean(busy)} className={ghostButton}>
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('onboarding.back')}
-                </button>
-              ) : <span />}
-              {lastStep ? (
-                <button type="button" onClick={submit} disabled={Boolean(busy)} className={primaryButton}>
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
-                  {t('onboarding.finish')}
-                </button>
-              ) : (
-                <button type="button" onClick={next} className={primaryButton}>
-                  {t('onboarding.next')} <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
           </div>
-        )}
+        </div>
       </main>
     </div>
   );

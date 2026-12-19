@@ -6,7 +6,7 @@
 //   le chantier reste individuel (billingCompanyId seul) ;
 // - « company » (Pro par défaut) : entreprise scope « company » ; le 1er chantier y est rattaché
 //   (mode « company » + companyId), ce qui ouvre la vue Entreprise et la délégation d'administrateurs.
-// Le paiement est facultatif : sans abonnement, les limites Essentiel s'appliquent.
+// L'abonnement ne fait pas partie de l'accueil : sans abonnement, les limites Essentiel s'appliquent.
 // Le navigateur ne peut pas écrire `onboarding` ni `companyId` (règles Firestore).
 
 const { FieldValue } = require("firebase-admin/firestore");
@@ -16,6 +16,7 @@ const { PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails } = require("./chant
 const clean = value => String(value ?? "").trim().replace(/\s+/g, " ");
 const PATHS = Object.freeze(["solo", "company"]);
 const SCOPES = Object.freeze({ solo: "account", company: "company" });
+// « awaiting_payment » : ancien parcours avec paiement ; ces comptes terminent l'accueil en le refaisant.
 const OPEN_STATUSES = Object.freeze(["pending", "awaiting_payment"]);
 const LIMITS = Object.freeze({ legalName: 120 });
 
@@ -46,8 +47,7 @@ function parseCompany(input = {}, path) {
 
 const displayName = user => clean(`${clean(user?.firstName)} ${clean(user?.name)}`) || "Entreprise";
 
-// Idempotent : un nouvel appel (double clic, retour arrière, changement de parcours après un abandon
-// sur Stripe) réutilise l'entreprise et le chantier déjà créés.
+// Idempotent : un nouvel appel (double clic, retour arrière, changement de parcours) réutilise l'entreprise et le chantier déjà créés.
 async function startOnboarding(db, auth, data = {}) {
   const uid = requireUid(auth);
   const path = clean(data.path);
@@ -56,7 +56,6 @@ async function startOnboarding(db, auth, data = {}) {
   const chantier = parseChantierDetails(data.chantier);
   const errors = [...company.errors, ...chantier.errors];
   if (errors.length) throw fail("invalid-argument", "invalid-details", "Informations invalides.", { errors });
-  const payNow = data.payNow === true;
 
   return db.runTransaction(async tx => {
     const userRef = db.collection("users").doc(uid);
@@ -106,7 +105,7 @@ async function startOnboarding(db, auth, data = {}) {
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
 
-    const status = payNow ? "awaiting_payment" : "completed";
+    const status = "completed";
     tx.update(userRef, {
       companyId,
       companyRole: "company_admin",
@@ -138,23 +137,4 @@ async function startOnboarding(db, auth, data = {}) {
   });
 }
 
-// Fin du parcours : après le paiement (abonnement synchronisé) ou sans abonnement. Idempotent.
-async function finishOnboarding(db, auth) {
-  const uid = requireUid(auth);
-  return db.runTransaction(async tx => {
-    const userRef = db.collection("users").doc(uid);
-    const user = (await tx.get(userRef)).data();
-    if (!user || user.status !== "approved") throw fail("permission-denied", "account-not-approved", "Compte non validé.");
-    const status = clean(user.onboarding?.status);
-    if (!status || status === "completed") return { status: "completed" };
-    if (status !== "awaiting_payment") {
-      throw fail("failed-precondition", "onboarding-incomplete", "Choisissez d'abord un parcours.");
-    }
-    tx.update(userRef, {
-      onboarding: { ...user.onboarding, status: "completed", updatedAt: FieldValue.serverTimestamp() },
-    });
-    return { status: "completed" };
-  });
-}
-
-module.exports = { PATHS, SCOPES, parseCompany, startOnboarding, finishOnboarding };
+module.exports = { PATHS, SCOPES, parseCompany, startOnboarding };

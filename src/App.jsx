@@ -87,7 +87,7 @@ import {
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
 import {
-  COMPANY_PATH, HOME_PATH, LOGIN_PATH, ONBOARDING_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
+  COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
 import { onboardingPending } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
@@ -527,16 +527,9 @@ function AppContent() {
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
   // Retour depuis Stripe (?billing=success|cancel|portal), lu une fois au chargement.
   const billingReturnRef = useRef(billingReturnState(typeof window === 'undefined' ? '' : window.location.search));
-  // Retour de Stripe pendant l'accueil (/onboarding?billing=…) : transmis à la page d'accueil.
-  const [onboardingReturnState] = useState(() => (
-    currentPathname().replace(/\/+$/, '') === ONBOARDING_PATH
-      ? billingReturnState(typeof window === 'undefined' ? '' : window.location.search)
-      : null
-  ));
-  // Après un paiement, le panneau s'ouvre pour montrer l'abonnement s'activer (hors accueil).
+  // Après un paiement, le panneau s'ouvre pour montrer l'abonnement s'activer.
   const [billingPanel, setBillingPanel] = useState(() => (
-    !onboardingReturnState
-    && billingReturnState(typeof window === 'undefined' ? '' : window.location.search) === 'success'
+    billingReturnState(typeof window === 'undefined' ? '' : window.location.search) === 'success'
       ? { reason: '', highlight: '' }
       : null
   ));
@@ -794,14 +787,12 @@ const isCreator = Boolean(
     const state = billingReturnRef.current;
     if (!state || !currentUser) return;
     billingReturnRef.current = null;
-    // Sur /onboarding, la page d'accueil affiche elle-même le retour de Stripe.
-    const toast = !onboardingReturnState;
     const url = new URL(window.location.href);
     url.searchParams.delete('billing');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-    if (toast && state === 'success') showFeedbackToast(t('billing.subscription.returned.success'), 'success');
-    if (toast && state === 'cancel') showFeedbackToast(t('billing.subscription.returned.cancel'), 'info');
-  }, [currentUser, onboardingReturnState, showFeedbackToast, t]);
+    if (state === 'success') showFeedbackToast(t('billing.subscription.returned.success'), 'success');
+    if (state === 'cancel') showFeedbackToast(t('billing.subscription.returned.cancel'), 'info');
+  }, [currentUser, showFeedbackToast, t]);
 
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
@@ -5512,7 +5503,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           user={currentUser}
           project={activeChantierObj}
           company={billingCompany}
-          returnState={onboardingReturnState}
           callFunction={callProjectAdmin}
           onStarted={result => setCurrentUser(previous => previous && ({
             ...previous,

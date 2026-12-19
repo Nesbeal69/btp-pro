@@ -49,7 +49,6 @@ exports.approveMember = adminCallable(projectAdmin.approveMember);
 
 // Accueil d'un compte créateur (/onboarding) et vue Entreprise (/entreprise).
 exports.startOnboarding = adminCallable(onboarding.startOnboarding);
-exports.finishOnboarding = adminCallable(onboarding.finishOnboarding);
 exports.listCompanyChantiers = adminCallable(companyAdmin.listCompanyChantiers);
 exports.ensureCompanyAccess = adminCallable(companyAdmin.ensureCompanyAccess);
 exports.setChantierAdmins = adminCallable(companyAdmin.setChantierAdmins);

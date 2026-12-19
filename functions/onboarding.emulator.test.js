@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
-const { startOnboarding, finishOnboarding } = require("./onboarding");
+const { startOnboarding } = require("./onboarding");
 const { listCompanyChantiers, ensureCompanyAccess, setChantierAdmins } = require("./companyAdmin");
 const { createChantier } = require("./projectAdmin");
 const { createCheckoutSession, createPortalSession, getBillingOffers } = require("./stripeBilling");
@@ -50,13 +50,16 @@ test.after(async () => { if (app) await deleteApp(app); });
 test("solo onboarding: billing company with scope account, chantier stays individual, idempotent", { skip }, async () => {
   const uid = `solo-${run}`;
   const code = await seedSignup(uid);
-  const payload = { path: "solo", chantier: { name: "Maison Exemple", city: "Lyon", clientName: "Client Démo" }, payNow: true };
+  const payload = { path: "solo", chantier: { name: "Maison Exemple", city: "Lyon", clientName: "Client Démo" } };
 
   const first = await startOnboarding(db, { uid }, payload);
   assert.equal(first.projectCode, code);
   assert.equal(first.scope, "account");
-  assert.equal(first.status, "awaiting_payment");
+  assert.equal(first.status, "completed");
+  // Ancien parcours avec paiement (awaiting_payment) : refaire l'accueil réutilise l'entreprise et le termine.
+  await db.doc(`users/${uid}`).set({ onboarding: { status: "awaiting_payment", path: "solo" } }, { merge: true });
   const second = await startOnboarding(db, { uid }, payload);
+  assert.equal(second.status, "completed");
   assert.equal(second.companyId, first.companyId, "same company on retry");
   assert.equal((await db.collection("companies").where("ownerUid", "==", uid).get()).size, 1);
 
@@ -72,17 +75,15 @@ test("solo onboarding: billing company with scope account, chantier stays indivi
   assert.equal(chantier.billingPlan, "essentiel");
   assert.equal((await db.doc(`chantier_private/${code}`).get()).data().clientName, "Client Démo");
 
-  assert.deepEqual(await finishOnboarding(db, { uid }), { status: "completed" });
   assert.equal((await user(uid)).onboarding.status, "completed");
-  assert.deepEqual(await finishOnboarding(db, { uid }), { status: "completed" }, "finish is idempotent");
   await assert.rejects(startOnboarding(db, { uid }, payload), reason("onboarding-closed"));
 });
 
-test("company onboarding attaches the chantier; switching back to solo detaches it; skipping payment completes", { skip }, async () => {
+test("company onboarding attaches the chantier; switching back to solo detaches it; onboarding completes without payment", { skip }, async () => {
   const uid = `company-${run}`;
   const code = await seedSignup(uid);
   const company = { legalName: "Bâtiments Démo SAS", siret: "12345678900012" };
-  const started = await startOnboarding(db, { uid }, { path: "company", company, chantier: { name: "Résidence Test" }, payNow: true });
+  const started = await startOnboarding(db, { uid }, { path: "company", company, chantier: { name: "Résidence Test" } });
   assert.equal(started.scope, "company");
   let chantier = (await db.doc(`chantiers/${code}`).get()).data();
   assert.equal(chantier.mode, "company");
@@ -92,8 +93,9 @@ test("company onboarding attaches the chantier; switching back to solo detaches 
   assert.equal(companyDoc.siret, "12345678900012");
   assert.deepEqual(companyDoc.adminUids, []);
 
-  // Abandon sur Stripe puis changement de parcours : même entreprise, chantier détaché.
-  const solo = await startOnboarding(db, { uid }, { path: "solo", chantier: { name: "Résidence Test" }, payNow: false });
+  // Changement de parcours (ancien état ouvert) : même entreprise, chantier détaché.
+  await db.doc(`users/${uid}`).set({ onboarding: { status: "awaiting_payment", path: "company" } }, { merge: true });
+  const solo = await startOnboarding(db, { uid }, { path: "solo", chantier: { name: "Résidence Test" } });
   assert.equal(solo.companyId, started.companyId);
   assert.equal(solo.status, "completed");
   chantier = (await db.doc(`chantiers/${code}`).get()).data();
@@ -110,18 +112,13 @@ test("onboarding is refused to invited members, accounts without onboarding and 
   await seedMember(member, code);
   await assert.rejects(startOnboarding(db, { uid: member }, { path: "solo", chantier: { name: "X" } }), reason("creator-required"));
   await assert.rejects(startOnboarding(db, { uid: `host-${run}` }, { path: "solo", chantier: { name: "X" } }), reason("onboarding-closed"));
-  await assert.rejects(finishOnboarding(db, { uid: `pending-${run}` }), reason("account-not-approved"));
-
-  const uid = `pending-path-${run}`;
-  await seedSignup(uid);
-  await assert.rejects(finishOnboarding(db, { uid }), reason("onboarding-incomplete"));
 });
 
 test("company workspace: lists, opens and delegates chantiers; counter covers billing-only chantiers", { skip }, async () => {
   const owner = `owner-${run}`;
   const first = await seedSignup(owner);
   const { companyId } = await startOnboarding(db, { uid: owner }, {
-    path: "company", company: { legalName: "Entreprise Démo" }, chantier: { name: "Chantier A" }, payNow: false,
+    path: "company", company: { legalName: "Entreprise Démo" }, chantier: { name: "Chantier A" },
   });
   // Formule Pro (abonnement simulé) : quota de chantiers illimité.
   await db.doc(`companies/${companyId}`).set({ subscriptionStatus: "active", plan: "pro" }, { merge: true });
@@ -195,26 +192,6 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   assert.equal((await member(worker, third)).status, "revoked");
   assert.equal((await member(worker, second)).chantierRole, "admin", "explicit delegation kept");
   assert.deepEqual((await db.doc(`companies/${companyId}`).get()).data().adminUids, []);
-});
-
-test("checkout can return to the onboarding page", { skip }, async () => {
-  const uid = `checkout-${run}`;
-  await seedSignup(uid);
-  await startOnboarding(db, { uid }, { path: "solo", chantier: { name: "Chantier E" }, payNow: true });
-  const calls = [];
-  const fetch = async (url, { body } = {}) => {
-    const path = new URL(url).pathname.replace("/v1/", "");
-    calls.push({ path, params: new URLSearchParams(body || "") });
-    const json = path === "customers" ? { id: `cus_${run}` } : { id: "cs_1", url: "https://checkout.stripe.test/cs_1" };
-    return { ok: true, status: 200, json: async () => json };
-  };
-  const config = { secretKey: "sk_test_fake", allowedOrigins: ["https://app.example.test"], fetch,
-    prices: { essentiel: { month: "p1", year: "p2" }, pro: { month: "p3", year: "p4" } } };
-  await createCheckoutSession(db, { uid, token: {} }, { plan: "pro", interval: "year", returnPath: "/onboarding" }, config);
-  const session = calls.find(call => call.path === "checkout/sessions").params;
-  assert.equal(session.get("success_url"), "https://app.example.test/onboarding?billing=success");
-  assert.equal(session.get("cancel_url"), "https://app.example.test/onboarding?billing=cancel");
-  assert.equal(session.get("client_reference_id"), (await user(uid)).companyId, "onboarding company reused");
 });
 
 test("new account: subscription chosen in the app after onboarding, for the onboarding company, without stripeCustomerId", { skip }, async () => {
