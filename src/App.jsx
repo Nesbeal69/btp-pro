@@ -3724,7 +3724,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     isManager: isAdmin || (isTeamLead && Boolean(activeTeamId)),
     isFieldWorker: currentUserIsFieldWorker,
   });
-  const dashboardTodayView = useMemo(() => {
+  // Calcul léger : pas de useMemo (évite de bloquer l'optimisation du React Compiler).
+  const dashboardTodayView = (() => {
     const urgent = item => ['Urgent', 'Critique'].includes(item?.urgency);
     const openReclamations = projectActiveReclamations.filter(item => item.status !== 'Fait');
     const counts = {
@@ -3742,11 +3743,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       myPhoneRequests: myIncomingPhoneRequests.length,
     };
     return buildTodayDashboard({ profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts });
-  }, [
-    dashboardTodayProfile, hasAccess, isAdmin, projectActiveReclamations, today, reclamationRdvSummary.overdueCount,
-    pendingRequests, pointageMode, pointageBadge, pendingUsers, standalonePendingMemberships, projectEquipment,
-    pendingSecurityTalkSignatureCount, myIncomingPhoneRequests,
-  ]);
+  })();
   // Places restantes d'un chantier Essentiel, affichées sous les demandes d'adhésion.
   const essentielPlacesLeft = activeBillingPlanId === 'essentiel'
     ? Math.max(0, (BILLING_PLANS.essentiel.maxMembersPerProject || 0) - countApprovedMembers(memberships, myProjectCode))
