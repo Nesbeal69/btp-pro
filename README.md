@@ -95,21 +95,22 @@ Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une
 - Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
 - Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
 
-## Formules Essentiel / Pro (limites imposées côté serveur)
+## Formules Essentiel (gratuite) / Pro (payante), limites imposées côté serveur
 
-Les limites sont **toujours actives** et imposées par le serveur ; la formule payée vient de l'abonnement Stripe de l'entreprise (section suivante). Il n'y a plus d'interrupteur d'environnement (`VITE_BILLING_ENFORCEMENT_ENABLED` n'est plus lu).
+**Essentiel est gratuit** et s'applique à tout chantier sans abonnement actif ; **Pro est la seule offre payante** (mensuelle ou annuelle, abonnement Stripe de l'entreprise, section suivante). Les limites sont toujours actives et imposées par le serveur ; aucune variable d'environnement ne les désactive.
 
-- `essentiel` : 1 chantier actif par compte (un chantier archivé ne compte plus), 1 équipe active par chantier, 1 administrateur + 1 chef d'équipe, profils terrain compagnon / compagnon intérimaire / intervenant uniquement (direction de chantier et bureau de coordination : Pro). `pro` : illimité. Les deux incluent tous les outils terrain.
+- `essentiel` : 1 chantier actif par compte (un chantier archivé ne compte plus), 1 équipe active par chantier, 1 administrateur + **5 membres approuvés au maximum** (6 comptes au total), dont 1 chef d'équipe au plus, profils terrain compagnon / compagnon intérimaire / intervenant uniquement (direction de chantier et bureau de coordination : Pro). `pro` : illimité. Les deux incluent tous les outils terrain.
 - La formule appliquée est sur le chantier (`chantiers/{code}.billingPlan`), écrite par le webhook Stripe d'après l'abonnement de l'entreprise. Chantiers sans le champ (antérieurs aux formules) : **Pro** tant que l'entreprise n'a pas d'abonnement. Formule d'un compte (quota de chantiers) : celle de l'abonnement de son entreprise si elle en a déjà eu un (sans abonnement actif : Essentiel), sinon Pro si l'un des chantiers qu'il a créés l'est, sinon Essentiel.
 - Source de vérité : Cloud Functions appelables (`functions/projectAdmin.js`, région `europe-west9`), règles partagées dans `functions/billingPlans.js` :
   - `createChantier` : quota de chantiers actifs, code unique, adhésion administrateur (rôle Pro remplacé par chef d'équipe en Essentiel) ;
   - `setChantierArchived` : archivage / désarchivage par l'administrateur ; le désarchivage vérifie le quota du propriétaire ;
   - `createProjectTeam`, `archiveProjectTeam` : quota d'équipes et de chefs ; l'archivage détache les membres (le chef redevient compagnon) ;
-  - `updateMemberAssignment` : rôle autorisé par la formule et quota de chefs.
-  Les refus portent `details.reason` (`limit-projects`, `limit-teams`, `limit-team-leads`, `role-requires-pro`), traduit côté client en message + panneau d'abonnement.
-- Règles Firestore : création directe de chantier seulement pendant l'inscription (profil créé dans le même lot, toujours en Essentiel) ; formule jamais modifiable par le navigateur ; statut jamais modifiable par le client ; en Essentiel, création d'équipe directe interdite et rôles limités à compagnon / intérimaire / intervenant (chef d'équipe via la fonction) ; chantier archivé : lecture seule (`projectOpen` / `projectNotArchived` en tête de chaque règle d'écriture).
+  - `updateMemberAssignment` : rôle autorisé par la formule et quota de chefs ;
+  - `approveMember` : validation d'une demande d'adhésion (avec ou sans profil), places comptées dans une transaction ; le 6ᵉ membre d'un chantier Essentiel est refusé. Une demande en attente ne consomme pas de place.
+  Les refus portent `details.reason` (`limit-projects`, `limit-teams`, `limit-team-leads`, `limit-members`, `role-requires-pro`), traduit côté client en message + panneau d'abonnement.
+- Règles Firestore : création directe de chantier seulement pendant l'inscription (profil créé dans le même lot, toujours en Essentiel) ; formule jamais modifiable par le navigateur ; statut jamais modifiable par le client ; en Essentiel, création d'équipe directe interdite et rôles limités à compagnon / intérimaire / intervenant (chef d'équipe via la fonction) ; validation d'une adhésion jamais faite par le navigateur (seul `approveMember` passe une adhésion à `approved`, le refus reste possible) ; chantier archivé : lecture seule (`projectOpen` / `projectNotArchived` en tête de chaque règle d'écriture).
 - Chantier archivé : rappels planifiés et notifications push ignorés (`functions/scheduledReminders.js`, `sendNotificationPush`).
-- Passage en Pro : badge « Essentiel » de l'en-tête, menu « Abonnement » ou limite atteinte → panneau d'abonnement Stripe (plus de passage gratuit).
+- Passage en Pro : badge « Essentiel » de l'en-tête, menu « Abonnement », modale de bienvenue ou limite atteinte (message traduit + bouton « Passer à Pro ») → panneau d'abonnement Stripe.
 - Client : `src/utils/billingPlans.js` (copie alignée, vérifiée par `src/utils/billingPlans.test.js`), appels dans `src/utils/projectAdminApi.js`.
 - Tests : `npm run test:rules`, `npm run test:functions-emulator` (scénarios de limites contre l'émulateur), `cd functions && node --test`.
 
@@ -118,11 +119,11 @@ Les limites sont **toujours actives** et imposées par le serveur ; la formule p
 Abonnement **par entreprise** (`companies/{companyId}`), jamais par chantier. « Sur devis / BDC » reste hors Stripe. Aucun SDK : API REST Stripe avec `fetch` et vérification de signature HMAC-SHA256 (`functions/stripeBilling.js`).
 
 - Cloud Functions (`europe-west9`) :
-  - `createCheckoutSession` (appelable) : propriétaire de l'entreprise (un administrateur délégué n'a pas accès à la facturation), ou compte créateur sans entreprise (l'entreprise est alors créée et il en devient `company_admin` ; ses chantiers gardent leur périmètre). Crée ou réutilise le client Stripe (`stripeCustomerId`), ouvre Checkout en mode abonnement. Refus `subscription-exists` si un abonnement est en cours : changement de formule par le portail.
+  - `createCheckoutSession` (appelable) : propriétaire de l'entreprise (un administrateur délégué n'a pas accès à la facturation), ou compte créateur sans entreprise (l'entreprise est alors créée et il en devient `company_admin` ; ses chantiers gardent leur périmètre). Seule la formule Pro est acceptée (`invalid-offer` sinon). Crée ou réutilise le client Stripe (`stripeCustomerId`), ouvre Checkout en mode abonnement et renvoie sur `/?billing=success|cancel`. Refus `subscription-exists` si un abonnement est en cours : changement de formule par le portail.
   - `createPortalSession` (appelable) : portail client Stripe de l'entreprise (formule, moyen de paiement, factures).
-  - `getBillingOffers` (appelable) : tarifs lus chez Stripe pour l'affichage (montant affiché = montant facturé).
-  - `stripeWebhook` (HTTPS) : signature vérifiée, idempotence par `stripeEvents/{eventId}`. Événements : `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. L'abonnement est relu chez Stripe avant écriture (ordre des événements sans importance).
-- Écrit sur l'entreprise : `plan`, `billingInterval`, `subscriptionStatus`, `stripeCustomerId`, `stripeSubscriptionId`, `currentPeriodEnd`, plus `effectivePlan`, `stripePriceId`, `cancelAtPeriodEnd`, `lastPaymentFailedAt`. Formule effective : celle du prix si le statut est `active` ou `trialing`, sinon **Essentiel** (paiement échoué, impayé, résilié). Elle est reportée sur les chantiers de l'entreprise (`billingPlan`) : ceux de son propriétaire, ceux créés par ses comptes (`billingCompanyId`, posé par `createChantier`) et ceux rattachés (`companyId`).
+  - `getBillingOffers` (appelable) : tarifs Pro lus chez Stripe pour l'affichage (montant affiché = montant facturé).
+  - `stripeWebhook` (HTTPS) : signature vérifiée, idempotence par `stripeEvents/{eventId}`. Événements : `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. L'abonnement est relu chez Stripe avant écriture (ordre des événements sans importance). Un événement d'un autre mode que `STRIPE_MODE` (`livemode`) est ignoré.
+- Écrit sur l'entreprise : `plan`, `billingInterval`, `subscriptionStatus`, `stripeCustomerId`, `stripeSubscriptionId`, `currentPeriodEnd`, plus `effectivePlan`, `stripePriceId`, `cancelAtPeriodEnd`, `lastPaymentFailedAt`. Formule effective : celle du prix si le statut est `active` ou `trialing` (prix inconnu : Essentiel), sinon **Essentiel** (paiement échoué, impayé, résilié). Elle est reportée sur les chantiers de l'entreprise (`billingPlan`) : ceux de son propriétaire, ceux créés par ses comptes (`billingCompanyId`, posé par `createChantier`) et ceux rattachés (`companyId`).
 - Règles Firestore : `companies/{id}` lisible par son administrateur seulement, jamais écrit par le navigateur ; `stripeEvents` fermé.
 - Interface : `src/components/BillingPanel.jsx` (menu « Abonnement », badge Essentiel, limite atteinte), retour `?billing=success|cancel|portal`.
 
@@ -130,12 +131,15 @@ Abonnement **par entreprise** (`companies/{companyId}`), jamais par chantier. «
 
 1. **Secrets** (Secret Manager, jamais dans le code ni côté navigateur) :
    ```bash
-   npx firebase functions:secrets:set STRIPE_SECRET_KEY --project batirplus      # sk_test_…
+   npx firebase functions:secrets:set STRIPE_SECRET_KEY --project batirplus      # sk_live_… ou rk_live_… (clé restreinte)
    npx firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --project batirplus  # whsec_…
    ```
-2. **Prix et origines** : `functions/.env.batirplus` (`STRIPE_PRICE_ESSENTIEL_MONTHLY`, `STRIPE_PRICE_ESSENTIEL_YEARLY`, `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_YEARLY`, `APP_ALLOWED_ORIGINS` : adresses de l'application autorisées pour le retour depuis Stripe, la première par défaut).
+2. **Mode, prix et origines** : `functions/.env.batirplus`.
+   - `STRIPE_MODE` : `live` (production) ou `test` (valeur par défaut). La clé secrète (`sk_` ou `rk_`) et les prix doivent être du même mode, sinon le paiement reste fermé (`configured: false`, erreur dans les journaux).
+   - `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_PRICE_PRO_YEARLY` : les 2 seuls prix (Essentiel n'a pas de prix).
+   - `APP_ALLOWED_ORIGINS` : adresses de l'application autorisées pour le retour depuis Stripe, la première par défaut. Production seulement (pas de `localhost`).
 3. **Webhook** (tableau de bord Stripe → Développeurs → Webhooks) : URL de la fonction `stripeWebhook` (`https://europe-west9-batirplus.cloudfunctions.net/stripeWebhook`), les 4 événements ci-dessus ; copier son secret `whsec_…` dans `STRIPE_WEBHOOK_SECRET` puis redéployer les fonctions.
-4. **Portail client** (Stripe → Paramètres → Billing → Portail client) : activer le changement de formule entre les 4 prix, la mise à jour du moyen de paiement et l'annulation.
+4. **Portail client** (Stripe → Paramètres → Billing → Portail client) : activer le changement entre les 2 prix Pro (mensuel / annuel), la mise à jour du moyen de paiement et l'annulation.
 5. **Sur devis / BDC** (facultatif) : `VITE_BILLING_QUOTE_URL` (Vercel), `mailto:` ou adresse d'un formulaire ; sans valeur, le panneau invite à contacter son interlocuteur.
 
 Tests : `cd functions && node --test` (signature, encodage, états), `npm run test:functions-emulator` (Checkout, portail, webhook simulés contre l'émulateur), `npm run test:rules`.
@@ -143,14 +147,13 @@ Tests : `cd functions && node --test` (signature, encodage, états), `npm run te
 ## Accueil d'un compte créateur (/onboarding) et vue Entreprise (/entreprise)
 
 - **Inscription créateur** : profil, 1er chantier (Essentiel, code `CHT-`) et adhésion d'administrateur, avec `onboarding = { status: 'pending' }` (seule valeur que les règles acceptent du navigateur). Les comptes invités et les comptes antérieurs n'ont pas ce champ : ils vont directement au tableau de bord.
-- **Page `/onboarding`** (plein écran, `src/pages/Onboarding.jsx`) : parcours **solo** (Essentiel par défaut, entreprise de facturation `scope: 'account'`, chantier individuel) ou **Entreprise** (Pro par défaut, `scope: 'company'`, raison sociale / SIRET, 1er chantier rattaché : `mode: 'company'` + `companyId`). Paiement facultatif : « Continuer sans abonnement » applique les limites Essentiel. Brouillon dans le navigateur (`localStorage`, par compte) : un abandon sur Stripe ne perd rien.
-- **Retour de Stripe** sur `/onboarding?billing=success|cancel` : la page attend l'abonnement écrit par le webhook (jamais déduit de l'adresse) ; au-delà de 60 s, l'accès est proposé et la formule s'applique dès réception.
-- Cloud Functions : `startOnboarding` (idempotente : entreprise, rattachement, informations du chantier, `onboarding.status` `awaiting_payment` ou `completed`), `finishOnboarding`. `createCheckoutSession` accepte `returnPath` (`/` ou `/onboarding` seulement).
+- **Page `/onboarding`** (plein écran, `src/pages/Onboarding.jsx`) : parcours **solo** (Essentiel gratuit, entreprise de facturation `scope: 'account'`, chantier individuel) ou **Entreprise** (Pro conseillé, `scope: 'company'`, raison sociale / SIRET, 1er chantier rattaché : `mode: 'company'` + `companyId`). Aucun paiement pendant l'accueil : l'abonnement Pro se choisit ensuite dans l'application (modale de bienvenue, menu « Abonnement »). Brouillon dans le navigateur (`localStorage`, par compte).
+- Cloud Function `startOnboarding` (entreprise, rattachement, informations du chantier ; `onboarding.status` passe à `completed`). Les comptes restés à l'ancien état `awaiting_payment` refont l'accueil, qui réutilise leur entreprise.
 - **Vue `/entreprise`** (`src/pages/CompanyWorkspace.jsx`, administrateurs d'une entreprise « company ») : chantiers de l'entreprise (rattachés, payés par elle ou créés par son propriétaire), statut, formule, membres, administrateurs ; « Ouvrir le tableau de bord » via `ensureCompanyAccess` (adhésion d'administrateur créée si besoin : le tableau de bord reste isolé par chantier, sans nouvelle règle).
 - **Délégation** (`setChantierAdmins`) : nommer / retirer des administrateurs sur 1, plusieurs ou **tous** les chantiers. « Tous » = rôle `company_admin` (propriétaire seulement), qui vaut aussi pour les chantiers créés ensuite (`createChantier` leur donne accès). Le propriétaire, le créateur d'un chantier et le dernier administrateur sont protégés ; un retrait global ne touche pas aux nominations faites chantier par chantier.
 - Le compteur « Chantiers accessibles » du tableau de bord utilise le même périmètre que la vue (`companyChantiers`, `src/utils/projectScope.js`).
 
-Tests : `functions/onboarding.test.js`, `functions/onboarding.emulator.test.js` (parcours, délégation, retour Stripe), `src/utils/onboarding.test.js`, `src/utils/companyWorkspace.test.js`, `npm run test:rules` (champ `onboarding`).
+Tests : `functions/onboarding.test.js`, `functions/onboarding.emulator.test.js` (parcours, délégation, abonnement après l'accueil), `src/utils/onboarding.test.js`, `src/utils/companyWorkspace.test.js`, `npm run test:rules` (champ `onboarding`).
 ## Création et informations d'un chantier
 
 - Création : fenêtre en 2 étapes (`src/components/CreateChantierSheet.jsx`), créable dès l'étape 1 (seul le nom est obligatoire), puis carte avec le code d'accès à copier ou partager. Tout passe par la Cloud Function `createChantier` en une transaction : chantier, adhésion admin, informations réservées, horaires et première équipe (quota d'équipes de la formule appliqué).
