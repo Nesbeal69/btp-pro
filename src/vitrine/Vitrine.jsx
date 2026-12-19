@@ -58,10 +58,11 @@ const fieldCatalog = [
   { icon: Smartphone, key: 'install' }
 ];
 
-// Formules actuelles (voir src/utils/billingPlans.js) : mêmes outils terrain, périmètre différent.
+// Formules actuelles (voir src/utils/billingPlans.js) : Essentiel gratuit, Pro seule offre payante.
+// badge : clé du prix affiché (montants Pro à garder alignés sur les prix Stripe Live).
 const plans = [
-  { id: 'essentiel', items: 5, featured: false },
-  { id: 'pro', items: 4, featured: true }
+  { id: 'essentiel', items: 5, featured: false, badge: 'landing.planFree' },
+  { id: 'pro', items: 4, featured: true, badge: 'landing.proPrice' }
 ];
 
 function useReveal() {
@@ -452,7 +453,7 @@ export default function Vitrine({ onOpenAuth }) {
               <p data-reveal className="max-w-xs text-xs leading-5 text-slate-500">{t('landing.noPrice')}</p>
             </div>
             <div className="mx-auto mt-10 grid max-w-4xl gap-5 md:grid-cols-2">
-              {plans.map(({ id, items, featured }, index) => (
+              {plans.map(({ id, items, featured, badge }, index) => (
                 <article
                   key={id}
                   data-reveal
@@ -463,7 +464,7 @@ export default function Vitrine({ onOpenAuth }) {
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <h3 className="text-2xl font-black">{t(`billing.plans.${id}.name`)}</h3>
                     <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${featured ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'}`}>
-                      {t('landing.planFree')}
+                      {t(badge)}
                     </span>
                   </div>
                   <p className={`mt-2 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Description`)}</p>
