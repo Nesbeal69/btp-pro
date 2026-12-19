@@ -14,6 +14,9 @@ import PrivacyFooter from './components/PrivacyFooter';
 import AppHeader from './components/AppHeader';
 import { openLegalDocument } from './components/legalDocuments';
 import DashboardModules from './components/DashboardModules';
+import DashboardToday from './components/DashboardToday';
+import { buildTodayDashboard, dashboardProfile } from './utils/dashboardToday';
+import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
@@ -3648,7 +3651,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       });
   }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today, workSchedule]);
 
-  const pendingRequestCount = useMemo(() => {
+  const pendingRequests = useMemo(() => {
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
     return projectRequests.filter(request =>
       request.status === 'En attente'
@@ -3657,8 +3660,9 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         || (isTeamLead && activeTeamId && request.teamId === activeTeamId)
         || isOwnRequest(request, owner)
       )
-    ).length;
+    );
   }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
+  const pendingRequestCount = pendingRequests.length;
 
   const reclamationRdvSummary = useMemo(() => {
     const activeAppointments = projectActiveReclamations.filter(rec =>
@@ -3713,6 +3717,66 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     () => reclamationAppointments.filter(appointment => appointment.rdvDate < today),
     [reclamationAppointments, today]
   );
+
+  // Accueil « À traiter aujourd'hui » : uniquement des compteurs dérivés des lectures déjà en place
+  // (aucune requête Firestore ajoutée). Les lectures sont déjà limitées au périmètre du rôle.
+  const dashboardTodayProfile = dashboardProfile({
+    isManager: isAdmin || (isTeamLead && Boolean(activeTeamId)),
+    isFieldWorker: currentUserIsFieldWorker,
+  });
+  const dashboardTodayView = useMemo(() => {
+    const urgent = item => ['Urgent', 'Critique'].includes(item?.urgency);
+    const openReclamations = projectActiveReclamations.filter(item => item.status !== 'Fait');
+    const counts = {
+      reclamationsOpen: openReclamations.length,
+      rdvToday: openReclamations.filter(item => item.hasRdv && item.rdvDate === today).length,
+      rdvOverdue: reclamationRdvSummary.overdueCount,
+      reclamationsUrgent: openReclamations.filter(urgent).length,
+      requestsPending: pendingRequests.length,
+      requestsUrgent: pendingRequests.filter(urgent).length,
+      pointagesToReview: pointageMode === 'team' ? pointageBadge : 0,
+      myPointagesRejected: pointageMode === 'worker' ? pointageBadge : 0,
+      membershipsPending: isAdmin ? pendingUsers.length + standalonePendingMemberships.length : 0,
+      toolsFlagged: projectEquipment.filter(tool => !isArchivedTool(tool) && isToolProblem(toolCondition(tool))).length,
+      mySignatures: pendingSecurityTalkSignatureCount,
+      myPhoneRequests: myIncomingPhoneRequests.length,
+    };
+    return buildTodayDashboard({ profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts });
+  }, [
+    dashboardTodayProfile, hasAccess, isAdmin, projectActiveReclamations, today, reclamationRdvSummary.overdueCount,
+    pendingRequests, pointageMode, pointageBadge, pendingUsers, standalonePendingMemberships, projectEquipment,
+    pendingSecurityTalkSignatureCount, myIncomingPhoneRequests,
+  ]);
+  // Places restantes d'un chantier Essentiel, affichées sous les demandes d'adhésion.
+  const essentielPlacesLeft = activeBillingPlanId === 'essentiel'
+    ? Math.max(0, (BILLING_PLANS.essentiel.maxMembersPerProject || 0) - countApprovedMembers(memberships, myProjectCode))
+    : null;
+  const dashboardTodayHints = essentielPlacesLeft == null ? {} : {
+    membershipsPending: t('dashboard.today.placesLeft', { count: essentielPlacesLeft }),
+  };
+  // Cible d'une ligne ou d'un indicateur → onglet avec le bon filtre (mêmes réglages que les cartes existantes).
+  const openDashboardTarget = target => {
+    if (target === 'rdvOverdue' || target === 'rdvToday') {
+      const date = target === 'rdvOverdue' && overdueAppointments.length
+        ? overdueAppointments[overdueAppointments.length - 1].rdvDate
+        : today;
+      setReclamationView('agenda');
+      setSelectedRdvDate(date);
+      setRdvCalendarOffset(getMonthOffset(today, date));
+      setShowNotifPanel(false);
+      setActiveTab('reclamations');
+      return;
+    }
+    if (target === 'requests') {
+      setRequestStatusFilter('En attente');
+      setRequestSearch('');
+      setRequestWorkerFilter('all');
+      setShowNotifPanel(false);
+      setActiveTab('requests');
+      return;
+    }
+    navigateToTab(target);
+  };
   const reclamationCalendarMonth = useMemo(
     () => buildRdvMonthCalendar(today, rdvCalendarOffset, dateLocale),
     [today, rdvCalendarOffset, dateLocale]
@@ -6453,6 +6517,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                 />
               </div>
 
+              {canManageActiveProject && (
               <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
                 <Key className="h-4 w-4 shrink-0 text-blue-400" />
                 <div className="min-w-0 text-xs">
@@ -6482,7 +6547,10 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                   {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              )}
             </div>
+
+            <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:hidden">
               <div className="mb-3 flex items-center justify-between gap-3">
@@ -6510,7 +6578,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-base font-black tracking-tight text-slate-950">{t('dashboard.todayPlanning')}</h3>
                           <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
-                            <CalendarIcon className="h-3.5 w-3.5" /> AUJOURD&apos;HUI
+                            <CalendarIcon className="h-3.5 w-3.5" /> <span className="uppercase">{t('common.today')}</span>
                           </span>
                         </div>
 
@@ -6590,7 +6658,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                     );
                   })()
                 )}
-                {hasAccess('requests') && (
+                {hasAccess('requests') && dashboardTodayProfile === 'terrain' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -6619,7 +6687,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                     </span>
                   </button>
                 )}
-                {hasAccess('reclamations') && (
+                {hasAccess('reclamations') && dashboardTodayProfile === 'terrain' && (
                   <button
                     type="button"
                     onClick={() => {
