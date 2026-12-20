@@ -55,6 +55,11 @@ export function describeEvent(t, entry) {
       : t('tools.event.edited');
     case EVENT_TYPES.ARCHIVED: return t('tools.event.archived');
     case EVENT_TYPES.RESTORED: return t('tools.event.restored');
+    // Transfert entre chantiers / dépôt de l'entreprise (Cloud Function transferEquipment).
+    case 'transfer': return t('tools.event.transferred', {
+      from: entry.from === 'depot' ? t('dataScope.depot') : entry.from,
+      to: entry.to === 'depot' ? t('dataScope.depot') : entry.to,
+    });
     default: return entry.text || t('tools.event.legacy');
   }
 }

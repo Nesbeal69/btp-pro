@@ -10,6 +10,7 @@ const projectAdmin = require("./projectAdmin");
 const stripeBilling = require("./stripeBilling");
 const onboarding = require("./onboarding");
 const companyAdmin = require("./companyAdmin");
+const equipmentAdmin = require("./equipmentAdmin");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -51,6 +52,16 @@ exports.assignInterim = adminCallable(projectAdmin.assignInterim);
 exports.endMission = adminCallable(projectAdmin.endMission);
 exports.promoteToEmployee = adminCallable(projectAdmin.promoteToEmployee);
 exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy);
+
+// Outillage de l'entreprise : transfert entre chantiers et dépôt ; entreprise posée à la création.
+exports.transferEquipment = adminCallable(equipmentAdmin.transferEquipment);
+exports.syncEquipmentCompany = onDocumentCreated(
+  { document: "equipment/{equipmentId}", region, retry: true },
+  async event => {
+    const result = await equipmentAdmin.syncEquipmentCompany(db, event.params.equipmentId);
+    if (result.action !== "none") logger.info("Equipment company", { equipmentId: event.params.equipmentId, ...result });
+  }
+);
 
 // Missions arrivées à échéance (date de fin passée) : closes chaque nuit, historique conservé.
 exports.closeExpiredMissions = onSchedule(

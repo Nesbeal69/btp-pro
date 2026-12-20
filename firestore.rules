@@ -138,6 +138,12 @@ service cloud.firestore {
         );
     }
 
+    // Chef de cette équipe (même lecture que hasProjectTeamMembership, une comparaison de plus).
+    function hasProjectTeamLeadMembership(uid, projectCode, teamId) {
+      return hasProjectTeamMembership(uid, projectCode, teamId)
+        && get(membershipPath(uid, projectCode)).data.get('terrainRole', '') == 'chef_equipe';
+    }
+
     function hasProjectTeamMembership(uid, projectCode, teamId) {
       return projectCode is string
         && teamId is string
@@ -1508,7 +1514,27 @@ service cloud.firestore {
           : data.get('assignedUserId', null);
       }
 
+      // Outil de chantier (anciens outils compris) : lu selon son projectCode. Outil au dépôt de l'entreprise
+      // (projectCode « DEPOT-… », locationType « depot ») : aucune adhésion ne l'ouvre, seul l'administrateur
+      // de l'entreprise le lit ; écritures uniquement par Cloud Functions (transferEquipment).
+      // Pas de condition sur locationType dans la branche chantier : les requêtes existantes (sans ce champ)
+      // restent prouvables par les règles.
       function canReadEquipment(data) {
+        return canReadProjectEquipment(data)
+          || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null)));
+      }
+
+      function isCompanyAdminOf(companyId) {
+        return companyId is string
+          && companyId.size() > 0
+          && accountApproved(request.auth.uid)
+          && get(userPath(request.auth.uid)).data.get('companyId', null) == companyId
+          && get(userPath(request.auth.uid)).data.get('companyRole', '') == 'company_admin';
+      }
+
+      // Compagnon / intérimaire : seulement les outils qui lui sont affectés. Chef d'équipe : ceux de son
+      // équipe et ceux du chantier sans affectation, jamais ceux d'un membre hors de son équipe.
+      function canReadProjectEquipment(data) {
         let projectCode = data.get('projectCode', '');
         let teamId = equipmentTeamId(data);
         let assignedUid = equipmentAssignedUid(data);
@@ -1518,7 +1544,7 @@ service cloud.firestore {
             isProjectAdmin(projectCode)
             || (
               teamId is string
-              && hasProjectTeamMembership(request.auth.uid, projectCode, teamId)
+              && hasProjectTeamLeadMembership(request.auth.uid, projectCode, teamId)
             )
             || (!isTeamLeadMembership(projectCode) && assignedUid == request.auth.uid)
             || isEquipmentManager(projectCode)
@@ -1589,6 +1615,8 @@ service cloud.firestore {
           || isProjectAdmin(request.resource.data.projectCode)
         )
         && request.resource.data.projectCode is string
+        // Entreprise et dépôt : posés par le serveur (déclencheur, transferEquipment), jamais par le navigateur.
+        && !request.resource.data.keys().hasAny(['companyId', 'locationType'])
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
@@ -1606,7 +1634,7 @@ service cloud.firestore {
               changed.hasOnly(['condition', 'status', 'notes', 'updatedAt'])
               && canReadTab(projectCode, 'canViewTools')
               && (
-                (teamId is string && hasProjectTeamMembership(request.auth.uid, projectCode, teamId))
+                (teamId is string && hasProjectTeamLeadMembership(request.auth.uid, projectCode, teamId))
                 || (!isTeamLeadMembership(projectCode) && equipmentAssignedUid(resource.data) == request.auth.uid)
                 || isEquipmentManager(projectCode)
                 || isProjectAdmin(projectCode)

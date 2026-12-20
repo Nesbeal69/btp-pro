@@ -132,7 +132,7 @@ function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions,
   );
 }
 
-export default function EquipmentTab({ t, locale, tools, models = [], members, assignees, teams, context, actions }) {
+export default function EquipmentTab({ t, locale, tools, models = [], members, assignees, teams, context, actions, projectField = null }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expanded, setExpanded] = useState(() => new Set());
@@ -532,6 +532,7 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
           categories={options.categories}
           targets={createTargets}
           defaultTargetKey={context.isTeamLead && !context.isAdmin && context.teamId ? `team:${context.teamId}` : 'depot'}
+          projectField={projectField}
           onClose={closeSheet}
           onError={actions.notifyError}
           onSubmit={draft => (sheet.type === 'edit' ? actions.edit(sheetUnit, draft) : actions.create(draft))}

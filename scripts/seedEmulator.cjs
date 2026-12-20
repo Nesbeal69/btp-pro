@@ -19,6 +19,9 @@ const DEMO_PASSWORD = "Demo-1234!";
 const A = "CHT-DEMOA1"; // Essentiel : places et plafond de missions
 const B = "CHT-DEMOB2"; // Pro : cible des ajouts / transferts
 const C = "CHT-AUTRE3"; // chantier d'une autre entreprise fictive
+const D = "CHT-DEMOD4"; // 2e chantier du conducteur et du gestionnaire outillage (hors décompte de A)
+const TEAM1 = "demo-team-1";
+const TEAM2 = "demo-team-2";
 const COMPANY = "co-demo";
 const now = new Date().toISOString();
 const inMonth = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
@@ -39,6 +42,25 @@ const accounts = [
   { uid: "demo-int2", email: "interim2@demo.test", firstName: "Intérim", name: "Deux", on: [[A, "interim"]] },
   // Compte déjà validé ailleurs (autre entreprise) : rejoint A par code → demande en attente.
   { uid: "demo-ext1", email: "externe1@demo.test", firstName: "Externe", name: "Un", on: [[C, "permanent"]] },
+  // Outillage cloisonné (chantier B, équipes 1 et 2) ; conducteur et gestionnaire sur A et B.
+  { uid: "demo-chef", email: "chef@demo.test", firstName: "Chef", name: "Équipe", on: [[B, "permanent", { terrainRole: "chef_equipe", teamId: TEAM1 }]] },
+  { uid: "demo-comp", email: "compagnon@demo.test", firstName: "Compagnon", name: "Équipe", on: [[B, "permanent", { teamId: TEAM1 }]] },
+  { uid: "demo-hors", email: "horsequipe@demo.test", firstName: "Compagnon", name: "Autre équipe", on: [[B, "permanent", { teamId: TEAM2 }]] },
+  { uid: "demo-cond", email: "conducteur@demo.test", firstName: "Conducteur", name: "Travaux", on: [[D, "permanent", { terrainRole: "direction_chantier" }], [B, "permanent", { terrainRole: "direction_chantier" }]] },
+  { uid: "demo-gest", email: "outillage@demo.test", firstName: "Gestionnaire", name: "Outillage", on: [[D, "permanent", { canManageEquipment: true }], [B, "permanent", { canManageEquipment: true }]] },
+  { uid: "demo-wait", email: "attente@demo.test", firstName: "Compte", name: "En attente", on: [[B, "permanent", { status: "pending" }]] },
+];
+
+const TOOLS = [
+  ["demo-tool-comp", B, "Perforateur", { teamId: TEAM1, assignedUid: "demo-comp", assignedTo: "Compagnon Équipe" }],
+  ["demo-tool-team1", B, "Scie sauteuse", { teamId: TEAM1, assignedTo: "Équipe 1" }],
+  ["demo-tool-team2", B, "Meuleuse", { teamId: TEAM2, assignedUid: "demo-hors", assignedTo: "Compagnon Autre équipe" }],
+  ["demo-tool-free", B, "Laser", {}],
+  ["demo-tool-a", A, "Visseuse", {}],
+  ["demo-tool-d", D, "Carotteuse", {}],
+  // Outil « ancien » sans companyId : lisible par son chantier, complété par la migration.
+  ["demo-tool-legacy", A, "Niveau", { legacy: true }],
+  ["demo-tool-depot", `DEPOT-${COMPANY}`, "Groupe électrogène", { locationType: "depot" }],
 ];
 
 async function main() {
@@ -60,8 +82,8 @@ async function main() {
         : { role: "Compagnon", team: "Ouvriers", accountTier: "member", canCreateChantiers: false, canAddRequest: false }),
     });
     batch.set(db.doc(`userPrivateEmails/${account.uid}`), { email: account.email });
-    const memberships = account.admin ? [[A, "admin"], [B, "admin"]] : account.on;
-    for (const [code, type] of memberships) {
+    const memberships = account.admin ? [[A, "admin"], [B, "admin"], [D, "admin"]] : account.on;
+    for (const [code, type, extra = {}] of memberships) {
       batch.set(db.doc(`chantier_members/${account.uid}_${code}`), {
         userUid: account.uid, userIdNum: "", userName: `${account.firstName} ${account.name}`,
         firstName: account.firstName, name: account.name, projectCode: code, status: "approved",
@@ -73,6 +95,7 @@ async function main() {
             canDispatchReclamations: false, allowedTeamIds: [], approvedBy: "demo-admin",
             // Salarié : un compte « ancien » sans type (rétrocompatibilité) ; intérim : mission bornée.
             ...(type === "interim" ? { assignmentType: "interim", assignmentStatus: "active", startAt: now.slice(0, 10), endAt: inMonth } : {}),
+            ...extra,
           }),
       });
     }
@@ -81,7 +104,7 @@ async function main() {
   batch.set(db.doc(`companies/${COMPANY}`), {
     name: "Entreprise Démo", legalName: "Entreprise Démo", scope: "company", ownerUid: "demo-admin", adminUids: [], createdAt: now,
   });
-  for (const [code, name, plan] of [[A, "Chantier Démo A (Essentiel)", "essentiel"], [B, "Chantier Démo B (Pro)", "pro"]]) {
+  for (const [code, name, plan] of [[A, "Chantier Démo A (Essentiel)", "essentiel"], [B, "Chantier Démo B (Pro)", "pro"], [D, "Chantier Démo D (Pro)", "pro"]]) {
     batch.set(db.doc(`chantiers/${code}`), {
       code, name, city: "Ville Démo", createdBy: "demo-admin", createdByUid: "demo-admin", createdAt: now, status: "active",
       billingPlan: plan, billingCompanyId: COMPANY, mode: "company", companyId: COMPANY,
@@ -91,12 +114,22 @@ async function main() {
     code: C, name: "Chantier d'une autre entreprise", createdBy: "demo-autre", createdByUid: "demo-autre", createdAt: now,
     status: "active", billingPlan: "essentiel",
   });
+  for (const [teamId, name] of [[TEAM1, "Équipe 1"], [TEAM2, "Équipe 2"]]) {
+    batch.set(db.doc(`chantier_teams/${teamId}`), { projectCode: B, name, createdByUid: "demo-admin", status: "active", createdAt: now, updatedAt: now });
+  }
+  for (const [id, projectCode, name, { legacy, ...fields }] of TOOLS) {
+    batch.set(db.doc(`equipment/${id}`), {
+      id: id.replace("demo-tool-", "OUT-").toUpperCase(), name, brand: "Démo", category: "Électroportatif", projectCode,
+      status: "Disponible", condition: "Bon", assignedTo: "Dépôt Central", teamId: null, assignedUid: null, notes: [],
+      createdAt: now, updatedAt: now, ...(legacy ? {} : { companyId: COMPANY }), ...fields,
+    });
+  }
   // Rejouer le seed remet le parcours à zéro (demandes et vivier).
   for (const code of [A, B]) batch.delete(db.doc(`chantier_members/demo-ext1_${code}`));
   await batch.commit();
   console.log(`Émulateurs alimentés (${PROJECT_ID}). Mot de passe des comptes : ${DEMO_PASSWORD}`);
   for (const account of accounts) console.log(`  ${account.email}`);
-  console.log(`  Chantiers : ${A} (Essentiel), ${B} (Pro), ${C} (autre entreprise)`);
+  console.log(`  Chantiers : ${A} (Essentiel), ${B} (Pro), ${D} (Pro), ${C} (autre entreprise)`);
 }
 
 main().catch(error => {

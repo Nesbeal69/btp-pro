@@ -667,7 +667,8 @@ test('a team lead can read only their team records and explicit project broadcas
   const workerBDb = testEnv.authenticatedContext('worker-b').firestore();
   await assertSucceeds(getDoc(doc(workerBDb, 'requests', 'request-other-legacy')));
   await assertSucceeds(getDoc(doc(workerBDb, 'pointages', 'pointage-other-legacy')));
-  await assertSucceeds(getDoc(doc(workerBDb, 'equipment', 'tool-b')));
+  // Compagnon : plus d'accès aux outils de son équipe qui ne lui sont pas affectés (cloisonnement).
+  await assertFails(getDoc(doc(workerBDb, 'equipment', 'tool-b')));
   await assertFails(getDoc(doc(workerBDb, 'equipment', 'tool-a')));
 
   const workerCDb = testEnv.authenticatedContext('worker-c').firestore();
@@ -3259,4 +3260,76 @@ test('team leads cannot create teams, archive the chantier or change its work sc
     // L'archivage reste réservé à la Cloud Function setChantierArchived, même pour l'administrateur.
     await assertFails(updateDoc(doc(db, 'chantiers', projectCode), { status: 'archived' }));
   }
+});
+
+test('outillage cloisonné : en attente bloqué, compagnon limité à ses outils, chef à son équipe, gestionnaires et dépôt entreprise', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const base = { projectCode, brand: 'MARQUE', name: 'Outil', status: 'Attribué', notes: [] };
+    await setDoc(doc(db, 'equipment', 'own-worker-a'), { ...base, id: 'OWN-A', teamId: 'team-a', assignedUid: 'worker-a' });
+    await setDoc(doc(db, 'equipment', 'mate-lead-a'), { ...base, id: 'MATE-A', teamId: 'team-a', assignedUid: 'dispatcher-a' });
+    await setDoc(doc(db, 'equipment', 'other-team-b'), { ...base, id: 'OTHER-B', teamId: 'team-b', assignedUid: 'worker-b' });
+    await setDoc(doc(db, 'equipment', 'site-free'), { ...base, id: 'FREE', teamId: null, assignedUid: null, assignedTo: 'Dépôt Central', status: 'Disponible' });
+    await setDoc(doc(db, 'equipment', 'site-2-tool'), { ...base, projectCode: 'SITE-2', id: 'S2', teamId: null, assignedUid: null, companyId: 'company-a' });
+    await setDoc(doc(db, 'equipment', 'depot-a'), {
+      ...base, projectCode: 'DEPOT-company-a', locationType: 'depot', companyId: 'company-a', id: 'DEPOT-1', teamId: null, assignedUid: null,
+    });
+    // Conducteur de l'entreprise rattaché aux deux chantiers.
+    await setDoc(doc(db, 'chantier_members', 'conductor-a_SITE-2'), { ...membership({ uid: 'conductor-a', userIdNum: 402 }), projectCode: 'SITE-2' });
+  });
+  const ctx = uid => testEnv.authenticatedContext(uid).firestore();
+  const ids = snapshot => snapshot.docs.map(item => item.id).sort();
+  const equipment = (db, ...constraints) => getDocs(query(collection(db, 'equipment'), ...constraints));
+
+  // Compte en attente : ni outillage, ni matériel, ni réclamations, ni planning.
+  const pending = ctx('pending-member');
+  for (const name of ['equipment', 'requests', 'reclamations', 'plans', 'pointages']) {
+    await assertFails(getDocs(query(collection(pending, name), where('projectCode', '==', projectCode))));
+  }
+  await assertFails(getDoc(doc(pending, 'equipment', 'site-free')));
+
+  // Compagnon : uniquement ses outils, jamais ceux d'un collègue, même de son équipe.
+  const worker = ctx('worker-a');
+  assert.deepEqual(ids(await assertSucceeds(equipment(worker, where('projectCode', '==', projectCode), where('assignedUid', '==', 'worker-a')))), ['own-worker-a']);
+  await assertFails(equipment(worker, where('projectCode', '==', projectCode), where('teamId', '==', 'team-a')));
+  await assertFails(equipment(worker, where('projectCode', '==', projectCode)));
+  await assertFails(getDoc(doc(worker, 'equipment', 'mate-lead-a')));
+  await assertFails(getDoc(doc(worker, 'equipment', 'site-free')));
+
+  // Chef d'équipe : son équipe (outils de ses membres compris) et le chantier sans affectation ;
+  // jamais l'outil d'un membre d'une autre équipe ni le dépôt de l'entreprise.
+  const lead = ctx('lead-a');
+  assert.deepEqual(ids(await assertSucceeds(equipment(lead, where('projectCode', '==', projectCode), where('teamId', '==', 'team-a')))).filter(id => id !== 'tool-a'),
+    ['mate-lead-a', 'own-worker-a']);
+  await assertSucceeds(getDoc(doc(lead, 'equipment', 'site-free')));
+  await assertFails(getDoc(doc(lead, 'equipment', 'other-team-b')));
+  await assertFails(equipment(lead, where('projectCode', '==', projectCode), where('teamId', '==', 'team-b')));
+  await assertFails(getDoc(doc(lead, 'equipment', 'depot-a')));
+
+  // Conducteur de l'entreprise : chacun des chantiers de son périmètre en entier (vue « Tous mes chantiers »).
+  const conductor = ctx('conductor-a');
+  await assertSucceeds(equipment(conductor, where('projectCode', '==', projectCode)));
+  assert.deepEqual(ids(await assertSucceeds(equipment(conductor, where('projectCode', '==', 'SITE-2')))), ['site-2-tool', 'tool-site-2']);
+  await assertFails(equipment(conductor, where('companyId', '==', 'company-a'), where('locationType', '==', 'depot')));
+
+  // Gestionnaire outillage désigné et administrateur : tout le parc du chantier, anciens outils compris.
+  assert.ok(ids(await assertSucceeds(equipment(ctx('equipment-manager'), where('projectCode', '==', projectCode)))).includes('other-team-b'));
+  const admin = ctx('admin-a');
+  assert.ok(ids(await assertSucceeds(equipment(admin, where('projectCode', '==', projectCode)))).includes('tool-legacy'));
+
+  // Dépôt : administrateur de son entreprise seulement.
+  assert.deepEqual(ids(await assertSucceeds(equipment(ctx('company-admin'), where('companyId', '==', 'company-a'), where('locationType', '==', 'depot')))), ['depot-a']);
+  await assertSucceeds(getDoc(doc(ctx('company-admin'), 'equipment', 'depot-a')));
+  await assertFails(equipment(ctx('company-admin-other'), where('companyId', '==', 'company-a'), where('locationType', '==', 'depot')));
+  await assertFails(getDoc(doc(ctx('company-admin-other'), 'equipment', 'depot-a')));
+
+  // Entreprise, emplacement et dépôt : jamais écrits par le navigateur.
+  const created = { projectCode, id: 'NEW-1', name: 'Neuf', createdByUid: 'admin-a', teamId: null, assignedUid: null, status: 'Disponible' };
+  await assertFails(setDoc(doc(admin, 'equipment', 'new-with-company'), { ...created, companyId: 'company-a' }));
+  await assertFails(setDoc(doc(admin, 'equipment', 'new-at-depot'), { ...created, locationType: 'depot' }));
+  await assertSucceeds(setDoc(doc(admin, 'equipment', 'new-plain'), created));
+  await assertFails(updateDoc(doc(admin, 'equipment', 'site-free'), { companyId: 'company-b' }));
+  await assertFails(updateDoc(doc(admin, 'equipment', 'site-free'), { projectCode: 'SITE-2' }));
+  await assertFails(updateDoc(doc(ctx('company-admin'), 'equipment', 'depot-a'), { name: 'Renommé' }));
+  await assertFails(deleteDoc(doc(ctx('company-admin'), 'equipment', 'depot-a')));
 });

@@ -12,6 +12,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/
 const PROJECT_ID = 'demo-btp-pro-local';
 const A = 'CHT-DEMOA1';
 const B = 'CHT-DEMOB2';
+const D = 'CHT-DEMOD4';
 const PASSWORD = 'Demo-1234!';
 const app = initializeApp({ apiKey: 'demo-api-key', projectId: PROJECT_ID, appId: '1:0:web:0' }, `smoke-${Date.now()}`);
 const auth = getAuth(app);
@@ -129,6 +130,62 @@ try {
 
   await step('refus : un salarié ne passe pas par les actions de mission', async () => {
     await assert.rejects(call('endMission', { membershipId: `demo-sal1_${A}` }), reason('not-a-mission'));
+  });
+
+  const tool = id => getDoc(doc(db, 'equipment', id));
+  const toolsOf = code => getDocs(query(collection(db, 'equipment'), where('projectCode', '==', code)));
+
+  await step('outillage : compte en attente bloqué (outillage, matériel, réclamations, planning)', async () => {
+    await as('attente@demo.test');
+    for (const name of ['equipment', 'requests', 'reclamations', 'plans']) {
+      await denied(getDocs(query(collection(db, name), where('projectCode', '==', B))));
+    }
+    await denied(tool('demo-tool-free'));
+  });
+
+  await step('outillage : compagnon limité aux outils qui lui sont affectés', async () => {
+    await as('compagnon@demo.test');
+    assert.equal((await tool('demo-tool-comp')).exists(), true);
+    await denied(tool('demo-tool-team1'));
+    await denied(tool('demo-tool-team2'));
+    await denied(toolsOf(B));
+    const mine = await getDocs(query(collection(db, 'equipment'), where('projectCode', '==', B), where('assignedUid', '==', 'demo-comp')));
+    assert.deepEqual(mine.docs.map(item => item.id), ['demo-tool-comp']);
+  });
+
+  await step("outillage : chef d'équipe → son équipe et les outils libres, jamais l'autre équipe", async () => {
+    await as('chef@demo.test');
+    for (const id of ['demo-tool-comp', 'demo-tool-team1', 'demo-tool-free']) assert.equal((await tool(id)).exists(), true);
+    await denied(tool('demo-tool-team2'));
+    await denied(tool('demo-tool-depot'));
+  });
+
+  await step('outillage : conducteur multi-chantiers → B et D en entier, pas le dépôt', async () => {
+    await as('conducteur@demo.test');
+    assert.equal((await toolsOf(B)).size, 4);
+    assert.equal((await toolsOf(D)).size, 1);
+    await denied(toolsOf(A));
+    await denied(tool('demo-tool-depot'));
+  });
+
+  await step("outillage : gestionnaire transfère B → D (historique gardé) ; le dépôt reste à l'entreprise", async () => {
+    await as('outillage@demo.test');
+    await call('transferEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: D });
+    const moved = (await tool('demo-tool-free')).data();
+    assert.equal(moved.projectCode, D);
+    assert.equal(moved.notes.at(-1).type, 'transfer');
+    await assert.rejects(call('transferEquipment', { equipmentId: 'demo-tool-free', toDepot: true }), reason('not-tool-manager'));
+    await call('transferEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: B });
+  });
+
+  await step("outillage : administrateur d'entreprise → dépôt, outil ancien lisible, transfert vers le dépôt", async () => {
+    await as('admin@demo.test');
+    const depot = await getDocs(query(collection(db, 'equipment'), where('companyId', '==', 'co-demo'), where('locationType', '==', 'depot')));
+    assert.deepEqual(depot.docs.map(item => item.id), ['demo-tool-depot']);
+    assert.equal((await tool('demo-tool-legacy')).exists(), true);
+    await call('transferEquipment', { equipmentId: 'demo-tool-a', toDepot: true });
+    assert.equal((await tool('demo-tool-a')).data().locationType, 'depot');
+    await call('transferEquipment', { equipmentId: 'demo-tool-a', targetProjectCode: A });
   });
 
   console.log(`\n${steps.length} étapes réussies sur l'émulateur (${PROJECT_ID}).`);
