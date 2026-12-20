@@ -153,8 +153,13 @@ import {
   buildValidation,
   buildWorkerSubmission,
   countPendingReviews,
+  isWorkingDay,
   normalizePointage,
 } from './components/pointage/pointageModel';
+import PlanningMatrix from './components/PlanningMatrix';
+import {
+  MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, scopeMatrixMembers,
+} from './utils/planningMatrix';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeWithRetry } from './utils/retryingSubscription';
@@ -698,6 +703,10 @@ function AppContent() {
   const [workerRoleFilter, setWorkerRoleFilter] = useState('all');
   const [projectSpecialtyFilter, setProjectSpecialtyFilter] = useState('all');
   const [planningTeamFilter, setPlanningTeamFilter] = useState('all');
+  // Planning : vue Liste (par défaut) ou Grille membres × jours (ordinateur uniquement).
+  const [planningView, setPlanningView] = useState('list');
+  const [planningMatrixFilter, setPlanningMatrixFilter] = useState(MATRIX_FILTERS.ALL);
+  const [planningMatrixSaturday, setPlanningMatrixSaturday] = useState(false);
   const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
@@ -5527,6 +5536,66 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     );
   }
 
+  // Grille du planning : mêmes données que la liste (aucune lecture ajoutée), lignes limitées au rôle.
+  const planningMatrix = planningView === 'grid' && activeTab === 'planning'
+    ? buildPlanningMatrix({
+      plans: (isAdmin || canViewAllPlanning
+        ? projectPlans
+        : filterProjectPlansForUser(projectPlans, {
+          projectCode: myProjectCode,
+          userId: currentUser?.userIdNum || currentUser?.id,
+          teamId: activeTeamId,
+          isTeamLead,
+        })).filter(plan => plan.date && sameIsoWeek(plan.date, { year: selectedYear, week: selectedWeek })),
+      members: scopeMatrixMembers(approvedProjectMembers, {
+        isAdmin,
+        canViewAll: canViewAllPlanning,
+        isTeamLead,
+        teamId: activeTeamId,
+        selfUid: authUserUid,
+        selfId: currentUser?.userIdNum || currentUser?.id,
+        teamFilter: isAdmin || canViewAllPlanning ? planningTeamFilter : 'all',
+      }),
+      dates: currentWeekDays.map(day => day.dateStr),
+      teamNames: Object.fromEntries(activeProjectTeams.map(team => [team.firestoreId, team.name])),
+      absences: absencesFromPointages(projectPointages),
+      isWorkingDay: date => isWorkingDay(date, workSchedule),
+      showSaturday: planningMatrixSaturday,
+      filter: planningMatrixFilter,
+      labels: { noTeam: t('planning.matrix.noTeam'), unknownTeam: t('planning.team') },
+    })
+    : null;
+  const canCreatePlans = isAdmin || Boolean(isTeamLead && activeTeamId);
+  // Case vide → création pré-remplie (membre + jour) ; case remplie → édition si autorisée, sinon la liste du jour.
+  const openMatrixCreate = (row, date) => {
+    if (!canCreatePlans) return;
+    const memberId = Number(row.key);
+    setPlanningAssigneeSearch('');
+    setNewPlanData(prev => ({
+      ...prev,
+      date,
+      teamId: isTeamLead ? activeTeamId : (row.teamId || ''),
+      targetUserId: memberId,
+      targetUserIds: [memberId],
+      tasksList: [{ ...defaultPlanTask(date, PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }],
+    }));
+    setShowAddPlanModal(true);
+  };
+  const openMatrixTask = (task, row, date) => {
+    const [plan] = groupPlanningAssignments([task.plan], isAdmin || canViewAllPlanning ? projectPlans : [task.plan]);
+    if (plan && canManagePlan(plan, planManagementContext)) {
+      handleOpenEditPlan(plan);
+      return;
+    }
+    const day = currentWeekDays.find(item => item.dateStr === date);
+    setPlanningView('list');
+    if (day) setSelectedDayOfWeek(day.dayIndex);
+  };
+  const planningIsCurrentWeek = (() => {
+    const current = isoWeekOf(today);
+    return current.year === selectedYear && current.week === selectedWeek;
+  })();
+
   // Navigation du header : onglets prioritaires (toujours visibles) puis secondaires (« Plus » sous 1536px).
   const headerNavItems = [
     { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, activeClass: 'text-slate-900', visible: true, group: 'home' },
@@ -7660,7 +7729,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className={`flex flex-wrap items-center gap-1.5 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
                 <button
                   onClick={() => setSelectedDayOfWeek(null)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
@@ -7691,9 +7761,50 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                   );
                 })}
               </div>
+              {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
+              <div className="hidden rounded-xl bg-slate-100 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
+                {['list', 'grid'].map(view => (
+                  <button
+                    key={view}
+                    type="button"
+                    aria-pressed={planningView === view}
+                    onClick={() => setPlanningView(view)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${planningView === view ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    {t(`planning.matrix.views.${view}`)}
+                  </button>
+                ))}
+              </div>
+              </div>
             </div>
 
-            <div className="space-y-4 max-w-4xl mx-auto">
+            {planningMatrix && (
+              <div className="hidden lg:block">
+                <PlanningMatrix
+                  t={t}
+                  locale={dateLocale}
+                  today={today}
+                  matrix={planningMatrix}
+                  filter={planningMatrixFilter}
+                  onFilterChange={setPlanningMatrixFilter}
+                  showSaturday={planningMatrixSaturday}
+                  onToggleSaturday={setPlanningMatrixSaturday}
+                  isCurrentWeek={planningIsCurrentWeek}
+                  onToday={() => {
+                    const current = isoWeekOf(today);
+                    setSelectedYear(current.year);
+                    setSelectedWeek(current.week);
+                    setSelectedDayOfWeek(null);
+                  }}
+                  canCreate={canCreatePlans}
+                  onCreate={openMatrixCreate}
+                  onOpenTask={openMatrixTask}
+                  slotLabel={translatePlanSlot}
+                />
+              </div>
+            )}
+
+            <div className={`space-y-4 max-w-4xl mx-auto ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
               {(() => {
                 const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
                   .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));

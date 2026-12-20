@@ -1,0 +1,221 @@
+import { useState } from 'react';
+import { ChevronDown, Plus, Users } from 'lucide-react';
+import { MATRIX_FILTERS } from '../utils/planningMatrix';
+
+// Grille du planning (ordinateur) : `matrix` vient de buildPlanningMatrix (src/utils/planningMatrix.js).
+// Case vide = aucune tâche nominative : fond neutre en pointillé, sans texte. Les diffusions d'équipe
+// ou de chantier sont sur des lignes à part, explicitement marquées, jamais dans les cases des membres.
+
+const capitalize = text => (text ? text.charAt(0).toLocaleUpperCase() + text.slice(1) : text);
+const dayHeader = (date, locale) => {
+  const value = new Date(`${date}T12:00:00Z`);
+  return {
+    weekday: capitalize(value.toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' })),
+    day: value.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+    long: value.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }),
+  };
+};
+
+function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
+  const meta = [task.slotType ? slotLabel(task.slotType) : '', task.timeLabel].filter(Boolean).join(' · ');
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={[task.title, task.description, meta].filter(Boolean).join(' · ')}
+      className={`block w-full min-w-0 rounded-lg border px-2 py-1 text-left transition hover:shadow-sm ${
+        tone === 'member' ? 'border-cyan-200 bg-cyan-50 hover:border-cyan-400' : 'border-slate-200 bg-slate-50 hover:border-slate-400'
+      }`}
+    >
+      <span className="block truncate text-[11px] font-bold text-slate-900">{task.title || task.description}</span>
+      {meta && <span className="block truncate text-[10px] text-slate-500">{meta}</span>}
+    </button>
+  );
+}
+
+function TaskCell({ tasks, onOpen, tone, slotLabel }) {
+  if (!tasks.length) return null;
+  return (
+    <div className="space-y-1">
+      <TaskChip task={tasks[0]} onOpen={() => onOpen(tasks[0])} tone={tone} slotLabel={slotLabel} />
+      {tasks.length > 1 && (
+        <span
+          title={tasks.slice(1).map(task => task.title || task.description).filter(Boolean).join(' · ')}
+          className="inline-block rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-black text-white"
+        >
+          +{tasks.length - 1}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export default function PlanningMatrix({
+  t, locale, today, matrix, filter, onFilterChange, showSaturday, onToggleSaturday, isCurrentWeek, onToday,
+  canCreate, onCreate, onOpenTask, slotLabel = value => value,
+}) {
+  const [collapsed, setCollapsed] = useState(() => new Set());
+  const toggleGroup = id => setCollapsed(current => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const columns = matrix.dates.length;
+  const headers = matrix.dates.map(date => ({ date, ...dayHeader(date, locale) }));
+  const gridStyle = { gridTemplateColumns: `minmax(11rem, 14rem) repeat(${columns}, minmax(7.5rem, 1fr))` };
+
+  const broadcastRow = (id, label, cells) => (
+    <div key={id} className="grid border-b border-slate-100 bg-slate-50/60" style={gridStyle}>
+      <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-bold text-slate-600">
+        <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </div>
+      {cells.map(cell => (
+        <div key={cell.date} className="border-l border-slate-100 p-1.5">
+          <TaskCell tasks={cell.tasks} tone="broadcast" slotLabel={slotLabel} onOpen={task => onOpenTask(task, null, cell.date)} />
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm" aria-label={t('planning.matrix.title')}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+        <p className="text-xs font-semibold text-slate-600">
+          {matrix.memberCount === 0
+            ? t('planning.matrix.noMembers')
+            : t('planning.matrix.summary', { empty: matrix.emptyCount, members: matrix.incompleteMembers, total: matrix.memberCount })}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label={t('planning.matrix.filterLabel')}>
+            {[MATRIX_FILTERS.ALL, MATRIX_FILTERS.INCOMPLETE].map(value => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => onFilterChange(value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                {t(`planning.matrix.filters.${value}`)}
+              </button>
+            ))}
+          </div>
+          {!matrix.saturdayHasTasks && (
+            <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700">
+              <input type="checkbox" checked={showSaturday} onChange={event => onToggleSaturday(event.target.checked)} className="h-3.5 w-3.5 rounded text-cyan-600" />
+              {t('planning.matrix.showSaturday')}
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={onToday}
+            disabled={isCurrentWeek}
+            className="rounded-xl bg-cyan-50 px-3 py-1.5 text-xs font-bold text-cyan-800 transition hover:bg-cyan-100 disabled:cursor-default disabled:opacity-50"
+          >
+            {t('planning.matrix.today')}
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <div className="min-w-max">
+          <div className="grid border-b border-slate-200 bg-slate-50" style={gridStyle}>
+            <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('planning.matrix.member')}</div>
+            {headers.map(header => (
+              <div
+                key={header.date}
+                className={`border-l border-slate-200 px-2 py-2 text-center ${header.date === today ? 'bg-cyan-50 text-cyan-900' : 'text-slate-700'}`}
+              >
+                <span className="block text-xs font-black">{header.weekday}</span>
+                <span className="block text-[10px] font-semibold opacity-75">{header.day}</span>
+              </div>
+            ))}
+          </div>
+
+          {matrix.hasProjectTasks && broadcastRow('project', t('planning.matrix.projectRow'), matrix.projectCells)}
+
+          {matrix.groups.length === 0 && (
+            <p className="px-4 py-8 text-center text-xs font-semibold text-slate-500">
+              {filter === MATRIX_FILTERS.INCOMPLETE ? t('planning.matrix.allAssigned') : t('planning.matrix.noMembers')}
+            </p>
+          )}
+
+          {matrix.groups.map(group => {
+            const isCollapsed = collapsed.has(group.id);
+            return (
+              <div key={group.id}>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={!isCollapsed}
+                  className="flex w-full items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-left text-xs font-black text-slate-800 hover:bg-slate-50"
+                >
+                  <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${isCollapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
+                  {group.label}
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{group.members.length}</span>
+                </button>
+                {!isCollapsed && (
+                  <>
+                    {group.hasTeamTasks && broadcastRow(`${group.id}-team`, t('planning.matrix.teamRow'), group.teamCells)}
+                    {group.members.map(row => (
+                      <div key={row.key} className="grid border-b border-slate-100" style={gridStyle}>
+                        <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2">
+                          <span className="truncate text-xs font-bold text-slate-900">{row.name}</span>
+                          {row.emptyCount > 0 && (
+                            <span className="shrink-0 rounded-full bg-amber-50 px-1.5 text-[10px] font-bold text-amber-800" title={t('planning.matrix.rowEmpty', { count: row.emptyCount })}>
+                              {row.emptyCount}
+                            </span>
+                          )}
+                        </div>
+                        {row.cells.map(cell => {
+                          const header = headers.find(item => item.date === cell.date);
+                          if (cell.tasks.length > 0) {
+                            return (
+                              <div key={cell.date} className={`border-l border-slate-100 p-1.5 ${cell.date === today ? 'bg-cyan-50/40' : ''}`}>
+                                <TaskCell tasks={cell.tasks} slotLabel={slotLabel} onOpen={task => onOpenTask(task, row, cell.date)} />
+                                {cell.absence && (
+                                  <span className="mt-1 inline-block rounded-md bg-violet-50 px-1.5 text-[10px] font-bold text-violet-800">{t(`planning.matrix.absence.${cell.absence}`)}</span>
+                                )}
+                              </div>
+                            );
+                          }
+                          if (cell.absence) {
+                            return (
+                              <div key={cell.date} className="flex items-center border-l border-slate-100 p-1.5">
+                                <span className="rounded-md bg-violet-50 px-2 py-1 text-[10px] font-bold text-violet-800">{t(`planning.matrix.absence.${cell.absence}`)}</span>
+                              </div>
+                            );
+                          }
+                          const emptyClass = `m-1.5 flex min-h-10 items-center justify-center rounded-lg border border-dashed ${cell.working ? 'border-slate-200 bg-slate-50/50' : 'border-slate-100 bg-transparent'}`;
+                          return (
+                            <div key={cell.date} className="border-l border-slate-100">
+                              {canCreate ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onCreate(row, cell.date)}
+                                  aria-label={t('planning.matrix.assignCell', { name: row.name, date: header?.long || cell.date })}
+                                  className={`group w-[calc(100%-0.75rem)] ${emptyClass} transition hover:border-cyan-400 hover:bg-cyan-50`}
+                                >
+                                  <Plus className="h-3.5 w-3.5 text-cyan-600 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <div className={emptyClass} />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] leading-4 text-slate-500">{t('planning.matrix.legend')}</p>
+    </section>
+  );
+}
