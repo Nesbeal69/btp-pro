@@ -12,7 +12,7 @@ const {
 } = require("./billingPlans");
 const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
-const { assignmentFields, assignmentType, countsAsSeat, isValidDay, parseAssignmentRequest } = require("./projectAssignments");
+const { assignmentFields, assignmentType, countsAsMission, countsAsSeat, isValidDay, parseAssignmentRequest } = require("./projectAssignments");
 
 const clean = value => String(value ?? "").trim();
 const lower = value => clean(value).toLowerCase();
@@ -428,10 +428,19 @@ function parseApprovalProfile(input, user) {
 // Places occupées du chantier : membres approuvés hors administrateur (chef d'équipe compris), salariés
 // seulement (sans type = salarié). Intérimaires et externes n'occupent pas de place.
 async function approvedMemberIds(tx, db, projectCode) {
+  return projectMemberIds(tx, db, projectCode, countsAsSeat);
+}
+
+async function projectMemberIds(tx, db, projectCode, predicate) {
   const snapshot = await tx.get(db.collection("chantier_members").where("projectCode", "==", projectCode));
-  return snapshot.docs
-    .filter(document => countsAsSeat(document.data()))
-    .map(document => document.id);
+  return snapshot.docs.filter(document => predicate(document.data())).map(document => document.id);
+}
+
+// Garde-fou Essentiel : missions en cours sur le chantier (hors `exceptId`). Lecture seulement.
+async function missionCheck(tx, db, project, projectCode, exceptId = "") {
+  const plan = projectPlanId(project);
+  const missions = (await projectMemberIds(tx, db, projectCode, countsAsMission)).filter(id => id !== exceptId);
+  return { plan, used: missions.length, ...exceeds(plan, "maxMissionsPerProject", missions.length) };
 }
 
 // Entreprise d'un chantier : celle qui l'administre, sinon celle qui paie son abonnement.
@@ -557,6 +566,10 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
     const members = (await approvedMemberIds(tx, db, projectCode)).filter(id => id !== membershipId);
     const check = exceeds(plan, "maxMembersPerProject", members.length);
     if (permanent && check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
+    if (!permanent) {
+      const missions = await missionCheck(tx, db, project, projectCode, membershipId);
+      if (missions.exceeded) throw limitError(LIMIT_REASONS.MISSIONS, plan, missions.limit);
+    }
 
     const memberUid = clean(member.userUid);
     const extraCodes = permanent ? assignment.extraProjectCodes.filter(code => code !== projectCode) : [];
@@ -628,6 +641,8 @@ async function assignInterim(db, auth, data = {}, { now = () => new Date() } = {
     if (existing?.status === "approved" && existing.assignmentStatus !== "ended") {
       throw fail("failed-precondition", "already-member", "Déjà affecté à ce chantier.");
     }
+    const missions = await missionCheck(tx, db, target, targetCode, targetRef.id);
+    if (missions.exceeded) throw limitError(LIMIT_REASONS.MISSIONS, missions.plan, missions.limit, targetCode);
     const startAt = today(now);
     const endAt = requestedEnd || clean(member.endAt);
     if (!endAt) throw assignmentError(["endAt:required"]);
@@ -697,6 +712,23 @@ async function promoteToEmployee(db, auth, data = {}, { now = () => new Date() }
   });
 }
 
+// Missions dont la date de fin est passée : closes chaque jour (tâche planifiée), comme une clôture
+// manuelle (rien n'est supprimé). L'accès au chantier suit l'adhésion : il est retiré à la clôture.
+// Requête sur endAt seul (index simple automatique), filtrée ici.
+async function closeExpiredMissions(db, { now = () => new Date(), limit = 400 } = {}) {
+  const todayIso = today(now);
+  const snapshot = await db.collection("chantier_members").where("endAt", "<", todayIso).limit(limit).get();
+  const expired = snapshot.docs.filter(document => countsAsMission(document.data()));
+  if (!expired.length) return { closed: 0 };
+  const batch = db.batch();
+  expired.forEach(document => batch.update(document.ref, {
+    status: "revoked", assignmentStatus: "ended",
+    endedAt: now().toISOString(), endedBy: "mission-expiry", endReason: "mission-expired",
+  }));
+  await batch.commit();
+  return { closed: expired.length };
+}
+
 // ---------- Politique d'entrée par code (par chantier) ----------
 
 // { projectCode, autoInterim } : désactivé par défaut. Activé, une demande d'un compte déjà validé
@@ -743,7 +775,9 @@ async function syncMembershipRequest(db, membershipId, { now = () => new Date() 
 
     if (member.status === "pending") {
       const user = (await tx.get(db.collection("users").doc(memberUid))).data();
-      const auto = project.autoInterim === true && !isArchived(project) && user?.status === "approved";
+      const eligible = project.autoInterim === true && !isArchived(project) && user?.status === "approved";
+      // Plafond de missions atteint (Essentiel) : la demande reste en attente de l'administrateur.
+      const auto = eligible && !(await missionCheck(tx, db, project, projectCode, membershipId)).exceeded;
       if (auto) {
         tx.update(memberRef, {
           ...approvedMemberFields("auto-interim", now),
@@ -836,6 +870,7 @@ module.exports = {
   assignInterim,
   endMission,
   promoteToEmployee,
+  closeExpiredMissions,
   setChantierEntryPolicy,
   syncMembershipRequest,
 };

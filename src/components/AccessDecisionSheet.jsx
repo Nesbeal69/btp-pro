@@ -12,7 +12,9 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const inputClass = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-200';
 
 // Champs de la décision (contrôlés) : type, date de fin d'une mission, autres chantiers d'un salarié.
-export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, projects = [], showErrors = false }) {
+export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, projects = [], missionQuota = null, showErrors = false }) {
+  const missionLimit = missionQuota?.limit ?? null;
+  const missionsFull = missionLimit != null && missionQuota.used >= missionLimit;
   const errors = showErrors ? decisionErrors(value) : [];
   const set = changes => onChange({ ...value, ...changes });
   const toggleProject = code => set({
@@ -78,6 +80,14 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, proj
             aria-invalid={errors.some(error => error.startsWith('endAt')) || undefined}
           />
           <p className="mt-1 text-xs text-slate-500">{t('access.endAtHint')}</p>
+          {missionLimit != null && (
+            <p
+              className={`mt-2 rounded-xl px-3 py-2 text-xs font-semibold ${missionsFull ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}
+              role={missionsFull ? 'alert' : undefined}
+            >
+              {t(missionsFull ? 'access.missionQuotaFull' : 'access.missionQuota', { used: missionQuota.used, limit: missionLimit })}
+            </p>
+          )}
           {errors.some(error => error.startsWith('endAt')) && (
             <p className="mt-1 text-xs font-semibold text-red-600" role="alert">{t('access.endAtRequired')}</p>
           )}
@@ -107,7 +117,7 @@ function FooterButton({ tone = 'primary', busy = false, disabled = false, onClic
 }
 
 // Demande d'un compte déjà validé : valider comme salarié, garder en mission, ou refuser.
-export default function AccessDecisionSheet({ t, request, projects = [], busy = false, onConfirm, onReject, onClose }) {
+export default function AccessDecisionSheet({ t, request, projects = [], missionQuota = null, busy = false, onConfirm, onReject, onClose }) {
   const [decision, setDecision] = useState(EMPTY_DECISION);
   const [submitted, setSubmitted] = useState(false);
   const invalid = decisionErrors(decision).length > 0;
@@ -147,7 +157,7 @@ export default function AccessDecisionSheet({ t, request, projects = [], busy = 
             </>
           )}
         </dl>
-        <AccessDecisionFields t={t} value={decision} onChange={setDecision} projects={projects} showErrors={submitted} />
+        <AccessDecisionFields t={t} value={decision} onChange={setDecision} projects={projects} missionQuota={missionQuota} showErrors={submitted} />
       </div>
     </Sheet>
   );

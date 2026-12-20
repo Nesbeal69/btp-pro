@@ -59,6 +59,15 @@ function countsAsSeat(member) {
     && SEAT_TYPES.includes(assignmentType(member));
 }
 
+// Mission en cours (intérimaire / externe) : adhésion approuvée, hors administrateur, non close.
+// Comptée dans le garde-fou Essentiel (maxMissionsPerProject).
+function countsAsMission(member) {
+  return clean(member?.status).toLowerCase() === "approved"
+    && clean(member?.chantierRole).toLowerCase() !== "admin"
+    && !SEAT_TYPES.includes(assignmentType(member))
+    && clean(member?.assignmentStatus).toLowerCase() !== "ended";
+}
+
 // Décision de l'administrateur sur une demande. Sans type : salarié (comportement d'avant).
 // extraProjectCodes : autres chantiers où affecter un salarié (1..N), jamais pour un intérimaire ici
 // (son ajout / transfert passe par une action dédiée, réservée à l'administrateur).
@@ -123,6 +132,7 @@ module.exports = {
   assignmentType,
   assignmentOf,
   countsAsSeat,
+  countsAsMission,
   parseAssignmentRequest,
   assignmentFields,
   companyStaff,

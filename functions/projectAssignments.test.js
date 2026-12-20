@@ -327,3 +327,46 @@ test("chantier sans entreprise (compte individuel historique) : pas de vivier, v
   assert.equal(member(db, `w1_${A}`).status, "approved");
   assert.equal(staffOf(db).w1, undefined);
 });
+
+// ---------- Garde-fou Essentiel : missions en cours ----------
+
+const missions = (code, count, extra = {}) => Object.fromEntries(Array.from({ length: count }, (_, index) => [
+  `chantier_members/m${index}_${code}`, seatMember(`m${index}`, code, { assignmentType: "interim", assignmentStatus: "active", endAt: "2026-04-30", ...extra }),
+]));
+
+test("Essentiel : 3 missions en cours au plus par chantier ; une mission close libère la place ; Pro sans plafond", async () => {
+  const db = world(missions(A, 3));
+  await assert.rejects(
+    approveMember(db, ADMIN, { membershipId: `w1_${A}`, type: "external", endAt: "2026-04-30" }),
+    error => error.details?.reason === "limit-missions" && error.details.limit === 3,
+  );
+  assert.equal(member(db, `w1_${A}`).status, "pending");
+  // Salarié : non concerné par le plafond de missions.
+  await approveMember(db, ADMIN, { membershipId: `w1_${A}` }, { now: NOW });
+  assert.equal(member(db, `w1_${A}`).assignmentType, "permanent");
+
+  const closed = world({ ...missions(A, 2), ...missions(A, 1, { status: "revoked", assignmentStatus: "ended" }) });
+  await approveMember(closed, ADMIN, { membershipId: `w1_${A}`, type: "interim", endAt: "2026-04-30" }, { now: NOW });
+  assert.equal(member(closed, `w1_${A}`).status, "approved");
+
+  const pro = world({ ...missions(A, 3), [`chantiers/${A}`]: { code: A, billingPlan: "pro", mode: "company", companyId: "co1", status: "active" } });
+  await approveMember(pro, ADMIN, { membershipId: `w1_${A}`, type: "interim", endAt: "2026-04-30" }, { now: NOW });
+  assert.equal(member(pro, `w1_${A}`).status, "approved");
+});
+
+test("Essentiel : ajout / transfert refusé vers un chantier au plafond de missions", async () => {
+  const db = world({ ...missions(B, 3), [`chantier_members/w1_${A}`]: seatMember("w1", A, { assignmentType: "interim", endAt: "2026-04-30" }) });
+  await assert.rejects(
+    assignInterim(db, ADMIN, { membershipId: `w1_${A}`, targetProjectCode: B, mode: "transfer" }, { now: NOW }),
+    error => error.details?.reason === "limit-missions" && error.details.projectCode === B,
+  );
+  assert.equal(member(db, `w1_${A}`).status, "approved", "rien n'est clos si le transfert échoue");
+  assert.equal(member(db, `w1_${B}`), undefined);
+});
+
+test("intérim d'office : plafond atteint → la demande reste en attente de l'administrateur", async () => {
+  const db = world(missions(A, 3));
+  db.store.set(`chantiers/${A}`, { ...db.store.get(`chantiers/${A}`), autoInterim: true });
+  assert.equal((await syncMembershipRequest(db, `w1_${A}`, { now: NOW })).action, "pool-request");
+  assert.equal(member(db, `w1_${A}`).status, "pending");
+});

@@ -52,6 +52,15 @@ exports.endMission = adminCallable(projectAdmin.endMission);
 exports.promoteToEmployee = adminCallable(projectAdmin.promoteToEmployee);
 exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy);
 
+// Missions arrivées à échéance (date de fin passée) : closes chaque nuit, historique conservé.
+exports.closeExpiredMissions = onSchedule(
+  { schedule: "every day 01:00", timeZone: "Europe/Paris", region },
+  async () => {
+    const result = await projectAdmin.closeExpiredMissions(db);
+    if (result.closed) logger.info("Expired missions closed", result);
+  }
+);
+
 // Demande par code (création ou changement de statut d'une adhésion) : demande d'accès dans le vivier
 // de l'entreprise, intérim d'office si le chantier l'a activé. Idempotent : relit l'état courant.
 exports.syncMembershipRequest = onDocumentWritten(

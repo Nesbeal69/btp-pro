@@ -9,9 +9,15 @@ const PAID_PLAN_IDS = Object.freeze([PLAN_IDS.PRO]);
 // null = illimité.
 // maxMembersPerProject : membres approuvés hors administrateur (chef d'équipe compris).
 // Essentiel (gratuit) : 1 administrateur + 5 membres, soit 6 comptes au plus.
+// maxMissionsPerProject : intérimaires / externes actifs (sans place de membre, date de fin obligatoire).
+// Garde-fou Essentiel : la mission ne doit pas servir à contourner la limite de membres.
 const PLAN_LIMITS = Object.freeze({
-  essentiel: Object.freeze({ maxActiveProjects: 1, maxActiveTeamsPerProject: 1, maxTeamLeadsPerProject: 1, maxMembersPerProject: 5 }),
-  pro: Object.freeze({ maxActiveProjects: null, maxActiveTeamsPerProject: null, maxTeamLeadsPerProject: null, maxMembersPerProject: null }),
+  essentiel: Object.freeze({
+    maxActiveProjects: 1, maxActiveTeamsPerProject: 1, maxTeamLeadsPerProject: 1, maxMembersPerProject: 5, maxMissionsPerProject: 3,
+  }),
+  pro: Object.freeze({
+    maxActiveProjects: null, maxActiveTeamsPerProject: null, maxTeamLeadsPerProject: null, maxMembersPerProject: null, maxMissionsPerProject: null,
+  }),
 });
 
 // Rôles terrain attribuables selon la formule. L'administrateur (chantierRole « admin ») est à part.
@@ -91,6 +97,7 @@ const LIMIT_REASONS = Object.freeze({
   TEAMS: "limit-teams",
   TEAM_LEADS: "limit-team-leads",
   MEMBERS: "limit-members",
+  MISSIONS: "limit-missions",
   ROLE: "role-requires-pro",
   DELEGATION: "delegation-requires-pro",
 });

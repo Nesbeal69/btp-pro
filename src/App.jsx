@@ -119,6 +119,7 @@ import {
   countActiveTeams,
   countTeamLeads,
   countApprovedMembers,
+  countActiveMissions,
   billingActionFromError,
   isArchivedProject,
   isTerrainRoleAllowed,
@@ -967,6 +968,11 @@ const myApprovedChantiers = useMemo(() => {
   }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser, companyRole]);
 
   // Autres chantiers actifs administrés (cibles d'une affectation salarié ou d'un ajout / transfert d'intérim).
+  // Garde-fou Essentiel affiché dans la décision : missions en cours / plafond (null en Pro).
+  const missionQuota = {
+    used: countActiveMissions(memberships, myProjectCode),
+    limit: resolveBillingPlan({ project: activeChantierObj })?.maxMissionsPerProject ?? null,
+  };
   const accessTargetProjects = useMemo(
     () => administeredProjects(myApprovedChantiers, myMemberships, myProjectCode),
     [myApprovedChantiers, myMemberships, myProjectCode],
@@ -4743,9 +4749,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return;
     }
     if (decisionErrors(decision).length) return;
-    // Places de la formule (Essentiel : 5 salariés en plus de l'administrateur), recomptées par le serveur.
-    if (decision.type === 'permanent'
-      && !billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+    // Places de la formule (Essentiel : 5 salariés en plus de l'administrateur, 3 missions en cours),
+    // recomptées par le serveur.
+    if (!billingAllowsDecision(decision)) return;
     setAccessBusy(true);
     try {
       await callProjectAdmin('approveMember', decisionPayload(membership.firestoreId, decision));
@@ -4758,6 +4764,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setAccessBusy(false);
     }
   };
+
+  const billingAllowsDecision = decision => (decision.type === 'permanent'
+    ? billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))
+    : billingAllows(BILLING_ACTIONS.ADD_MISSION, countActiveMissions(memberships, myProjectCode)));
 
   // Intérimaire / externe : ajout ou transfert vers un autre chantier administré, clôture, passage salarié.
   const runMissionAction = async (name, payload, successKey) => {
@@ -4847,9 +4857,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     setApproveDecisionSubmitted(true);
     if (decisionErrors(approveDecision).length) return;
-    // Seul un salarié occupe une place de la formule ; une mission passe même quand elle est pleine.
-    if (approveDecision.type === 'permanent'
-      && !billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+    // Salarié : place de membre ; mission : plafond de missions en cours (Essentiel).
+    if (!billingAllowsDecision(approveDecision)) return;
 
     try {
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
@@ -5890,6 +5899,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             requestedAt: String(accessDecisionFor.requestedAt || '').slice(0, 10),
           }}
           projects={accessTargetProjects}
+          missionQuota={missionQuota}
           busy={accessBusy}
           onConfirm={decision => handleApproveMembership(accessDecisionFor, decision)}
           onReject={async () => {
@@ -9383,6 +9393,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 value={approveDecision}
                 onChange={setApproveDecision}
                 projects={accessTargetProjects}
+                missionQuota={missionQuota}
                 showErrors={approveDecisionSubmitted}
               />
             </div>

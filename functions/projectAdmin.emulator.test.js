@@ -7,7 +7,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { DEFAULT_WORK_SCHEDULE } = require("./workSchedule");
 const {
   createChantier, updateChantierDetails, setChantierArchived, createProjectTeam, archiveProjectTeam, updateMemberAssignment,
-  approveMember,
+  approveMember, assignInterim, closeExpiredMissions, endMission, promoteToEmployee, setChantierEntryPolicy, syncMembershipRequest,
 } = require("./projectAdmin");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -308,4 +308,102 @@ test("approveMember: admin only, pending requests only, profile checked like the
   await rejectsWith(approveMember(db, owner, { membershipId: `${memberUid}_${code}` }), "request-not-pending");
   await approveMember(db, owner, { membershipId: pendingId, profile });
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile }), "request-not-pending");
+});
+
+// ---------- Sas d'entrée par code : missions, plafond Essentiel, transfert, vivier ----------
+
+const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+
+async function seedCompanyProject(code, owner, companyId, plan = "essentiel", extra = {}) {
+  await seedProject(code, owner.uid, { billingPlan: plan, mode: "company", companyId, ...extra });
+}
+
+test("code chantier : en attente, vivier « pending », mission sans place, plafond de 3 missions en Essentiel", { skip }, async () => {
+  const companyId = `co-sas-${run}`;
+  const owner = await seedUser(`sas-owner-${run}`, { companyId, companyRole: "company_admin" });
+  await db.doc(`companies/${companyId}`).set({ scope: "company", ownerUid: owner.uid });
+  const code = nextCode();
+  await seedCompanyProject(code, owner, companyId);
+  for (const index of [1, 2, 3, 4, 5]) await seedMember(`sas-sal${index}-${run}`, code);
+
+  const join = async name => {
+    await seedUser(name, { accountTier: "member" });
+    return seedMember(name, code, { status: "pending", terrainRole: null, userName: name });
+  };
+  const first = await join(`sas-int1-${run}`);
+  assert.equal((await syncMembershipRequest(db, first)).action, "pool-request");
+  assert.equal((await db.doc(`companies/${companyId}`).get()).data().staff[`sas-int1-${run}`].status, "pending");
+
+  // Essentiel plein (5 salariés) : salarié refusé, mission bornée acceptée sans place.
+  await rejectsWith(approveMember(db, owner, { membershipId: first }), "limit-members");
+  await rejectsWith(approveMember(db, owner, { membershipId: first, type: "interim" }), "invalid-assignment");
+  const accepted = await approveMember(db, owner, { membershipId: first, type: "interim", endAt: inDays(30) });
+  assert.equal(accepted.members, 5);
+  assert.equal((await syncMembershipRequest(db, first)).action, "pool-request-cleared");
+
+  for (const index of [2, 3]) {
+    const id = await join(`sas-int${index}-${run}`);
+    await approveMember(db, owner, { membershipId: id, type: "external", endAt: inDays(30) });
+  }
+  const fourth = await join(`sas-int4-${run}`);
+  await rejectsWith(approveMember(db, owner, { membershipId: fourth, type: "interim", endAt: inDays(30) }), "limit-missions");
+  assert.equal((await db.doc(`chantier_members/${fourth}`).get()).data().status, "pending");
+
+  // Clôturer une mission libère une place de mission ; l'adhésion close est conservée.
+  await endMission(db, owner, { membershipId: first });
+  assert.equal((await db.doc(`chantier_members/${first}`).get()).data().endReason, "mission-ended");
+  await approveMember(db, owner, { membershipId: fourth, type: "interim", endAt: inDays(30) });
+});
+
+test("intérim : transfert entre deux chantiers administrés, passage salarié, intérim d'office désactivé par défaut", { skip }, async () => {
+  const companyId = `co-move-${run}`;
+  const owner = await seedUser(`move-owner-${run}`, { companyId, companyRole: "company_admin" });
+  await db.doc(`companies/${companyId}`).set({ scope: "company", ownerUid: owner.uid });
+  const from = nextCode();
+  const to = nextCode();
+  await seedCompanyProject(from, owner, companyId, "pro");
+  await seedCompanyProject(to, owner, companyId, "pro");
+  const worker = `move-int-${run}`;
+  await seedUser(worker, { accountTier: "member" });
+  const id = await seedMember(worker, from, { status: "pending", terrainRole: null });
+
+  // Désactivé par défaut : la demande reste en attente ; activé : intérim d'office pour un compte validé.
+  assert.equal((await syncMembershipRequest(db, id)).action, "pool-request");
+  assert.equal((await db.doc(`chantier_members/${id}`).get()).data().status, "pending");
+  await setChantierEntryPolicy(db, owner, { projectCode: from, autoInterim: true });
+  assert.equal((await syncMembershipRequest(db, id)).action, "auto-interim");
+  await rejectsWith(assignInterim(db, owner, { membershipId: id, targetProjectCode: to, mode: "transfer" }), "invalid-assignment");
+
+  await assignInterim(db, owner, { membershipId: id, targetProjectCode: to, mode: "transfer", endAt: inDays(15) });
+  const source = (await db.doc(`chantier_members/${id}`).get()).data();
+  assert.equal(source.status, "revoked");
+  assert.equal(source.transferredTo, to);
+  const targetId = `${worker}_${to}`;
+  const target = (await db.doc(`chantier_members/${targetId}`).get()).data();
+  assert.equal(target.status, "approved");
+  assert.equal(target.assignmentType, "interim");
+  assert.equal(target.endAt, inDays(15));
+
+  // Un tiers non administrateur ne peut rien faire ; l'administrateur fait passer salarié.
+  const stranger = await seedUser(`move-stranger-${run}`);
+  await rejectsWith(assignInterim(db, stranger, { membershipId: targetId, targetProjectCode: from }), "not-project-admin");
+  await promoteToEmployee(db, owner, { membershipId: targetId });
+  assert.equal((await db.doc(`chantier_members/${targetId}`).get()).data().assignmentType, "permanent");
+  assert.equal((await db.doc(`companies/${companyId}`).get()).data().staff[worker].status, "active");
+});
+
+test("missions échues : closes par la tâche quotidienne, salariés et missions en cours intacts", { skip }, async () => {
+  const owner = await seedUser(`exp-owner-${run}`);
+  const code = nextCode();
+  await seedProject(code, owner.uid, { billingPlan: "pro" });
+  const expired = await seedMember(`exp-old-${run}`, code, { assignmentType: "interim", assignmentStatus: "active", endAt: "2001-01-31" });
+  const running = await seedMember(`exp-run-${run}`, code, { assignmentType: "external", assignmentStatus: "active", endAt: inDays(10) });
+  const employee = await seedMember(`exp-sal-${run}`, code);
+  const result = await closeExpiredMissions(db);
+  assert.ok(result.closed >= 1);
+  const closed = (await db.doc(`chantier_members/${expired}`).get()).data();
+  assert.equal(closed.status, "revoked");
+  assert.equal(closed.endReason, "mission-expired");
+  assert.equal((await db.doc(`chantier_members/${running}`).get()).data().status, "approved");
+  assert.equal((await db.doc(`chantier_members/${employee}`).get()).data().status, "approved");
 });
