@@ -1,7 +1,7 @@
 import { ArrowUpRight, CalendarDays, Info, List } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
 import PlanAbsenceBadge from './PlanAbsenceBadge';
-import { planColor, resolveTaskColor } from '../utils/planColors';
+import { taskColorStyle } from '../utils/planColors';
 
 // Fiche « Assignations de [Nom] » : `data` vient de memberWeeklyAssignments (src/utils/planningMatrix.js),
 // calculé sur les feuilles et pointages déjà chargés, jamais sur un historique lu à la demande.
@@ -74,7 +74,7 @@ export default function PlanningMemberSheet({
                       key={`${task.plan?.firestoreId || ''}-${task.index}`}
                       type="button"
                       onClick={() => onOpenTask(task, day.date)}
-                      className={`mt-1 flex w-full items-start justify-between gap-2 rounded-xl border border-l-4 border-slate-200/80 px-2.5 py-2 text-left transition ${planColor(resolveTaskColor(task).id).cell}`}
+                      className={`mt-1 flex w-full items-start justify-between gap-2 rounded-xl border border-slate-200/80 px-2.5 py-2 text-left transition ${taskColorStyle(task).cell}`}
                     >
                       <span className="min-w-0">
                         {task.category && <span className="block truncate text-[10px] font-black uppercase tracking-wide text-slate-500">{task.category}</span>}

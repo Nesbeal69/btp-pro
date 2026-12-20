@@ -1,7 +1,7 @@
 import { Calendar as CalendarIcon, Copy, Download, FileText, Home, Trash2 } from 'lucide-react';
 import { PLAN_SLOT_TYPES } from '../utils/workSchedule';
 import { planRecipientName } from '../utils/planningAssignments';
-import { planColor, resolveTaskColor } from '../utils/planColors';
+import { taskColorStyle } from '../utils/planColors';
 
 // Carte d'une feuille de route (vue Liste du planning et détail d'une case de la grille) :
 // date + « Pour : … » (tous les destinataires de la feuille), créneaux avec horaire, logement et détail,
@@ -39,14 +39,14 @@ export default function PlanningPlanCard({
               'bg-blue-100 text-blue-800 border-blue-200';
 
             return (
-              <div key={tIdx} className={`p-3.5 bg-slate-50 rounded-2xl border border-l-4 border-slate-200/80 space-y-1.5 ${planColor(resolveTaskColor(task).id).block}`}>
+              <div key={tIdx} className={`p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5 ${taskColorStyle(task).block}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
                     {slotLabel(task.slotType)?.toUpperCase()} ({task.timeLabel})
                   </span>
                   {task.category && (
                     <span className="inline-flex max-w-[12rem] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${planColor(resolveTaskColor(task).id).swatch}`} aria-hidden="true" />
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${taskColorStyle(task).swatch}`} aria-hidden="true" />
                       <span className="truncate">{task.category}</span>
                     </span>
                   )}

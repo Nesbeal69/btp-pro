@@ -66,3 +66,19 @@ test('carte : catégorie affichée si renseignée ; « Dupliquer » seulement av
   assert.doesNotMatch(card({ canManage: true }), /planning\.duplicate\.action/, 'sans droit de création : pas de « Dupliquer »');
   assert.match(card({ canManage: true, onDuplicate() {} }), /common\.edit[\s\S]*planning\.duplicate\.action[\s\S]*common\.delete/);
 });
+
+test('carte : tâche sans catégorie en rendu neutre, tâche classée avec la couleur de sa catégorie', () => {
+  const plan = {
+    firestoreId: 'p2', date: '2026-12-15', assignedUserNames: ['Alice Test'], files: [],
+    tasksList: [
+      { slotType: 'Matin', timeLabel: '08:00', title: 'Pose radiateur', color: 'red' },
+      { slotType: 'Matin', timeLabel: '10:00', title: 'EC', category: 'Colonnes', color: 'blue' },
+    ],
+  };
+  const html = renderToStaticMarkup(React.createElement(PlanningPlanCard, {
+    t, plan, dateLabel: date => date, slotLabel: slot => slot, fallbackTimeLabel: () => '', onOpenPdf() {}, onEdit() {}, onDelete() {},
+  }));
+  assert.doesNotMatch(html, /border-l-red-500/, 'aucune couleur sans catégorie');
+  assert.match(html, /border-l-4 border-l-blue-500/);
+  assert.equal(html.split('border-l-4').length - 1, 1);
+});

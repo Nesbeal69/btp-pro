@@ -484,7 +484,7 @@ export const translations = {
     planning: {
       categories: {
         label: "Catégorie (optionnel)",
-        none: "Facultatif : sans catégorie, la couleur est déduite du titre.",
+        none: "Facultatif : sans catégorie, la tâche reste sans couleur (affichage standard).",
         clear: "Retirer la catégorie",
         empty: "Aucune catégorie pour ce chantier sur cet appareil.",
         namePlaceholder: "ex : Radiateurs, Colonnes, J5/J2",
@@ -507,8 +507,8 @@ export const translations = {
         dropped: "{{count}} compagnon(s) ne sont plus sur le chantier et ont été retirés de la copie.",
       },
       colors: {
-        label: "Couleur / catégorie",
-        legendTitle: "Couleurs de la semaine",
+        label: "Couleur de la catégorie",
+        legendTitle: "Catégories de la semaine",
         names: {
           blue: "Bleu",
           green: "Vert",
@@ -1916,7 +1916,7 @@ export const translations = {
     planning: {
       categories: {
         label: "Category (optional)",
-        none: "Optional: without a category, the colour comes from the title.",
+        none: "Optional: without a category, the task has no colour (standard display).",
         clear: "Remove category",
         empty: "No category for this site on this device yet.",
         namePlaceholder: "e.g. Radiators, Risers, J5/J2",
@@ -1939,8 +1939,8 @@ export const translations = {
         dropped: "{{count}} worker(s) are no longer on the site and were removed from the copy.",
       },
       colors: {
-        label: "Colour / category",
-        legendTitle: "Colours this week",
+        label: "Category colour",
+        legendTitle: "Categories this week",
         names: {
           blue: "Blue",
           green: "Green",
@@ -3349,7 +3349,7 @@ export const translations = {
     planning: {
       categories: {
         label: "Categoria (opcional)",
-        none: "Opcional: sem categoria, a cor é deduzida do título.",
+        none: "Opcional: sem categoria, a tarefa fica sem cor (apresentação normal).",
         clear: "Remover categoria",
         empty: "Ainda não há categorias para esta obra neste aparelho.",
         namePlaceholder: "ex.: Radiadores, Colunas, J5/J2",
@@ -3372,8 +3372,8 @@ export const translations = {
         dropped: "{{count}} trabalhador(es) já não estão na obra e foram retirados da cópia.",
       },
       colors: {
-        label: "Cor / categoria",
-        legendTitle: "Cores da semana",
+        label: "Cor da categoria",
+        legendTitle: "Categorias da semana",
         names: {
           blue: "Azul",
           green: "Verde",
@@ -4784,7 +4784,7 @@ export const translations = {
     planning: {
       categories: {
         label: "Categorie (opțional)",
-        none: "Opțional: fără categorie, culoarea este dedusă din titlu.",
+        none: "Opțional: fără categorie, sarcina rămâne fără culoare (afișare standard).",
         clear: "Elimină categoria",
         empty: "Nicio categorie pentru acest șantier pe acest dispozitiv.",
         namePlaceholder: "ex.: Calorifere, Coloane, J5/J2",
@@ -4807,8 +4807,8 @@ export const translations = {
         dropped: "{{count}} muncitor(i) nu mai sunt pe șantier și au fost scoși din copie.",
       },
       colors: {
-        label: "Culoare / categorie",
-        legendTitle: "Culorile săptămânii",
+        label: "Culoarea categoriei",
+        legendTitle: "Categoriile săptămânii",
         names: {
           blue: "Albastru",
           green: "Verde",

@@ -56,7 +56,7 @@ test('masquer une catégorie la retire du choix sans casser les anciennes tâche
   assert.deepEqual(visibleCategories(list).map(item => item.name), ['Colonnes']);
   assert.deepEqual(archivedCategories(list).map(item => item.name), ['Cycle logement']);
   assert.equal(findTaskCategory(list, oldTask).archived, true);
-  assert.deepEqual(resolveTaskColor(oldTask), { id: 'teal', auto: false });
+  assert.deepEqual(resolveTaskColor(oldTask), { id: 'teal', category: 'Cycle logement' });
   // Catégorie inconnue sur cet appareil : reconstruite depuis la tâche elle-même.
   assert.deepEqual(findTaskCategory([], oldTask), { id: 'cycle logement', name: 'Cycle logement', color: 'teal', archived: false, local: false });
   list = setCategoryArchived(list, 'cycle logement', false);
@@ -69,20 +69,17 @@ test('catégorie facultative : sans choix, la tâche reste en « Auto »', () =>
   assert.deepEqual(categorised, { ...task, category: 'Radiateurs', color: 'red' });
   const cleared = applyCategoryToTask(categorised, null);
   assert.deepEqual(cleared, task);
-  assert.equal(resolveTaskColor(cleared).auto, true);
+  assert.equal(resolveTaskColor(cleared), null, 'sans catégorie : aucune couleur');
   assert.equal(findTaskCategory([], task), null);
 });
 
-test('légende : entrée nommée par catégorie, rendu normal sans catégorie', () => {
+test('légende : une entrée par catégorie (casse ignorée), tâches sans catégorie absentes', () => {
   const legend = planColorLegend([
     { title: 'Pose', color: 'red', category: 'Radiateurs' },
     { title: 'Purge', color: 'red', category: 'radiateurs' },
     { title: 'Dépose', color: 'red' },
   ]);
-  assert.deepEqual(legend, [
-    { id: 'red', category: null, count: 1, titles: ['Dépose'], more: 0 },
-    { id: 'red', category: 'Radiateurs', count: 2, titles: ['Pose', 'Purge'], more: 0 },
-  ]);
+  assert.deepEqual(legend, [{ id: 'red', category: 'Radiateurs', count: 2, titles: ['Pose', 'Purge'], more: 0 }]);
 });
 
 test('autocomplétion : « ra » propose Radiateurs, début de nom avant contenu, masquées exclues', () => {
