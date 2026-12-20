@@ -152,7 +152,7 @@ import {
   buildRejection,
   buildValidation,
   buildWorkerSubmission,
-  countPendingReviews,
+  splitPendingReviews,
   normalizePointage,
 } from './components/pointage/pointageModel';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
@@ -3389,13 +3389,14 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     [activeProjectTeams]
   );
 
+  const pointageToday = getTodayDateString();
   const pointageBadge = useMemo(() => {
-    if (pointageMode === 'team') return countPendingReviews(projectPointages);
+    if (pointageMode === 'team') return splitPendingReviews(projectPointages, pointageToday).recent;
     if (pointageMode === 'worker') {
       return projectPointages.filter(record => normalizePointage(record).state === POINTAGE_STATES.REJECTED).length;
     }
     return 0;
-  }, [pointageMode, projectPointages]);
+  }, [pointageMode, projectPointages, pointageToday]);
 
   const reportPointageError = error => {
     console.error('Erreur pointage :', error);

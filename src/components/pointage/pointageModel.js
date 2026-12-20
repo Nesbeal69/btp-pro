@@ -26,6 +26,9 @@ export const STATES = Object.freeze({
 
 export const MAX_DAY_HOURS = 14;
 export const WORKER_WINDOW_DAYS = 7;
+// Rappel « à valider » (pastille, accueil) : seulement les journées des 7 derniers jours,
+// la même fenêtre que la saisie du compagnon. Les plus anciennes restent visibles, sans alerte.
+export const REVIEW_REMINDER_DAYS = WORKER_WINDOW_DAYS;
 export const MAX_REASON_LENGTH = 300;
 export const HOUR_SHORTCUTS = Object.freeze([4, 5, 7, 7.5, 8, 9, 10]);
 
@@ -308,6 +311,20 @@ export function needsReview(record) {
 
 export function countPendingReviews(records) {
   return (records || []).filter(needsReview).length;
+}
+
+// Journées à traiter, séparées entre rappel (7 derniers jours, ou date future) et plus anciennes.
+export function splitPendingReviews(records, today) {
+  const since = today ? addDays(today, -(REVIEW_REMINDER_DAYS - 1)) : '';
+  let recent = 0;
+  let older = 0;
+  (records || []).forEach(record => {
+    const normalized = record?.dayType ? record : normalizePointage(record);
+    if (!normalized || !needsReview(normalized)) return;
+    if (since && normalized.date && normalized.date < since) older += 1;
+    else recent += 1;
+  });
+  return { recent, older };
 }
 
 export function summarizeWeek(records, weekDates, today, schedule = null) {
