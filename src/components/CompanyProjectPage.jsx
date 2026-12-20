@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import {
-  Building2, Check, FileText, ImagePlus, Loader2, Lock, Mail, MapPin, Pencil, Phone, Plus, Sparkles, Trash2, Hash,
+  ArrowRightLeft, Building2, Check, FileText, FolderKanban, Hash, ImagePlus, Loader2, Lock, Mail, MapPin, Pencil, Phone, Plus,
+  Sparkles, Trash2,
 } from 'lucide-react';
-import { Sheet } from './ui/Sheet';
 import { Field } from './ChantierDetailsFields';
 import { fieldErrors } from '../utils/chantierDetails';
 import {
@@ -62,14 +62,15 @@ function Logo({ logo, initials, size = 'h-14 w-14' }) {
     : <span className={`${size} flex shrink-0 items-center justify-center rounded-xl bg-slate-900 text-base font-black text-white`} aria-hidden="true">{initials}</span>;
 }
 
-// Écran « Entreprise & Chantier » (administrateur, Essentiel et Pro) :
+// Page « Entreprise / Projet » (onglet de gestion, administrateurs, Essentiel et Pro), pleine largeur :
 // - profil de l'entreprise, valable pour tous les chantiers du compte (présents et futurs) ;
 // - informations du chantier actif (nom, adresse, nom d'opération pour les exports, notes, horaires) ;
+// - liste des projets de l'utilisateur (ouvrir un autre projet) ;
 // - formule et nombre de chantiers : en Essentiel, un seul chantier actif (création suivante → Pro).
 // Aucune lecture : le document entreprise et le chantier sont déjà chargés par l'application.
-export default function CompanySiteSheet({
+export default function CompanyProjectPage({
   t, company, canEditCompany, onSaveCompany, project, canEditProject, onEditProject, scheduleSettings,
-  plan, onCreateChantier, onUpgrade, onClose, onNotify,
+  projects = [], onSwitchProject, plan, onCreateChantier, onUpgrade, onNotify,
 }) {
   const formId = useId();
   const fileRef = useRef(null);
@@ -128,16 +129,19 @@ export default function CompanySiteSheet({
   const quota = plan?.limit != null ? t('companySite.plan.quota', { used: plan.used, limit: plan.limit }) : t('companySite.plan.unlimited', { used: plan?.used ?? 0 });
 
   return (
-    <Sheet
-      placement="wide"
-      tone="brand"
-      icon={Building2}
-      title={t('companySite.title')}
-      subtitle={t('companySite.subtitle')}
-      closeLabel={t('common.close')}
-      onClose={() => { if (!busy) onClose(); }}
-    >
-      <div className="space-y-4">
+    <div className="space-y-6">
+      <div className="flex items-center gap-4 rounded-3xl border border-indigo-900/40 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 text-white shadow-lg md:p-8">
+        <div className="rounded-2xl border border-indigo-400/30 bg-indigo-600/20 p-4">
+          <Building2 className="h-7 w-7 text-indigo-300" aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-xl font-black tracking-wide">{t('companySite.title')}</h2>
+          <p className="mt-0.5 text-xs text-slate-300">{t('companySite.subtitle')}</p>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-6">
         <Section
           icon={Building2}
           title={t('companySite.company.title')}
@@ -198,6 +202,9 @@ export default function CompanySiteSheet({
           )}
         </Section>
 
+        </div>
+
+        <div className="space-y-6">
         <Section
           icon={MapPin}
           title={t('companySite.project.title')}
@@ -271,7 +278,44 @@ export default function CompanySiteSheet({
             )}
           </Section>
         )}
+        </div>
       </div>
-    </Sheet>
+
+      <Section
+        icon={FolderKanban}
+        title={t('companySite.projects.title')}
+        subtitle={t('companySite.projects.subtitle', { count: projects.length })}
+      >
+        {projects.length > 0 ? (
+          <ul className="divide-y divide-slate-100">
+            {projects.map(item => (
+              <li key={item.code} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
+                  <p className="truncate text-[11px] text-slate-500">
+                    {[item.code, item.city, item.exportName ? t('companySite.projects.exportAs', { name: item.exportName }) : ''].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {item.archived && (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{t('companySite.projects.archived')}</span>
+                  )}
+                  {item.current ? (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{t('companySite.projects.current')}</span>
+                  ) : onSwitchProject && (
+                    <button type="button" onClick={() => onSwitchProject(item.code)}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                      <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.projects.open')}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-slate-500">{t('companySite.project.none')}</p>
+        )}
+      </Section>
+    </div>
   );
 }

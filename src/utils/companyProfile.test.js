@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   PROFILE_FIELDS, PROFILE_LIMITS, STORED_KEYS, companyInitials, companyProfileFromCompany, exportHeader,
-  exportHeaderLines, formatSiret, parseCompanyProfile,
+  canOpenCompanyPage, companyProjectList, exportHeaderLines, formatSiret, parseCompanyProfile,
 } from './companyProfile.js';
 
 const require = createRequire(import.meta.url);
@@ -76,4 +76,27 @@ test('en-tête d’export : nom d’opération prioritaire seulement s’il est 
   assert.deepEqual(bare.companyLines, []);
   assert.deepEqual(exportHeaderLines(bare), ['Résidence Test', '2 av. Y, Paris']);
   assert.deepEqual(exportHeaderLines(null), []);
+});
+
+test('page Entreprise / Projet : réservée aux administrateurs (chantier ou entreprise)', () => {
+  assert.equal(canOpenCompanyPage({ isAdmin: true }), true);
+  assert.equal(canOpenCompanyPage({ isCompanyAdmin: true, companyId: 'c1' }), true);
+  assert.equal(canOpenCompanyPage({ isCompanyAdmin: true, companyId: ' ' }), false);
+  assert.equal(canOpenCompanyPage({}), false);
+  assert.equal(canOpenCompanyPage(), false);
+});
+
+test('liste des projets : actif d’abord, puis actifs, puis archivés, par nom', () => {
+  const list = companyProjectList([
+    { code: 'ARCH1', name: 'Ancien', status: 'archived' },
+    { code: 'B2', name: 'bravo', status: 'active', exportName: ' Groupement B ' },
+    { code: 'A1', name: 'Alpha', status: 'active', city: 'Lyon' },
+    { code: 'CUR', name: 'Zulu', status: 'active' },
+    { name: 'sans code' },
+  ], 'cur');
+  assert.deepEqual(list.map(item => item.code), ['CUR', 'A1', 'B2', 'ARCH1']);
+  assert.equal(list[0].current, true);
+  assert.equal(list[2].exportName, 'Groupement B');
+  assert.equal(list[3].archived, true);
+  assert.deepEqual(companyProjectList(null), []);
 });

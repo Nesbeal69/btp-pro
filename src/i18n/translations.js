@@ -13,7 +13,7 @@ export const translations = {
     nav: {
       sidebar: 'Navigation du chantier', sidebarModules: 'Modules', sidebarManagement: 'Gestion',
       home: 'Accueil', planning: 'Planning', material: 'Matériel', complaints: 'Réclamations',
-      workers: 'Effectifs', tools: 'Outillage', attendance: 'Pointage', accounts: 'Comptes',
+      workers: 'Effectifs', tools: 'Outillage', attendance: 'Pointage', accounts: 'Comptes', companyProject: "Entreprise / Projet",
       notifications: 'Notifications', profile: 'Mon profil', menu: 'Ouvrir le menu', chat: 'Tchat',
       security: 'Sécurité', more: 'Plus', accountMenu: 'Menu du compte',
     },
@@ -807,9 +807,8 @@ export const translations = {
 
     },
     companySite: {
-      menu: "Entreprise & chantier",
-      title: "Entreprise & Chantier",
-      subtitle: "Identité de l’entreprise, chantier actif et formule.",
+      title: "Entreprise / Projet",
+      subtitle: "Profil de l’entreprise, projet actif, liste des projets et formule.",
       company: {
         title: "Profil de l’entreprise",
         subtitle: "Rattaché à votre compte : repris sur tous vos chantiers, présents et futurs.",
@@ -862,6 +861,14 @@ export const translations = {
         tooLong: "Texte trop long.",
         invalid: "Valeur invalide.",
         tooLarge: "Image trop lourde, choisissez-en une plus petite.",
+      },
+      projects: {
+        title: "Mes projets",
+        subtitle: "{{count}} projet(s) accessible(s)",
+        current: "Projet actif",
+        open: "Ouvrir",
+        archived: "Archivé",
+        exportAs: "exports : {{name}}",
       },
     },
     projectForm: {
@@ -1430,7 +1437,7 @@ export const translations = {
     nav: {
       sidebar: 'Site navigation', sidebarModules: 'Modules', sidebarManagement: 'Management',
       home: 'Home', planning: 'Schedule', material: 'Materials', complaints: 'Snagging',
-      workers: 'Workforce', tools: 'Equipment', attendance: 'Time tracking', accounts: 'Accounts',
+      workers: 'Workforce', tools: 'Equipment', attendance: 'Time tracking', accounts: 'Accounts', companyProject: "Company / Project",
       notifications: 'Notifications', profile: 'My profile', menu: 'Open menu', chat: 'Chat',
       security: 'Safety', more: 'More', accountMenu: 'Account menu',
     },
@@ -2222,9 +2229,8 @@ export const translations = {
 
     },
     companySite: {
-      menu: "Company & site",
-      title: "Company & Site",
-      subtitle: "Company identity, active site and plan.",
+      title: "Company / Project",
+      subtitle: "Company profile, active project, project list and plan.",
       company: {
         title: "Company profile",
         subtitle: "Linked to your account: reused on all your sites, current and future.",
@@ -2277,6 +2283,14 @@ export const translations = {
         tooLong: "Text too long.",
         invalid: "Invalid value.",
         tooLarge: "Image too large, choose a smaller one.",
+      },
+      projects: {
+        title: "My projects",
+        subtitle: "{{count}} accessible project(s)",
+        current: "Active project",
+        open: "Open",
+        archived: "Archived",
+        exportAs: "exports: {{name}}",
       },
     },
     projectForm: {
@@ -2844,7 +2858,7 @@ export const translations = {
     nav: {
       sidebar: 'Navegação da obra', sidebarModules: 'Módulos', sidebarManagement: 'Gestão',
       home: 'Início', planning: 'Planeamento', material: 'Materiais', complaints: 'Reclamações',
-      workers: 'Equipas', tools: 'Ferramentas', attendance: 'Horas', accounts: 'Contas',
+      workers: 'Equipas', tools: 'Ferramentas', attendance: 'Horas', accounts: 'Contas', companyProject: "Empresa / Projeto",
       notifications: 'Notificações', profile: 'O meu perfil', menu: 'Abrir menu', chat: 'Chat',
       security: 'Segurança', more: 'Mais', accountMenu: 'Menu da conta',
     },
@@ -3640,9 +3654,8 @@ export const translations = {
 
     },
     companySite: {
-      menu: "Empresa e obra",
-      title: "Empresa e Obra",
-      subtitle: "Identidade da empresa, obra ativa e plano.",
+      title: "Empresa / Projeto",
+      subtitle: "Perfil da empresa, projeto ativo, lista de projetos e plano.",
       company: {
         title: "Perfil da empresa",
         subtitle: "Associado à sua conta: usado em todas as suas obras, atuais e futuras.",
@@ -3695,6 +3708,14 @@ export const translations = {
         tooLong: "Texto demasiado longo.",
         invalid: "Valor inválido.",
         tooLarge: "Imagem demasiado pesada, escolha uma mais pequena.",
+      },
+      projects: {
+        title: "Os meus projetos",
+        subtitle: "{{count}} projeto(s) acessível(eis)",
+        current: "Projeto ativo",
+        open: "Abrir",
+        archived: "Arquivado",
+        exportAs: "exportações: {{name}}",
       },
     },
     projectForm: {
@@ -4262,7 +4283,7 @@ export const translations = {
     nav: {
       sidebar: 'Navigare șantier', sidebarModules: 'Module', sidebarManagement: 'Administrare',
       home: 'Acasă', planning: 'Planificare', material: 'Materiale', complaints: 'Reclamații',
-      workers: 'Echipă', tools: 'Unelte', attendance: 'Pontaj', accounts: 'Conturi',
+      workers: 'Echipă', tools: 'Unelte', attendance: 'Pontaj', accounts: 'Conturi', companyProject: "Companie / Proiect",
       notifications: 'Notificări', profile: 'Profilul meu', menu: 'Deschide meniul', chat: 'Chat',
       security: 'Siguranță', more: 'Mai mult', accountMenu: 'Meniul contului',
     },
@@ -5061,9 +5082,8 @@ export const translations = {
 
     },
     companySite: {
-      menu: "Companie și șantier",
-      title: "Companie și Șantier",
-      subtitle: "Identitatea companiei, șantierul activ și abonamentul.",
+      title: "Companie / Proiect",
+      subtitle: "Profilul companiei, proiectul activ, lista proiectelor și abonamentul.",
       company: {
         title: "Profilul companiei",
         subtitle: "Legat de contul dvs.: folosit pe toate șantierele, actuale și viitoare.",
@@ -5116,6 +5136,14 @@ export const translations = {
         tooLong: "Text prea lung.",
         invalid: "Valoare invalidă.",
         tooLarge: "Imagine prea mare, alegeți una mai mică.",
+      },
+      projects: {
+        title: "Proiectele mele",
+        subtitle: "{{count}} proiect(e) accesibil(e)",
+        current: "Proiect activ",
+        open: "Deschide",
+        archived: "Arhivat",
+        exportAs: "exporturi: {{name}}",
       },
     },
     projectForm: {

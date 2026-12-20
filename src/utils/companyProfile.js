@@ -90,3 +90,28 @@ export function exportHeaderLines(header) {
   if (!header) return [];
   return [header.title, header.subtitle, ...(header.companyLines || []), header.projectLine].filter(Boolean);
 }
+
+// Page « Entreprise / Projet » : administrateur du chantier actif ou administrateur de l'entreprise.
+export function canOpenCompanyPage({ isAdmin = false, isCompanyAdmin = false, companyId = '' } = {}) {
+  return Boolean(isAdmin || (isCompanyAdmin && clean(companyId)));
+}
+
+// Projets de l'utilisateur (déjà chargés) : le projet actif d'abord, puis les actifs, puis les archivés,
+// chacun par nom.
+export function companyProjectList(projects, activeCode = '') {
+  const active = clean(activeCode).toUpperCase();
+  const rank = project => (clean(project?.code).toUpperCase() === active ? 0 : clean(project?.status).toLowerCase() === 'archived' ? 2 : 1);
+  return (Array.isArray(projects) ? projects : [])
+    .filter(project => clean(project?.code))
+    .map(project => ({
+      code: clean(project.code),
+      name: clean(project.name) || clean(project.code),
+      exportName: clean(project.exportName),
+      city: clean(project.city),
+      archived: clean(project.status).toLowerCase() === 'archived',
+      current: clean(project.code).toUpperCase() === active,
+      rank: rank(project),
+    }))
+    .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }))
+    .map(({ rank: _rank, ...project }) => project);
+}

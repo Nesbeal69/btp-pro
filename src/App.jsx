@@ -130,7 +130,8 @@ import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
-import CompanySiteSheet from './components/CompanySiteSheet';
+import CompanyProjectPage from './components/CompanyProjectPage';
+import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -183,6 +184,7 @@ import {
   Plus, 
   X, 
   Clock, 
+  Briefcase,
   Calendar as CalendarIcon,
   FileText,
   Download,
@@ -749,8 +751,6 @@ function AppContent() {
   const [projectMembershipsLoaded, setProjectMembershipsLoaded] = useState(false);
   const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
   const [showEditChantierDetails, setShowEditChantierDetails] = useState(false);
-  // Écran « Entreprise & Chantier » (administrateur) : profil entreprise, chantier actif, formule.
-  const [showCompanySite, setShowCompanySite] = useState(false);
   // Confirmation en cours (ConfirmSheet) : { title, body, confirmLabel, danger, resolve }.
   const [confirmRequest, setConfirmRequest] = useState(null);
   const [showJoinChantierModal, setShowJoinChantierModal] = useState(false);
@@ -5543,6 +5543,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
     { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length, group: 'management' },
+    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, activeClass: 'text-indigo-700', visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, activeClass: 'text-slate-900', visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
@@ -5768,7 +5769,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
         onOpenCompany={isEnterpriseCompany ? openCompanyView : null}
-        onOpenCompanySite={isAdmin || (isCompanyAdmin && billingCompanyId) ? () => setShowCompanySite(true) : null}
         onLogout={handleLogout}
       />
 
@@ -5811,44 +5811,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           danger={confirmRequest.danger}
           onConfirm={() => settleConfirm(true)}
           onCancel={() => settleConfirm(false)}
-        />
-      )}
-      {showCompanySite && (
-        <CompanySiteSheet
-          key={billingCompany ? 'company-loaded' : 'company-pending'}
-          t={t}
-          company={billingCompany}
-          canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
-          onSaveCompany={saveCompanyProfile}
-          project={activeChantierObj}
-          canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
-          onEditProject={() => setShowEditChantierDetails(true)}
-          scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
-            <WorkScheduleSettings
-              t={t}
-              locale={dateLocale}
-              schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
-              isCustom={hasCustomWorkSchedule}
-              onSave={saveWorkSchedule}
-              onReset={() => saveWorkSchedule(null)}
-              onNotify={showFeedbackToast}
-            />
-          ) : null}
-          plan={canCreateChantiers ? {
-            id: newChantierPlanId,
-            used: countActiveProjects(chantiers, ownedProjectsScope),
-            limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
-            locked: projectCreationLocked,
-            canCreate: true,
-          } : null}
-          onCreateChantier={() => {
-            setShowCompanySite(false);
-            if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
-            else setShowCreateChantierModal(true);
-          }}
-          onUpgrade={canManageBilling ? () => { setShowCompanySite(false); openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO }); } : null}
-          onClose={() => setShowCompanySite(false)}
-          onNotify={showFeedbackToast}
         />
       )}
       {showEditChantierDetails && activeChantierObj && (
@@ -8318,6 +8280,45 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             teams={activeProjectTeams}
             context={equipmentContext}
             actions={equipmentActions}
+          />
+        )}
+
+        {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (
+          <CompanyProjectPage
+            key={billingCompany ? 'company-loaded' : 'company-pending'}
+            t={t}
+            company={billingCompany}
+            canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
+            onSaveCompany={saveCompanyProfile}
+            project={activeChantierObj}
+            canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
+            onEditProject={() => setShowEditChantierDetails(true)}
+            scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
+              <WorkScheduleSettings
+                t={t}
+                locale={dateLocale}
+                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                isCustom={hasCustomWorkSchedule}
+                onSave={saveWorkSchedule}
+                onReset={() => saveWorkSchedule(null)}
+                onNotify={showFeedbackToast}
+              />
+            ) : null}
+            projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
+            onSwitchProject={handleSwitchChantier}
+            plan={canCreateChantiers ? {
+              id: newChantierPlanId,
+              used: countActiveProjects(chantiers, ownedProjectsScope),
+              limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
+              locked: projectCreationLocked,
+              canCreate: true,
+            } : null}
+            onCreateChantier={() => {
+              if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+              else setShowCreateChantierModal(true);
+            }}
+            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO }) : null}
+            onNotify={showFeedbackToast}
           />
         )}
 
