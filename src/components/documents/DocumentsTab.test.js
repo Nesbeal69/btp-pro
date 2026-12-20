@@ -7,10 +7,12 @@ import { createServer } from 'vite';
 let server;
 let view;
 let translations;
+let model;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   view = await server.ssrLoadModule('/src/components/documents/DocumentsTab.jsx');
   ({ translations } = await server.ssrLoadModule('/src/i18n/translations.js'));
+  model = await server.ssrLoadModule('/src/components/documents/documentsModel.js');
 });
 after(async () => { await server.close(); });
 
@@ -102,16 +104,48 @@ test('partage : chantier / sélection / privé, héritage hors racine, membres s
   assert.doesNotMatch(priv, /documents.share.right/, 'privé : pas de droit à choisir');
 });
 
-test('création et envoi : partage choisi dès la création', () => {
-  const folder = renderToStaticMarkup(React.createElement(view.NameSheet, { t, title: 'x', withShare: true, parent: null, onSubmit: noop, onClose: noop }));
-  assert.match(folder, /data-share-scopes="chantier,selected,private"/);
+test('nouveau dossier : compact, nom en tête, accès en 3 choix, options avancées repliées', () => {
+  const html = renderToStaticMarkup(React.createElement(view.NewFolderSheet, {
+    t, projectName: 'CHT-1', members: [{ uid: 'w1', name: 'W Un' }], ownerId: 'own', onSubmit: noop, onClose: noop,
+  }));
+  assert.match(html, /md:max-w-lg/);
+  assert.match(html, /bg-slate-900\/25/, 'fond léger');
+  assert.match(html, /documents\.folderSheet\.context:\{&quot;project&quot;:&quot;CHT-1&quot;\}/);
+  assert.ok(html.indexOf('data-folder-name') < html.indexOf('data-access-control'), 'nom en haut');
+  assert.equal((html.match(/data-access="/g) || []).length, 3);
+  assert.match(html, /data-access="chantier" aria-checked="true"|aria-checked="true"[^>]*data-access="chantier"/);
+  assert.match(html, /documents.folderSheet.summary.chantier/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, /data-advanced-panel/);
+  assert.doesNotMatch(html, /data-member-picker/);
+  assert.match(html, /disabled=""[^>]*data-folder-submit/, 'nom vide : création désactivée');
+});
+
+test('nouveau dossier dans un dossier : accès hérité affiché, contexte du dossier', () => {
+  const parent = node('Équipe', { shareMode: 'selected', sharedWithUids: ['w1', 'w2'], shareEdit: true });
+  const html = renderToStaticMarkup(React.createElement(view.NewFolderSheet, { t, projectName: 'CHT-1', parent, onSubmit: noop, onClose: noop }));
+  assert.match(html, /aria-checked="true"[^>]*data-access="selected"|data-access="selected"[^>]*aria-checked="true"/);
+  assert.match(html, /documents.folderSheet.contextIn/);
+  assert.match(html, /documents.folderSheet.summary.inherited/);
+});
+
+test('résumé des droits : chantier, sélection, privé, hérité', () => {
+  const r = (share, parent) => model.accessSummary(t, { permission: 'read', uids: [], ...share }, parent);
+  assert.equal(r({ scope: 'chantier', permission: 'edit' }), 'documents.folderSheet.summary.chantier:{"right":"documents.share.edit"}');
+  assert.equal(r({ scope: 'selected', uids: ['a', 'b'] }), 'documents.folderSheet.summary.selected:{"count":2,"right":"documents.share.read"}');
+  assert.equal(r({ scope: 'selected' }), 'documents.folderSheet.summary.selectedEmpty');
+  assert.equal(r({ scope: 'private', permission: 'edit' }), 'documents.folderSheet.summary.private');
+  assert.match(r({ scope: 'inherit' }, node('P', { shareMode: 'private' })), /summary.inherited.*summary.private/);
+});
+
+test('envoi de fichiers : partage choisi avant l’envoi ; renommage sans partage', () => {
   const inFolder = renderToStaticMarkup(React.createElement(view.UploadSheet, {
     t, locale: 'fr', files: [{ name: 'a.pdf', size: 10 }], parent: items[0], onSubmit: noop, onClose: noop,
   }));
   assert.match(inFolder, /data-share-scopes="inherit,chantier,selected,private"/);
   assert.match(inFolder, /a.pdf/);
   const rename = renderToStaticMarkup(React.createElement(view.NameSheet, { t, title: 'x', initial: 'n', onSubmit: noop, onClose: noop }));
-  assert.doesNotMatch(rename, /data-share-scopes/);
+  assert.doesNotMatch(rename, /data-share-scopes|data-access-control/);
 });
 
 test('i18n : clés Documents identiques en FR, EN, PT et RO', () => {

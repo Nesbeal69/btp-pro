@@ -25,6 +25,7 @@ const openSheets = [];
 // translucide, zone `headerExtra` sous le titre (étapes…) et pied de fenêtre légèrement teinté.
 export function Sheet({
   title, subtitle, onClose, closeLabel, children, footer, placement = 'side', tone = 'default', icon: Icon, headerExtra,
+  lightBackdrop = false,
 }) {
   const layout = PLACEMENTS[placement] || PLACEMENTS.side;
   const brand = tone === 'brand';
@@ -64,7 +65,7 @@ export function Sheet({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex bg-slate-900/50 backdrop-blur-xs ${layout.overlay}`}
+      className={`fixed inset-0 z-50 flex ${lightBackdrop ? 'bg-slate-900/25' : 'bg-slate-900/50 backdrop-blur-xs'} ${layout.overlay}`}
       onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div

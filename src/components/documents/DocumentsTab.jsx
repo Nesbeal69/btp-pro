@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArchiveRestore, ArrowDownAZ, ArrowUpAZ, ChevronRight, Download, Eye, EyeOff, File, FileImage, FileText,
+  Archive, ArchiveRestore, ArrowDownAZ, ArrowUpAZ, ChevronDown, ChevronRight, Download, Eye, EyeOff, File, FileImage, FileText,
   Folder, FolderOpen, FolderPlus, Loader2, Lock, Pencil, Search, Share2, Trash2, Upload, UserRound, Users,
 } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import ConfirmSheet from '../ConfirmSheet';
 import {
-  MAX_SHARE_MEMBERS, SORT_KEYS, breadcrumb, canArchive, canCreateIn, canDelete, canEdit, canShare, formatBytes,
-  indexItems, isDetached, previewKind, shareState, toMillis, validName, validateUpload, visibleItems,
+  MAX_SHARE_MEMBERS, SORT_KEYS, accessSummary, breadcrumb, canArchive, canCreateIn, canDelete, canEdit, canShare, formatBytes,
+  effectiveParentId, indexItems, isDetached, normalizeSearch, previewKind, shareState, toMillis, validName, validateUpload,
+  visibleItems,
 } from './documentsModel';
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100';
@@ -296,15 +297,14 @@ export function ShareFields({ t, value, onChange, members = [], ownerId = '', al
 const validShare = share => share.scope !== 'selected' || (share.uids.length > 0 && share.uids.length <= MAX_SHARE_MEMBERS);
 const defaultShare = parent => ({ scope: parent ? 'inherit' : 'chantier', permission: 'read', uids: [] });
 
-// Nom (création d'un dossier ou renommage) ; à la création, choix du partage.
-export function NameSheet({ t, title, initial = '', busy, onSubmit, onClose, withShare = false, parent = null, members = [], ownerId = '' }) {
+// Renommage d'un dossier ou d'un document.
+export function NameSheet({ t, title, initial = '', busy, onSubmit, onClose }) {
   const [name, setName] = useState(initial);
-  const [share, setShare] = useState(() => defaultShare(parent));
-  const valid = validName(name) && (!withShare || validShare(share));
-  const submit = () => { if (valid && !busy) onSubmit(name.trim(), withShare ? share : null); };
+  const valid = validName(name);
+  const submit = () => { if (valid && !busy) onSubmit(name.trim()); };
   return (
     <Sheet
-      placement={withShare ? 'wide' : 'center'}
+      placement="center"
       title={title}
       closeLabel={t('common.close')}
       onClose={() => { if (!busy) onClose(); }}
@@ -330,7 +330,195 @@ export function NameSheet({ t, title, initial = '', busy, onSubmit, onClose, wit
         />
       </label>
       {!validName(name) && name && <p className="text-xs text-red-600">{t('documents.errors.invalidName')}</p>}
-      {withShare && <ShareFields t={t} value={share} onChange={setShare} members={members} ownerId={ownerId} allowInherit={Boolean(parent)} />}
+    </Sheet>
+  );
+}
+
+const ACCESS_SCOPES = Object.freeze(['chantier', 'selected', 'private']);
+const segmentGroup = 'grid gap-1 rounded-xl bg-slate-100 p-1';
+const segmentButton = active => `min-h-9 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500 sm:text-sm ${
+  active ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'
+}`;
+
+// « Nouveau dossier » : nom, accès en trois choix, options avancées repliées (droit accordé, membres).
+export function NewFolderSheet({
+  t, projectName = '', parent = null, members = [], ownerId = '', siblingNames = [], busy = false, onSubmit, onClose,
+}) {
+  const [name, setName] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [share, setShare] = useState(() => (parent
+    ? { scope: 'inherit', permission: parent.shareEdit ? 'edit' : 'read', uids: [] }
+    : { scope: 'chantier', permission: 'read', uids: [] }));
+  const [advanced, setAdvanced] = useState(false);
+  const [search, setSearch] = useState('');
+  const panelId = useId();
+  const inherited = share.scope === 'inherit';
+  const activeScope = inherited ? (parent?.shareMode || 'private') : share.scope;
+  const trimmed = name.trim();
+  const duplicate = Boolean(trimmed) && siblingNames.some(existing => normalizeSearch(existing) === normalizeSearch(trimmed));
+  const nameError = duplicate ? 'documents.folderSheet.duplicateName' : (touched && !validName(name) ? 'documents.errors.invalidName' : '');
+  const valid = validName(name) && !duplicate && validShare(share);
+  const candidates = members.filter(member => member.uid && member.uid !== ownerId);
+  const needle = normalizeSearch(search);
+  const shown = needle ? candidates.filter(member => normalizeSearch(member.name).includes(needle)) : candidates;
+
+  const chooseScope = scope => {
+    setShare(current => ({ ...current, scope }));
+    if (scope === 'selected' && !share.uids.length) setAdvanced(true);
+  };
+  const toggleMember = uid => setShare(current => ({
+    ...current,
+    uids: current.uids.includes(uid) ? current.uids.filter(entry => entry !== uid) : [...current.uids, uid],
+  }));
+  const submit = () => {
+    setTouched(true);
+    if (valid && !busy) onSubmit(trimmed, share);
+  };
+
+  return (
+    <Sheet
+      placement="center"
+      lightBackdrop
+      icon={Folder}
+      title={t('documents.newFolder')}
+      subtitle={parent
+        ? t('documents.folderSheet.contextIn', { project: projectName, folder: parent.name })
+        : t('documents.folderSheet.context', { project: projectName })}
+      closeLabel={t('common.close')}
+      onClose={() => { if (!busy) onClose(); }}
+      footer={(
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" className={ghostButton} onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!valid || busy}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            data-folder-submit
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <FolderPlus className="h-4 w-4" aria-hidden="true" />}
+            {t('documents.folderSheet.create')}
+          </button>
+        </div>
+      )}
+    >
+      <div className="space-y-1.5">
+        <label htmlFor={`${panelId}-name`} className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.name')}</label>
+        <input
+          id={`${panelId}-name`}
+          autoFocus
+          value={name}
+          maxLength={120}
+          placeholder={t('documents.folderSheet.namePlaceholder')}
+          aria-invalid={Boolean(nameError)}
+          onChange={event => setName(event.target.value)}
+          onBlur={() => setTouched(true)}
+          onKeyDown={event => { if (event.key === 'Enter') submit(); }}
+          className={`${inputClass} ${nameError ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : ''}`}
+          data-folder-name
+        />
+        {nameError && <p className="text-xs font-medium text-red-600" data-name-error>{t(nameError)}</p>}
+      </div>
+
+      <div className="space-y-1.5">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.folderSheet.access')}</p>
+        <div role="radiogroup" aria-label={t('documents.folderSheet.access')} className={`${segmentGroup} grid-cols-3`} data-access-control>
+          {ACCESS_SCOPES.map(scope => {
+            const Icon = SHARE_ICONS[scope];
+            const active = activeScope === scope;
+            return (
+              <button
+                key={scope}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => chooseScope(scope)}
+                className={`${segmentButton(active)} flex items-center justify-center gap-1.5`}
+                data-access={scope}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t(`documents.share.${scope}`)}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className={`text-xs ${activeScope === 'selected' && !inherited && !share.uids.length ? 'font-semibold text-amber-700' : 'text-slate-500'}`} data-access-summary>
+          {accessSummary(t, share, parent)}
+        </p>
+      </div>
+
+      <div className="rounded-xl border border-slate-200">
+        <button
+          type="button"
+          onClick={() => setAdvanced(open => !open)}
+          aria-expanded={advanced}
+          aria-controls={`${panelId}-advanced`}
+          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          data-advanced-toggle
+        >
+          {t('documents.folderSheet.advanced')}
+          <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${advanced ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+        {advanced && (
+          <div id={`${panelId}-advanced`} className="space-y-3 border-t border-slate-100 px-3 py-3" data-advanced-panel>
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.share.right')}</p>
+              {inherited ? (
+                <p className="text-xs text-slate-500">{t('documents.folderSheet.inheritedRight')}</p>
+              ) : activeScope === 'private' ? (
+                <p className="text-xs text-slate-500">{t('documents.folderSheet.privateRight')}</p>
+              ) : (
+                <div role="radiogroup" aria-label={t('documents.share.right')} className={`${segmentGroup} grid-cols-2`} data-right-control>
+                  {['read', 'edit'].map(permission => (
+                    <button
+                      key={permission}
+                      type="button"
+                      role="radio"
+                      aria-checked={share.permission === permission}
+                      onClick={() => setShare(current => ({ ...current, permission }))}
+                      className={segmentButton(share.permission === permission)}
+                      data-right={permission}
+                    >
+                      {t(permission === 'edit' ? 'documents.share.edit' : 'documents.share.read')}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {activeScope === 'selected' && !inherited && (
+              <div className="space-y-1.5" data-member-picker>
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.folderSheet.members')}</p>
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">{share.uids.length}</span>
+                </div>
+                <label className="relative block">
+                  <span className="sr-only">{t('documents.folderSheet.searchMembers')}</span>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={event => setSearch(event.target.value)}
+                    placeholder={t('documents.folderSheet.searchMembers')}
+                    className={`${inputClass} py-1.5 pl-8`}
+                  />
+                </label>
+                <ul className="max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-slate-100 p-1">
+                  {candidates.length === 0 && <li className="px-2 py-1.5 text-xs text-slate-500">{t('documents.share.noMembers')}</li>}
+                  {candidates.length > 0 && shown.length === 0 && <li className="px-2 py-1.5 text-xs text-slate-500">{t('documents.folderSheet.noMatch')}</li>}
+                  {shown.map(member => (
+                    <li key={member.uid}>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-50">
+                        <input type="checkbox" checked={share.uids.includes(member.uid)} onChange={() => toggleMember(member.uid)} className="accent-indigo-600" />
+                        <span className="truncate font-medium text-slate-800">{member.name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </Sheet>
   );
 }
@@ -431,7 +619,7 @@ const errorKey = error => {
 
 // Conteneur : abonnement, envois, partage, archivage. `api` est injecté (documentsApi.js) pour garder la vue testable.
 export default function DocumentsTab({
-  t, locale = 'fr', db, api, projectCode, uid, userName = '', isManager = false, readOnly = false, members = [],
+  t, locale = 'fr', db, api, projectCode, projectName = '', uid, userName = '', isManager = false, readOnly = false, members = [],
 }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -466,6 +654,10 @@ export default function DocumentsTab({
   // Dossier devenu invisible (partage retiré, archivé, suppression) : retour à la racine.
   const activeFolderId = folderId && (loading || byId.has(folderId)) ? folderId : '';
   const currentFolder = activeFolderId ? byId.get(activeFolderId) || null : null;
+  const siblingNames = useMemo(
+    () => items.filter(item => !item.archived && effectiveParentId(item, byId) === activeFolderId).map(item => item.name),
+    [items, byId, activeFolderId],
+  );
 
   useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
 
@@ -583,14 +775,14 @@ export default function DocumentsTab({
         }}
       />
       {sheet?.type === 'folder' && (
-        <NameSheet
+        <NewFolderSheet
           t={t}
-          title={t('documents.newFolder')}
+          projectName={projectName || projectCode}
           busy={busy}
-          withShare
           parent={sheet.parent}
           members={members}
           ownerId={uid}
+          siblingNames={siblingNames}
           onClose={() => setSheet(null)}
           onSubmit={(name, share) => run(() => api.createFolder(db, { projectCode, name, parent: sheet.parent, uid, userName, share }))}
         />

@@ -304,7 +304,28 @@ export const translations = {
       "archivesManagerHint": "Administrateur : vous voyez toutes les archives du chantier, avec leur propriétaire.",
       "archivesMemberHint": "Vous ne voyez que vos propres éléments archivés.",
       "uploadTitle": "Ajouter {{count}} fichier(s)",
-      "uploadSubmit": "Envoyer"
+      "uploadSubmit": "Envoyer",
+      "folderSheet": {
+        "context": "Chantier {{project}} · à la racine",
+        "contextIn": "Chantier {{project}} · dans « {{folder}} »",
+        "namePlaceholder": "Ex. Plans d’exécution",
+        "duplicateName": "Un élément porte déjà ce nom ici.",
+        "access": "Accès",
+        "advanced": "Options avancées / Droits",
+        "members": "Membres",
+        "searchMembers": "Rechercher un membre",
+        "noMatch": "Aucun membre ne correspond.",
+        "inheritedRight": "Droits hérités du dossier parent. Choisissez un accès ci-dessus pour les définir.",
+        "privateRight": "Privé : vous seul (et les administrateurs du chantier).",
+        "create": "Créer le dossier",
+        "summary": {
+          "chantier": "Tous les membres actifs du chantier · {{right}}",
+          "selected": "{{count}} membre(s) sélectionné(s) · {{right}}",
+          "selectedEmpty": "Choisissez au moins un membre dans les options avancées.",
+          "private": "Vous seul et les administrateurs du chantier.",
+          "inherited": "Hérité de « {{folder}} » : {{summary}}"
+        }
+      }
     },
     tools: {
       "title": "Outillage",
@@ -2198,7 +2219,28 @@ export const translations = {
       "archivesManagerHint": "Administrator: you see all site archives, with their owner.",
       "archivesMemberHint": "You only see your own archived items.",
       "uploadTitle": "Add {{count}} file(s)",
-      "uploadSubmit": "Upload"
+      "uploadSubmit": "Upload",
+      "folderSheet": {
+        "context": "Site {{project}} · at the root",
+        "contextIn": "Site {{project}} · in “{{folder}}”",
+        "namePlaceholder": "e.g. Construction drawings",
+        "duplicateName": "An item already has this name here.",
+        "access": "Access",
+        "advanced": "Advanced options / Permissions",
+        "members": "Members",
+        "searchMembers": "Search members",
+        "noMatch": "No member matches.",
+        "inheritedRight": "Permissions inherited from the parent folder. Pick an access above to set them.",
+        "privateRight": "Private: only you (and site administrators).",
+        "create": "Create folder",
+        "summary": {
+          "chantier": "All active site members · {{right}}",
+          "selected": "{{count}} selected member(s) · {{right}}",
+          "selectedEmpty": "Pick at least one member in the advanced options.",
+          "private": "Only you and site administrators.",
+          "inherited": "Inherited from “{{folder}}”: {{summary}}"
+        }
+      }
     },
     tools: {
       "title": "Equipment",
@@ -4093,7 +4135,28 @@ export const translations = {
       "archivesManagerHint": "Administrador: vê todos os arquivos da obra, com o respetivo proprietário.",
       "archivesMemberHint": "Só vê os seus próprios elementos arquivados.",
       "uploadTitle": "Adicionar {{count}} ficheiro(s)",
-      "uploadSubmit": "Enviar"
+      "uploadSubmit": "Enviar",
+      "folderSheet": {
+        "context": "Obra {{project}} · na raiz",
+        "contextIn": "Obra {{project}} · em «{{folder}}»",
+        "namePlaceholder": "Ex.: Desenhos de execução",
+        "duplicateName": "Já existe um elemento com este nome aqui.",
+        "access": "Acesso",
+        "advanced": "Opções avançadas / Permissões",
+        "members": "Membros",
+        "searchMembers": "Pesquisar um membro",
+        "noMatch": "Nenhum membro corresponde.",
+        "inheritedRight": "Permissões herdadas da pasta superior. Escolha um acesso acima para as definir.",
+        "privateRight": "Privado: só você (e os administradores da obra).",
+        "create": "Criar a pasta",
+        "summary": {
+          "chantier": "Todos os membros ativos da obra · {{right}}",
+          "selected": "{{count}} membro(s) selecionado(s) · {{right}}",
+          "selectedEmpty": "Escolha pelo menos um membro nas opções avançadas.",
+          "private": "Só você e os administradores da obra.",
+          "inherited": "Herdado de «{{folder}}»: {{summary}}"
+        }
+      }
     },
     tools: {
       "title": "Ferramentas",
@@ -5990,7 +6053,28 @@ export const translations = {
       "archivesManagerHint": "Administrator: vedeți toate arhivele șantierului, cu proprietarul lor.",
       "archivesMemberHint": "Vedeți doar propriile elemente arhivate.",
       "uploadTitle": "Adaugă {{count}} fișier(e)",
-      "uploadSubmit": "Trimite"
+      "uploadSubmit": "Trimite",
+      "folderSheet": {
+        "context": "Șantier {{project}} · la rădăcină",
+        "contextIn": "Șantier {{project}} · în „{{folder}}”",
+        "namePlaceholder": "Ex.: Planuri de execuție",
+        "duplicateName": "Un element are deja acest nume aici.",
+        "access": "Acces",
+        "advanced": "Opțiuni avansate / Drepturi",
+        "members": "Membri",
+        "searchMembers": "Caută un membru",
+        "noMatch": "Niciun membru nu corespunde.",
+        "inheritedRight": "Drepturi moștenite de la dosarul părinte. Alegeți un acces mai sus pentru a le defini.",
+        "privateRight": "Privat: doar dumneavoastră (și administratorii șantierului).",
+        "create": "Creează dosarul",
+        "summary": {
+          "chantier": "Toți membrii activi ai șantierului · {{right}}",
+          "selected": "{{count}} membru(i) selectat(i) · {{right}}",
+          "selectedEmpty": "Alegeți cel puțin un membru în opțiunile avansate.",
+          "private": "Doar dumneavoastră și administratorii șantierului.",
+          "inherited": "Moștenit de la „{{folder}}”: {{summary}}"
+        }
+      }
     },
     tools: {
       "title": "Unelte",
