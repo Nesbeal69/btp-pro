@@ -6646,48 +6646,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </section>
         )}
 
-        {activeTab === 'dashboard' && isEnterpriseCompany && (
-          <section className="rounded-2xl border border-violet-200 bg-white p-4 shadow-sm md:rounded-3xl md:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <h2 className="text-sm font-black text-slate-900">{t('scope.companyWorkspace')}</h2>
-                <p className="mt-1 truncate text-xs text-slate-500">
-                  {billingCompany?.name || t('scope.accessibleCompanyProjects')}
-                </p>
-              </div>
-              <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-bold text-violet-700">
-                {t('scope.accessibleCompanyProjects')} · {companyVisibleChantiers.length}
-              </span>
-            </div>
-            {companyVisibleChantiers.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {companyVisibleChantiers.map(chantier => (
-                  <button
-                    key={chantier.code || chantier.firestoreId}
-                    type="button"
-                    onClick={() => handleSwitchChantier(chantier.code || chantier.firestoreId)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50"
-                  >
-                    {chantier.name || chantier.code}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-slate-500">{t('scope.noAccessibleCompanyProjects')}</p>
-            )}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-              <p className="text-[11px] leading-relaxed text-slate-500">{t('companyView.dashboardHint')}</p>
-              <button
-                type="button"
-                onClick={openCompanyView}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-700"
-              >
-                {t('companyView.open')}
-              </button>
-            </div>
-          </section>
-        )}
-
         {activeTab === 'dashboard' && hasProjectAccess && (
           <div className="min-w-0 space-y-4 md:space-y-6">
             <div className="relative flex min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-blue-800/50 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 px-4 py-4 text-white shadow-xl md:flex-row md:items-center md:rounded-3xl md:px-8 md:py-6">
@@ -8561,6 +8519,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             ) : null}
             projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
             onSwitchProject={handleSwitchChantier}
+            companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
             // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
             // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
             // l'entreprise chargée.

@@ -111,6 +111,9 @@ function EntryPolicyToggle({ t, enabled, onChange }) {
 export default function CompanyProjectPage({
   t, company, canEditCompany, onSaveCompany, project, canEditProject, onEditProject, scheduleSettings, onChangeEntryPolicy,
   projects = [], onSwitchProject, plan, projectPlanId = null, legacyProject = false, onCreateChantier, onUpgrade, onNotify,
+  // Espace Entreprise (ancienne carte de l'Accueil) : { count, onOpen } pour l'administrateur d'une entreprise,
+  // null sinon. Le nom est déjà dans le profil (a) et les chantiers se changent depuis la liste ci-dessous.
+  companyWorkspace = null,
 }) {
   const formId = useId();
   const fileRef = useRef(null);
@@ -400,6 +403,26 @@ export default function CompanyProjectPage({
           </button>
         )}
       >
+        {companyWorkspace && (
+          <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-black text-slate-900">{t('scope.companyWorkspace')}</p>
+              <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-bold text-violet-700">
+                {t('scope.accessibleCompanyProjects')} · {companyWorkspace.count}
+              </span>
+            </div>
+            {companyWorkspace.count === 0 && (
+              <p className="mt-2 text-xs text-slate-500">{t('scope.noAccessibleCompanyProjects')}</p>
+            )}
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] leading-relaxed text-slate-500">{t('companyView.dashboardHint')}</p>
+              <button type="button" onClick={companyWorkspace.onOpen}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-700">
+                {t('companyView.open')}
+              </button>
+            </div>
+          </div>
+        )}
         {accountDiffers && (
           <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
             {t(legacyProject ? 'companySite.plan.legacyProject' : 'companySite.plan.accountDiffers', {

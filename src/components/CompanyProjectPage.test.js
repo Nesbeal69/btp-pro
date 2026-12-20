@@ -75,3 +75,17 @@ test('identité reprise du profil (ancien compte) : signalée, déverrouillable'
   assert.match(html, /companySite.identity.fallbackHint/);
   assert.match(html, /companySite.identity.unlock/);
 });
+
+test('Espace Entreprise : dans « Mes projets » pour l’administrateur d’entreprise, absent sinon', () => {
+  const without = render({});
+  assert.doesNotMatch(without, /scope\.companyWorkspace|companyView\.open/);
+  const html = render({ companyWorkspace: { count: 2, onOpen() {} } });
+  assert.equal(html.split('<section').length - 1, 3);
+  const projectsAt = html.indexOf('companySite.projects.title');
+  assert.ok(projectsAt > 0 && html.indexOf('scope.companyWorkspace') > projectsAt);
+  assert.match(html, /scope\.accessibleCompanyProjects · 2/);
+  assert.match(html, /companyView\.dashboardHint/);
+  assert.match(html, /bg-violet-600[^>]*>companyView\.open</);
+  assert.doesNotMatch(html, /scope\.noAccessibleCompanyProjects/);
+  assert.match(render({ companyWorkspace: { count: 0, onOpen() {} } }), /scope\.noAccessibleCompanyProjects/);
+});
