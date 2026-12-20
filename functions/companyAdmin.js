@@ -73,23 +73,65 @@ const protectedUids = (company, project) => new Set([clean(company.ownerUid), cl
 
 // ---------- Liste ----------
 
+// Mission (intérim, sous-traitance…) : type et date de fin ; null pour un salarié.
+function missionOf(member) {
+  const type = clean(member?.assignmentType);
+  if (!type || type === "permanent") return null;
+  return { type, endAt: clean(member.endAt) || null };
+}
+
+// Accès d'un compte validé sur un chantier : rôles utiles à la vue Comptes (lecture seule).
+function memberAccess(code, member) {
+  return {
+    code,
+    admin: member.chantierRole === "admin",
+    conductor: member.terrainRole === "direction_chantier",
+    teamLead: member.terrainRole === "chef_equipe",
+    dispatcher: member.canDispatchReclamations === true,
+    toolManager: member.canManageEquipment === true,
+    mission: missionOf(member),
+  };
+}
+
+// Vivier de l'entreprise (salarié validé) : rôle et statut, sans les autres champs.
+function staffOf(company, personUid) {
+  const entry = company?.staff?.[personUid];
+  if (!entry) return null;
+  return { role: clean(entry.role) || "employee", status: clean(entry.status) || "active" };
+}
+
 async function listCompanyChantiers(db, auth) {
   const uid = requireUid(auth);
   const { companyId, company, isOwner } = await loadCompanyAdmin(db, uid);
   const projects = await companyProjects(db, companyId, company);
-  const memberSnaps = await Promise.all(projects.map(project => db.collection("chantier_members")
-    .where("projectCode", "==", project.code).where("status", "==", "approved").get()));
+  const membersWith = status => Promise.all(projects.map(project => db.collection("chantier_members")
+    .where("projectCode", "==", project.code).where("status", "==", status).get()));
+  const [memberSnaps, pendingSnaps] = await Promise.all([membersWith("approved"), membersWith("pending")]);
 
+  // people : comptes validés (seuls candidats à la délégation) et leurs accès par chantier ;
+  // pendingRequests : demandes d'accès en attente, à part (jamais proposées à la délégation).
   const people = new Map();
-  const addPerson = (personUid, name) => {
+  const addPerson = (personUid, name, access = null) => {
     if (!personUid) return;
-    const current = people.get(personUid);
-    if (!current || (!current.name && name)) people.set(personUid, { uid: personUid, name: name || current?.name || "" });
+    const current = people.get(personUid) || { uid: personUid, name: "", access: [] };
+    if (!current.name && name) current.name = name;
+    if (access) current.access.push(access);
+    people.set(personUid, current);
   };
+  const pendingRequests = [];
   const chantiers = projects.map((project, index) => {
     const members = memberSnaps[index].docs.map(document => document.data());
+    const pending = pendingSnaps[index].docs.map(document => document.data());
     const guarded = protectedUids(company, project);
-    members.forEach(member => addPerson(clean(member.userUid), fullName(member)));
+    members.forEach(member => addPerson(clean(member.userUid), fullName(member), memberAccess(project.code, member)));
+    pending.forEach(member => {
+      const personUid = clean(member.userUid);
+      if (!personUid) return;
+      pendingRequests.push({
+        uid: personUid, name: fullName(member), code: project.code,
+        requestedAt: clean(member.requestedAt) || null, mission: missionOf(member),
+      });
+    });
     const admins = members.filter(isAdminMembership).map(member => ({
       uid: clean(member.userUid),
       name: fullName(member),
@@ -106,6 +148,7 @@ async function listCompanyChantiers(db, auth) {
       attached: project.mode === "company" || clean(project.companyId) === companyId,
       createdAt: clean(project.createdAt),
       memberCount: members.length,
+      pendingCount: pending.length,
       admins,
       hasAccess: members.some(member => clean(member.userUid) === uid),
     };
@@ -129,8 +172,16 @@ async function listCompanyChantiers(db, auth) {
     me: { uid, isOwner },
     chantiers,
     people: [...people.values()]
-      .map(person => ({ ...person, companyAdmin: companyAdmins.has(person.uid), owner: person.uid === clean(company.ownerUid) }))
+      .map(person => ({
+        ...person,
+        companyAdmin: companyAdmins.has(person.uid),
+        owner: person.uid === clean(company.ownerUid),
+        staff: staffOf(company, person.uid),
+      }))
       .sort((a, b) => a.name.localeCompare(b.name, "fr")),
+    pendingRequests: pendingRequests
+      .sort((a, b) => clean(b.requestedAt).localeCompare(clean(a.requestedAt)) || a.name.localeCompare(b.name, "fr"))
+      .slice(0, MAX_LISTED),
   };
 }
 

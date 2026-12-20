@@ -261,3 +261,49 @@ test("Essentiel company (no subscription): delegating administrators requires Pr
   await assert.rejects(ensureCompanyAccess(db, { uid: worker }, { projectCode: first }), reason("delegation-requires-pro"));
   assert.equal((await ensureCompanyAccess(db, { uid: owner }, { projectCode: first })).created, false, "the creator keeps access");
 });
+
+test("company workspace accounts: roles per chantier, pending requests apart, missions, staff pool, no foreign company", { skip }, async () => {
+  const owner = `acc-owner-${run}`;
+  const code = await seedSignup(owner);
+  const { companyId } = await startOnboarding(db, { uid: owner }, {
+    path: "company", company: { legalName: "Entreprise Comptes" }, chantier: { name: "Chantier Comptes" },
+  });
+  const conductor = `acc-cond-${run}`;
+  const dispatcher = `acc-disp-${run}`;
+  const interim = `acc-int-${run}`;
+  const waiting = `acc-wait-${run}`;
+  await seedMember(conductor, code);
+  await db.doc(`chantier_members/${conductor}_${code}`).set({ terrainRole: "direction_chantier" }, { merge: true });
+  await seedMember(dispatcher, code);
+  await db.doc(`chantier_members/${dispatcher}_${code}`).set({ terrainRole: "chef_equipe", canDispatchReclamations: true, canManageEquipment: true }, { merge: true });
+  await seedMember(interim, code);
+  await db.doc(`chantier_members/${interim}_${code}`).set({ assignmentType: "interim", assignmentStatus: "active", endAt: "2027-01-31" }, { merge: true });
+  await seedMember(waiting, code);
+  await db.doc(`chantier_members/${waiting}_${code}`).set({ status: "pending", requestedAt: "2026-12-20T08:00:00.000Z", chantierRole: "member" }, { merge: true });
+  await db.doc(`companies/${companyId}`).set({ staff: { [conductor]: { role: "foreman", status: "active", name: "Sam", validatedBy: owner } } }, { merge: true });
+  // Autre entreprise : aucun de ses membres ni de ses demandes n'apparaît.
+  const foreignCode = nextCode();
+  await db.doc(`chantiers/${foreignCode}`).set({ code: foreignCode, name: "Ailleurs", createdByUid: `foreign-${run}`, companyId: `foreign-co-${run}`, status: "active" });
+  await seedMember(`foreign-member-${run}`, foreignCode);
+  await db.doc(`chantier_members/foreign-wait-${run}_${foreignCode}`).set({ userUid: `foreign-wait-${run}`, projectCode: foreignCode, status: "pending" });
+
+  const listed = await listCompanyChantiers(db, { uid: owner });
+  const site = listed.chantiers.find(item => item.code === code);
+  assert.equal(site.memberCount, 4, "owner, conductor, dispatcher, interim");
+  assert.equal(site.pendingCount, 1);
+  const person = uid => listed.people.find(item => item.uid === uid);
+  assert.equal(person(waiting), undefined, "pending accounts are never delegation candidates");
+  assert.deepEqual(person(conductor).access, [{ code, admin: false, conductor: true, teamLead: false, dispatcher: false, toolManager: false, mission: null }]);
+  assert.deepEqual(person(conductor).staff, { role: "foreman", status: "active" }, "staff pool: role and status only");
+  assert.equal(person(dispatcher).access[0].dispatcher, true);
+  assert.equal(person(dispatcher).access[0].teamLead, true);
+  assert.equal(person(dispatcher).access[0].toolManager, true);
+  assert.deepEqual(person(interim).access[0].mission, { type: "interim", endAt: "2027-01-31" });
+  assert.equal(person(owner).access[0].admin, true);
+  assert.equal(person(owner).staff, null);
+  assert.deepEqual(listed.pendingRequests, [{ uid: waiting, name: `Sam ${waiting}`, code, requestedAt: "2026-12-20T08:00:00.000Z", mission: null }]);
+  const everyone = JSON.stringify(listed);
+  assert.ok(!everyone.includes(`foreign-member-${run}`) && !everyone.includes(`foreign-wait-${run}`), "nothing from another company");
+  assert.ok(!/@/.test(everyone), "no e-mail address in the payload");
+  await assert.rejects(listCompanyChantiers(db, { uid: conductor }), reason("not-company-admin"));
+});

@@ -48,6 +48,51 @@ export function delegationNotice(result) {
   return { key: 'companyView.done.unchanged', count: 0 };
 }
 
+// ---------- Comptes (lecture seule) ----------
+
+// Rôles affichés, dans l'ordre des badges. « mission » : intérim, sous-traitance… (non salarié).
+export const ACCOUNT_ROLES = Object.freeze(['admin', 'conductor', 'teamLead', 'dispatcher', 'toolManager', 'mission']);
+export const ACCOUNT_FILTERS = Object.freeze(['all', 'admin', 'conductor', 'dispatcher', 'mission', 'pending']);
+
+const list = value => (Array.isArray(value) ? value : []);
+
+// Comptes de l'entreprise : validés (people, avec leurs accès par chantier) puis demandes en attente
+// (une ligne par demande). Les chantiers sont nommés d'après data.chantiers.
+export function companyAccounts(data) {
+  const names = new Map(list(data?.chantiers).map(chantier => [chantier.code, clean(chantier.name) || chantier.code]));
+  const site = code => ({ code, name: names.get(code) || code });
+  const active = list(data?.people).map(person => {
+    const access = list(person.access);
+    const roles = ACCOUNT_ROLES.filter(role => (role === 'admin' && person.companyAdmin) || access.some(item => (role === 'mission' ? Boolean(item.mission) : item[role] === true)));
+    const missionEnds = access.map(item => clean(item.mission?.endAt)).filter(Boolean).sort();
+    return {
+      key: person.uid, uid: person.uid, name: clean(person.name), status: 'active', roles,
+      owner: person.owner === true, companyAdmin: person.companyAdmin === true,
+      chantiers: access.map(item => site(item.code)), missionEnd: missionEnds[0] || null, requestedAt: null,
+    };
+  });
+  const pending = list(data?.pendingRequests).map(request => ({
+    key: `${request.uid}_${request.code}`, uid: request.uid, name: clean(request.name), status: 'pending',
+    roles: request.mission ? ['mission'] : [], owner: false, companyAdmin: false,
+    chantiers: [site(request.code)], missionEnd: clean(request.mission?.endAt) || null, requestedAt: clean(request.requestedAt) || null,
+  }));
+  return [...active, ...pending];
+}
+
+export function filterAccounts(accounts, { filter = 'all', search = '' } = {}) {
+  const needle = normalize(search);
+  return list(accounts).filter(account => {
+    if (filter === 'pending' ? account.status !== 'pending' : filter !== 'all' && !account.roles.includes(filter)) return false;
+    if (!needle) return true;
+    return [account.name, ...account.chantiers.flatMap(item => [item.name, item.code])].some(value => normalize(value).includes(needle));
+  });
+}
+
+export function accountStats(accounts) {
+  const all = list(accounts);
+  return Object.fromEntries(ACCOUNT_FILTERS.map(filter => [filter, filterAccounts(all, { filter }).length]));
+}
+
 const ERROR_KEYS = Object.freeze({
   'cannot-revoke-owner': 'companyView.errors.owner',
   'last-admin': 'companyView.errors.lastAdmin',

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { companyErrorKey, delegationCandidates, delegationNotice, filterChantiers, initials, workspaceStats } from './companyWorkspace.js';
+import {
+  accountStats, companyAccounts, companyErrorKey, delegationCandidates, delegationNotice, filterAccounts, filterChantiers, initials, workspaceStats,
+} from './companyWorkspace.js';
 
 const chantiers = [
   { code: 'CHT-AAAAAA', name: 'Résidence Les Érables', city: 'Lyon', status: 'active', hasAccess: true },
@@ -48,4 +50,39 @@ test('delegation notice: promotion to all sites counts even without new chantier
   assert.deepEqual(delegationNotice({ action: 'grant', all: true, changed: 0, companyAdmins: 0 }),
     { key: 'companyView.done.unchanged', count: 0 });
   assert.deepEqual(delegationNotice({ action: 'revoke', changed: 0 }), { key: 'companyView.done.unchanged', count: 0 });
+});
+
+const accountData = {
+  chantiers: [{ code: 'CHT-A', name: 'Atelier' }, { code: 'CHT-B', name: 'Bureaux' }],
+  people: [
+    { uid: 'own', name: 'Dana Owner', owner: true, companyAdmin: true, access: [{ code: 'CHT-A', admin: true, mission: null }] },
+    { uid: 'cond', name: 'Lou Conducteur', access: [{ code: 'CHT-A', conductor: true, mission: null }, { code: 'CHT-B', conductor: true, dispatcher: true, mission: null }] },
+    { uid: 'int', name: 'Kim Intérim', access: [{ code: 'CHT-B', mission: { type: 'interim', endAt: '2027-02-28' } }, { code: 'CHT-A', mission: { type: 'interim', endAt: '2027-01-31' } }] },
+  ],
+  pendingRequests: [{ uid: 'new', name: 'Noa Nouveau', code: 'CHT-B', requestedAt: '2026-12-20T08:00:00.000Z', mission: null }],
+};
+
+test('companyAccounts : rôles cumulés, chantiers nommés, fin de mission la plus proche, demandes à part', () => {
+  const accounts = companyAccounts(accountData);
+  const by = uid => accounts.find(account => account.uid === uid);
+  assert.deepEqual(by('own').roles, ['admin']);
+  assert.equal(by('own').owner, true);
+  assert.deepEqual(by('cond').roles, ['conductor', 'dispatcher']);
+  assert.deepEqual(by('cond').chantiers, [{ code: 'CHT-A', name: 'Atelier' }, { code: 'CHT-B', name: 'Bureaux' }]);
+  assert.deepEqual(by('int').roles, ['mission']);
+  assert.equal(by('int').missionEnd, '2027-01-31');
+  assert.equal(by('new').status, 'pending');
+  assert.equal(by('new').key, 'new_CHT-B');
+  assert.deepEqual(by('new').chantiers, [{ code: 'CHT-B', name: 'Bureaux' }]);
+  assert.deepEqual(companyAccounts(null), []);
+  assert.deepEqual(companyAccounts({ people: [{ uid: 'x', name: 'Ancien format' }] })[0].roles, [], 'payload without access');
+});
+
+test('filterAccounts et accountStats : filtres par rôle, en attente, recherche sans accents sur nom et chantier', () => {
+  const accounts = companyAccounts(accountData);
+  assert.deepEqual(accountStats(accounts), { all: 4, admin: 1, conductor: 1, dispatcher: 1, mission: 1, pending: 1 });
+  assert.deepEqual(filterAccounts(accounts, { filter: 'pending' }).map(account => account.uid), ['new']);
+  assert.deepEqual(filterAccounts(accounts, { search: 'interim' }).map(account => account.uid), ['int']);
+  assert.deepEqual(filterAccounts(accounts, { search: 'bureaux' }).map(account => account.uid), ['cond', 'int', 'new']);
+  assert.deepEqual(filterAccounts(accounts, { filter: 'dispatcher', search: 'atelier' }).map(account => account.uid), ['cond']);
 });
