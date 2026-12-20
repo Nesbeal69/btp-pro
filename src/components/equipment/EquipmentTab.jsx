@@ -4,7 +4,7 @@ import {
   UserCheck, Users, Warehouse, Wrench, X,
 } from 'lucide-react';
 import {
-  EMPTY_FILTERS, HOLDER_KINDS, assignmentTargets, buildDirectory, canAssignTool, canCreateTool, canEditTool, canLendTool,
+  EMPTY_FILTERS, HOLDER_KINDS, assignmentTargets, buildDirectory, canAssignTool, canCreateTool, canEditTool, canLendTool, lendWithoutTarget,
   canReportTool, canReturnLoan, countUnits, loanOverdue, describeTool, duplicateSerials, filterOptions, groupKey, groupUnits, hasActiveFilters,
   matchesFilters, modelPhotosByKey,
 } from './equipmentModel';
@@ -43,6 +43,11 @@ export function LoanBadge({ t, locale, loan, direction = 'out', projectName = sa
 function LoanActionButtons({ t, unit, permissions, onAction }) {
   return (
     <>
+      {permissions.lendNoTarget && (
+        <button type="button" disabled data-lend-disabled title={t('tools.loan.noTarget')} aria-label={`${t('tools.loan.lend')} : ${t('tools.loan.noTarget')}`} className="inline-flex cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-400">
+          <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.lend')}
+        </button>
+      )}
       {permissions.lend && (
         <button type="button" onClick={() => onAction('lend', unit)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-amber-300 hover:text-amber-700">
           <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.lend')}
@@ -228,6 +233,7 @@ export default function EquipmentTab({
     edit: canEditTool(unit, context),
     note: canAssignTool(unit, context) || canEditTool(unit, context),
     lend: canLendTool(unit, context),
+    lendNoTarget: lendWithoutTarget(unit, context),
     loanReturn: canReturnLoan(unit, context),
   });
   const selectionEnabled = activeUnits.some(unit => canAssignTool(unit, context));

@@ -353,6 +353,10 @@ export const canEditTool = (unit, context) => Boolean(unit && !unit.loan && cont
 export const canLendTool = (unit, context) => Boolean(
   unit && !unit.archived && !unit.loan && context.canManageAll && context.lendTargets?.length,
 );
+// Prêt possible en principe (gestionnaire, outil libre) mais aucun autre chantier de l'entreprise : bouton grisé expliqué.
+export const lendWithoutTarget = (unit, context) => Boolean(
+  unit && !unit.archived && !unit.loan && context.canManageAll && !context.lendTargets?.length,
+);
 export const canReturnLoan = (unit, context) => Boolean(unit?.loan && context.canManageAll);
 
 /** Prêt en retard : échéance (AAAA-MM-JJ) dépassée à la date du jour. */

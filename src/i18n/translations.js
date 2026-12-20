@@ -288,6 +288,7 @@ export const translations = {
       },
       "loan": {
         "lend": "Prêter",
+        "noTarget": "Aucun autre chantier de l’entreprise pour prêter.",
         "counter": "prêté(s)",
         "returnLoan": "Retour de prêt",
         "badgeOut": "Prêté à {{project}}",
@@ -2088,6 +2089,7 @@ export const translations = {
       },
       "loan": {
         "lend": "Lend",
+        "noTarget": "No other company site to lend to.",
         "counter": "on loan",
         "returnLoan": "Loan return",
         "badgeOut": "Lent to {{project}}",
@@ -3889,6 +3891,7 @@ export const translations = {
       },
       "loan": {
         "lend": "Emprestar",
+        "noTarget": "Nenhuma outra obra da empresa para emprestar.",
         "counter": "emprestado(s)",
         "returnLoan": "Devolução",
         "badgeOut": "Emprestado a {{project}}",
@@ -5692,6 +5695,7 @@ export const translations = {
       },
       "loan": {
         "lend": "Împrumută",
+        "noTarget": "Niciun alt șantier al firmei pentru împrumut.",
         "counter": "împrumutat(e)",
         "returnLoan": "Returnare",
         "badgeOut": "Împrumutat la {{project}}",
