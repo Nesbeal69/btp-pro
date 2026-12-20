@@ -10,6 +10,7 @@ import {
   buildValidation,
   buildWorkerSubmission,
   countPendingReviews,
+  splitPendingReviews,
   defaultHoursFor,
   entryFromRecord,
   isWorkingDay,
@@ -167,4 +168,18 @@ test('le pointage suit l’horaire du chantier : heures proposées, début, paus
     summarizeWeek([], week, '2026-12-21', schedule).days.filter(day => day.missing).map(day => day.date).slice(-1),
     ['2026-12-19'],
   );
+});
+
+test('rappel pointage : seules les journées des 7 derniers jours sont comptées', () => {
+  const records = [
+    { date: '2026-12-20', status: 'Présent', hours: 8, state: 'submitted' },
+    { date: '2026-12-14', status: 'Présent', hours: 8, state: 'submitted' },
+    { date: '2026-12-13', status: 'Présent', hours: 8, state: 'submitted' },
+    { date: '2026-10-02', status: 'Absence', hours: 0, state: 'submitted' },
+    { date: '2026-12-18', status: 'Présent', hours: 8, state: 'validated', isValidated: true },
+    { date: '2026-09-01', status: 'Présent', hours: 8, state: 'validated', isValidated: true },
+  ];
+  assert.deepEqual(splitPendingReviews(records, '2026-12-20'), { recent: 2, older: 2 });
+  assert.equal(countPendingReviews(records), 4);
+  assert.deepEqual(splitPendingReviews([], '2026-12-20'), { recent: 0, older: 0 });
 });

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, CheckCheck, Pencil, Search, X } from 'lucide-react';
+import { AlertTriangle, Check, CheckCheck, History, Pencil, Search, X } from 'lucide-react';
 import {
   DAY_TYPES,
   STATES,
   entryFromRecord,
   formatHours,
   isWorkingDay,
+  splitPendingReviews,
   summarizeWeek,
   validateEntry,
 } from './pointageModel';
@@ -46,6 +47,8 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
   const [selected, setSelected] = useState(() => new Set());
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Journées en attente depuis plus de 7 jours : hors rappel, signalées ici sans alerte.
+  const olderPending = useMemo(() => splitPendingReviews(records, today).older, [records, today]);
 
   const recordsByWorker = useMemo(() => {
     const map = new Map();
@@ -194,6 +197,12 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
             );
           })}
         </div>
+        {olderPending > 0 && (
+          <p className="flex items-start gap-1.5 text-[11px] leading-4 text-slate-500">
+            <History className="mt-px h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+            {t('attendance.olderPending', { count: olderPending })}
+          </p>
+        )}
       </section>
 
       {selectedItems.length > 0 && (
