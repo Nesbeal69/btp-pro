@@ -5914,6 +5914,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         {companyViewPending ? <FullPageSkeleton /> : (
           <CompanyWorkspace
             t={t}
+            locale={dateLocale}
             company={billingCompany}
             callFunction={callProjectAdmin}
             onOpenChantier={openCompanyChantier}

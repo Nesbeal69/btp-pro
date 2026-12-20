@@ -43,7 +43,7 @@ const accounts = [
   // Compte déjà validé ailleurs (autre entreprise) : rejoint A par code → demande en attente.
   { uid: "demo-ext1", email: "externe1@demo.test", firstName: "Externe", name: "Un", on: [[C, "permanent"]] },
   // Outillage cloisonné (chantier B, équipes 1 et 2) ; conducteur et gestionnaire sur A et B.
-  { uid: "demo-chef", email: "chef@demo.test", firstName: "Chef", name: "Équipe", on: [[B, "permanent", { terrainRole: "chef_equipe", teamId: TEAM1 }]] },
+  { uid: "demo-chef", email: "chef@demo.test", firstName: "Chef", name: "Équipe", on: [[B, "permanent", { terrainRole: "chef_equipe", teamId: TEAM1, canDispatchReclamations: true }]] },
   { uid: "demo-comp", email: "compagnon@demo.test", firstName: "Compagnon", name: "Équipe", on: [[B, "permanent", { teamId: TEAM1 }]] },
   { uid: "demo-hors", email: "horsequipe@demo.test", firstName: "Compagnon", name: "Autre équipe", on: [[B, "permanent", { teamId: TEAM2 }]] },
   { uid: "demo-cond", email: "conducteur@demo.test", firstName: "Conducteur", name: "Travaux", on: [[D, "permanent", { terrainRole: "direction_chantier" }], [B, "permanent", { terrainRole: "direction_chantier" }]] },

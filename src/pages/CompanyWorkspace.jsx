@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, ArrowRight, Building2, CreditCard, Crown, Loader2, MapPin, RefreshCw, Search, ShieldCheck,
+  AlertCircle, ArrowLeft, ArrowRight, Building2, Clock, CreditCard, Crown, Loader2, MapPin, RefreshCw, Search, ShieldCheck,
   UserCog, Users, X,
 } from 'lucide-react';
 import ChantierAdminsPanel from '../components/company/ChantierAdminsPanel';
+import CompanyAccounts from '../components/company/CompanyAccounts';
 import ConfirmSheet from '../components/ConfirmSheet';
-import { CHANTIER_FILTERS, companyErrorKey, delegationNotice, filterChantiers, initials, workspaceStats } from '../utils/companyWorkspace';
+import { CHANTIER_FILTERS, companyAccounts, companyErrorKey, delegationNotice, filterChantiers, initials, workspaceStats } from '../utils/companyWorkspace';
 
 function Skeleton({ className = '' }) {
   return <span aria-hidden="true" className={`block animate-pulse rounded-md bg-slate-200 ${className}`} />;
@@ -46,7 +47,7 @@ function Avatars({ t, admins }) {
   );
 }
 
-function ChantierCard({ t, chantier, selected, onToggle, opening, onOpen, onManage }) {
+export function ChantierCard({ t, chantier, selected, onToggle, opening, onOpen, onManage }) {
   const archived = chantier.status === 'archived';
   return (
     <article className={`group flex flex-col rounded-2xl border bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transform-none ${
@@ -79,6 +80,11 @@ function ChantierCard({ t, chantier, selected, onToggle, opening, onOpen, onMana
         <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
           <Users className="h-3 w-3" aria-hidden="true" /> {t('companyView.members', { count: chantier.memberCount })}
         </span>
+        {chantier.pendingCount > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-600/20">
+            <Clock className="h-3 w-3" aria-hidden="true" /> {t('companyView.pendingCount', { count: chantier.pendingCount })}
+          </span>
+        )}
       </div>
       <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
         <Avatars t={t} admins={chantier.admins} />
@@ -103,7 +109,7 @@ function ChantierCard({ t, chantier, selected, onToggle, opening, onOpen, onMana
 // Vue Entreprise (/entreprise) : chantiers de l'entreprise, statut, accès au tableau de bord de chacun
 // (isolé par chantier) et délégation d'administrateurs. Réservée aux administrateurs d'entreprise.
 // `onOpenChantier(code)` : accès (ensureCompanyAccess) puis bascule sur le chantier ; rejette en cas d'échec.
-export default function CompanyWorkspace({ t, company, callFunction, onOpenChantier, onBack, onOpenBilling }) {
+export default function CompanyWorkspace({ t, locale, company, callFunction, onOpenChantier, onBack, onOpenBilling }) {
   const [state, setState] = useState({ loading: true, data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
   const [filter, setFilter] = useState('active');
@@ -133,6 +139,7 @@ export default function CompanyWorkspace({ t, company, callFunction, onOpenChant
   const visible = filterChantiers(data?.chantiers, { filter, search });
   const isOwner = data?.me?.isOwner === true;
   const companyAdmins = (data?.people || []).filter(person => person.companyAdmin);
+  const accounts = companyAccounts(data);
   const plan = data?.company?.plan === 'pro' ? 'pro' : 'essentiel';
   const name = data?.company?.name || company?.name || '';
 
@@ -360,6 +367,8 @@ export default function CompanyWorkspace({ t, company, callFunction, onOpenChant
                 ))}
               </ul>
             </section>
+
+            <CompanyAccounts t={t} locale={locale} accounts={accounts} loading={state.loading} />
           </>
         )}
       </main>
