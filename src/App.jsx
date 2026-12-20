@@ -664,6 +664,8 @@ function AppContent() {
   const [privateEmailsByUid, setPrivateEmailsByUid] = useState({});
   const [archivedUsers, setArchivedUsers] = useState([]);
   const [equipment, setEquipment] = useState([]);
+  // Outils d'autres chantiers prêtés au chantier actif ou au compte (lendEquipment) : hors parc du chantier.
+  const [loanedInEquipment, setLoanedInEquipment] = useState([]);
   const [equipmentModels, setEquipmentModels] = useState([]);
   const [requests, setRequests] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -2260,6 +2262,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           ] : []),
         ];
       subscribeMergedQueries(equipmentQueries, setEquipment, "matériel");
+      // Prêts en cours vers ce chantier (administration, gestionnaire outillage) ou vers le compte (emprunteur).
+      // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
+      setLoanedInEquipment([]);
+      const loanQueries = [
+        ...(isAdmin || hasEquipmentManagementCapability ? [query(collection(db, "equipment"),
+          where("loan.toProjectCode", "==", myProjectCode), where("loan.active", "==", true))] : []),
+        ...(authenticatedUserId ? [query(collection(db, "equipment"),
+          where("loan.toUid", "==", authenticatedUserId), where("loan.active", "==", true))] : []),
+      ];
+      const loansByQuery = new Map();
+      loanQueries.forEach((loanQuery, index) => unsubscribers.push(subscribeToSnapshot(loanQuery, snapshot => {
+        loansByQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
+        const merged = new Map();
+        loansByQuery.forEach(documents => documents.forEach(document => merged.set(document.firestoreId, document)));
+        setLoanedInEquipment([...merged.values()]);
+      }, error => console.error("Prêts d'outillage indisponibles :", error))));
       // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
       unsubscribers.push(subscribeToSnapshot(
         projectQuery("equipment_models"),
@@ -2613,6 +2631,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (!myProjectCode) return [];
     return equipment.filter(t => t.projectCode === myProjectCode);
   }, [equipment, myProjectCode]);
+  const projectLoanedInEquipment = useMemo(() => (myProjectCode ? loanedInEquipment.filter(tool =>
+    tool.loan?.active === true && tool.loan.toProjectCode === myProjectCode && tool.projectCode !== myProjectCode
+  ) : []), [loanedInEquipment, myProjectCode]);
 
   const projectRequests = useMemo(() => {
     if (isTeamLead) {
@@ -4048,13 +4069,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     } catch (e) { console.error(e); }
   };
 
-  const equipmentContext = useMemo(() => ({
-    canManageAll: Boolean(isAdmin || hasEquipmentManagementCapability),
-    isAdmin: Boolean(isAdmin),
-    isTeamLead: Boolean(isTeamLead),
-    teamId: activeTeamId || null,
-    uid: authenticatedUserId || null,
-  }), [isAdmin, hasEquipmentManagementCapability, isTeamLead, activeTeamId, authenticatedUserId]);
+  const equipmentContext = useMemo(() => {
+    // Prêt : autres chantiers actifs du compte dans la même entreprise (le serveur revérifie tout).
+    const companyOf = project => String(project?.companyId || project?.billingCompanyId || '').trim();
+    const activeCompany = companyOf(activeChantierObj);
+    const codeOf = project => String(project.code || project.firestoreId || '').trim().toUpperCase();
+    const lendTargets = activeCompany ? myApprovedChantiers
+      .filter(project => companyOf(project) === activeCompany && codeOf(project) !== myProjectCode
+        && String(project.status || '').toLowerCase() !== 'archived')
+      .map(project => ({ code: codeOf(project), name: String(project.name || '').trim() || codeOf(project) })) : [];
+    const names = new Map(myApprovedChantiers.map(project => [codeOf(project), String(project.name || '').trim()]));
+    return {
+      canManageAll: Boolean(isAdmin || hasEquipmentManagementCapability),
+      isAdmin: Boolean(isAdmin),
+      isTeamLead: Boolean(isTeamLead),
+      teamId: activeTeamId || null,
+      uid: authenticatedUserId || null,
+      lendTargets,
+      projectName: code => names.get(code) || code,
+    };
+  }, [isAdmin, hasEquipmentManagementCapability, isTeamLead, activeTeamId, authenticatedUserId, activeChantierObj, myApprovedChantiers, myProjectCode]);
 
   const equipmentActor = () => ({
     uid: String(authUserUid || '').trim(),
@@ -4270,8 +4304,30 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
+  const LOAN_ERROR_KEYS = {
+    'loan-active': 'tools.loan.errors.loanActive',
+    'other-company': 'tools.loan.errors.otherCompany',
+    'invalid-loan': 'tools.loan.errors.invalid',
+    'not-tool-manager': 'tools.loan.errors.denied',
+  };
+  const handleEquipmentLoan = async (name, payload, successKey) => {
+    try {
+      await callProjectAdmin(name, payload);
+      showFeedbackToast(t(successKey), 'success');
+      return true;
+    } catch (error) {
+      console.error("Erreur prêt d'outillage :", error);
+      showFeedbackToast(t(LOAN_ERROR_KEYS[error?.details?.reason] || 'tools.loan.errors.generic'), 'error');
+      return false;
+    }
+  };
+
   const equipmentActions = {
     assign: handleEquipmentAssign,
+    lend: (unit, { targetProjectCode, dueAt }) => handleEquipmentLoan('lendEquipment', {
+      equipmentId: unit.id, targetProjectCode, ...(dueAt ? { dueAt } : {}),
+    }, 'tools.loan.toast.lent'),
+    returnLoan: unit => handleEquipmentLoan('returnEquipment', { equipmentId: unit.id }, 'tools.loan.toast.returned'),
     setCondition: handleEquipmentCondition,
     addNote: handleEquipmentNote,
     create: handleEquipmentCreate,
@@ -8647,6 +8703,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               teams={activeProjectTeams}
               context={equipmentContext}
               actions={equipmentActions}
+              loanedIn={projectLoanedInEquipment}
             />
           </EquipmentModeGate>
         )}

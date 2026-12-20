@@ -1521,7 +1521,32 @@ service cloud.firestore {
       // restent prouvables par les règles.
       function canReadEquipment(data) {
         return canReadProjectEquipment(data)
-          || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null)));
+          || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null)))
+          || canReadLoanedEquipment(data);
+      }
+
+      // Prêt temporaire (loan, écrit par lendEquipment / returnEquipment uniquement) : l'outil reste à son
+      // chantier d'origine ; pendant le prêt, l'emprunteur le lit (même après la fin de sa mission, jusqu'au
+      // retour confirmé) et l'administration / le gestionnaire outillage du chantier emprunteur aussi.
+      // Requêtes : loan.active == true avec loan.toUid == moi, ou avec loan.toProjectCode == chantier.
+      function canReadLoanedEquipment(data) {
+        let loan = data.get('loan', {});
+        let toProjectCode = loan.get('toProjectCode', null);
+        return loan.get('active', false) == true
+          && (
+            (loan.get('toUid', null) == request.auth.uid && accountApproved(request.auth.uid))
+            || (
+              toProjectCode is string
+              && toProjectCode.size() > 0
+              && canReadTab(toProjectCode, 'canViewTools')
+              && (isProjectAdmin(toProjectCode) || isEquipmentManager(toProjectCode))
+            )
+          );
+      }
+
+      // Outil en prêt : aucune écriture du navigateur (affectation, état, fiche, suppression) jusqu'au retour.
+      function equipmentOnLoan() {
+        return resource.data.get('loan', {}).get('active', false) == true;
       }
 
       function isCompanyAdminOf(companyId) {
@@ -1616,7 +1641,7 @@ service cloud.firestore {
         )
         && request.resource.data.projectCode is string
         // Entreprise et dépôt : posés par le serveur (déclencheur, transferEquipment), jamais par le navigateur.
-        && !request.resource.data.keys().hasAny(['companyId', 'locationType'])
+        && !request.resource.data.keys().hasAny(['companyId', 'locationType', 'loan'])
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
@@ -1656,7 +1681,7 @@ service cloud.firestore {
           );
       }
 
-      allow update: if projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
+      allow update: if !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
         && (equipmentTrackedUpdate() || equipmentLegacyUpdate()));
 
       function equipmentLegacyUpdate() {
@@ -1685,7 +1710,7 @@ service cloud.firestore {
           )
         );
       }
-      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
+      allow delete: if !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
     }
 
     // Photo de regroupement (marque + modèle) d'un chantier, distincte des photos de chaque appareil.

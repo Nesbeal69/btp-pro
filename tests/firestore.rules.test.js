@@ -3333,3 +3333,59 @@ test('outillage cloisonné : en attente bloqué, compagnon limité à ses outils
   await assertFails(updateDoc(doc(ctx('company-admin'), 'equipment', 'depot-a'), { name: 'Renommé' }));
   await assertFails(deleteDoc(doc(ctx('company-admin'), 'equipment', 'depot-a')));
 });
+
+test('outillage en prêt : lecture par l\'emprunteur et l\'administration du chantier emprunteur, aucune écriture du navigateur', async () => {
+  const loan = { active: true, fromProjectCode: projectCode, fromUid: 'worker-a', toUid: 'worker-c', toProjectCode: 'SITE-2', dueAt: '2026-12-31', loanedBy: 'admin-a' };
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const base = { projectCode, companyId: 'company-a', brand: 'MARQUE', name: 'Outil', status: 'Attribué', condition: 'ok', notes: [] };
+    await setDoc(doc(db, 'equipment', 'loaned'), { ...base, id: 'LOAN-1', teamId: 'team-a', assignedUid: 'worker-a', loan });
+    await setDoc(doc(db, 'equipment', 'returned'), { ...base, id: 'LOAN-2', teamId: null, assignedUid: null, assignedTo: 'Dépôt Central', status: 'Disponible', loan: { ...loan, active: false } });
+    // Chantier emprunteur : un administrateur (sans accès à SITE-1) et un compagnon.
+    await setDoc(doc(db, 'users', 'site2-admin'), { uid: 'site2-admin', status: 'approved', userIdNum: 500, canViewTools: true });
+    await setDoc(doc(db, 'chantier_members', 'site2-admin_SITE-2'), { ...membership({ uid: 'site2-admin', userIdNum: 500, role: 'admin' }), projectCode: 'SITE-2' });
+    await setDoc(doc(db, 'chantier_members', 'worker-b_SITE-2'), { ...membership({ uid: 'worker-b', userIdNum: 302 }), projectCode: 'SITE-2' });
+  });
+  const ctx = uid => testEnv.authenticatedContext(uid).firestore();
+  const ids = snapshot => snapshot.docs.map(item => item.id).sort();
+  const equipment = (db, ...constraints) => getDocs(query(collection(db, 'equipment'), ...constraints));
+  const active = where('loan.active', '==', true);
+
+  // Emprunteur : ses prêts en cours seulement (requête bornée par loan.active), même sans accès au chantier d'origine.
+  const borrower = ctx('worker-c');
+  assert.deepEqual(ids(await assertSucceeds(equipment(borrower, where('loan.toUid', '==', 'worker-c'), active))), ['loaned']);
+  await assertSucceeds(getDoc(doc(borrower, 'equipment', 'loaned')));
+  await assertFails(getDoc(doc(borrower, 'equipment', 'returned')));
+  await assertFails(equipment(borrower, where('loan.toUid', '==', 'worker-c')));
+  await assertFails(equipment(ctx('worker-b'), where('loan.toUid', '==', 'worker-c'), active));
+
+  // Administration du chantier emprunteur : les outils prêtés à SITE-2, jamais le reste du parc d'origine.
+  const site2 = ctx('site2-admin');
+  assert.deepEqual(ids(await assertSucceeds(equipment(site2, where('loan.toProjectCode', '==', 'SITE-2'), active))), ['loaned']);
+  await assertSucceeds(getDoc(doc(site2, 'equipment', 'loaned')));
+  await assertFails(getDoc(doc(site2, 'equipment', 'returned')));
+  await assertFails(equipment(site2, where('projectCode', '==', projectCode)));
+  await assertFails(equipment(site2, where('loan.toProjectCode', '==', 'SITE-2')));
+  // Compagnon du chantier emprunteur, autre entreprise : rien.
+  await assertFails(equipment(ctx('worker-b'), where('loan.toProjectCode', '==', 'SITE-2'), active));
+  await assertFails(getDoc(doc(ctx('company-admin-other'), 'equipment', 'loaned')));
+
+  // Chantier d'origine : toujours visible (le prêt ne change pas la propriété)…
+  await assertSucceeds(getDoc(doc(ctx('admin-a'), 'equipment', 'loaned')));
+  await assertSucceeds(getDoc(doc(ctx('worker-a'), 'equipment', 'loaned')));
+  // … mais verrouillé : ni affectation, ni état, ni fiche, ni suppression, ni retour par le navigateur.
+  const event = (uid, type) => ({ id: `${uid}-${type}`, type, at: '2026-12-20T10:00:00.000Z', author: uid, byUid: uid, text: type });
+  await assertFails(updateDoc(doc(ctx('admin-a'), 'equipment', 'loaned'), { teamId: null, assignedUid: null, assignedTo: 'Dépôt Central', status: 'Disponible', notes: arrayUnion(event('admin-a', 'returned')) }));
+  await assertFails(updateDoc(doc(ctx('equipment-manager'), 'equipment', 'loaned'), { condition: 'broken', notes: arrayUnion(event('equipment-manager', 'condition')) }));
+  await assertFails(updateDoc(doc(ctx('worker-a'), 'equipment', 'loaned'), { condition: 'broken', notes: arrayUnion(event('worker-a', 'condition')) }));
+  await assertFails(updateDoc(doc(ctx('admin-a'), 'equipment', 'loaned'), { name: 'Renommé' }));
+  await assertFails(updateDoc(doc(ctx('admin-a'), 'equipment', 'loaned'), { 'loan.active': false }));
+  await assertFails(deleteDoc(doc(ctx('admin-a'), 'equipment', 'loaned')));
+  // Après le retour (loan.active false) : écritures habituelles, mais jamais sur le prêt lui-même.
+  await assertSucceeds(updateDoc(doc(ctx('admin-a'), 'equipment', 'returned'), { name: 'Renommé' }));
+  await assertFails(updateDoc(doc(ctx('admin-a'), 'equipment', 'returned'), { 'loan.active': true }));
+  // Un prêt ne se crée jamais depuis le navigateur.
+  const created = { projectCode, id: 'NEW-LOAN', name: 'Neuf', createdByUid: 'admin-a', teamId: null, assignedUid: null, status: 'Disponible' };
+  await assertFails(setDoc(doc(ctx('admin-a'), 'equipment', 'new-loan'), { ...created, loan }));
+  await assertSucceeds(setDoc(doc(ctx('admin-a'), 'equipment', 'new-plain'), created));
+});

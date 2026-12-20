@@ -56,6 +56,9 @@ exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPoli
 
 // Outillage de l'entreprise : transfert entre chantiers et dépôt ; entreprise posée à la création.
 exports.transferEquipment = adminCallable(equipmentAdmin.transferEquipment);
+// Prêt temporaire à un autre chantier de l'entreprise : la propriété ne change pas, retour confirmé.
+exports.lendEquipment = adminCallable(equipmentAdmin.lendEquipment);
+exports.returnEquipment = adminCallable(equipmentAdmin.returnEquipment);
 // Mode de gestion de l'outillage (par chantier / par personne) : lu à l'ouverture, choisi par l'entreprise.
 exports.getEquipmentSetup = adminCallable(equipmentMode.getEquipmentSetup);
 exports.setEquipmentMode = adminCallable(equipmentMode.setEquipmentMode);

@@ -72,6 +72,7 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
     const equipment = (await tx.get(equipmentRef)).data();
     if (!equipment) throw fail("not-found", "equipment-not-found", "Outil introuvable.");
     if (equipment.archivedAt) throw fail("failed-precondition", "equipment-archived", "Outil retiré du parc.");
+    if (loanActive(equipment)) throw fail("failed-precondition", "loan-active", "Outil en prêt : retour requis avant tout transfert.");
     const user = (await tx.get(db.collection("users").doc(uid))).data() || null;
     const denied = () => fail("permission-denied", "not-tool-manager", "Action réservée au gestionnaire du parc.");
 
@@ -126,6 +127,138 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
   });
 }
 
+// ---------- Prêt temporaire ----------
+// loan : { active, fromProjectCode, fromUid, toUid, toProjectCode, dueAt, loanedBy, loanedAt, returnedAt, returnedBy }.
+// L'outil reste à son chantier (projectCode, companyId et affectation inchangés) ; pendant le prêt, les règles
+// Firestore refusent toute écriture du navigateur et transferEquipment refuse le transfert. Le dernier prêt
+// reste sur la fiche (active: false) après le retour ; chaque étape est ajoutée à l'historique.
+
+const loanActive = equipment => equipment?.loan?.active === true;
+const DAY_MS = 86400000;
+const MAX_LOAN_DAYS = 366;
+
+function authorOf(user, uid) {
+  return clean(`${clean(user?.firstName)} ${clean(user?.name)}`) || uid;
+}
+
+function validDueAt(value, today) {
+  const dueAt = clean(value);
+  if (!dueAt) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueAt) || Number.isNaN(Date.parse(`${dueAt}T00:00:00Z`))) return undefined;
+  const start = Date.parse(`${today}T00:00:00Z`);
+  const due = Date.parse(`${dueAt}T00:00:00Z`);
+  return due >= start && due <= start + MAX_LOAN_DAYS * DAY_MS ? dueAt : undefined;
+}
+
+// { equipmentId, targetProjectCode, toUid?, dueAt? } : prête un outil de chantier à un autre chantier de la même
+// entreprise (et, facultativement, à une personne validée sur ce chantier). Réservé au gestionnaire du parc
+// du chantier d'origine.
+async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {}) {
+  const uid = clean(auth?.uid);
+  if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
+  const equipmentId = clean(data.equipmentId);
+  const targetCode = clean(data.targetProjectCode).toUpperCase();
+  const toUid = clean(data.toUid) || null;
+  const at = now().toISOString();
+  const dueAt = validDueAt(data.dueAt, at.slice(0, 10));
+  if (!equipmentId || !/^[A-Z0-9_-]{3,40}$/.test(targetCode) || dueAt === undefined) {
+    throw fail("invalid-argument", "invalid-loan", "Prêt invalide.");
+  }
+
+  return db.runTransaction(async tx => {
+    const equipmentRef = db.collection("equipment").doc(equipmentId);
+    const equipment = (await tx.get(equipmentRef)).data();
+    if (!equipment) throw fail("not-found", "equipment-not-found", "Outil introuvable.");
+    if (equipment.archivedAt) throw fail("failed-precondition", "equipment-archived", "Outil retiré du parc.");
+    if (equipment.locationType === "depot") throw fail("failed-precondition", "at-depot", "Outil au dépôt : transférez-le plutôt.");
+    if (loanActive(equipment)) throw fail("failed-precondition", "loan-active", "Outil déjà en prêt.");
+    const user = (await tx.get(db.collection("users").doc(uid))).data() || null;
+    const sourceCode = clean(equipment.projectCode);
+    const source = await loadLocation(tx, db, uid, user, sourceCode);
+    if (!source.project || !canManageProjectTools({ uid, user, ...source })) {
+      throw fail("permission-denied", "not-tool-manager", "Action réservée au gestionnaire du parc.");
+    }
+    const companyId = clean(equipment.companyId) || projectCompanyId(source.project);
+    if (!companyId) throw fail("failed-precondition", "no-company", "Outil sans entreprise : prêt impossible.");
+    if (targetCode === sourceCode) throw fail("failed-precondition", "same-location", "Déjà à cet emplacement.");
+    const target = (await tx.get(db.collection("chantiers").doc(targetCode))).data();
+    if (!target) throw fail("not-found", "project-not-found", "Chantier introuvable.");
+    if (isArchived(target)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+    if (projectCompanyId(target) !== companyId) {
+      throw fail("failed-precondition", "other-company", "Ce chantier appartient à une autre entreprise.");
+    }
+    if (toUid) {
+      const [borrower, membership] = await Promise.all([
+        tx.get(db.collection("users").doc(toUid)),
+        tx.get(db.collection("chantier_members").doc(`${toUid}_${targetCode}`)),
+      ]);
+      const member = membership.data();
+      if (borrower.data()?.status !== "approved" || member?.userUid !== toUid || member.status !== "approved") {
+        throw fail("failed-precondition", "borrower-not-member", "L'emprunteur n'est pas membre validé de ce chantier.");
+      }
+    }
+
+    tx.update(equipmentRef, {
+      companyId,
+      loan: {
+        active: true,
+        fromProjectCode: sourceCode,
+        fromUid: clean(equipment.assignedUid) || clean(equipment.assignedUserId) || null,
+        toUid,
+        toProjectCode: targetCode,
+        dueAt,
+        loanedBy: uid,
+        loanedAt: at,
+        returnedAt: null,
+        returnedBy: null,
+      },
+      updatedAt: at,
+      notes: FieldValue.arrayUnion({
+        id: `loan-${equipmentId}-${Date.parse(at)}`, type: "loan", at, date: at.slice(0, 10),
+        author: authorOf(user, uid), byUid: uid, text: `${sourceCode} → ${targetCode}`, from: sourceCode, to: targetCode,
+        ...(dueAt ? { dueAt } : {}),
+      }),
+    });
+    return { equipmentId, from: sourceCode, to: targetCode, toUid, dueAt, companyId };
+  });
+}
+
+// { equipmentId } : retour confirmé du prêt, par le gestionnaire du parc du chantier d'origine ou du chantier
+// emprunteur (jamais par l'emprunteur seul). L'outil retrouve son affectation d'origine, inchangée.
+async function returnEquipment(db, auth, data = {}, { now = () => new Date() } = {}) {
+  const uid = clean(auth?.uid);
+  if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
+  const equipmentId = clean(data.equipmentId);
+  if (!equipmentId) throw fail("invalid-argument", "invalid-return", "Retour invalide.");
+
+  return db.runTransaction(async tx => {
+    const equipmentRef = db.collection("equipment").doc(equipmentId);
+    const equipment = (await tx.get(equipmentRef)).data();
+    if (!equipment) throw fail("not-found", "equipment-not-found", "Outil introuvable.");
+    if (!loanActive(equipment)) throw fail("failed-precondition", "no-active-loan", "Aucun prêt en cours.");
+    const user = (await tx.get(db.collection("users").doc(uid))).data() || null;
+    const sourceCode = clean(equipment.projectCode);
+    const borrowerCode = clean(equipment.loan.toProjectCode);
+    const [source, borrower] = await Promise.all([
+      loadLocation(tx, db, uid, user, sourceCode),
+      borrowerCode ? loadLocation(tx, db, uid, user, borrowerCode) : Promise.resolve({ project: null, membership: null }),
+    ]);
+    const allowed = [source, borrower].some(location => location.project && canManageProjectTools({ uid, user, ...location }));
+    if (!allowed) throw fail("permission-denied", "not-tool-manager", "Action réservée au gestionnaire du parc.");
+
+    const at = now().toISOString();
+    tx.update(equipmentRef, {
+      loan: { ...equipment.loan, active: false, returnedAt: at, returnedBy: uid },
+      updatedAt: at,
+      notes: FieldValue.arrayUnion({
+        id: `loan-return-${equipmentId}-${Date.parse(at)}`, type: "loanReturn", at, date: at.slice(0, 10),
+        author: authorOf(user, uid), byUid: uid, text: `${borrowerCode} → ${sourceCode}`, from: borrowerCode, to: sourceCode,
+      }),
+    });
+    return { equipmentId, from: borrowerCode, to: sourceCode };
+  });
+}
+
 // Déclencheur à la création d'un outil : companyId de l'entreprise du chantier (idempotent).
 async function syncEquipmentCompany(db, equipmentId) {
   return db.runTransaction(async tx => {
@@ -144,5 +277,5 @@ async function syncEquipmentCompany(db, equipmentId) {
 
 module.exports = {
   DEPOT_PREFIX, depotCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
-  syncEquipmentCompany,
+  lendEquipment, returnEquipment, syncEquipmentCompany,
 };

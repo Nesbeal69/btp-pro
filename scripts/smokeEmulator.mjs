@@ -188,6 +188,28 @@ try {
     await call('transferEquipment', { equipmentId: 'demo-tool-a', targetProjectCode: A });
   });
 
+  await step('outillage : prêt B → D (propriété inchangée, verrou, lecture emprunteur et chantier D), puis retour', async () => {
+    await as('outillage@demo.test');
+    await call('lendEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: D, toUid: 'demo-cond' });
+    const lent = (await tool('demo-tool-free')).data();
+    assert.equal(lent.projectCode, B);
+    assert.equal(lent.loan.active, true);
+    await assert.rejects(call('transferEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: D }), reason('loan-active'));
+    await denied(updateDoc(doc(db, 'equipment', 'demo-tool-free'), { assignedTo: 'Quelqu\'un' }));
+    const loanedTo = constraints => getDocs(query(collection(db, 'equipment'), ...constraints, where('loan.active', '==', true)));
+    await as('conducteur@demo.test');
+    assert.deepEqual((await loanedTo([where('loan.toProjectCode', '==', D)])).docs.map(item => item.id), ['demo-tool-free']);
+    assert.deepEqual((await loanedTo([where('loan.toUid', '==', 'demo-cond')])).docs.map(item => item.id), ['demo-tool-free']);
+    await as('compagnon@demo.test');
+    await denied(loanedTo([where('loan.toProjectCode', '==', D)]));
+    await assert.rejects(call('returnEquipment', { equipmentId: 'demo-tool-free' }), reason('not-tool-manager'));
+    await as('conducteur@demo.test');
+    await call('returnEquipment', { equipmentId: 'demo-tool-free' });
+    assert.equal((await tool('demo-tool-free')).data().loan.active, false);
+    await as('outillage@demo.test');
+    assert.deepEqual((await tool('demo-tool-free')).data().notes.slice(-2).map(note => note.type), ['loan', 'loanReturn']);
+  });
+
   await step("mode outillage : entreprise équipée → « project » sans onboarding ; entreprise neuve → choix de l'administrateur", async () => {
     await as('compagnon@demo.test');
     const worker = await call('getEquipmentSetup', { projectCode: B });

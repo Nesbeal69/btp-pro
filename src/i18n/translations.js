@@ -215,6 +215,39 @@ export const translations = {
     },
     tools: {
       "title": "Outillage",
+      "loan": {
+        "lend": "Prêter",
+        "counter": "prêté(s)",
+        "returnLoan": "Retour de prêt",
+        "badgeOut": "Prêté à {{project}}",
+        "badgeIn": "Prêté par {{project}}",
+        "due": "jusqu’au {{date}}",
+        "overdue": "en retard",
+        "section": "Prêtés à ce chantier ({{count}})",
+        "sheet": {
+          "title": "Prêter l’outil",
+          "body": "{{name}} ({{serial}}) reste rattaché à ce chantier. Pendant le prêt, il ne peut être ni réaffecté ni transféré.",
+          "target": "Chantier emprunteur",
+          "dueAt": "Retour prévu le",
+          "dueAtHint": "Facultatif.",
+          "confirm": "Prêter"
+        },
+        "returnConfirm": {
+          "title": "Confirmer le retour",
+          "body": "{{serial}} revient de {{from}} à {{to}}, avec son affectation d’origine."
+        },
+        "toast": {
+          "lent": "Outil prêté.",
+          "returned": "Retour de prêt enregistré."
+        },
+        "errors": {
+          "loanActive": "Cet outil est déjà en prêt.",
+          "otherCompany": "Ce chantier appartient à une autre entreprise.",
+          "invalid": "Prêt invalide : vérifiez le chantier et la date de retour.",
+          "denied": "Action réservée au gestionnaire du parc.",
+          "generic": "Le prêt n’a pas pu être enregistré. Réessayez."
+        }
+      },
       "mode": {
         "onboarding": {
           "title": "Comment gérez-vous votre outillage ?",
@@ -413,6 +446,8 @@ export const translations = {
         "archived": "Retiré du parc",
         "restored": "Remis dans le parc",
         "transferred": "Transféré : {{from}} → {{to}}",
+        "loan": "Prêté : {{from}} → {{to}}",
+        "loanReturn": "Retour de prêt : {{from}} → {{to}}",
         "by": "par {{author}}",
         "legacy": "Note",
         "editedFields": "Fiche modifiée : {{fields}}"
@@ -1907,6 +1942,39 @@ export const translations = {
     },
     tools: {
       "title": "Equipment",
+      "loan": {
+        "lend": "Lend",
+        "counter": "on loan",
+        "returnLoan": "Loan return",
+        "badgeOut": "Lent to {{project}}",
+        "badgeIn": "Lent by {{project}}",
+        "due": "until {{date}}",
+        "overdue": "overdue",
+        "section": "Lent to this site ({{count}})",
+        "sheet": {
+          "title": "Lend the tool",
+          "body": "{{name}} ({{serial}}) stays attached to this site. While on loan, it can be neither reassigned nor transferred.",
+          "target": "Borrowing site",
+          "dueAt": "Expected return on",
+          "dueAtHint": "Optional.",
+          "confirm": "Lend"
+        },
+        "returnConfirm": {
+          "title": "Confirm the return",
+          "body": "{{serial}} comes back from {{from}} to {{to}}, with its original assignment."
+        },
+        "toast": {
+          "lent": "Tool lent.",
+          "returned": "Loan return saved."
+        },
+        "errors": {
+          "loanActive": "This tool is already on loan.",
+          "otherCompany": "This site belongs to another company.",
+          "invalid": "Invalid loan: check the site and the return date.",
+          "denied": "Only the equipment manager can do this.",
+          "generic": "The loan could not be saved. Please try again."
+        }
+      },
       "mode": {
         "onboarding": {
           "title": "How do you manage your equipment?",
@@ -2105,6 +2173,8 @@ export const translations = {
         "archived": "Retired",
         "restored": "Put back in service",
         "transferred": "Transferred: {{from}} → {{to}}",
+        "loan": "Lent: {{from}} → {{to}}",
+        "loanReturn": "Loan returned: {{from}} → {{to}}",
         "by": "by {{author}}",
         "legacy": "Note",
         "editedFields": "Record edited: {{fields}}"
@@ -3600,6 +3670,39 @@ export const translations = {
     },
     tools: {
       "title": "Ferramentas",
+      "loan": {
+        "lend": "Emprestar",
+        "counter": "emprestado(s)",
+        "returnLoan": "Devolução",
+        "badgeOut": "Emprestado a {{project}}",
+        "badgeIn": "Emprestado por {{project}}",
+        "due": "até {{date}}",
+        "overdue": "em atraso",
+        "section": "Emprestados a esta obra ({{count}})",
+        "sheet": {
+          "title": "Emprestar a ferramenta",
+          "body": "{{name}} ({{serial}}) continua associada a esta obra. Durante o empréstimo, não pode ser reatribuída nem transferida.",
+          "target": "Obra que recebe",
+          "dueAt": "Devolução prevista a",
+          "dueAtHint": "Opcional.",
+          "confirm": "Emprestar"
+        },
+        "returnConfirm": {
+          "title": "Confirmar a devolução",
+          "body": "{{serial}} regressa de {{from}} para {{to}}, com a atribuição de origem."
+        },
+        "toast": {
+          "lent": "Ferramenta emprestada.",
+          "returned": "Devolução registada."
+        },
+        "errors": {
+          "loanActive": "Esta ferramenta já está emprestada.",
+          "otherCompany": "Esta obra pertence a outra empresa.",
+          "invalid": "Empréstimo inválido: verifique a obra e a data de devolução.",
+          "denied": "Ação reservada ao gestor do inventário.",
+          "generic": "Não foi possível registar o empréstimo. Tente novamente."
+        }
+      },
       "mode": {
         "onboarding": {
           "title": "Como gere as suas ferramentas?",
@@ -3798,6 +3901,8 @@ export const translations = {
         "archived": "Retirada do inventário",
         "restored": "Reposta no inventário",
         "transferred": "Transferido: {{from}} → {{to}}",
+        "loan": "Emprestado: {{from}} → {{to}}",
+        "loanReturn": "Devolução de empréstimo: {{from}} → {{to}}",
         "by": "por {{author}}",
         "legacy": "Nota",
         "editedFields": "Ficha editada: {{fields}}"
@@ -5295,6 +5400,39 @@ export const translations = {
     },
     tools: {
       "title": "Unelte",
+      "loan": {
+        "lend": "Împrumută",
+        "counter": "împrumutat(e)",
+        "returnLoan": "Returnare",
+        "badgeOut": "Împrumutat la {{project}}",
+        "badgeIn": "Împrumutat de la {{project}}",
+        "due": "până la {{date}}",
+        "overdue": "întârziat",
+        "section": "Împrumutate acestui șantier ({{count}})",
+        "sheet": {
+          "title": "Împrumută unealta",
+          "body": "{{name}} ({{serial}}) rămâne atașată acestui șantier. Pe durata împrumutului nu poate fi nici realocată, nici transferată.",
+          "target": "Șantierul care împrumută",
+          "dueAt": "Returnare prevăzută pe",
+          "dueAtHint": "Opțional.",
+          "confirm": "Împrumută"
+        },
+        "returnConfirm": {
+          "title": "Confirmă returnarea",
+          "body": "{{serial}} revine de la {{from}} la {{to}}, cu alocarea inițială."
+        },
+        "toast": {
+          "lent": "Unealtă împrumutată.",
+          "returned": "Returnare înregistrată."
+        },
+        "errors": {
+          "loanActive": "Această unealtă este deja împrumutată.",
+          "otherCompany": "Acest șantier aparține altei firme.",
+          "invalid": "Împrumut invalid: verificați șantierul și data returnării.",
+          "denied": "Acțiune rezervată gestionarului de inventar.",
+          "generic": "Împrumutul nu a putut fi salvat. Încercați din nou."
+        }
+      },
       "mode": {
         "onboarding": {
           "title": "Cum vă gestionați uneltele?",
@@ -5493,6 +5631,8 @@ export const translations = {
         "archived": "Scoasă din inventar",
         "restored": "Readusă în inventar",
         "transferred": "Transferat: {{from}} → {{to}}",
+        "loan": "Împrumutat: {{from}} → {{to}}",
+        "loanReturn": "Returnare împrumut: {{from}} → {{to}}",
         "by": "de {{author}}",
         "legacy": "Notă",
         "editedFields": "Fișă modificată: {{fields}}"
