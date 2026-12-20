@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
-  teamLeadAssignment,
+  nextPlanDate, planDuplicateDraft, teamLeadAssignment,
 } from './planningAssignments.js';
 
 test('one personal document per recipient retains the shared team and grouping', () => {
@@ -55,4 +55,44 @@ test('team lead personal sheets keep one group per recipient and carry the recip
   assert.deepEqual(first.assignedUserIds, [301]);
   assert.deepEqual(first.assignedUserNames, ['Ilyes']);
   assert.equal(teamLeadAssignment(first, { uid: 'uid-301', legacyId: 301, name: 'Ilyes' }).assignmentGroupId, 'group-1_uid-301');
+});
+
+test('dupliquer : prochain jour travaillé proposé', () => {
+  const weekday = date => ![0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  assert.equal(nextPlanDate('2026-12-15', weekday), '2026-12-16');
+  assert.equal(nextPlanDate('2026-12-18', weekday), '2026-12-21');
+  assert.equal(nextPlanDate('2026-12-18', () => false), '2026-12-19');
+});
+
+test('dupliquer : mêmes compagnons, tâches, créneaux, consignes et catégories, sans rappel ni PDF', () => {
+  const plan = {
+    firestoreId: 'a', assignmentGroupId: 'g1', date: '2026-12-15', teamId: 'team-1',
+    assignedUserIds: [12, 15, 99], targetUserId: 12,
+    files: [{ name: 'plan.pdf', data: 'x' }],
+    tasksList: [
+      { slotType: 'morning', timeLabel: '08:00 - 12:00', title: 'LGT 12', description: 'Pose radiateur', category: 'Radiateurs', color: 'red', reminderTaskId: 'r1' },
+      { slotType: 'afternoon', timeLabel: '13:00 - 17:00', title: 'LGT 14', description: '', color: 'nope', reminderTaskId: 'r2' },
+    ],
+  };
+  const draft = planDuplicateDraft(plan, { date: '2026-12-16', availableIds: ['12', '15'] });
+  assert.deepEqual(draft.targetUserIds, [12, 15]);
+  assert.equal(draft.targetUserId, 12);
+  assert.equal(draft.droppedRecipients, 1, 'compagnon parti du chantier retiré');
+  assert.equal(draft.teamId, 'team-1');
+  assert.equal(draft.date, '2026-12-16');
+  assert.equal(draft.duplicatedFrom, '2026-12-15');
+  assert.deepEqual(draft.files, []);
+  assert.deepEqual(draft.tasksList, [
+    { slotType: 'morning', timeLabel: '08:00 - 12:00', title: 'LGT 12', description: 'Pose radiateur', category: 'Radiateurs', color: 'red' },
+    { slotType: 'afternoon', timeLabel: '13:00 - 17:00', title: 'LGT 14', description: '' },
+  ]);
+  assert.equal(plan.tasksList[0].reminderTaskId, 'r1', 'feuille d’origine intacte');
+});
+
+test('dupliquer : diffusion conservée, ancienne feuille sans liste de tâches', () => {
+  const draft = planDuplicateDraft({ date: '2026-12-15', targetUserId: 'all', teamId: '', title: 'Réunion', description: 'Base vie', timeLabel: '08:00' }, { availableIds: [] });
+  assert.deepEqual(draft.targetUserIds, ['all']);
+  assert.equal(draft.droppedRecipients, 0);
+  assert.equal(draft.date, '');
+  assert.deepEqual(draft.tasksList, [{ slotType: 'Journée complète', timeLabel: '08:00', title: 'Réunion', description: 'Base vie' }]);
 });

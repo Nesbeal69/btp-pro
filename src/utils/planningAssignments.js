@@ -1,3 +1,7 @@
+import { addDays } from './isoWeek.js';
+import { normalizePlanColor } from './planColors.js';
+import { PLAN_SLOT_TYPES } from './workSchedule.js';
+
 export function planRecipientName(plan) {
   return Array.isArray(plan?.assignedUserNames) && plan.assignedUserNames.length
     ? plan.assignedUserNames.filter(Boolean).join(', ')
@@ -78,5 +82,54 @@ export function teamLeadAssignment(plan, { uid, legacyId, name }) {
     targetUserUid: String(uid),
     assignedUserIds: [legacyId],
     assignedUserNames: [name],
+  };
+}
+
+// Prochain jour travaillé après `fromDate` (jour suivant si aucun dans les 14 jours).
+export function nextPlanDate(fromDate, isWorkingDay = () => true, maxDays = 14) {
+  for (let offset = 1; offset <= maxDays; offset += 1) {
+    const date = addDays(fromDate, offset);
+    if (isWorkingDay(date)) return date;
+  }
+  return addDays(fromDate, 1);
+}
+
+// Brouillon de création à partir d'une feuille existante (« Dupliquer ») : même diffusion, mêmes
+// compagnons encore disponibles, mêmes tâches (créneau, horaire, titre, consignes, catégorie, couleur),
+// sans identifiant de rappel (un nouveau est créé à l'enregistrement) ni pièce jointe.
+export function planDuplicateDraft(plan, { date = '', availableIds = null } = {}) {
+  const selected = planSelectedIds(plan || {});
+  const broadcast = selected.includes('all');
+  let targetUserIds = broadcast
+    ? ['all']
+    : selected.map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+  const before = targetUserIds.length;
+  if (!broadcast && availableIds) {
+    const available = new Set([...availableIds].map(String));
+    targetUserIds = targetUserIds.filter(id => available.has(String(id)));
+  }
+  const source = Array.isArray(plan?.tasksList) && plan.tasksList.length
+    ? plan.tasksList
+    : [{ slotType: plan?.slotType, timeLabel: plan?.timeLabel, title: plan?.title, description: plan?.description }];
+  const tasksList = source.map(task => {
+    const copy = {
+      slotType: task?.slotType || PLAN_SLOT_TYPES.FULL_DAY,
+      timeLabel: task?.timeLabel || '',
+      title: task?.title || '',
+      description: task?.description || '',
+    };
+    if (String(task?.category || '').trim()) copy.category = String(task.category).trim();
+    if (normalizePlanColor(task?.color)) copy.color = task.color;
+    return copy;
+  });
+  return {
+    targetUserId: targetUserIds[0] ?? '',
+    targetUserIds,
+    teamId: plan?.teamId || '',
+    date,
+    tasksList,
+    files: [],
+    duplicatedFrom: plan?.date || '',
+    droppedRecipients: before - targetUserIds.length,
   };
 }

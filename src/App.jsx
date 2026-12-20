@@ -94,7 +94,7 @@ import {
   COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
 import { onboardingPending } from './utils/onboarding';
-import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
+import { isoWeekDates, isoWeekOf, isoWeekday, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
   legacyNotificationsActive, notificationsToMarkRead,
@@ -162,13 +162,23 @@ import {
   buildValidation,
   buildWorkerSubmission,
   splitPendingReviews,
+  isWorkingDay,
   normalizePointage,
 } from './components/pointage/pointageModel';
+import PlanningMatrix from './components/PlanningMatrix';
+import PlanningMemberSheet from './components/PlanningMemberSheet';
+import PlanningPlanCard from './components/PlanningPlanCard';
+import PlanCategoryField from './components/PlanCategoryField';
+import usePlanCategories from './hooks/usePlanCategories';
+import { applyCategoryToTask } from './utils/planCategories';
+import {
+  MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
+} from './utils/planningMatrix';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
@@ -192,6 +202,7 @@ import {
   X, 
   Clock, 
   Briefcase,
+  Copy,
   Calendar as CalendarIcon,
   FileText,
   Download,
@@ -212,7 +223,6 @@ import {
   ChevronRight,
   Image as ImageIcon,
   Shield,
-  Trash2,
   Bell,
   BellOff,
   Check,
@@ -715,6 +725,12 @@ function AppContent() {
   const [workerRoleFilter, setWorkerRoleFilter] = useState('all');
   const [projectSpecialtyFilter, setProjectSpecialtyFilter] = useState('all');
   const [planningTeamFilter, setPlanningTeamFilter] = useState('all');
+  // Planning : vue Liste (par défaut) ou Grille membres × jours (ordinateur uniquement).
+  const [planningView, setPlanningView] = useState('list');
+  const [planningMatrixFilter, setPlanningMatrixFilter] = useState(MATRIX_FILTERS.ALL);
+  const [planningMatrixSaturday, setPlanningMatrixSaturday] = useState(false);
+  // Fiche « Assignations de [Nom] » ouverte depuis une ligne de la grille.
+  const [planningMemberRow, setPlanningMemberRow] = useState(null);
   const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
@@ -823,6 +839,8 @@ const isCreator = Boolean(
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
     : null;
+  // Catégories facultatives des tâches du planning : stockage local par chantier, sans Firestore.
+  const planCategories = usePlanCategories(myProjectCode);
 
   const users = useMemo(() => {
     const profilesById = new Map();
@@ -5196,6 +5214,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     });
   };
 
+  // « Dupliquer » : formulaire de création pré-rempli (diffusion, compagnons, tâches, catégories),
+  // daté du prochain jour travaillé et modifiable avant validation. Rien n'est écrit avant l'envoi.
+  const handleDuplicatePlan = (plan) => {
+    if (!canCreatePlans || !canManagePlan(plan, planManagementContext)) return;
+    const date = nextPlanDate(plan.date || getTodayDateString(), day => isWorkingDay(day, workSchedule));
+    const draft = planDuplicateDraft(plan, {
+      date,
+      availableIds: approvedProjectMembers.map(member => member.userIdNum || member.id).filter(Boolean),
+    });
+    const { droppedRecipients, ...data } = draft;
+    setPlanningAssigneeSearch('');
+    setNewPlanData({
+      ...data,
+      teamId: isTeamLead ? activeTeamId : data.teamId,
+      tasksList: retimePlanTasks(data.tasksList, workSchedule, plan.date, date),
+    });
+    setShowAddPlanModal(true);
+    if (droppedRecipients > 0) showFeedbackToast(t('planning.duplicate.dropped', { count: droppedRecipients }), 'info');
+  };
+
   // Créneau par défaut d'une nouvelle tâche : le matin, ou la journée complète s'il n'y a pas de matin ce jour-là.
   const defaultPlanTask = (date, slotType = PLAN_SLOT_TYPES.MORNING) => {
     const timeLabel = planSlotLabel(workSchedule, date, slotType);
@@ -5682,6 +5720,123 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       />
     );
   }
+
+  // Grille du planning : mêmes données que la liste (aucune lecture ajoutée), lignes limitées au rôle.
+  const planningGridActive = planningView === 'grid' && activeTab === 'planning';
+  const planningScopedPlans = planningGridActive
+    ? (isAdmin || canViewAllPlanning
+      ? projectPlans
+      : filterProjectPlansForUser(projectPlans, {
+        projectCode: myProjectCode,
+        userId: currentUser?.userIdNum || currentUser?.id,
+        teamId: activeTeamId,
+        isTeamLead,
+      }))
+    : [];
+  const planningAbsences = planningGridActive ? absencesFromPointages(projectPointages) : new Map();
+  const planningMatrix = planningGridActive
+    ? buildPlanningMatrix({
+      plans: planningScopedPlans.filter(plan => plan.date && sameIsoWeek(plan.date, { year: selectedYear, week: selectedWeek })),
+      members: scopeMatrixMembers(approvedProjectMembers, {
+        isAdmin,
+        canViewAll: canViewAllPlanning,
+        isTeamLead,
+        teamId: activeTeamId,
+        selfUid: authUserUid,
+        selfId: currentUser?.userIdNum || currentUser?.id,
+        teamFilter: isAdmin || canViewAllPlanning ? planningTeamFilter : 'all',
+      }),
+      dates: currentWeekDays.map(day => day.dateStr),
+      teamNames: Object.fromEntries(activeProjectTeams.map(team => [team.firestoreId, team.name])),
+      absences: planningAbsences,
+      isWorkingDay: date => isWorkingDay(date, workSchedule),
+      showSaturday: planningMatrixSaturday,
+      filter: planningMatrixFilter,
+      labels: { noTeam: t('planning.matrix.noTeam'), unknownTeam: t('planning.team') },
+    })
+    : null;
+  const canCreatePlans = isAdmin || Boolean(isTeamLead && activeTeamId);
+  // Case vide → création pré-remplie (membre + jour) ; case remplie → édition si autorisée, sinon la liste du jour.
+  const openMatrixCreate = (row, date) => {
+    if (!canCreatePlans) return;
+    const memberId = Number(row.key);
+    setPlanningAssigneeSearch('');
+    setNewPlanData(prev => ({
+      ...prev,
+      duplicatedFrom: '',
+      files: prev.duplicatedFrom ? [] : prev.files,
+      date,
+      teamId: isTeamLead ? activeTeamId : (row.teamId || ''),
+      targetUserId: memberId,
+      targetUserIds: [memberId],
+      tasksList: [{ ...defaultPlanTask(date, PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }],
+    }));
+    setShowAddPlanModal(true);
+  };
+  const openMatrixTask = (task, row, date) => {
+    const [plan] = groupPlanningAssignments([task.plan], isAdmin || canViewAllPlanning ? projectPlans : [task.plan]);
+    if (plan && canManagePlan(plan, planManagementContext)) {
+      handleOpenEditPlan(plan);
+      return;
+    }
+    showPlanningListFor(date, row);
+  };
+  // Liste du jour (ou de la semaine) concernée, filtrée sur le membre quand le rôle permet ce filtre.
+  const showPlanningListFor = (date, row, wholeWeek = false) => {
+    const week = isoWeekOf(date);
+    if (week) {
+      setSelectedYear(week.year);
+      setSelectedWeek(week.week);
+    }
+    setSelectedDayOfWeek(wholeWeek ? null : isoWeekday(date));
+    if ((isAdmin || canViewAllPlanning) && row?.key) setSelectedWorkerFilter(row.key);
+    setPlanningMemberRow(null);
+    setPlanningView('list');
+  };
+  // Détail d'une case (« +N ») : les feuilles de la case, rendues comme dans la vue Liste. Une feuille
+  // partagée garde « Pour : … » avec tous ses destinataires ; la case, elle, reste celle du membre.
+  const renderPlanningCellDetail = ({ tasks, close }) => {
+    const seenPlans = new Set();
+    const cellPlans = tasks.flatMap(task => {
+      const key = task.plan?.assignmentGroupId || task.plan?.firestoreId;
+      if (!task.plan || seenPlans.has(key)) return [];
+      seenPlans.add(key);
+      return groupPlanningAssignments([task.plan], isAdmin || canViewAllPlanning ? projectPlans : [task.plan]);
+    });
+    return (
+      <div className="space-y-4">
+        {cellPlans.map(plan => (
+          <PlanningPlanCard
+            key={plan.firestoreId || plan.assignmentGroupId}
+            t={t}
+            plan={plan}
+            stacked
+            isToday={plan.date === today}
+            dateLabel={formatDateFr}
+            slotLabel={translatePlanSlot}
+            fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
+            canManage={canManagePlan(plan, planManagementContext)}
+            onOpenPdf={handleDownloadSinglePdf}
+            onEdit={item => { close(); handleOpenEditPlan(item); }}
+            onDuplicate={canCreatePlans ? item => { close(); handleDuplicatePlan(item); } : undefined}
+            onDelete={item => { close(); handleDeletePlan(item); }}
+          />
+        ))}
+      </div>
+    );
+  };
+  const planningMemberData = planningGridActive && planningMemberRow
+    ? memberWeeklyAssignments({
+      plans: planningScopedPlans,
+      memberKey: planningMemberRow.key,
+      absences: planningAbsences,
+      isWorkingDay: date => isWorkingDay(date, workSchedule),
+    })
+    : null;
+  const planningIsCurrentWeek = (() => {
+    const current = isoWeekOf(today);
+    return current.year === selectedYear && current.week === selectedWeek;
+  })();
 
   // Navigation du header : onglets prioritaires (toujours visibles) puis secondaires (« Plus » sous 1536px).
   const headerNavItems = [
@@ -7804,7 +7959,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
 
                 {(isAdmin || (isTeamLead && activeTeamId)) && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
+                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
                     <Plus className="w-4 h-4" /> {t('planning.assignDay')}
                   </button>
                 )}
@@ -7842,7 +7997,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className={`flex flex-wrap items-center gap-1.5 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
                 <button
                   onClick={() => setSelectedDayOfWeek(null)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
@@ -7873,9 +8029,69 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   );
                 })}
               </div>
+              {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
+              <div className="hidden rounded-xl bg-slate-100 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
+                {['list', 'grid'].map(view => (
+                  <button
+                    key={view}
+                    type="button"
+                    aria-pressed={planningView === view}
+                    onClick={() => setPlanningView(view)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${planningView === view ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    {t(`planning.matrix.views.${view}`)}
+                  </button>
+                ))}
+              </div>
+              </div>
             </div>
 
-            <div className="space-y-4 max-w-4xl mx-auto">
+            {planningMatrix && (
+              <div className="hidden lg:block">
+                <PlanningMatrix
+                  t={t}
+                  locale={dateLocale}
+                  today={today}
+                  matrix={planningMatrix}
+                  filter={planningMatrixFilter}
+                  onFilterChange={setPlanningMatrixFilter}
+                  showSaturday={planningMatrixSaturday}
+                  onToggleSaturday={setPlanningMatrixSaturday}
+                  isCurrentWeek={planningIsCurrentWeek}
+                  onToday={() => {
+                    const current = isoWeekOf(today);
+                    setSelectedYear(current.year);
+                    setSelectedWeek(current.week);
+                    setSelectedDayOfWeek(null);
+                  }}
+                  canCreate={canCreatePlans}
+                  onCreate={openMatrixCreate}
+                  onOpenTask={openMatrixTask}
+                  onOpenMember={setPlanningMemberRow}
+                  slotLabel={translatePlanSlot}
+                  renderCellDetail={renderPlanningCellDetail}
+                />
+              </div>
+            )}
+
+            {planningMemberRow && planningMemberData && (
+              <PlanningMemberSheet
+                t={t}
+                locale={dateLocale}
+                name={planningMemberRow.name}
+                data={planningMemberData}
+                slotLabel={translatePlanSlot}
+                canEdit={canCreatePlans}
+                onOpenTask={(task, date) => {
+                  setPlanningMemberRow(null);
+                  openMatrixTask(task, planningMemberRow, date);
+                }}
+                onShowWeek={week => showPlanningListFor(week.dates[0], planningMemberRow, true)}
+                onClose={() => setPlanningMemberRow(null)}
+              />
+            )}
+
+            <div className={`space-y-4 max-w-4xl mx-auto ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
               {(() => {
                 const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
                   .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
@@ -7895,99 +8111,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 return mergedPlans.map(plan => {
                   const isToday = plan.date === getTodayDateString();
                   return (
-                    <div 
-                      key={plan.firestoreId || Math.random()} 
-                      className={`bg-white border rounded-3xl p-6 shadow-sm hover:shadow-md transition-all relative overflow-hidden flex flex-col md:flex-row justify-between items-start md:items-center gap-6 dark:bg-white ${
-                        isToday ? 'border-cyan-500 ring-2 ring-cyan-500/20 bg-gradient-to-r from-cyan-50/30 to-white' : 'border-slate-200/80'
-                      }`}
-                    >
-                      <div className="space-y-3 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`px-3 py-1 rounded-xl font-mono font-bold text-xs flex items-center gap-1.5 ${
-                            isToday ? 'bg-cyan-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}>
-                            <CalendarIcon className="w-3.5 h-3.5" /> {isToday ? t('planning.today') : formatDateFr(plan.date)}
-                          </span>
-
-                          <span className="px-3 py-1 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 flex items-center gap-1">
-                            👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
-                          </span>
-                        </div>
-
-                        <div className="space-y-3 pt-1">
-                          {(Array.isArray(plan.tasksList) && plan.tasksList.length ? plan.tasksList : [{ slotType: plan.slotType || PLAN_SLOT_TYPES.FULL_DAY, timeLabel: plan.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date), title: plan.title, description: plan.description }]).map((t, tIdx) => {
-                            const badgeColor = 
-                              t.slotType === 'Matin' ? 'bg-amber-100 text-amber-800 border-amber-200' :
-                              t.slotType === 'Après-midi' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
-                              t.slotType === 'Journée complète' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
-                              'bg-blue-100 text-blue-800 border-blue-200';
-
-                            return (
-                              <div key={tIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
-                                    {translatePlanSlot(t.slotType)?.toUpperCase()} ({t.timeLabel})
-                                  </span>
-                                </div>
-                                <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                                  <Home className="w-4 h-4 text-cyan-600 shrink-0" /> {t.title}
-                                </h4>
-                                {t.description && (
-                                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                                    {t.description}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="w-full md:w-72 shrink-0 space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t('planning.technicalRoute')}</span>
-                        
-                        {plan.files && plan.files.length > 0 ? (
-                          plan.files.map((fileObj, fIdx) => (
-                            <div key={fIdx} className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 truncate">
-                                <div className="p-2 bg-red-100 text-red-600 rounded-xl shrink-0">
-                                  <FileText className="w-4 h-4" />
-                                </div>
-                                <span className="text-xs text-slate-800 font-bold truncate">{fileObj.name || t('planning.pdfDocument')}</span>
-                              </div>
-                              <button 
-                                onClick={() => handleDownloadSinglePdf(fileObj)} 
-                                className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
-                              >
-                                <Download className="w-3.5 h-3.5" /> {t('planning.openPdf')}
-                              </button>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="text-xs text-slate-400 italic">{t('planning.noDocument')}</p>
-                        )}
-
-                        {canManagePlan(plan, planManagementContext) && (
-                          <div className="pt-2 border-t border-slate-200/60 flex justify-end gap-2">
-                            <button 
-                              onClick={() => handleOpenEditPlan(plan)} 
-                              className="text-[10px] bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
-                              title={t('planning.editRoute')}
-                            >
-                              ✏️ {t('common.edit')}
-                            </button>
-
-                            <button 
-                              onClick={() => handleDeletePlan(plan)}
-                              className="text-[10px] bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
-                              title={t('planning.deleteCard')}
-                            >
-                              <Trash2 className="w-3 h-3" /> {t('common.delete')}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <PlanningPlanCard
+                      key={plan.firestoreId || plan.assignmentGroupId}
+                      t={t}
+                      plan={plan}
+                      isToday={isToday}
+                      dateLabel={formatDateFr}
+                      slotLabel={translatePlanSlot}
+                      fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
+                      canManage={canManagePlan(plan, planManagementContext)}
+                      onOpenPdf={handleDownloadSinglePdf}
+                      onEdit={handleOpenEditPlan}
+                      onDuplicate={canCreatePlans ? handleDuplicatePlan : undefined}
+                      onDelete={handleDeletePlan}
+                    />
                   );
                 });
               })()}
@@ -9937,6 +10074,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <h3 className="text-base font-bold text-slate-900">Assigner une Feuille de Route / Tâches</h3>
               <button type="button" onClick={() => setShowAddPlanModal(false)}>✕</button>
             </div>
+            {newPlanData.duplicatedFrom && (
+              <p className="flex items-start gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
+                <Copy className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t('planning.duplicate.banner', { date: formatDateFr(newPlanData.duplicatedFrom) })}
+              </p>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Date d'intervention *</label>
@@ -10118,6 +10261,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
                     />
                   </div>
+
+                  <PlanCategoryField
+                    t={t}
+                    task={tItem}
+                    categories={planCategories.categories}
+                    onCreate={planCategories.create}
+                    onArchive={planCategories.setArchived}
+                    onSelect={category => {
+                      const updated = [...newPlanData.tasksList];
+                      updated[idx] = applyCategoryToTask(updated[idx], category);
+                      setNewPlanData({ ...newPlanData, tasksList: updated });
+                    }}
+                  />
                 </div>
               ))}
             </div>
@@ -10358,6 +10514,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
                     />
                   </div>
+
+                  <PlanCategoryField
+                    t={t}
+                    task={tItem}
+                    categories={planCategories.categories}
+                    onCreate={planCategories.create}
+                    onArchive={planCategories.setArchived}
+                    onSelect={category => {
+                      const updated = [...editingPlan.tasksList];
+                      updated[idx] = applyCategoryToTask(updated[idx], category);
+                      setEditingPlan({ ...editingPlan, tasksList: updated });
+                    }}
+                  />
                 </div>
               ))}
             </div>
