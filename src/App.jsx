@@ -110,7 +110,8 @@ import {
   BILLING_ACTIONS,
   BILLING_PLAN_IDS,
   BILLING_PLANS,
-  accountBillingPlanId,
+  effectiveAccountPlanId,
+  isLegacyProject,
   canUpgradeToPro,
   checkBillingLimit,
   projectBillingPlanId,
@@ -130,6 +131,8 @@ import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
+import CompanyProjectPage from './components/CompanyProjectPage';
+import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -182,6 +185,7 @@ import {
   Plus, 
   X, 
   Clock, 
+  Briefcase,
   Calendar as CalendarIcon,
   FileText,
   Download,
@@ -1180,8 +1184,10 @@ const activeProjectArchived = isArchivedProject(activeChantierObj);
 // Être administrateur d'un chantier ne suffit pas.
 const canCreateChantiers = isCreator;
 const ownedProjectsScope = { uid: authUserUid };
-const newChantierPlanId = accountBillingPlanId(chantiers, ownedProjectsScope) || BILLING_PLAN_IDS.ESSENTIEL;
-const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
+// Formule réelle du compte (même source que l'abonnement, comme le serveur) : affichage et quota de création.
+const newChantierPlanId = effectiveAccountPlanId({ company: billingCompany, projects: chantiers, uid: authUserUid });
+// Pendant le chargement de l'entreprise, pas de blocage anticipé (le serveur décide de toute façon).
+const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBillingLimit({
   action: BILLING_ACTIONS.CREATE_PROJECT,
   plan: BILLING_PLANS[newChantierPlanId],
   used: countActiveProjects(chantiers, ownedProjectsScope),
@@ -1307,6 +1313,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   };
 
   const saveChantierDetails = details => callProjectAdmin('updateChantierDetails', { projectCode: myProjectCode, ...details });
+  // Profil de l'entreprise du compte (Cloud Function) : relu par le suivi déjà en place du document entreprise.
+  const saveCompanyProfile = (profile, { unlockIdentity = false } = {}) => callProjectAdmin('updateCompanyProfile', { ...profile, unlockIdentity });
 
   const handleJoinAdditionalChantier = async (e) => {
     e.preventDefault();
@@ -5538,6 +5546,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
     { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length, group: 'management' },
+    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, activeClass: 'text-indigo-700', visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, activeClass: 'text-slate-900', visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
@@ -8274,6 +8283,50 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             teams={activeProjectTeams}
             context={equipmentContext}
             actions={equipmentActions}
+          />
+        )}
+
+        {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (
+          <CompanyProjectPage
+            key={billingCompany ? 'company-loaded' : 'company-pending'}
+            t={t}
+            company={billingCompany}
+            canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
+            onSaveCompany={saveCompanyProfile}
+            project={activeChantierObj}
+            canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
+            onEditProject={() => setShowEditChantierDetails(true)}
+            scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
+              <WorkScheduleSettings
+                t={t}
+                locale={dateLocale}
+                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                isCustom={hasCustomWorkSchedule}
+                onSave={saveWorkSchedule}
+                onReset={() => saveWorkSchedule(null)}
+                onNotify={showFeedbackToast}
+              />
+            ) : null}
+            projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
+            onSwitchProject={handleSwitchChantier}
+            // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
+            // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
+            // l'entreprise chargée.
+            projectPlanId={activeBillingPlanId}
+            legacyProject={isLegacyProject(activeChantierObj)}
+            plan={canCreateChantiers && !companyLoading ? {
+              id: newChantierPlanId,
+              used: countActiveProjects(chantiers, ownedProjectsScope),
+              limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
+              locked: projectCreationLocked,
+              canCreate: true,
+            } : null}
+            onCreateChantier={() => {
+              if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+              else setShowCreateChantierModal(true);
+            }}
+            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO }) : null}
+            onNotify={showFeedbackToast}
           />
         )}
 

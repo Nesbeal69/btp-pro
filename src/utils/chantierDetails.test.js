@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
-  DETAIL_LIMITS, PRIVATE_FIELDS, PROJECT_TYPES, PUBLIC_FIELDS,
+  DETAIL_LIMITS, OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PROJECT_TYPES, PUBLIC_FIELDS,
   chantierDetailsFromProject, fieldErrors, parseChantierDetails, parseFirstTeam,
 } from './chantierDetails.js';
 
@@ -44,4 +44,20 @@ test('un chantier existant sans informations donne un formulaire vide sauf le no
   assert.equal(values.city, '');
   assert.equal(values.clientName, '');
   assert.equal(chantierDetailsFromProject({ name: 'N', city: 'Lyon' }, { reference: 'R-1' }).reference, 'R-1');
+});
+
+test('nom d’export et notes du chantier : facultatifs, alignés avec le serveur, notes multilignes', () => {
+  assert.deepEqual([...OPTIONAL_PUBLIC_FIELDS], [...server.OPTIONAL_PUBLIC_FIELDS]);
+  const sample = { name: 'A', exportName: '  Groupement   Test ', notes: '  Accès  portail B \r\n\r\n\r\n\r\nHoraires : 7h30 – 16h30  ' };
+  assert.deepEqual(parseChantierDetails(sample), server.parseChantierDetails(sample));
+  const { values, errors } = parseChantierDetails(sample);
+  assert.deepEqual(errors, []);
+  assert.equal(values.exportName, 'Groupement Test');
+  assert.equal(values.notes, 'Accès portail B\n\nHoraires : 7h30 – 16h30');
+  assert.deepEqual(parseChantierDetails({ name: 'A', exportName: 'x'.repeat(121), notes: 'n'.repeat(1001) }).errors, ['exportName:tooLong', 'notes:tooLong']);
+  assert.equal(parseChantierDetails({ name: 'A' }).values.exportName, '');
+  const form = chantierDetailsFromProject({ name: 'A', exportName: 'Groupement', notes: 'Ligne 1\nLigne 2' });
+  assert.equal(form.exportName, 'Groupement');
+  assert.equal(form.notes, 'Ligne 1\nLigne 2');
+  assert.equal(chantierDetailsFromProject({ name: 'A' }).notes, '');
 });

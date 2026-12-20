@@ -182,3 +182,21 @@ export function billingActionFromError(error) {
   const reason = clean(error?.details?.reason);
   return LIMIT_REASON_ACTIONS[reason] || null;
 }
+
+// ---- Formule réelle du compte (même ordre que le serveur, functions/projectAdmin.js accountPlan) ----
+
+// Statuts Stripe qui appliquent la formule payée (copie de functions/billingPlans.js).
+export const PAID_SUBSCRIPTION_STATUSES = Object.freeze(['active', 'trialing']);
+
+// Entreprise déjà passée par Stripe : formule de l'abonnement (Essentiel si impayé / résilié), sinon null.
+export function companyBillingPlanId(company) {
+  const status = clean(company?.subscriptionStatus);
+  if (!status) return null;
+  return PAID_SUBSCRIPTION_STATUSES.includes(status) ? (billingPlanId(company.plan) || BILLING_PLAN_IDS.ESSENTIEL) : BILLING_PLAN_IDS.ESSENTIEL;
+}
+
+// Source unique pour l'affichage et le quota de création : abonnement de l'entreprise, sinon formule
+// des chantiers créés par le compte, sinon Essentiel.
+export function effectiveAccountPlanId({ company = null, projects = [], uid = '' } = {}) {
+  return companyBillingPlanId(company) || accountBillingPlanId(projects, { uid }) || BILLING_PLAN_IDS.ESSENTIEL;
+}
