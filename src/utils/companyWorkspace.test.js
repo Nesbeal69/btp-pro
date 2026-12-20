@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  accountStats, companyAccounts, companyErrorKey, delegationCandidates, delegationNotice, filterAccounts, filterChantiers, initials, workspaceStats,
+  accountStats, canOpenCompanyWorkspace, companyAccounts, companyErrorKey, createdChantiers, isCreatorAccount, delegationCandidates, delegationNotice, filterAccounts, filterChantiers, initials, workspaceStats,
 } from './companyWorkspace.js';
 
 const chantiers = [
@@ -85,4 +85,35 @@ test('filterAccounts et accountStats : filtres par rôle, en attente, recherche 
   assert.deepEqual(filterAccounts(accounts, { search: 'interim' }).map(account => account.uid), ['int']);
   assert.deepEqual(filterAccounts(accounts, { search: 'bureaux' }).map(account => account.uid), ['cond', 'int', 'new']);
   assert.deepEqual(filterAccounts(accounts, { filter: 'dispatcher', search: 'atelier' }).map(account => account.uid), ['cond']);
+});
+
+test('Vue Entreprise : créateurs de chantier seulement (créé, ancien chantier sans champ créateur), jamais les autres', () => {
+  const memberships = [
+    { userUid: 'me', projectCode: 'OLD', status: 'approved', chantierRole: 'admin' },
+    { userUid: 'me', projectCode: 'JOINED', status: 'approved', chantierRole: 'member' },
+  ];
+  const chantiers = [
+    { code: 'NEW', createdByUid: 'me' },
+    { code: 'MINE', createdBy: 'me' },
+    { code: 'OLD' },
+    { code: 'JOINED' },
+    { code: 'OTHER', createdByUid: 'someone' },
+  ];
+  assert.deepEqual(createdChantiers({ uid: 'me', chantiers, memberships }).map(item => item.code), ['NEW', 'MINE', 'OLD']);
+  assert.deepEqual(createdChantiers({ uid: '', chantiers, memberships }), []);
+  // Ancien chantier sans champ créateur, mais administrateur seulement par délégation explicite ailleurs : non.
+  assert.deepEqual(createdChantiers({ uid: 'me', chantiers: [{ code: 'OTHER-OLD' }], memberships }), []);
+
+  const creator = { status: 'approved', accountTier: 'creator' };
+  const can = (user, extra = {}) => canOpenCompanyWorkspace({ user, uid: 'me', companyRole: null, chantiers, memberships, ...extra });
+  assert.equal(isCreatorAccount(creator), true);
+  assert.equal(isCreatorAccount({ canCreateChantiers: true }), true);
+  assert.equal(isCreatorAccount({ accountTier: 'member' }), false);
+  assert.equal(can(creator), true, 'legacy creator without company: fallback');
+  assert.equal(can({ ...creator, companyId: 'co' }, { companyRole: 'company_admin' }), true);
+  assert.equal(can({ ...creator, companyId: 'co' }, { companyRole: 'conducteur_travaux' }), false, 'attached without being its admin');
+  assert.equal(can({ ...creator, status: 'pending' }), false);
+  assert.equal(can({ status: 'approved', accountTier: 'member' }), false, 'compagnon, intérimaire, dispatcher');
+  assert.equal(can({ status: 'approved', accountTier: 'member', companyId: 'co' }, { companyRole: 'company_admin' }), false, 'delegated admin, not a creator');
+  assert.equal(can(creator, { chantiers: [{ code: 'JOINED' }, { code: 'OTHER', createdByUid: 'someone' }] }), false, 'creator account that never created a chantier');
 });

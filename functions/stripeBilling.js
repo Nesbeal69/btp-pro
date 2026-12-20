@@ -461,6 +461,7 @@ async function handleStripeWebhook(db, request, response, config) {
 
 module.exports = {
   HANDLED_EVENTS,
+  ensureCompany,
   OPEN_SUBSCRIPTION_STATUSES,
   priceIdFor,
   priceCatalog,

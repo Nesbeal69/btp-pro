@@ -48,6 +48,34 @@ export function delegationNotice(result) {
   return { key: 'companyView.done.unchanged', count: 0 };
 }
 
+// ---------- Accès : créateurs de chantier seulement ----------
+// Même règle que le serveur (functions/companyAdmin.js, loadCompanyAdmin requireCreator) : compte validé
+// créateur (accountTier creator / enterprise ou canCreateChantiers) ayant créé au moins un chantier
+// (createdByUid / createdBy). Ancien chantier sans champ créateur : adhésion d'administrateur validée.
+// Rattaché à une entreprise sans en être l'administrateur : jamais.
+
+const CREATOR_TIERS = Object.freeze(['creator', 'enterprise']);
+export const isCreatorAccount = user => CREATOR_TIERS.includes(clean(user?.accountTier)) || user?.canCreateChantiers === true;
+
+const codeOf = chantier => clean(chantier?.code || chantier?.firestoreId).toUpperCase();
+const hasCreatorField = chantier => Boolean(clean(chantier?.createdByUid) || clean(chantier?.createdBy));
+
+export function createdChantiers({ uid, chantiers, memberships } = {}) {
+  const me = clean(uid);
+  if (!me) return [];
+  const adminCodes = new Set(list(memberships)
+    .filter(membership => clean(membership.userUid) === me && clean(membership.status).toLowerCase() === 'approved' && membership.chantierRole === 'admin')
+    .map(membership => clean(membership.projectCode).toUpperCase()));
+  return list(chantiers).filter(chantier => clean(chantier?.createdByUid) === me || clean(chantier?.createdBy) === me
+    || (!hasCreatorField(chantier) && adminCodes.has(codeOf(chantier))));
+}
+
+export function canOpenCompanyWorkspace({ user, uid, companyRole, chantiers, memberships } = {}) {
+  if (clean(user?.status).toLowerCase() !== 'approved' || !isCreatorAccount(user)) return false;
+  if (clean(user?.companyId) && companyRole !== 'company_admin') return false;
+  return createdChantiers({ uid, chantiers, memberships }).length > 0;
+}
+
 // ---------- Comptes (lecture seule) ----------
 
 // Rôles affichés, dans l'ordre des badges. « mission » : intérim, sous-traitance… (non salarié).
@@ -100,6 +128,7 @@ const ERROR_KEYS = Object.freeze({
   'other-company': 'companyView.errors.otherCompany',
   'owner-required': 'companyView.errors.ownerRequired',
   'not-company-admin': 'companyView.errors.notAdmin',
+  'creator-required': 'companyView.errors.creatorRequired',
   'not-company-project': 'companyView.errors.notCompanyProject',
   'invalid-delegation': 'companyView.errors.invalid',
   'delegation-requires-pro': 'billing.limitReached.delegateAdmin',

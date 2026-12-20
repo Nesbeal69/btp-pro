@@ -11,6 +11,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { LIMIT_REASONS, PLAN_IDS, companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
 const { STORED_KEYS, identityChanges, identityLocked, parseCompanyProfile } = require("./companyProfile");
+const { ensureCompany } = require("./stripeBilling");
 
 const clean = value => String(value ?? "").trim();
 const MAX_USERS = 20;
@@ -36,17 +37,65 @@ const isAdminMembership = member => member?.status === "approved"
 // Lecture (get) seulement : utilisable dans une transaction (tx) ou hors transaction (db).
 const reader = (db, tx) => ref => (tx ? tx.get(ref) : ref.get());
 
-async function loadCompanyAdmin(db, uid, tx = null) {
+// ---------- Créateurs de chantier ----------
+// Vue Entreprise réservée aux comptes créateurs (accountTier creator / enterprise ou canCreateChantiers)
+// ayant créé au moins un chantier. Chantier créé : createdByUid ou createdBy = uid. Repli pour les
+// anciens chantiers sans champ créateur (avant le 30/11, parfois sans document) : adhésion
+// d'administrateur validée du compte créateur. Un compagnon, un intérimaire, un conducteur ou un
+// administrateur délégué sans chantier créé n'y a jamais accès.
+
+const CREATOR_TIERS = Object.freeze(["creator", "enterprise"]);
+const isCreatorAccount = user => CREATOR_TIERS.includes(clean(user?.accountTier)) || user?.canCreateChantiers === true;
+const hasCreatorField = project => Boolean(clean(project?.createdByUid) || clean(project?.createdBy));
+
+// Anciens chantiers sans champ créateur dont uid est administrateur validé : { code, project | null }.
+async function legacyAdminChantiers(db, uid, tx = null) {
+  const read = reader(db, tx);
+  const memberships = await read(db.collection("chantier_members")
+    .where("userUid", "==", uid).where("status", "==", "approved").where("chantierRole", "==", "admin").limit(MAX_LISTED));
+  const codes = [...new Set(memberships.docs.map(document => clean(document.data().projectCode).toUpperCase()).filter(Boolean))];
+  const snapshots = await Promise.all(codes.map(code => read(db.collection("chantiers").doc(code))));
+  return codes
+    .map((code, index) => ({ code, project: snapshots[index].exists ? snapshots[index].data() : null }))
+    .filter(item => !hasCreatorField(item.project));
+}
+
+async function hasCreatedChantier(db, uid, tx = null) {
+  const read = reader(db, tx);
+  const created = await Promise.all(["createdByUid", "createdBy"].map(field => read(db.collection("chantiers").where(field, "==", uid).limit(1))));
+  if (created.some(snapshot => !snapshot.empty)) return true;
+  return (await legacyAdminChantiers(db, uid, tx)).length > 0;
+}
+
+async function isChantierCreator(db, uid, user, tx = null) {
+  return user?.status === "approved" && isCreatorAccount(user) && hasCreatedChantier(db, uid, tx);
+}
+
+// `requireCreator` : fonctions de la Vue Entreprise (liste, ouverture, délégation). Le profil de
+// l'entreprise (updateCompanyProfile) reste ouvert à tout administrateur de l'entreprise.
+async function loadCompanyAdmin(db, uid, tx = null, { requireCreator = false } = {}) {
   const read = reader(db, tx);
   const user = (await read(db.collection("users").doc(uid))).data();
   const companyId = clean(user?.companyId);
   if (!user || user.status !== "approved" || !companyId || user.companyRole !== "company_admin") {
     throw fail("permission-denied", "not-company-admin", "Réservé à l'administrateur de l'entreprise.");
   }
+  if (requireCreator && !(await isChantierCreator(db, uid, user, tx))) {
+    throw fail("permission-denied", "creator-required", "Réservé aux comptes créateurs de chantier.");
+  }
   const companyRef = db.collection("companies").doc(companyId);
   const company = (await read(companyRef)).data();
   if (!company) throw fail("not-found", "company-not-found", "Entreprise introuvable.");
   return { user, companyId, companyRef, company, isOwner: clean(company.ownerUid) === uid };
+}
+
+// Repli : ancien compte créateur sans entreprise (ni accueil ni abonnement). On lui crée son entreprise
+// « account » comme à la première souscription (ensureCompany), ses chantiers ne changent pas.
+async function ensureCreatorCompany(db, uid) {
+  const user = (await db.collection("users").doc(uid).get()).data();
+  if (!user || clean(user.companyId)) return;
+  if (!(await isChantierCreator(db, uid, user))) return;
+  await ensureCompany(db, uid);
 }
 
 // Chantiers de l'entreprise : rattachés (companyId), payés par elle (billingCompanyId) ou créés par
@@ -57,17 +106,28 @@ async function companyProjects(db, companyId, company, tx = null) {
     db.collection("chantiers").where("companyId", "==", companyId),
     db.collection("chantiers").where("billingCompanyId", "==", companyId),
   ];
-  if (clean(company.ownerUid)) queries.push(db.collection("chantiers").where("createdByUid", "==", clean(company.ownerUid)));
-  const snapshots = await Promise.all(queries.map(query => read(query.limit(MAX_LISTED))));
+  const ownerUid = clean(company.ownerUid);
+  if (ownerUid) {
+    queries.push(db.collection("chantiers").where("createdByUid", "==", ownerUid));
+    queries.push(db.collection("chantiers").where("createdBy", "==", ownerUid));
+  }
+  const [snapshots, legacy] = await Promise.all([
+    Promise.all(queries.map(query => read(query.limit(MAX_LISTED)))),
+    ownerUid ? legacyAdminChantiers(db, ownerUid, tx) : [],
+  ]);
   const byCode = new Map();
+  // Cloisonnement strict : un chantier rattaché ou facturé à une autre entreprise n'en fait jamais
+  // partie, même s'il a été créé par le propriétaire de celle-ci.
+  const foreign = project => [project.companyId, project.billingCompanyId].some(value => clean(value) && clean(value) !== companyId);
   for (const snapshot of snapshots) {
     for (const document of snapshot.docs) {
       const project = document.data();
-      // Cloisonnement strict : un chantier rattaché ou facturé à une autre entreprise n'en fait jamais
-      // partie, même s'il a été créé par le propriétaire de celle-ci.
-      if ([project.companyId, project.billingCompanyId].some(value => clean(value) && clean(value) !== companyId)) continue;
-      byCode.set(document.id, { ...project, code: document.id });
+      if (!foreign(project)) byCode.set(document.id, { ...project, code: document.id });
     }
+  }
+  // Anciens chantiers du propriétaire sans champ créateur (seulement ceux qui ont un document).
+  for (const { code, project } of legacy) {
+    if (project && !foreign(project) && !byCode.has(code)) byCode.set(code, { ...project, code });
   }
   return [...byCode.values()];
 }
@@ -110,7 +170,8 @@ function staffOf(company, personUid) {
 
 async function listCompanyChantiers(db, auth) {
   const uid = requireUid(auth);
-  const { companyId, company, isOwner } = await loadCompanyAdmin(db, uid);
+  await ensureCreatorCompany(db, uid);
+  const { companyId, company, isOwner } = await loadCompanyAdmin(db, uid, null, { requireCreator: true });
   const projects = await companyProjects(db, companyId, company);
   const membersWith = status => Promise.all(projects.map(project => db.collection("chantier_members")
     .where("projectCode", "==", project.code).where("status", "==", status).get()));
@@ -223,7 +284,7 @@ async function ensureCompanyAccess(db, auth, data = {}) {
   if (!/^[A-Z0-9_-]{3,40}$/.test(projectCode)) throw fail("invalid-argument", "invalid-project", "Code chantier invalide.");
 
   return db.runTransaction(async tx => {
-    const { user, companyId, company } = await loadCompanyAdmin(db, uid, tx);
+    const { user, companyId, company } = await loadCompanyAdmin(db, uid, tx, { requireCreator: true });
     const projects = await companyProjects(db, companyId, company, tx);
     if (!projects.some(project => project.code === projectCode)) {
       throw fail("permission-denied", "not-company-project", "Ce chantier n'appartient pas à l'entreprise.");
@@ -268,7 +329,7 @@ async function setChantierAdmins(db, auth, data = {}) {
   const { userUids, action, all, projectCodes } = parseDelegation(data);
 
   return db.runTransaction(async tx => {
-    const { companyId, companyRef, company, isOwner } = await loadCompanyAdmin(db, uid, tx);
+    const { companyId, companyRef, company, isOwner } = await loadCompanyAdmin(db, uid, tx, { requireCreator: true });
     if (all && !isOwner) throw fail("permission-denied", "owner-required", "Réservé au propriétaire de l'entreprise.");
     const projects = await companyProjects(db, companyId, company, tx);
     const byCode = new Map(projects.map(project => [project.code, project]));

@@ -139,6 +139,7 @@ import { useScopedDocuments } from './hooks/useScopedDocuments';
 import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scopeProjects, validScope } from './utils/dataScope';
 import { EMPTY_DECISION, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
+import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -1187,14 +1188,26 @@ const myApprovedChantiers = useMemo(() => {
   }[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
   // « Chantiers accessibles » : même périmètre que la vue Entreprise (rattachés, payés par l'entreprise
   // ou créés par son propriétaire), parmi les chantiers où l'utilisateur a accès.
-  const companyVisibleChantiers = useMemo(() => {
-    if (!isCompanyAdmin || !billingCompanyId) return [];
-    return companyChantiers(myApprovedChantiers, { companyId: billingCompanyId, ownerUid: companyOwnerUid });
-  }, [isCompanyAdmin, billingCompanyId, companyOwnerUid, myApprovedChantiers]);
-  // Vue Entreprise : tout administrateur d'entreprise validé (même condition que le serveur, loadCompanyAdmin),
-  // quel que soit le parcours d'origine (Entreprise ou compte créateur). Le serveur cloisonne par companyId.
-  const isEnterpriseCompany = isCompanyAdmin && Boolean(billingCompanyId)
-    && String(currentUser?.status || '').trim().toLowerCase() === 'approved';
+  // Chantiers créés par ce compte (createdByUid / createdBy ; anciens chantiers sans champ créateur :
+  // adhésion d'administrateur), parmi ceux où il a accès.
+  const myCreatedChantiers = createdChantiers({ uid: authUserUid, chantiers: myApprovedChantiers, memberships: myMemberships });
+  const companyVisibleChantiers = (() => {
+    // Ancien compte créateur sans entreprise : le serveur la crée à l'ouverture, avec ses chantiers.
+    if (!billingCompanyId) return myCreatedChantiers;
+    if (!isCompanyAdmin) return [];
+    const listed = companyChantiers(myApprovedChantiers, { companyId: billingCompanyId, ownerUid: companyOwnerUid });
+    if (companyOwnerUid !== authUserUid) return listed;
+    // Propriétaire : ses anciens chantiers sans champ créateur, jamais ceux d'une autre entreprise.
+    const codes = new Set(listed.map(chantier => chantier.code || chantier.firestoreId));
+    const foreign = chantier => [chantier.companyId, chantier.billingCompanyId].some(value => String(value || '').trim() && String(value).trim() !== billingCompanyId);
+    return [...listed, ...myCreatedChantiers.filter(chantier => !codes.has(chantier.code || chantier.firestoreId) && !foreign(chantier))];
+  })();
+  // Vue Entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
+  // requireCreator). Compagnons, intérimaires, dispatchers, conducteurs et administrateurs délégués sans
+  // chantier créé : jamais. Le serveur cloisonne par companyId.
+  const isEnterpriseCompany = canOpenCompanyWorkspace({
+    user: currentUser, uid: authUserUid, companyRole, chantiers: myApprovedChantiers, memberships: myMemberships,
+  });
   const companyLoading = watchBillingCompany && billingCompanySnapshot?.id !== billingCompanyId;
   // La vue se ferme d'elle-même quand le chantier ouvert depuis elle est accessible.
   const companySwitchDone = Boolean(companySwitchTarget) && myProjectCode === companySwitchTarget && hasProjectAccess;
