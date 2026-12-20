@@ -90,3 +90,44 @@ export function findTaskCategory(list, task) {
   const id = categoryKey(name);
   return (list || []).find(item => item.id === id) || { id, name, color: normalizePlanColor(task?.color) || autoPlanColor({ title: name }), archived: false, local: false };
 }
+
+// Mots significatifs d'un texte, au singulier simple (« Radiateurs » → « radiateur »).
+const categoryWords = text => categoryKey(text)
+  .replace(/[^a-z0-9]+/g, ' ')
+  .split(' ')
+  .filter(word => word.length > 1)
+  .map(word => (word.length > 3 && word.endsWith('s') ? word.slice(0, -1) : word));
+
+// Autocomplétion : catégories visibles dont le nom (ou un de ses mots) commence par la saisie,
+// puis celles qui la contiennent. Saisie vide → toutes les catégories visibles.
+export function matchCategories(list, query, limit = 6) {
+  const visible = visibleCategories(list);
+  const needle = categoryKey(query);
+  if (!needle) return visible.slice(0, limit);
+  const rank = category => {
+    if (category.id.startsWith(needle)) return 0;
+    if (category.id.split(/[^a-z0-9]+/).some(word => word.startsWith(needle))) return 1;
+    if (category.id.includes(needle)) return 2;
+    return -1;
+  };
+  return visible
+    .map(category => ({ category, score: rank(category) }))
+    .filter(entry => entry.score >= 0)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, limit)
+    .map(entry => entry.category);
+}
+
+// Suggestion depuis le titre : catégorie visible dont tous les mots apparaissent dans le titre
+// (ou en début de mot), la plus précise d'abord. Aucune suggestion si la tâche a déjà une catégorie.
+export function suggestCategoryForTask(list, task) {
+  if (taskCategoryName(task)) return null;
+  const titleWords = categoryWords(task?.title);
+  if (!titleWords.length) return null;
+  const matches = visibleCategories(list).filter(category => {
+    const words = categoryWords(category.name);
+    return words.length > 0 && words.every(word => titleWords.some(titleWord => titleWord === word || (word.length >= 3 && titleWord.startsWith(word))));
+  });
+  matches.sort((a, b) => categoryWords(b.name).length - categoryWords(a.name).length || b.name.length - a.name.length);
+  return matches[0] || null;
+}

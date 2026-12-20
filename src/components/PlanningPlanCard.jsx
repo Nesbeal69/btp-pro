@@ -1,14 +1,15 @@
-import { Calendar as CalendarIcon, Download, FileText, Home, Trash2 } from 'lucide-react';
+import { Calendar as CalendarIcon, Copy, Download, FileText, Home, Trash2 } from 'lucide-react';
 import { PLAN_SLOT_TYPES } from '../utils/workSchedule';
 import { planRecipientName } from '../utils/planningAssignments';
 import { planColor, resolveTaskColor } from '../utils/planColors';
 
 // Carte d'une feuille de route (vue Liste du planning et détail d'une case de la grille) :
 // date + « Pour : … » (tous les destinataires de la feuille), créneaux avec horaire, logement et détail,
-// feuille de route technique (PDF) et actions Modifier / Supprimer selon les droits (canManage).
+// feuille de route technique (PDF) et actions Modifier / Dupliquer / Supprimer selon les droits
+// (canManage ; « Dupliquer » seulement si `onDuplicate` est fourni, c.-à-d. si l'utilisateur peut créer).
 // `stacked` : colonne unique (fenêtre étroite), sans passage en ligne sur ordinateur.
 export default function PlanningPlanCard({
-  t, plan, isToday = false, stacked = false, dateLabel, slotLabel, fallbackTimeLabel, canManage = false, onOpenPdf, onEdit, onDelete,
+  t, plan, isToday = false, stacked = false, dateLabel, slotLabel, fallbackTimeLabel, canManage = false, onOpenPdf, onEdit, onDuplicate, onDelete,
 }) {
   return (
     <div
@@ -97,6 +98,16 @@ export default function PlanningPlanCard({
             >
               ✏️ {t('common.edit')}
             </button>
+
+            {onDuplicate && (
+              <button
+                onClick={() => onDuplicate(plan)}
+                className="text-[10px] bg-cyan-50 hover:bg-cyan-100 text-cyan-800 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
+                title={t('planning.duplicate.title')}
+              >
+                <Copy className="w-3 h-3" aria-hidden="true" /> {t('planning.duplicate.action')}
+              </button>
+            )}
 
             <button 
               onClick={() => onDelete(plan)}

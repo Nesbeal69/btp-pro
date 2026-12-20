@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addCategory, applyCategoryToTask, archivedCategories, categoriesStorageKey, categoryKey, findTaskCategory,
-  normalizeCategoryName, parseCategories, serializeCategories, setCategoryArchived, visibleCategories,
+  matchCategories, normalizeCategoryName, parseCategories, serializeCategories, setCategoryArchived, suggestCategoryForTask, visibleCategories,
 } from './planCategories.js';
 import { planColorLegend, resolveTaskColor } from './planColors.js';
 
@@ -83,4 +83,33 @@ test('légende : entrée nommée par catégorie, rendu normal sans catégorie', 
     { id: 'red', category: null, count: 1, titles: ['Dépose'], more: 0 },
     { id: 'red', category: 'Radiateurs', count: 2, titles: ['Pose', 'Purge'], more: 0 },
   ]);
+});
+
+test('autocomplétion : « ra » propose Radiateurs, début de nom avant contenu, masquées exclues', () => {
+  const list = parseCategories([
+    { name: 'Radiateurs', color: 'red' },
+    { name: 'Colonnes radiales', color: 'blue' },
+    { name: 'Brancards', color: 'amber' },
+    { name: 'Ravalement', color: 'slate', archived: true },
+  ]);
+  assert.deepEqual(matchCategories(list, 'ra').map(item => item.name), ['Radiateurs', 'Colonnes radiales', 'Brancards']);
+  assert.deepEqual(matchCategories(list, 'RAD').map(item => item.name), ['Radiateurs', 'Colonnes radiales']);
+  assert.deepEqual(matchCategories(list, 'zz'), []);
+  assert.equal(matchCategories(list, '').length, 3);
+  assert.equal(matchCategories(list, '', 2).length, 2);
+});
+
+test('suggestion depuis le titre, sans écraser une catégorie déjà choisie', () => {
+  const list = parseCategories([
+    { name: 'Radiateurs', color: 'red' },
+    { name: 'Colonnes', color: 'blue' },
+    { name: 'Colonnes EC', color: 'teal' },
+    { name: 'Cycle logement', color: 'violet', archived: true },
+  ]);
+  assert.equal(suggestCategoryForTask(list, { title: 'Bât. 15 LGT 361 – Pose radiateur' })?.name, 'Radiateurs');
+  assert.equal(suggestCategoryForTask(list, { title: 'Colonnes EC cage B' })?.name, 'Colonnes EC');
+  assert.equal(suggestCategoryForTask(list, { title: 'Purge' }), null);
+  assert.equal(suggestCategoryForTask(list, { title: 'Cycle logement 12' }), null, 'catégorie masquée jamais suggérée');
+  assert.equal(suggestCategoryForTask(list, { title: 'Pose radiateur', category: 'Colonnes' }), null);
+  assert.equal(suggestCategoryForTask(list, { title: '' }), null);
 });

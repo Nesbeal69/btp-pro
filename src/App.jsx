@@ -159,7 +159,6 @@ import {
 import PlanningMatrix from './components/PlanningMatrix';
 import PlanningMemberSheet from './components/PlanningMemberSheet';
 import PlanningPlanCard from './components/PlanningPlanCard';
-import PlanColorPicker from './components/PlanColorPicker';
 import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
@@ -170,7 +169,7 @@ import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './ut
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
@@ -193,6 +192,7 @@ import {
   Plus, 
   X, 
   Clock, 
+  Copy,
   Calendar as CalendarIcon,
   FileText,
   Download,
@@ -5092,6 +5092,26 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     });
   };
 
+  // « Dupliquer » : formulaire de création pré-rempli (diffusion, compagnons, tâches, catégories),
+  // daté du prochain jour travaillé et modifiable avant validation. Rien n'est écrit avant l'envoi.
+  const handleDuplicatePlan = (plan) => {
+    if (!canCreatePlans || !canManagePlan(plan, planManagementContext)) return;
+    const date = nextPlanDate(plan.date || getTodayDateString(), day => isWorkingDay(day, workSchedule));
+    const draft = planDuplicateDraft(plan, {
+      date,
+      availableIds: approvedProjectMembers.map(member => member.userIdNum || member.id).filter(Boolean),
+    });
+    const { droppedRecipients, ...data } = draft;
+    setPlanningAssigneeSearch('');
+    setNewPlanData({
+      ...data,
+      teamId: isTeamLead ? activeTeamId : data.teamId,
+      tasksList: retimePlanTasks(data.tasksList, workSchedule, plan.date, date),
+    });
+    setShowAddPlanModal(true);
+    if (droppedRecipients > 0) showFeedbackToast(t('planning.duplicate.dropped', { count: droppedRecipients }), 'info');
+  };
+
   // Créneau par défaut d'une nouvelle tâche : le matin, ou la journée complète s'il n'y a pas de matin ce jour-là.
   const defaultPlanTask = (date, slotType = PLAN_SLOT_TYPES.MORNING) => {
     const timeLabel = planSlotLabel(workSchedule, date, slotType);
@@ -5587,6 +5607,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     setPlanningAssigneeSearch('');
     setNewPlanData(prev => ({
       ...prev,
+      duplicatedFrom: '',
+      files: prev.duplicatedFrom ? [] : prev.files,
       date,
       teamId: isTeamLead ? activeTeamId : (row.teamId || ''),
       targetUserId: memberId,
@@ -5640,6 +5662,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             canManage={canManagePlan(plan, planManagementContext)}
             onOpenPdf={handleDownloadSinglePdf}
             onEdit={item => { close(); handleOpenEditPlan(item); }}
+            onDuplicate={canCreatePlans ? item => { close(); handleDuplicatePlan(item); } : undefined}
             onDelete={item => { close(); handleDeletePlan(item); }}
           />
         ))}
@@ -7754,7 +7777,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                 )}
 
                 {(isAdmin || (isTeamLead && activeTeamId)) && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
+                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
                     <Plus className="w-4 h-4" /> {t('planning.assignDay')}
                   </button>
                 )}
@@ -7917,6 +7940,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                       canManage={canManagePlan(plan, planManagementContext)}
                       onOpenPdf={handleDownloadSinglePdf}
                       onEdit={handleOpenEditPlan}
+                      onDuplicate={canCreatePlans ? handleDuplicatePlan : undefined}
                       onDelete={handleDeletePlan}
                     />
                   );
@@ -9751,6 +9775,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
               <h3 className="text-base font-bold text-slate-900">Assigner une Feuille de Route / Tâches</h3>
               <button type="button" onClick={() => setShowAddPlanModal(false)}>✕</button>
             </div>
+            {newPlanData.duplicatedFrom && (
+              <p className="flex items-start gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
+                <Copy className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t('planning.duplicate.banner', { date: formatDateFr(newPlanData.duplicatedFrom) })}
+              </p>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Date d'intervention *</label>
@@ -9942,17 +9972,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                     onSelect={category => {
                       const updated = [...newPlanData.tasksList];
                       updated[idx] = applyCategoryToTask(updated[idx], category);
-                      setNewPlanData({ ...newPlanData, tasksList: updated });
-                    }}
-                  />
-
-                  <PlanColorPicker
-                    t={t}
-                    task={tItem}
-                    onChange={color => {
-                      const updated = [...newPlanData.tasksList];
-                      const { color: _previous, ...rest } = updated[idx];
-                      updated[idx] = color ? { ...rest, color } : rest;
                       setNewPlanData({ ...newPlanData, tasksList: updated });
                     }}
                   />
@@ -10206,17 +10225,6 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                     onSelect={category => {
                       const updated = [...editingPlan.tasksList];
                       updated[idx] = applyCategoryToTask(updated[idx], category);
-                      setEditingPlan({ ...editingPlan, tasksList: updated });
-                    }}
-                  />
-
-                  <PlanColorPicker
-                    t={t}
-                    task={tItem}
-                    onChange={color => {
-                      const updated = [...editingPlan.tasksList];
-                      const { color: _previous, ...rest } = updated[idx];
-                      updated[idx] = color ? { ...rest, color } : rest;
                       setEditingPlan({ ...editingPlan, tasksList: updated });
                     }}
                   />

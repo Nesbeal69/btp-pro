@@ -23,12 +23,21 @@ const render = task => renderToStaticMarkup(React.createElement(PlanCategoryFiel
   t, task, categories, onSelect() {}, onCreate() {}, onArchive() {},
 }));
 
-test('champ catégorie replié et facultatif : « aucune » sans catégorie', () => {
-  const html = render({ title: 'Pose radiateur' });
-  assert.match(html, /planning\.categories\.label/);
-  assert.match(html, /planning\.categories\.none/);
+test('champ facultatif : saisie avec autocomplétion, liste fermée par défaut, aucune pastille de couleur', () => {
+  const html = render({ title: 'Purge' });
+  assert.match(html, /role="combobox"/);
   assert.match(html, /aria-expanded="false"/);
-  assert.doesNotMatch(html, /Radiateurs/, 'liste repliée par défaut');
+  assert.match(html, /planning\.categories\.searchPlaceholder/);
+  assert.match(html, /planning\.categories\.none/);
+  assert.doesNotMatch(html, /role="listbox"/);
+  assert.doesNotMatch(html, /role="radio"/, 'plus de rangée de couleurs dans le bloc tâche');
+});
+
+test('suggestion discrète depuis le titre, sans remplir le champ', () => {
+  const html = render({ title: 'LGT 12 – Pose radiateur' });
+  assert.match(html, /planning\.categories\.suggestion/);
+  assert.match(html, />Radiateurs</);
+  assert.match(html, /value=""/);
 });
 
 test('catégorie masquée toujours affichée sur une ancienne tâche', () => {
@@ -36,9 +45,10 @@ test('catégorie masquée toujours affichée sur une ancienne tâche', () => {
   assert.match(html, /Cycle logement/);
   assert.match(html, /bg-teal-500/);
   assert.match(html, /planning\.categories\.clear/);
+  assert.doesNotMatch(html, /planning\.categories\.suggestion/);
 });
 
-test('carte : nom de catégorie affiché si renseigné, rendu normal sinon', () => {
+test('carte : catégorie affichée si renseignée ; « Dupliquer » seulement avec droits et action fournie', () => {
   const plan = {
     firestoreId: 'p1', date: '2026-12-15', assignedUserNames: ['Alice Test'], files: [],
     tasksList: [
@@ -46,9 +56,13 @@ test('carte : nom de catégorie affiché si renseigné, rendu normal sinon', () 
       { slotType: 'Matin', timeLabel: '10:00', title: 'Logement 14' },
     ],
   };
-  const html = renderToStaticMarkup(React.createElement(PlanningPlanCard, {
-    t, plan, dateLabel: date => date, slotLabel: slot => slot, fallbackTimeLabel: () => '', onOpenPdf() {}, onEdit() {}, onDelete() {},
+  const card = props => renderToStaticMarkup(React.createElement(PlanningPlanCard, {
+    t, plan, dateLabel: date => date, slotLabel: slot => slot, fallbackTimeLabel: () => '', onOpenPdf() {}, onEdit() {}, onDelete() {}, ...props,
   }));
+  const html = card();
   assert.equal(html.split('Radiateurs').length - 1, 1);
   assert.match(html, /Logement 14/);
+  assert.doesNotMatch(html, /planning\.duplicate\.action/, 'sans droits : aucune action');
+  assert.doesNotMatch(card({ canManage: true }), /planning\.duplicate\.action/, 'sans droit de création : pas de « Dupliquer »');
+  assert.match(card({ canManage: true, onDuplicate() {} }), /common\.edit[\s\S]*planning\.duplicate\.action[\s\S]*common\.delete/);
 });
