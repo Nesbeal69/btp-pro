@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Archive, ArchiveRestore, Camera, Check, EyeOff, History, ImagePlus, Loader2, PackageCheck, Pencil,
+  AlertTriangle, Archive, ArchiveRestore, ArrowRightLeft, Camera, Check, EyeOff, History, ImagePlus, Loader2, PackageCheck, Pencil,
   Search, Trash2, Undo2, UserCheck, Users, Warehouse, Wrench,
 } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
@@ -146,7 +146,16 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
           {permissions.edit && (
             <SheetButton tone="ghost" Icon={Pencil} onClick={() => onAction('edit', unit)}>{t('tools.actions.edit')}</SheetButton>
           )}
+          {permissions.lend && (
+            <SheetButton tone="ghost" Icon={ArrowRightLeft} onClick={() => onAction('lend', unit)}>{t('tools.loan.lend')}</SheetButton>
+          )}
+          {permissions.lendNoTarget && (
+            <SheetButton tone="ghost" Icon={ArrowRightLeft} disabled>{t('tools.loan.lend')}</SheetButton>
+          )}
         </div>
+      )}
+      {!unit.archived && permissions.lendNoTarget && (
+        <p data-lend-hint className="text-xs font-semibold text-slate-500">{t('tools.loan.noTarget')}</p>
       )}
       {permissions.edit && (
         <div className="flex justify-end">

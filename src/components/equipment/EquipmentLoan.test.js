@@ -10,12 +10,14 @@ let UnitRow;
 let model;
 let describeEvent;
 let translations;
+let UnitSheet;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: EquipmentTab, UnitRow } = await server.ssrLoadModule('/src/components/equipment/EquipmentTab.jsx'));
   model = await server.ssrLoadModule('/src/components/equipment/equipmentModel.js');
   ({ describeEvent } = await server.ssrLoadModule('/src/components/equipment/equipmentDisplay.js'));
   ({ translations } = await server.ssrLoadModule('/src/i18n/translations.js'));
+  ({ UnitSheet } = await server.ssrLoadModule('/src/components/equipment/EquipmentSheets.jsx'));
 });
 after(async () => { await server.close(); });
 
@@ -33,7 +35,7 @@ const render = (context, tools, loanedIn = []) => renderToStaticMarkup(React.cre
 const unit = data => model.describeTool(data, model.buildDirectory({}));
 const permissions = (data, context) => ({
   assign: model.canAssignTool(data, context), report: model.canReportTool(data, context), edit: model.canEditTool(data, context),
-  note: false, lend: model.canLendTool(data, context), loanReturn: model.canReturnLoan(data, context),
+  note: false, lend: model.canLendTool(data, context), lendNoTarget: model.lendWithoutTarget(data, context), loanReturn: model.canReturnLoan(data, context),
 });
 const row = (data, context) => renderToStaticMarkup(React.createElement(UnitRow, {
   t, locale: 'fr-FR', unit: data, selectable: false, selected: false, onToggle() {}, onAction() {},
@@ -101,4 +103,27 @@ test('historique et traductions du prêt en FR / EN / PT / RO', () => {
     assert.deepEqual(leaves(translations[language].tools.loan).sort(), reference, language);
     for (const key of ['loan', 'loanReturn']) assert.ok(translations[language].tools.event[key], `${language}: event.${key}`);
   }
+});
+
+test('prêt sans autre chantier de l’entreprise : « Prêter » grisé et expliqué (ligne et fiche), rien pour le compagnon', () => {
+  const alone = { ...manager, lendTargets: [] };
+  const free = unit(tool('solo'));
+  assert.equal(model.canLendTool(free, alone), false);
+  assert.equal(model.lendWithoutTarget(free, alone), true);
+  assert.equal(model.lendWithoutTarget(free, manager), false, 'un chantier cible : bouton actif');
+  assert.equal(model.lendWithoutTarget(free, worker), false);
+  assert.equal(model.lendWithoutTarget(unit(tool('lent', { loan })), alone), false, 'déjà en prêt : retour seulement');
+
+  const html = row(free, alone);
+  assert.match(html, /<button[^>]*disabled=""[^>]*data-lend-disabled[^>]*title="tools.loan.noTarget"/);
+  assert.doesNotMatch(row(free, manager), /data-lend-disabled/);
+  assert.doesNotMatch(row(free, worker), /tools.loan.lend/);
+
+  const sheet = context => renderToStaticMarkup(React.createElement(UnitSheet, {
+    t, locale: 'fr-FR', unit: free, permissions: permissions(free, context), onClose() {}, onAction() {}, onAddNote() {},
+  }));
+  assert.match(sheet(alone), /data-lend-hint[^>]*>tools.loan.noTarget/);
+  assert.match(sheet(manager), /tools.loan.lend/);
+  assert.doesNotMatch(sheet(manager), /data-lend-hint/);
+  for (const language of ['fr', 'en', 'pt', 'ro']) assert.ok(translations[language].tools.loan.noTarget, language);
 });
