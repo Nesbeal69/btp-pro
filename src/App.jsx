@@ -4566,8 +4566,11 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     const projectCode = String(myProjectCode || '').trim().toUpperCase();
     const normalizedTeamId = String(teamId || '').trim();
     const normalizedRole = String(terrainRole || '').trim().toLowerCase();
-    const validTeam = !normalizedTeamId || projectTeams.some(team =>
-      team.firestoreId === normalizedTeamId
+    // Le rattachement à une équipe ne concerne que les rôles terrain : direction de chantier et
+    // bureau / coordination sont enregistrés sans équipe (teamId remis à null au changement de rôle).
+    const effectiveTeamId = isFieldWorkerRole(normalizedRole) ? normalizedTeamId : '';
+    const validTeam = !effectiveTeamId || projectTeams.some(team =>
+      team.firestoreId === effectiveTeamId
       && String(team.projectCode || '').trim().toUpperCase() === projectCode
     );
     if (
@@ -4595,12 +4598,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       if (becomesTeamLead && activeBillingPlanId === BILLING_PLAN_IDS.ESSENTIEL) {
         await callProjectAdmin('updateMemberAssignment', {
           membershipId: membership.firestoreId,
-          teamId: normalizedTeamId || null,
+          teamId: effectiveTeamId || null,
           terrainRole: normalizedRole,
         });
       } else {
         await updateDoc(doc(db, "chantier_members", membership.firestoreId), {
-          teamId: normalizedTeamId || null,
+          teamId: effectiveTeamId || null,
           terrainRole: normalizedRole,
         });
       }
@@ -7983,6 +7986,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                 const assignedTeam = activeProjectTeams.find(team =>
                   team.firestoreId === user.teamId || team.teamId === user.teamId
                 );
+                // Direction de chantier / bureau : pas d'équipe affichée ni modifiable (un ancien teamId est ignoré ici).
+                const userIsFieldRole = isFieldWorkerRole(user.terrainRole || 'compagnon');
                 return (
                   <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl shadow-sm hover:shadow-xl transition-all flex flex-col dark:bg-white dark:border-slate-200">
                     <div className="space-y-4">
@@ -7993,9 +7998,11 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                             <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
                               {getAssignedWorkerRoleLabel(user)}
                             </span>
-                            <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                              {assignedTeam?.name || 'Sans équipe'}
-                            </span>
+                            {userIsFieldRole && (
+                              <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                                {assignedTeam?.name || 'Sans équipe'}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <button
@@ -8048,6 +8055,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                           {canManageTeamAssignment && (
                             <>
                               <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 sm:grid-cols-2">
+                                {userIsFieldRole ? (
                                 <label className="block min-w-0">
                                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
                                   <select
@@ -8067,6 +8075,14 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                                     ))}
                                   </select>
                                 </label>
+                                ) : (
+                                <div className="min-w-0">
+                                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
+                                  <p className="rounded-lg border border-dashed border-slate-200 bg-white px-2 py-2 text-xs text-slate-500">
+                                    {t('workers.teamNotApplicable')}
+                                  </p>
+                                </div>
+                                )}
                                 <label className="block min-w-0">
                                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Rôle terrain</span>
                                   <select
