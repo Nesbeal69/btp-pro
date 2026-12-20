@@ -108,6 +108,20 @@ export function shareState(item = {}) {
   };
 }
 
+// Résumé en une ligne des droits actifs (hérités du dossier parent ou choisis).
+export function accessSummary(t, share, parent = null) {
+  const inherited = share.scope === 'inherit' && parent;
+  const scope = inherited ? (parent.shareMode || 'private') : share.scope;
+  const permission = inherited ? (parent.shareEdit ? 'edit' : 'read') : share.permission;
+  const count = inherited ? (parent.sharedWithUids || []).length : share.uids.length;
+  const right = t(permission === 'edit' ? 'documents.share.edit' : 'documents.share.read');
+  let summary;
+  if (scope === 'chantier') summary = t('documents.folderSheet.summary.chantier', { right });
+  else if (scope === 'selected') summary = count ? t('documents.folderSheet.summary.selected', { count, right }) : t('documents.folderSheet.summary.selectedEmpty');
+  else summary = t('documents.folderSheet.summary.private');
+  return inherited ? t('documents.folderSheet.summary.inherited', { folder: parent.name, summary }) : summary;
+}
+
 // ---------- Création ----------
 
 // Partage choisi à la création : 'inherit' (dossier parent), 'chantier', 'selected' ou 'private'.

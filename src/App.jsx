@@ -8755,6 +8755,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               isManager={isDocumentManager(activeMembership)}
               readOnly={activeProjectArchived}
               members={documentMembers}
+              projectName={activeChantierObj?.name || myProjectCode}
             />
           </Suspense>
         )}
