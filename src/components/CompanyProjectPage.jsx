@@ -79,8 +79,37 @@ function ReadOnlyValue({ label, value, empty }) {
 // (c) Mes projets : liste (ouvrir un autre projet), création ; quota affiché seulement si la formule
 //     réelle (abonnement, comme le serveur) est Essentiel.
 // Aucune lecture : le document entreprise et les projets sont déjà chargés par l'application.
+// Entrée par code chantier : intérim d'office (désactivé par défaut). Sinon, chaque demande attend
+// la décision de l'administrateur (salarié, mission ou refus).
+function EntryPolicyToggle({ t, enabled, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    try { await onChange(!enabled); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex items-start justify-between gap-3 border-t border-slate-100 pt-3">
+      <div className="min-w-0">
+        <p className="text-xs font-black text-slate-800">{t('access.autoInterim.title')}</p>
+        <p className="text-xs text-slate-500">{t(enabled ? 'access.autoInterim.on' : 'access.autoInterim.off')}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={t('access.autoInterim.title')}
+        disabled={busy}
+        onClick={toggle}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${enabled ? 'bg-indigo-600' : 'bg-slate-300'}`}
+      >
+        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
+      </button>
+    </div>
+  );
+}
+
 export default function CompanyProjectPage({
-  t, company, canEditCompany, onSaveCompany, project, canEditProject, onEditProject, scheduleSettings,
+  t, company, canEditCompany, onSaveCompany, project, canEditProject, onEditProject, scheduleSettings, onChangeEntryPolicy,
   projects = [], onSwitchProject, plan, projectPlanId = null, legacyProject = false, onCreateChantier, onUpgrade, onNotify,
 }) {
   const formId = useId();
@@ -331,6 +360,9 @@ export default function CompanyProjectPage({
                 <p className={`whitespace-pre-line text-xs ${project.notes ? 'text-slate-800' : 'italic text-slate-400'}`}>{project.notes || t('companySite.project.empty')}</p>
               </div>
               {scheduleSettings && <div className="border-t border-slate-100 pt-3">{scheduleSettings}</div>}
+              {canEditProject && onChangeEntryPolicy && (
+                <EntryPolicyToggle t={t} enabled={project.autoInterim === true} onChange={onChangeEntryPolicy} />
+              )}
             </div>
             <div>
               <p className="mb-1.5 flex items-center gap-1.5 text-xs font-black text-slate-800">

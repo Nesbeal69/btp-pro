@@ -2,7 +2,7 @@ const { getApps, initializeApp } = require("firebase-admin/app");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
-const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const { defineSecret, defineString } = require("firebase-functions/params");
@@ -46,6 +46,24 @@ exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
 exports.approveMember = adminCallable(projectAdmin.approveMember);
+// Sas d'entrée par code chantier : intérim / mission, politique d'entrée.
+exports.assignInterim = adminCallable(projectAdmin.assignInterim);
+exports.endMission = adminCallable(projectAdmin.endMission);
+exports.promoteToEmployee = adminCallable(projectAdmin.promoteToEmployee);
+exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy);
+
+// Demande par code (création ou changement de statut d'une adhésion) : demande d'accès dans le vivier
+// de l'entreprise, intérim d'office si le chantier l'a activé. Idempotent : relit l'état courant.
+exports.syncMembershipRequest = onDocumentWritten(
+  { document: "chantier_members/{membershipId}", region, retry: true },
+  async event => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!after || (before && before.status === after.status)) return;
+    const result = await projectAdmin.syncMembershipRequest(db, event.params.membershipId);
+    if (result.action !== "none") logger.info("Membership request", { membershipId: event.params.membershipId, ...result });
+  }
+);
 
 // Accueil d'un compte créateur (/onboarding) et vue Entreprise (/entreprise).
 exports.startOnboarding = adminCallable(onboarding.startOnboarding);

@@ -12,6 +12,7 @@ const {
 } = require("./billingPlans");
 const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
+const { assignmentFields, assignmentType, countsAsSeat, isValidDay, parseAssignmentRequest } = require("./projectAssignments");
 
 const clean = value => String(value ?? "").trim();
 const lower = value => clean(value).toLowerCase();
@@ -34,8 +35,8 @@ function requireProjectCode(value) {
   return code;
 }
 
-function limitError(reason, plan, limit) {
-  return fail("failed-precondition", reason, "Limite de la formule atteinte.", { plan, limit });
+function limitError(reason, plan, limit, projectCode = "") {
+  return fail("failed-precondition", reason, "Limite de la formule atteinte.", { plan, limit, ...(projectCode ? { projectCode } : {}) });
 }
 
 // Même périmètre d'administration que isProjectAdmin dans firestore.rules.
@@ -424,18 +425,106 @@ function parseApprovalProfile(input, user) {
   return updates;
 }
 
-// Membres approuvés du chantier, hors administrateur (chef d'équipe compris).
+// Places occupées du chantier : membres approuvés hors administrateur (chef d'équipe compris), salariés
+// seulement (sans type = salarié). Intérimaires et externes n'occupent pas de place.
 async function approvedMemberIds(tx, db, projectCode) {
   const snapshot = await tx.get(db.collection("chantier_members").where("projectCode", "==", projectCode));
   return snapshot.docs
-    .filter(document => document.data().status === "approved" && document.data().chantierRole !== "admin")
+    .filter(document => countsAsSeat(document.data()))
     .map(document => document.id);
 }
 
+// Entreprise d'un chantier : celle qui l'administre, sinon celle qui paie son abonnement.
+function projectCompanyId(project) {
+  return clean(project?.companyId) || clean(project?.billingCompanyId);
+}
+
+const memberName = user => clean(`${clean(user?.firstName)} ${clean(user?.name)}`);
+const today = now => now().toISOString().slice(0, 10);
+
+// Champs d'une adhésion approuvée comme simple membre (mêmes valeurs que la validation d'origine).
+function approvedMemberFields(uid, now) {
+  return {
+    status: "approved",
+    chantierRole: "member",
+    teamId: null,
+    terrainRole: "compagnon",
+    canManageEquipment: false,
+    canDispatchReclamations: false,
+    allowedTeamIds: [],
+    approvedAt: now().toISOString(),
+    approvedBy: uid,
+  };
+}
+
+const CLEARED_END_FIELDS = () => ({
+  endedAt: FieldValue.delete(), endedBy: FieldValue.delete(), endReason: FieldValue.delete(),
+});
+
+function assignmentError(errors) {
+  return fail("invalid-argument", "invalid-assignment", "Affectation invalide.", { errors });
+}
+
+// Salarié validé : entrée active dans le vivier de l'entreprise (rôle conservé s'il existait déjà).
+// Lecture à faire avant les écritures : renvoie l'écriture à appliquer, ou null.
+async function poolActivation(tx, db, project, memberUid, user, uid, now) {
+  const companyId = projectCompanyId(project);
+  if (!companyId) return null;
+  const companyRef = db.collection("companies").doc(companyId);
+  const company = (await tx.get(companyRef)).data();
+  if (!company) return null;
+  const existing = company.staff?.[memberUid];
+  const role = ["admin", "foreman"].includes(existing?.role) ? existing.role : "employee";
+  return () => tx.set(companyRef, {
+    staff: {
+      [memberUid]: {
+        role, status: "active", name: memberName(user),
+        since: clean(existing?.since) || now().toISOString(), validatedAt: now().toISOString(), validatedBy: uid,
+      },
+    },
+  }, { merge: true });
+}
+
+// Autres chantiers d'un salarié validé : l'appelant doit les administrer, une place y est comptée.
+// Lectures seulement ; renvoie les écritures à appliquer.
+async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now) {
+  const writes = [];
+  for (const code of codes) {
+    const { project } = await loadAdminContext(tx, db, uid, code);
+    requireActiveProject(project);
+    const ref = db.collection("chantier_members").doc(`${memberUid}_${code}`);
+    const existing = (await tx.get(ref)).data();
+    if (existing?.status === "approved" && (existing.chantierRole === "admin" || countsAsSeat(existing))) continue;
+    const plan = projectPlanId(project);
+    const seats = (await approvedMemberIds(tx, db, code)).filter(id => id !== ref.id);
+    const check = exceeds(plan, "maxMembersPerProject", seats.length);
+    if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit, code);
+    writes.push(() => tx.set(ref, {
+      userUid: memberUid,
+      userIdNum: user.userIdNum || user.id || "",
+      userName: memberName(user),
+      firstName: clean(user.firstName),
+      name: clean(user.name),
+      projectCode: code,
+      ...approvedMemberFields(uid, now),
+      ...assignmentFields({ type: "permanent" }),
+      ...CLEARED_END_FIELDS(),
+      ...(existing ? {} : { joinedAt: now().toISOString() }),
+    }, { merge: true }));
+  }
+  return writes;
+}
+
+// Validation d'une demande : { membershipId, profile?, type?, startAt?, endAt?, extraProjectCodes? }.
+// type « permanent » (défaut, comportement d'avant) : salarié, place comptée, vivier de l'entreprise,
+// autres chantiers possibles ; « interim » / « external » : mission bornée (date de fin), sans place.
 async function approveMember(db, auth, data = {}, { now = () => new Date() } = {}) {
   const uid = requireUid(auth);
   const membershipId = clean(data.membershipId);
   if (!membershipId) throw fail("invalid-argument", "invalid-membership", "Demande invalide.");
+  const { values: assignment, errors } = parseAssignmentRequest(data);
+  if (errors.length) throw assignmentError(errors);
+  const permanent = assignment.type === "permanent";
 
   return db.runTransaction(async tx => {
     const memberRef = db.collection("chantier_members").doc(membershipId);
@@ -463,26 +552,227 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
       throw fail("failed-precondition", "account-not-approved", "Ce compte doit d'abord être validé.");
     }
 
+    // Seuls les salariés occupent une place : un intérimaire passe même quand la formule est pleine.
     const plan = projectPlanId(project);
     const members = (await approvedMemberIds(tx, db, projectCode)).filter(id => id !== membershipId);
     const check = exceeds(plan, "maxMembersPerProject", members.length);
-    if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
+    if (permanent && check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
+
+    const memberUid = clean(member.userUid);
+    const extraCodes = permanent ? assignment.extraProjectCodes.filter(code => code !== projectCode) : [];
+    const extraWrites = await extraEmployeeAssignments(tx, db, uid, memberUid, user, extraCodes, now);
+    const activatePool = permanent ? await poolActivation(tx, db, project, memberUid, user, uid, now) : null;
 
     tx.update(memberRef, {
-      status: "approved",
-      chantierRole: "member",
-      teamId: null,
-      terrainRole: "compagnon",
-      canManageEquipment: false,
-      canDispatchReclamations: false,
-      allowedTeamIds: [],
-      approvedAt: now().toISOString(),
-      approvedBy: uid,
+      ...approvedMemberFields(uid, now),
+      ...assignmentFields({ ...assignment, startAt: assignment.startAt || (permanent ? "" : today(now)) }),
+      ...CLEARED_END_FIELDS(),
     });
     if (profileUpdates) {
       tx.update(userRef, { ...profileUpdates, status: "approved", projectCode, activeChantierCode: projectCode });
     }
-    return { membershipId, projectCode, members: members.length + 1, limit: check.limit };
+    extraWrites.forEach(write => write());
+    if (activatePool) activatePool();
+    return {
+      membershipId, projectCode, type: assignment.type,
+      members: members.length + (permanent ? 1 : 0), limit: check.limit, extraProjectCodes: extraCodes,
+    };
+  });
+}
+
+// ---------- Intérim / mission : ajout ou transfert, clôture, passage en salarié ----------
+//
+// Réservé à l'administrateur des chantiers concernés (vérifié ici ; les règles Firestore interdisent
+// au navigateur d'écrire les champs d'affectation). L'historique (pointages, adhésion d'origine) est conservé :
+// rien n'est supprimé, l'adhésion close passe à « revoked » avec assignmentStatus « ended ».
+
+async function loadActiveMission(tx, db, membershipId) {
+  const memberRef = db.collection("chantier_members").doc(membershipId);
+  const member = (await tx.get(memberRef)).data();
+  if (!member) throw fail("not-found", "member-not-found", "Membre introuvable.");
+  const projectCode = requireProjectCode(member.projectCode);
+  if (membershipId !== `${clean(member.userUid)}_${projectCode}` || member.status !== "approved"
+    || member.chantierRole === "admin" || member.assignmentStatus === "ended") {
+    throw fail("failed-precondition", "member-not-assignable", "Ce membre ne peut pas être modifié.");
+  }
+  return { memberRef, member, projectCode };
+}
+
+function requireMission(member) {
+  if (assignmentType(member) === "permanent") {
+    throw fail("failed-precondition", "not-a-mission", "Action réservée aux intérimaires et missions.");
+  }
+}
+
+// { membershipId, targetProjectCode, mode: "add" | "transfer", endAt? }
+async function assignInterim(db, auth, data = {}, { now = () => new Date() } = {}) {
+  const uid = requireUid(auth);
+  const membershipId = clean(data.membershipId);
+  const targetCode = requireProjectCode(data.targetProjectCode);
+  const mode = clean(data.mode) || "add";
+  const requestedEnd = clean(data.endAt);
+  if (!membershipId || !["add", "transfer"].includes(mode) || (requestedEnd && !isValidDay(requestedEnd))) {
+    throw assignmentError(["invalid"]);
+  }
+
+  return db.runTransaction(async tx => {
+    const { memberRef, member, projectCode } = await loadActiveMission(tx, db, membershipId);
+    requireMission(member);
+    if (targetCode === projectCode) throw assignmentError(["targetProjectCode:same"]);
+    await loadAdminContext(tx, db, uid, projectCode);
+    const { project: target } = await loadAdminContext(tx, db, uid, targetCode);
+    requireActiveProject(target);
+    const memberUid = clean(member.userUid);
+    const targetRef = db.collection("chantier_members").doc(`${memberUid}_${targetCode}`);
+    const existing = (await tx.get(targetRef)).data();
+    if (existing?.status === "approved" && existing.assignmentStatus !== "ended") {
+      throw fail("failed-precondition", "already-member", "Déjà affecté à ce chantier.");
+    }
+    const startAt = today(now);
+    const endAt = requestedEnd || clean(member.endAt);
+    if (!endAt) throw assignmentError(["endAt:required"]);
+    if (endAt < startAt) throw assignmentError(["endAt:beforeStart"]);
+
+    tx.set(targetRef, {
+      userUid: memberUid,
+      userIdNum: member.userIdNum || "",
+      userName: clean(member.userName),
+      firstName: clean(member.firstName),
+      name: clean(member.name),
+      projectCode: targetCode,
+      ...approvedMemberFields(uid, now),
+      ...assignmentFields({ type: assignmentType(member), startAt, endAt }),
+      ...CLEARED_END_FIELDS(),
+      assignedFrom: projectCode,
+      ...(existing ? {} : { joinedAt: now().toISOString() }),
+    }, { merge: true });
+    if (mode === "transfer") {
+      tx.update(memberRef, {
+        status: "revoked", assignmentStatus: "ended",
+        endedAt: now().toISOString(), endedBy: uid, endReason: "transfer", transferredTo: targetCode,
+      });
+    }
+    return { membershipId, targetMembershipId: targetRef.id, projectCode, targetProjectCode: targetCode, mode };
+  });
+}
+
+// { membershipId } : fin de mission, sans rien supprimer.
+async function endMission(db, auth, data = {}, { now = () => new Date() } = {}) {
+  const uid = requireUid(auth);
+  const membershipId = clean(data.membershipId);
+  if (!membershipId) throw fail("invalid-argument", "invalid-membership", "Demande invalide.");
+
+  return db.runTransaction(async tx => {
+    const { memberRef, member, projectCode } = await loadActiveMission(tx, db, membershipId);
+    requireMission(member);
+    await loadAdminContext(tx, db, uid, projectCode);
+    tx.update(memberRef, {
+      status: "revoked", assignmentStatus: "ended",
+      endedAt: now().toISOString(), endedBy: uid, endReason: "mission-ended",
+    });
+    return { membershipId, projectCode, status: "ended" };
+  });
+}
+
+// { membershipId } : un intérimaire / externe devient salarié (place comptée, vivier de l'entreprise).
+async function promoteToEmployee(db, auth, data = {}, { now = () => new Date() } = {}) {
+  const uid = requireUid(auth);
+  const membershipId = clean(data.membershipId);
+  if (!membershipId) throw fail("invalid-argument", "invalid-membership", "Demande invalide.");
+
+  return db.runTransaction(async tx => {
+    const { memberRef, member, projectCode } = await loadActiveMission(tx, db, membershipId);
+    requireMission(member);
+    const { project } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    const plan = projectPlanId(project);
+    const seats = (await approvedMemberIds(tx, db, projectCode)).filter(id => id !== membershipId);
+    const check = exceeds(plan, "maxMembersPerProject", seats.length);
+    if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
+    const user = (await tx.get(db.collection("users").doc(clean(member.userUid)))).data() || member;
+    const activatePool = await poolActivation(tx, db, project, clean(member.userUid), user, uid, now);
+    tx.update(memberRef, { ...assignmentFields({ type: "permanent" }), promotedAt: now().toISOString(), promotedBy: uid });
+    if (activatePool) activatePool();
+    return { membershipId, projectCode, type: "permanent", members: seats.length + 1, limit: check.limit };
+  });
+}
+
+// ---------- Politique d'entrée par code (par chantier) ----------
+
+// { projectCode, autoInterim } : désactivé par défaut. Activé, une demande d'un compte déjà validé
+// est acceptée d'office comme intérimaire (sans place) ; un nouveau compte reste toujours en attente.
+async function setChantierEntryPolicy(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const projectCode = requireProjectCode(data.projectCode);
+  if (typeof data.autoInterim !== "boolean") throw fail("invalid-argument", "invalid-policy", "Réglage invalide.");
+
+  return db.runTransaction(async tx => {
+    const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
+    requireActiveProject(project);
+    tx.update(projectRef, {
+      autoInterim: data.autoInterim, entryPolicyUpdatedAt: FieldValue.serverTimestamp(), entryPolicyUpdatedBy: uid,
+    });
+    return { projectCode, autoInterim: data.autoInterim };
+  });
+}
+
+// ---------- Demande par code : déclencheur serveur ----------
+//
+// À chaque écriture d'une adhésion (déclencheur Firestore, pas d'appel navigateur) :
+// - demande en attente : demande d'accès dans le vivier de l'entreprise (entrée « pending ») si la
+//   personne n'y figure pas ; acceptation d'office comme intérimaire seulement si le chantier l'a activée
+//   (autoInterim) et que le compte est déjà validé ;
+// - demande refusée, révoquée ou acceptée hors salarié : la demande d'accès « pending » née de ce
+//   chantier est retirée (un salarié validé, lui, y est passé « active » par approveMember).
+async function syncMembershipRequest(db, membershipId, { now = () => new Date() } = {}) {
+  return db.runTransaction(async tx => {
+    const memberRef = db.collection("chantier_members").doc(membershipId);
+    const member = (await tx.get(memberRef)).data();
+    if (!member || member.chantierRole !== "member") return { action: "none" };
+    const projectCode = upper(member.projectCode);
+    const memberUid = clean(member.userUid);
+    if (!memberUid || membershipId !== `${memberUid}_${projectCode}`) return { action: "none" };
+    const project = (await tx.get(db.collection("chantiers").doc(projectCode))).data();
+    if (!project) return { action: "none" };
+    const companyId = projectCompanyId(project);
+    const companyRef = companyId ? db.collection("companies").doc(companyId) : null;
+    const company = companyRef ? (await tx.get(companyRef)).data() || null : null;
+    const entry = company?.staff?.[memberUid] || null;
+    const isCompanyAdmin = Boolean(company) && (clean(company.ownerUid) === memberUid
+      || (Array.isArray(company.adminUids) && company.adminUids.includes(memberUid)));
+
+    if (member.status === "pending") {
+      const user = (await tx.get(db.collection("users").doc(memberUid))).data();
+      const auto = project.autoInterim === true && !isArchived(project) && user?.status === "approved";
+      if (auto) {
+        tx.update(memberRef, {
+          ...approvedMemberFields("auto-interim", now),
+          ...assignmentFields({ type: "interim", startAt: today(now) }),
+          ...CLEARED_END_FIELDS(),
+          autoApproved: true,
+        });
+        return { action: "auto-interim" };
+      }
+      if (company && !entry && !isCompanyAdmin) {
+        tx.set(companyRef, {
+          staff: {
+            [memberUid]: {
+              role: "employee", status: "pending", name: clean(member.userName) || memberName(user),
+              requestedAt: now().toISOString(), originProjectCode: projectCode,
+            },
+          },
+        }, { merge: true });
+        return { action: "pool-request" };
+      }
+      return { action: "pending" };
+    }
+
+    const seat = countsAsSeat(member);
+    if (company && entry?.status === "pending" && entry.originProjectCode === projectCode && !seat) {
+      tx.update(companyRef, { [`staff.${memberUid}`]: FieldValue.delete() });
+      return { action: "pool-request-cleared" };
+    }
+    return { action: "none" };
   });
 }
 
@@ -543,4 +833,9 @@ module.exports = {
   archiveProjectTeam,
   updateMemberAssignment,
   approveMember,
+  assignInterim,
+  endMission,
+  promoteToEmployee,
+  setChantierEntryPolicy,
+  syncMembershipRequest,
 };

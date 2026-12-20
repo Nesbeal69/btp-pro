@@ -132,6 +132,8 @@ import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
 import CompanyProjectPage from './components/CompanyProjectPage';
+import AccessDecisionSheet, { AccessDecisionFields, MissionSheet } from './components/AccessDecisionSheet';
+import { EMPTY_DECISION, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import {
   DEFAULT_WORK_SCHEDULE,
@@ -611,6 +613,13 @@ function AppContent() {
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [userToApprove, setUserToApprove] = useState(null);
   const [membershipToApprove, setMembershipToApprove] = useState(null);
+  // Sas d'entrée par code : type d'affectation choisi pour un nouveau compte (fenêtre d'approbation),
+  // demande d'un compte existant en cours de décision, intérimaire dont on gère la mission.
+  const [approveDecision, setApproveDecision] = useState(EMPTY_DECISION);
+  const [approveDecisionSubmitted, setApproveDecisionSubmitted] = useState(false);
+  const [accessDecisionFor, setAccessDecisionFor] = useState(null);
+  const [missionFor, setMissionFor] = useState(null);
+  const [accessBusy, setAccessBusy] = useState(false);
   const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('Compagnon');
   const [approvePermissions, setApprovePermissions] = useState({
     canViewPlanning: true,
@@ -956,6 +965,12 @@ const myApprovedChantiers = useMemo(() => {
 
     return list;
   }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser, companyRole]);
+
+  // Autres chantiers actifs administrés (cibles d'une affectation salarié ou d'un ajout / transfert d'intérim).
+  const accessTargetProjects = useMemo(
+    () => administeredProjects(myApprovedChantiers, myMemberships, myProjectCode),
+    [myApprovedChantiers, myMemberships, myProjectCode],
+  );
 
   const activeMembership = getEffectiveMembership(activeProjectMemberships);
   const activeTerrainRole = getTerrainRole(activeMembership, currentUser);
@@ -4717,7 +4732,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const handleApproveMembership = async (membership) => {
+  // Demande d'un compte déjà validé : salarié (place comptée) ou mission (sans place), décidé dans
+  // AccessDecisionSheet. Le serveur recompte les places et vérifie les droits sur chaque chantier.
+  const handleApproveMembership = async (membership, decision = EMPTY_DECISION) => {
     if (!isAdmin || !membership?.firestoreId ||
       String(membership.projectCode || '').trim().toUpperCase() !== String(myProjectCode || '').trim().toUpperCase() ||
       String(membership.status || '').trim().toLowerCase() !== 'pending') return;
@@ -4725,14 +4742,56 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t('accounts.membershipNeedsMigration'), 'error');
       return;
     }
-    // Places de la formule (Essentiel : 5 membres en plus de l'administrateur), recomptées par le serveur.
-    if (!billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+    if (decisionErrors(decision).length) return;
+    // Places de la formule (Essentiel : 5 salariés en plus de l'administrateur), recomptées par le serveur.
+    if (decision.type === 'permanent'
+      && !billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+    setAccessBusy(true);
     try {
-      await callProjectAdmin('approveMember', { membershipId: membership.firestoreId });
+      await callProjectAdmin('approveMember', decisionPayload(membership.firestoreId, decision));
+      setAccessDecisionFor(null);
+      showFeedbackToast(t(decision.type === 'permanent' ? 'access.approvedEmployee' : 'access.approvedMission'), 'success');
     } catch (e) {
       console.error("Erreur approbation de la demande d'accès :", e);
       if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
+    } finally {
+      setAccessBusy(false);
     }
+  };
+
+  // Intérimaire / externe : ajout ou transfert vers un autre chantier administré, clôture, passage salarié.
+  const runMissionAction = async (name, payload, successKey) => {
+    setAccessBusy(true);
+    try {
+      await callProjectAdmin(name, payload);
+      setMissionFor(null);
+      showFeedbackToast(t(successKey), 'success');
+    } catch (e) {
+      console.error(`Erreur ${name} :`, e);
+      if (!handleBillingError(e)) showFeedbackToast(t('access.actionFailed'), 'error');
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const handleAssignMission = (membership, { targetProjectCode, mode, endAt }) => runMissionAction(
+    'assignInterim', { membershipId: membership.firestoreId, targetProjectCode, mode, endAt },
+    mode === 'transfer' ? 'access.transferred' : 'access.added',
+  );
+
+  const handleEndMission = async membership => {
+    const confirmed = await askConfirm({
+      title: t('access.endMissionConfirmTitle'),
+      body: t('access.endMissionConfirmBody'),
+      confirmLabel: t('access.endMission'),
+      danger: true,
+    });
+    if (confirmed) await runMissionAction('endMission', { membershipId: membership.firestoreId }, 'access.missionEnded');
+  };
+
+  const handlePromoteToEmployee = async membership => {
+    if (!billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+    await runMissionAction('promoteToEmployee', { membershipId: membership.firestoreId }, 'access.promoted');
   };
 
   const handleRejectMembership = async (membership) => {
@@ -4754,6 +4813,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const handleOpenApproveModal = (user, membership = null) => {
     setUserToApprove(user);
     setMembershipToApprove(membership);
+    setApproveDecision(EMPTY_DECISION);
+    setApproveDecisionSubmitted(false);
     setSelectedRoleToAssign('Compagnon');
     setApprovePermissions({
       ...approvalAccessPreset('Compagnon'),
@@ -4784,7 +4845,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return;
     }
 
-    if (!billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
+    setApproveDecisionSubmitted(true);
+    if (decisionErrors(approveDecision).length) return;
+    // Seul un salarié occupe une place de la formule ; une mission passe même quand elle est pleine.
+    if (approveDecision.type === 'permanent'
+      && !billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))) return;
 
     try {
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
@@ -4829,7 +4894,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       }
 
-      await callProjectAdmin('approveMember', { membershipId: membershipToApprove.firestoreId, profile });
+      await callProjectAdmin('approveMember', decisionPayload(membershipToApprove.firestoreId, approveDecision, profile));
       setShowApproveModal(false);
       setUserToApprove(null);
       setMembershipToApprove(null);
@@ -5097,6 +5162,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       workScheduleUpdatedAt: serverTimestamp(),
       workScheduleUpdatedBy: authUserUid,
     });
+  };
+
+  // Entrée par code : intérim d'office pour ce chantier (Cloud Function, champ fermé aux écritures directes).
+  const saveEntryPolicy = async autoInterim => {
+    if (!isAdmin || !myProjectCode) return;
+    try {
+      await callProjectAdmin('setChantierEntryPolicy', { projectCode: myProjectCode, autoInterim });
+    } catch (e) {
+      console.error('Erreur politique d\'entrée :', e);
+      showFeedbackToast(t('access.actionFailed'), 'error');
+    }
   };
 
   const planManagementContext = { isAdmin, isTeamLead, teamId: activeTeamId, uid: String(authUserUid || '').trim() };
@@ -5803,6 +5879,40 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             : archiveDialog.archived ? 'billing.archive.confirm' : 'billing.archive.confirmUnarchive')}
           onConfirm={confirmArchiveDialog}
           onCancel={() => setArchiveDialog(null)}
+        />
+      )}
+      {accessDecisionFor && (
+        <AccessDecisionSheet
+          t={t}
+          request={{
+            name: accessDecisionFor.userName || t('common.worker'),
+            projectCode: accessDecisionFor.projectCode,
+            requestedAt: String(accessDecisionFor.requestedAt || '').slice(0, 10),
+          }}
+          projects={accessTargetProjects}
+          busy={accessBusy}
+          onConfirm={decision => handleApproveMembership(accessDecisionFor, decision)}
+          onReject={async () => {
+            await handleRejectMembership(accessDecisionFor);
+            setAccessDecisionFor(null);
+          }}
+          onClose={() => setAccessDecisionFor(null)}
+        />
+      )}
+      {missionFor && (
+        <MissionSheet
+          t={t}
+          member={{
+            name: missionFor.userName || t('common.worker'),
+            type: missionBadge(missionFor)?.type || 'interim',
+            endAt: missionBadge(missionFor)?.endAt || '',
+          }}
+          projects={accessTargetProjects}
+          busy={accessBusy}
+          onAssign={choice => handleAssignMission(missionFor, choice)}
+          onEnd={() => handleEndMission(missionFor)}
+          onPromote={() => handlePromoteToEmployee(missionFor)}
+          onClose={() => setMissionFor(null)}
         />
       )}
       {confirmRequest && (
@@ -7997,6 +8107,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 );
                 // Direction de chantier / bureau : pas d'équipe affichée ni modifiable (un ancien teamId est ignoré ici).
                 const userIsFieldRole = isFieldWorkerRole(user.terrainRole || 'compagnon');
+                // Intérimaire / externe : étiquette avec la fin de mission (anciens membres : salariés, rien affiché).
+                const mission = membership ? missionBadge(membership) : null;
                 return (
                   <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl shadow-sm hover:shadow-xl transition-all flex flex-col dark:bg-white dark:border-slate-200">
                     <div className="space-y-4">
@@ -8011,6 +8123,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                                 {assignedTeam?.name || 'Sans équipe'}
                               </span>
+                            )}
+                            {mission && (
+                              <span className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold ${
+                                mission.overdue ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'
+                              }`}>
+                                {t(`access.type.${mission.type}`)}{mission.endAt ? ` · ${t(mission.overdue ? 'access.overdue' : 'access.until', { date: mission.endAt })}` : ''}
+                              </span>
+                            )}
+                            {mission && canManageTeamAssignment && (
+                              <button
+                                type="button"
+                                onClick={() => setMissionFor(membership)}
+                                className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-50"
+                              >
+                                {t('access.manageMission')}
+                              </button>
                             )}
                           </div>
                         </div>
@@ -8296,6 +8424,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             project={activeChantierObj}
             canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
             onEditProject={() => setShowEditChantierDetails(true)}
+            onChangeEntryPolicy={saveEntryPolicy}
             scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
               <WorkScheduleSettings
                 t={t}
@@ -8350,6 +8479,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <div>
                       <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name} <span className="text-xs font-normal text-slate-500">({user.email})</span></h3>
                       <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-emerald-600" /> <span className="font-mono">{formatPhoneFr(user.phone)}</span></p>
+                      <p className="text-xs text-slate-500 mt-1">{t('access.origin')} <span className="font-mono text-slate-700">{myProjectCode}</span> · {t('accounts.requestedOn')} {String(linkedMembership?.requestedAt || user.createdAt || '').slice(0, 10) || t('common.unknownDate')}</p>
                       {linkedMembership && <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.pendingAccount')}</p>}
                     </div>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -8364,10 +8494,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <div key={membership.firestoreId} className="bg-white border border-amber-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">{membership.userName || t('common.worker')} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.projectAccessRequest')}</span></h3>
-                    <p className="text-xs text-slate-500 mt-1">{t('accounts.requestedOn')} {(membership.requestedAt || '').slice(0, 10) || t('common.unknownDate')}</p>
+                    <p className="text-xs text-slate-500 mt-1">{t('access.origin')} <span className="font-mono text-slate-700">{membership.projectCode}</span> · {t('accounts.requestedOn')} {(membership.requestedAt || '').slice(0, 10) || t('common.unknownDate')}</p>
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button onClick={() => handleApproveMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('accounts.approveAccess')}</button>
+                    <button onClick={() => setAccessDecisionFor(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('access.decide')}</button>
                     <button onClick={() => handleRejectMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
                   </div>
                 </div>
@@ -9245,6 +9375,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </select>
               <p className="text-xs text-slate-600">{t('accounts.approvalRoleHint')}</p>
               <p className="mt-1 text-xs text-slate-600">{t('accounts.approvalPresetHint')}</p>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <AccessDecisionFields
+                t={t}
+                value={approveDecision}
+                onChange={setApproveDecision}
+                projects={accessTargetProjects}
+                showErrors={approveDecisionSubmitted}
+              />
             </div>
 
             <div className="pt-2 border-t border-slate-100 space-y-2">

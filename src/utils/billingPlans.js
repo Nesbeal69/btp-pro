@@ -7,6 +7,8 @@
 // actives, et le serveur les impose de toute façon.
 // src/utils/billingPlans.test.js vérifie que cette copie reste alignée sur celle du serveur.
 
+import { countsAsSeat } from './projectAssignments.js';
+
 export const BILLING_PLAN_IDS = Object.freeze({ ESSENTIEL: 'essentiel', PRO: 'pro' });
 // Essentiel est gratuit (sans abonnement) ; Pro est la seule formule payante.
 export const PAID_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.PRO]);
@@ -144,13 +146,13 @@ export function countActiveTeams(teams, projectCode) {
     && clean(team.status).toLowerCase() === 'active').length;
 }
 
-// Membres du chantier occupant une place : adhésions approuvées, hors administrateur.
+// Membres du chantier occupant une place : adhésions approuvées, hors administrateur, salariés
+// (sans type = salarié, anciens membres). Intérimaires et externes n'occupent pas de place.
 export function countApprovedMembers(memberships, projectCode) {
   const code = upper(projectCode);
   return (memberships || []).filter(membership => membership
     && upper(membership.projectCode) === code
-    && clean(membership.status).toLowerCase() === 'approved'
-    && clean(membership.chantierRole).toLowerCase() !== 'admin').length;
+    && countsAsSeat(membership)).length;
 }
 
 // Chefs d'équipe du chantier : adhésions approuvées, non administrateur, terrainRole chef_equipe.
