@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   PROFILE_FIELDS, PROFILE_LIMITS, STORED_KEYS, companyInitials, companyProfileFromCompany, exportHeader,
-  canOpenCompanyPage, companyProjectList, exportHeaderLines, formatSiret, parseCompanyProfile,
+  IDENTITY_FIELDS, canOpenCompanyPage, companyProjectList, exportHeaderLines, identityChanges, identityLocked, formatSiret, parseCompanyProfile,
 } from './companyProfile.js';
 
 const require = createRequire(import.meta.url);
@@ -99,4 +99,23 @@ test('liste des projets : actif d’abord, puis actifs, puis archivés, par nom'
   assert.equal(list[2].exportName, 'Groupement B');
   assert.equal(list[3].archived, true);
   assert.deepEqual(companyProjectList(null), []);
+});
+
+test('identité verrouillée : mêmes règles que le serveur', () => {
+  assert.deepEqual([...IDENTITY_FIELDS], [...server.IDENTITY_FIELDS]);
+  const company = { name: 'Démo BTP', siret: '123 456 789 00012' };
+  const cases = [
+    [company, { name: 'Démo BTP', siret: '12345678900012' }],
+    [company, { name: 'Démo', siret: '12345678900012' }],
+    [company, { name: 'Démo BTP', siret: '' }],
+    [{ name: '' }, { name: 'Nouveau', siret: '123456789' }],
+    [null, { name: 'X' }],
+  ];
+  for (const [stored, values] of cases) {
+    assert.equal(identityLocked(stored), server.identityLocked(stored));
+    assert.deepEqual(identityChanges(stored, values), server.identityChanges(stored, values));
+  }
+  assert.equal(identityLocked(company), true);
+  assert.equal(identityLocked({ name: ' ' }), false, 'avant l’accueil : identité libre');
+  assert.deepEqual(identityChanges(company, { name: 'Démo BTP', siret: '12345678900012' }), []);
 });

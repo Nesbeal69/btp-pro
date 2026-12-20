@@ -44,7 +44,20 @@ const STORED_KEYS = Object.freeze({
   name: "name", phone: "contactPhone", email: "contactEmail", address: "address", siret: "siret", logo: "logoDataUrl",
 });
 
+// Identité (nom, SIRET / SIREN) verrouillée dès qu'elle est renseignée (après l'accueil) : la modifier
+// demande un déverrouillage explicite (unlockIdentity), pour éviter tout remplacement accidentel.
+const IDENTITY_FIELDS = Object.freeze(["name", "siret"]);
+const storedIdentity = company => ({ name: clean(company?.name), siret: siretDigits(company?.siret) });
+const identityLocked = company => Boolean(storedIdentity(company).name);
+function identityChanges(company, values) {
+  const current = storedIdentity(company);
+  return IDENTITY_FIELDS.filter(field => current[field] !== String(values?.[field] ?? ""));
+}
+
 module.exports = {
+  IDENTITY_FIELDS,
+  identityLocked,
+  identityChanges,
   PROFILE_LIMITS,
   PROFILE_FIELDS,
   STORED_KEYS,

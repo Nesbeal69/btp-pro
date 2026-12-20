@@ -110,7 +110,7 @@ import {
   BILLING_ACTIONS,
   BILLING_PLAN_IDS,
   BILLING_PLANS,
-  accountBillingPlanId,
+  effectiveAccountPlanId,
   canUpgradeToPro,
   checkBillingLimit,
   projectBillingPlanId,
@@ -1183,7 +1183,8 @@ const activeProjectArchived = isArchivedProject(activeChantierObj);
 // Être administrateur d'un chantier ne suffit pas.
 const canCreateChantiers = isCreator;
 const ownedProjectsScope = { uid: authUserUid };
-const newChantierPlanId = accountBillingPlanId(chantiers, ownedProjectsScope) || BILLING_PLAN_IDS.ESSENTIEL;
+// Formule réelle du compte (même source que l'abonnement, comme le serveur) : affichage et quota de création.
+const newChantierPlanId = effectiveAccountPlanId({ company: billingCompany, projects: chantiers, uid: authUserUid });
 const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   action: BILLING_ACTIONS.CREATE_PROJECT,
   plan: BILLING_PLANS[newChantierPlanId],
@@ -1311,7 +1312,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
 
   const saveChantierDetails = details => callProjectAdmin('updateChantierDetails', { projectCode: myProjectCode, ...details });
   // Profil de l'entreprise du compte (Cloud Function) : relu par le suivi déjà en place du document entreprise.
-  const saveCompanyProfile = profile => callProjectAdmin('updateCompanyProfile', profile);
+  const saveCompanyProfile = (profile, { unlockIdentity = false } = {}) => callProjectAdmin('updateCompanyProfile', { ...profile, unlockIdentity });
 
   const handleJoinAdditionalChantier = async (e) => {
     e.preventDefault();

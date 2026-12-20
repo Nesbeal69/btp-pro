@@ -23,6 +23,7 @@ test("profil entreprise : un administrateur de l'entreprise l'enregistre en une 
   const { db, updates } = fakeDb({ "users/u1": admin, "companies/c1": { name: "Ancien", ownerUid: "u1", subscription: { status: "active" } } });
   const result = await updateCompanyProfile(db, { uid: "u1" }, {
     name: " Démo BTP ", phone: "01 02 03 04 05", email: "Contact@Exemple.fr", address: "", siret: "123 456 789", logo: "",
+    unlockIdentity: true,
   });
   assert.deepEqual(result, { companyId: "c1" });
   assert.equal(updates.length, 1);
@@ -47,4 +48,27 @@ test("profil entreprise : refus sans droit ou avec des valeurs invalides", async
     err => err.details?.reason === "invalid-profile" && err.details.errors.includes("name:required") && err.details.errors.includes("email:invalid"),
   );
   assert.equal(updates.length, 0);
+});
+
+test("identité verrouillée après l'accueil : nom / SIRET modifiables seulement après déverrouillage", async () => {
+  const company = { name: "Démo BTP", siret: "12345678900012", ownerUid: "u1" };
+  const { db, updates } = fakeDb({ "users/u1": admin, "companies/c1": company });
+  // Contact seul modifié, identité identique : accepté sans déverrouillage.
+  await updateCompanyProfile(db, { uid: "u1" }, { name: "Démo BTP", siret: "123 456 789 00012", phone: "01 02 03 04 05" });
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].data.name, "Démo BTP");
+  // Nom ou SIRET changé sans déverrouillage : refusé, rien n'est écrit.
+  await assert.rejects(
+    () => updateCompanyProfile(db, { uid: "u1" }, { name: "Autre nom", siret: "12345678900012" }),
+    err => err.details?.reason === "identity-locked" && err.details.fields.join() === "name",
+  );
+  await assert.rejects(
+    () => updateCompanyProfile(db, { uid: "u1" }, { name: "Démo BTP", siret: "" }),
+    err => err.details?.reason === "identity-locked" && err.details.fields.join() === "siret",
+  );
+  assert.equal(updates.length, 1);
+  // Déverrouillage explicite : accepté.
+  await updateCompanyProfile(db, { uid: "u1" }, { name: "Autre nom", siret: "", unlockIdentity: true });
+  assert.equal(updates.length, 2);
+  assert.equal(updates[1].data.name, "Autre nom");
 });

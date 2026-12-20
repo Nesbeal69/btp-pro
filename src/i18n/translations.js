@@ -808,7 +808,7 @@ export const translations = {
     },
     companySite: {
       title: "Entreprise / Projet",
-      subtitle: "Profil de l’entreprise, projet actif, liste des projets et formule.",
+      subtitle: "Entreprise, projet actif et liste de vos projets.",
       company: {
         title: "Profil de l’entreprise",
         subtitle: "Rattaché à votre compte : repris sur tous vos chantiers, présents et futurs.",
@@ -827,6 +827,8 @@ export const translations = {
         saveFailed: "Impossible d’enregistrer le profil. Réessayez.",
         notAdmin: "Réservé à l’administrateur de l’entreprise.",
         readOnly: "Le profil de l’entreprise est géré par l’administrateur de l’entreprise.",
+        logoTitle: "Logo",
+        contactTitle: "Coordonnées",
       },
       project: {
         title: "Chantier actif",
@@ -843,18 +845,15 @@ export const translations = {
         subtitle: "Le nom d’opération du chantier remplace le titre seulement s’il est renseigné.",
       },
       plan: {
-        title: "Formule {{plan}}",
         names: {
           essentiel: "Essentiel",
           pro: "Pro",
         },
         quota: "{{used}} chantier(s) actif(s) sur {{limit}}",
-        unlimited: "{{used}} chantier(s) actif(s), sans limite",
         newChantier: "Nouveau chantier",
         locked: "Essentiel comprend {{limit}} chantier actif : votre chantier actuel reste accessible. Passez en Pro pour en créer d’autres.",
         upgrade: "Passer en Pro",
-        essentielHint: "Vous pouvez encore créer un chantier avec Essentiel.",
-        proHint: "Pro : chantiers illimités, avec le même profil d’entreprise.",
+        badge: "Formule {{plan}}",
       },
       errors: {
         required: "Champ obligatoire.",
@@ -869,6 +868,15 @@ export const translations = {
         open: "Ouvrir",
         archived: "Archivé",
         exportAs: "exports : {{name}}",
+      },
+      identity: {
+        title: "Identité de l’entreprise",
+        unlock: "Modifier l’identité",
+        relock: "Reverrouiller sans modifier",
+        warning: "Le nom et le SIRET / SIREN de l’entreprise apparaissent sur tous vos exports et projets. Ne les modifiez qu’en cas d’erreur ou de changement officiel.",
+        confirmUnlock: "Je confirme, déverrouiller",
+        lockedHint: "Verrouillée après l’accueil pour éviter toute modification accidentelle.",
+        lockedError: "L’identité de l’entreprise est verrouillée : déverrouillez-la avant de la modifier.",
       },
     },
     projectForm: {
@@ -2230,7 +2238,7 @@ export const translations = {
     },
     companySite: {
       title: "Company / Project",
-      subtitle: "Company profile, active project, project list and plan.",
+      subtitle: "Company, active project and your project list.",
       company: {
         title: "Company profile",
         subtitle: "Linked to your account: reused on all your sites, current and future.",
@@ -2249,6 +2257,8 @@ export const translations = {
         saveFailed: "Could not save the profile. Try again.",
         notAdmin: "Reserved for the company administrator.",
         readOnly: "The company profile is managed by the company administrator.",
+        logoTitle: "Logo",
+        contactTitle: "Contact details",
       },
       project: {
         title: "Active site",
@@ -2265,18 +2275,15 @@ export const translations = {
         subtitle: "The site’s operation name replaces the title only when it is filled in.",
       },
       plan: {
-        title: "{{plan}} plan",
         names: {
           essentiel: "Essential",
           pro: "Pro",
         },
         quota: "{{used}} active site(s) out of {{limit}}",
-        unlimited: "{{used}} active site(s), unlimited",
         newChantier: "New site",
         locked: "Essential includes {{limit}} active site: your current site stays available. Upgrade to Pro to create more.",
         upgrade: "Upgrade to Pro",
-        essentielHint: "You can still create one site with Essential.",
-        proHint: "Pro: unlimited sites, with the same company profile.",
+        badge: "{{plan}} plan",
       },
       errors: {
         required: "Required field.",
@@ -2291,6 +2298,15 @@ export const translations = {
         open: "Open",
         archived: "Archived",
         exportAs: "exports: {{name}}",
+      },
+      identity: {
+        title: "Company identity",
+        unlock: "Edit identity",
+        relock: "Lock again without changes",
+        warning: "The company name and SIRET / SIREN appear on all your exports and projects. Only change them to fix an error or after an official change.",
+        confirmUnlock: "I confirm, unlock",
+        lockedHint: "Locked after onboarding to prevent accidental changes.",
+        lockedError: "The company identity is locked: unlock it before editing.",
       },
     },
     projectForm: {
@@ -3655,7 +3671,7 @@ export const translations = {
     },
     companySite: {
       title: "Empresa / Projeto",
-      subtitle: "Perfil da empresa, projeto ativo, lista de projetos e plano.",
+      subtitle: "Empresa, projeto ativo e lista dos seus projetos.",
       company: {
         title: "Perfil da empresa",
         subtitle: "Associado à sua conta: usado em todas as suas obras, atuais e futuras.",
@@ -3674,6 +3690,8 @@ export const translations = {
         saveFailed: "Não foi possível guardar o perfil. Tente de novo.",
         notAdmin: "Reservado ao administrador da empresa.",
         readOnly: "O perfil da empresa é gerido pelo administrador da empresa.",
+        logoTitle: "Logótipo",
+        contactTitle: "Contactos",
       },
       project: {
         title: "Obra ativa",
@@ -3690,18 +3708,15 @@ export const translations = {
         subtitle: "O nome da operação da obra substitui o título apenas se estiver preenchido.",
       },
       plan: {
-        title: "Plano {{plan}}",
         names: {
           essentiel: "Essencial",
           pro: "Pro",
         },
         quota: "{{used}} obra(s) ativa(s) de {{limit}}",
-        unlimited: "{{used}} obra(s) ativa(s), sem limite",
         newChantier: "Nova obra",
         locked: "O Essencial inclui {{limit}} obra ativa: a sua obra atual continua acessível. Passe para Pro para criar mais.",
         upgrade: "Passar para Pro",
-        essentielHint: "Ainda pode criar uma obra com o Essencial.",
-        proHint: "Pro: obras ilimitadas, com o mesmo perfil de empresa.",
+        badge: "Plano {{plan}}",
       },
       errors: {
         required: "Campo obrigatório.",
@@ -3716,6 +3731,15 @@ export const translations = {
         open: "Abrir",
         archived: "Arquivado",
         exportAs: "exportações: {{name}}",
+      },
+      identity: {
+        title: "Identidade da empresa",
+        unlock: "Modificar a identidade",
+        relock: "Voltar a bloquear sem alterar",
+        warning: "O nome e o SIRET / SIREN da empresa aparecem em todas as suas exportações e projetos. Altere-os apenas em caso de erro ou de alteração oficial.",
+        confirmUnlock: "Confirmo, desbloquear",
+        lockedHint: "Bloqueada após o acolhimento para evitar alterações acidentais.",
+        lockedError: "A identidade da empresa está bloqueada: desbloqueie-a antes de a alterar.",
       },
     },
     projectForm: {
@@ -5083,7 +5107,7 @@ export const translations = {
     },
     companySite: {
       title: "Companie / Proiect",
-      subtitle: "Profilul companiei, proiectul activ, lista proiectelor și abonamentul.",
+      subtitle: "Compania, proiectul activ și lista proiectelor.",
       company: {
         title: "Profilul companiei",
         subtitle: "Legat de contul dvs.: folosit pe toate șantierele, actuale și viitoare.",
@@ -5102,6 +5126,8 @@ export const translations = {
         saveFailed: "Profilul nu a putut fi salvat. Reîncercați.",
         notAdmin: "Rezervat administratorului companiei.",
         readOnly: "Profilul companiei este gestionat de administratorul companiei.",
+        logoTitle: "Logo",
+        contactTitle: "Date de contact",
       },
       project: {
         title: "Șantier activ",
@@ -5118,18 +5144,15 @@ export const translations = {
         subtitle: "Numele operațiunii șantierului înlocuiește titlul doar dacă este completat.",
       },
       plan: {
-        title: "Abonament {{plan}}",
         names: {
           essentiel: "Esențial",
           pro: "Pro",
         },
         quota: "{{used}} șantier(e) activ(e) din {{limit}}",
-        unlimited: "{{used}} șantier(e) activ(e), fără limită",
         newChantier: "Șantier nou",
         locked: "Esențial include {{limit}} șantier activ: șantierul actual rămâne accesibil. Treceți la Pro pentru a crea altele.",
         upgrade: "Treceți la Pro",
-        essentielHint: "Mai puteți crea un șantier cu Esențial.",
-        proHint: "Pro: șantiere nelimitate, cu același profil de companie.",
+        badge: "Abonament {{plan}}",
       },
       errors: {
         required: "Câmp obligatoriu.",
@@ -5144,6 +5167,15 @@ export const translations = {
         open: "Deschide",
         archived: "Arhivat",
         exportAs: "exporturi: {{name}}",
+      },
+      identity: {
+        title: "Identitatea companiei",
+        unlock: "Modifică identitatea",
+        relock: "Blochează din nou fără modificări",
+        warning: "Numele și SIRET / SIREN ale companiei apar pe toate exporturile și proiectele. Modificați-le doar în caz de eroare sau de schimbare oficială.",
+        confirmUnlock: "Confirm, deblochează",
+        lockedHint: "Blocată după configurarea inițială pentru a evita modificările accidentale.",
+        lockedError: "Identitatea companiei este blocată: deblocați-o înainte de a o modifica.",
       },
     },
     projectForm: {

@@ -24,6 +24,9 @@ import {
   isTerrainRoleAllowed,
   projectBillingPlanId,
   resolveBillingPlan,
+  PAID_SUBSCRIPTION_STATUSES,
+  companyBillingPlanId,
+  effectiveAccountPlanId,
 } from './billingPlans.js';
 
 const require = createRequire(import.meta.url);
@@ -187,4 +190,25 @@ test('Essentiel gratuit : 1 administrateur + 5 membres (chef d’équipe compris
   assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.ADD_MEMBER, plan: BILLING_PLANS.essentiel, used: 4 }).allowed, true);
   assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.ADD_MEMBER, plan: BILLING_PLANS.pro, used: 500 }).allowed, true);
   assert.equal(billingActionFromError({ details: { reason: 'limit-members' } }), BILLING_ACTIONS.ADD_MEMBER);
+});
+
+test('formule réelle : abonnement de l’entreprise prioritaire, aligné sur le serveur', () => {
+  const companies = [
+    null, {}, { subscriptionStatus: 'active', plan: 'pro' }, { subscriptionStatus: 'trialing', plan: 'pro' },
+    { subscriptionStatus: 'past_due', plan: 'pro' }, { subscriptionStatus: 'canceled', plan: 'pro' },
+    { subscriptionStatus: 'active', plan: 'inconnu' },
+  ];
+  for (const company of companies) {
+    assert.equal(companyBillingPlanId(company), server.companyPlanId(company), JSON.stringify(company));
+  }
+  assert.deepEqual([...PAID_SUBSCRIPTION_STATUSES], [...server.PAID_SUBSCRIPTION_STATUSES]);
+  const essentielProjects = [{ code: 'A', createdByUid: 'u1', billingPlan: 'essentiel', status: 'active' }];
+  // Compte Pro par abonnement, chantier encore marqué Essentiel : Pro affiché, aucun blocage.
+  assert.equal(effectiveAccountPlanId({ company: { subscriptionStatus: 'active', plan: 'pro' }, projects: essentielProjects, uid: 'u1' }), 'pro');
+  // Abonnement résilié : retour à Essentiel même si un chantier est encore marqué Pro.
+  assert.equal(effectiveAccountPlanId({ company: { subscriptionStatus: 'canceled', plan: 'pro' }, projects: [{ ...essentielProjects[0], billingPlan: 'pro' }], uid: 'u1' }), 'essentiel');
+  // Sans abonnement : formule des chantiers du compte, sinon Essentiel.
+  assert.equal(effectiveAccountPlanId({ projects: [{ ...essentielProjects[0], billingPlan: 'pro' }], uid: 'u1' }), 'pro');
+  assert.equal(effectiveAccountPlanId({ projects: essentielProjects, uid: 'u1' }), 'essentiel');
+  assert.equal(effectiveAccountPlanId(), 'essentiel');
 });

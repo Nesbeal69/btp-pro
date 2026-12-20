@@ -41,6 +41,16 @@ export function parseCompanyProfile(input = {}) {
   return { values, errors };
 }
 
+// Identité verrouillée (copie de functions/companyProfile.js) : nom et SIRET / SIREN, dès que le nom est
+// renseigné (après l'accueil). Les modifier demande un déverrouillage confirmé.
+export const IDENTITY_FIELDS = Object.freeze(['name', 'siret']);
+const storedIdentity = company => ({ name: clean(company?.name), siret: siretDigits(company?.siret) });
+export const identityLocked = company => Boolean(storedIdentity(company).name);
+export function identityChanges(company, values) {
+  const current = storedIdentity(company);
+  return IDENTITY_FIELDS.filter(field => current[field] !== String(values?.[field] ?? ''));
+}
+
 // Document companies/{id} → valeurs du formulaire (champs absents = vides).
 export function companyProfileFromCompany(company) {
   if (!company) return { ...EMPTY_COMPANY_PROFILE };

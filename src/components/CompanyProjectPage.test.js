@@ -24,24 +24,40 @@ const render = props => renderToStaticMarkup(React.createElement(CompanyProjectP
   projects, onSwitchProject() {}, onCreateChantier() {}, onUpgrade() {}, onNotify() {}, ...props,
 }));
 
-test('page pleine largeur (sans fenêtre superposée) : profil, projet actif, aperçu d’en-tête, liste des projets', () => {
+test('3 sections : entreprise (identité verrouillée), projet actif, mes projets ; Pro sans quota', () => {
   const html = render({ plan: { id: 'pro', used: 3, limit: null, locked: false, canCreate: true } });
   assert.doesNotMatch(html, /role="dialog"|aria-modal/);
-  assert.match(html, /companySite\.title/);
-  assert.match(html, /value="Démo BTP"/);
+  assert.equal(html.split('<section').length - 1, 3);
+  const order = ['companySite.company.title', 'companySite.project.title', 'companySite.projects.title'].map(key => html.indexOf(key));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  // Identité verrouillée après l'accueil : affichée, non modifiable, déverrouillage proposé.
+  assert.match(html, /companySite.identity.unlock/);
+  assert.doesNotMatch(html, /value="Démo BTP"/);
+  assert.match(html, />Démo BTP</);
+  assert.match(html, /123 456 789 00012/);
+  // Contact toujours modifiable.
+  assert.match(html, /value="01 02 03 04 05"/);
   assert.match(html, /Groupement Test/);
   assert.match(html, /Accès portail B/);
-  assert.match(html, /companySite\.projects\.current/);
-  assert.match(html, /companySite\.projects\.archived/);
-  assert.match(html, /companySite\.projects\.open/);
-  assert.match(html, /companySite\.plan\.unlimited/);
-  assert.doesNotMatch(html, /companySite\.plan\.locked/);
+  assert.match(html, /companySite.projects.current/);
+  assert.match(html, /companySite.projects.archived/);
+  assert.match(html, /companySite.projects.open/);
+  // Formule réelle Pro : badge Pro, ni quota ni blocage.
+  assert.match(html, /companySite.plan.badge:{&quot;plan&quot;:&quot;companySite.plan.names.pro&quot;}/);
+  assert.doesNotMatch(html, /companySite.plan.quota|companySite.plan.locked|companySite.plan.upgrade/);
 });
 
-test('Essentiel au quota : blocage clair et accès à Pro ; profil en lecture seule sans droit entreprise', () => {
+test('avant l’accueil (aucune identité) : nom et SIRET directement modifiables', () => {
+  const html = render({ company: { contactPhone: '01' }, plan: null });
+  assert.doesNotMatch(html, /companySite.identity.unlock/);
+  assert.match(html, /autoComplete="organization"|autocomplete="organization"/);
+});
+
+test('Essentiel au quota : quota, blocage clair et accès à Pro ; profil en lecture seule sans droit entreprise', () => {
   const html = render({ canEditCompany: false, plan: { id: 'essentiel', used: 1, limit: 1, locked: true, canCreate: true } });
-  assert.match(html, /companySite\.plan\.locked/);
-  assert.match(html, /companySite\.plan\.upgrade/);
-  assert.match(html, /companySite\.company\.readOnly/);
+  assert.match(html, /companySite.plan.quota/);
+  assert.match(html, /companySite.plan.locked/);
+  assert.match(html, /companySite.plan.upgrade/);
+  assert.match(html, /companySite.company.readOnly/);
   assert.doesNotMatch(html, /<form/);
 });
