@@ -332,7 +332,7 @@ export function ConditionSheet({ t, unit, onClose, onConfirm }) {
 
 // ---------- Ajout / modification ----------
 
-export function ToolFormSheet({ t, mode, unit, tools, categories, brands, targets, defaultTargetKey, onClose, onSubmit, onError }) {
+export function ToolFormSheet({ t, mode, unit, tools, categories, brands, targets, defaultTargetKey, projectField = null, onClose, onSubmit, onError }) {
   const editing = mode === 'edit';
   const [draft, setDraft] = useState(() => ({
     brand: unit?.brand || '',
@@ -416,6 +416,7 @@ export function ToolFormSheet({ t, mode, unit, tools, categories, brands, target
       )}
     >
       <form onSubmit={submit} className="space-y-3" noValidate>
+        {!editing && projectField}
         <div className="grid gap-3 sm:grid-cols-2">
           {field('brand', t('tools.form.brand'), { list: ids.brandList, placeholder: t('tools.form.brandPlaceholder'), autoComplete: 'off' })}
           {field('name', t('tools.form.model'), { placeholder: t('tools.form.modelPlaceholder'), autoComplete: 'off' })}

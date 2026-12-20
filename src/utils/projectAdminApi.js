@@ -6,10 +6,14 @@ let callablesPromise = null;
 
 function loadCallables() {
   callablesPromise ||= Promise.all([import('../firebase'), import('firebase/functions')])
-    .then(([firebase, functionsSdk]) => ({
-      functions: functionsSdk.getFunctions(firebase.app, FUNCTIONS_REGION),
-      httpsCallable: functionsSdk.httpsCallable,
-    }))
+    .then(([firebase, functionsSdk]) => {
+      const functions = functionsSdk.getFunctions(firebase.app, FUNCTIONS_REGION);
+      // Mode émulateur : Functions locales (jamais celles de production).
+      if (firebase.USE_EMULATORS) {
+        functionsSdk.connectFunctionsEmulator(functions, firebase.EMULATOR_HOST, firebase.EMULATOR_PORTS.functions);
+      }
+      return { functions, httpsCallable: functionsSdk.httpsCallable };
+    })
     .catch(error => {
       callablesPromise = null;
       throw error;

@@ -7,6 +7,8 @@
 // actives, et le serveur les impose de toute façon.
 // src/utils/billingPlans.test.js vérifie que cette copie reste alignée sur celle du serveur.
 
+import { countsAsMission, countsAsSeat } from './projectAssignments.js';
+
 export const BILLING_PLAN_IDS = Object.freeze({ ESSENTIEL: 'essentiel', PRO: 'pro' });
 // Essentiel est gratuit (sans abonnement) ; Pro est la seule formule payante.
 export const PAID_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.PRO]);
@@ -25,6 +27,8 @@ export const BILLING_PLANS = Object.freeze({
     maxTeamLeadsPerProject: 1,
     // Membres approuvés hors administrateur (chef d'équipe compris) : 1 admin + 5 = 6 comptes.
     maxMembersPerProject: 5,
+    // Intérimaires / externes en cours (sans place de membre) : garde-fou contre le contournement.
+    maxMissionsPerProject: 3,
     features: FIELD_FEATURES,
   }),
   pro: Object.freeze({
@@ -33,6 +37,7 @@ export const BILLING_PLANS = Object.freeze({
     maxTeamsPerProject: null,
     maxTeamLeadsPerProject: null,
     maxMembersPerProject: null,
+    maxMissionsPerProject: null,
     features: FIELD_FEATURES,
   }),
 });
@@ -49,6 +54,7 @@ export const BILLING_ACTIONS = Object.freeze({
   ASSIGN_TEAM_LEAD: 'assignTeamLead',
   ASSIGN_PRO_ROLE: 'assignProRole',
   ADD_MEMBER: 'addMember',
+  ADD_MISSION: 'addMission',
   DELEGATE_ADMIN: 'delegateAdmin',
 });
 
@@ -57,6 +63,7 @@ const LIMIT_BY_ACTION = {
   createTeam: 'maxTeamsPerProject',
   assignTeamLead: 'maxTeamLeadsPerProject',
   addMember: 'maxMembersPerProject',
+  addMission: 'maxMissionsPerProject',
 };
 
 // Codes renvoyés par les Cloud Functions (details.reason) → action affichée à l'utilisateur.
@@ -66,6 +73,7 @@ export const LIMIT_REASON_ACTIONS = Object.freeze({
   'limit-team-leads': BILLING_ACTIONS.ASSIGN_TEAM_LEAD,
   'role-requires-pro': BILLING_ACTIONS.ASSIGN_PRO_ROLE,
   'limit-members': BILLING_ACTIONS.ADD_MEMBER,
+  'limit-missions': BILLING_ACTIONS.ADD_MISSION,
   'delegation-requires-pro': BILLING_ACTIONS.DELEGATE_ADMIN,
 });
 
@@ -144,13 +152,21 @@ export function countActiveTeams(teams, projectCode) {
     && clean(team.status).toLowerCase() === 'active').length;
 }
 
-// Membres du chantier occupant une place : adhésions approuvées, hors administrateur.
+// Membres du chantier occupant une place : adhésions approuvées, hors administrateur, salariés
+// (sans type = salarié, anciens membres). Intérimaires et externes n'occupent pas de place.
 export function countApprovedMembers(memberships, projectCode) {
   const code = upper(projectCode);
   return (memberships || []).filter(membership => membership
     && upper(membership.projectCode) === code
-    && clean(membership.status).toLowerCase() === 'approved'
-    && clean(membership.chantierRole).toLowerCase() !== 'admin').length;
+    && countsAsSeat(membership)).length;
+}
+
+// Missions en cours du chantier (intérimaires / externes), comptées dans le garde-fou Essentiel.
+export function countActiveMissions(memberships, projectCode) {
+  const code = upper(projectCode);
+  return (memberships || []).filter(membership => membership
+    && upper(membership.projectCode) === code
+    && countsAsMission(membership)).length;
 }
 
 // Chefs d'équipe du chantier : adhésions approuvées, non administrateur, terrainRole chef_equipe.

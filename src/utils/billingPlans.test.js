@@ -40,6 +40,7 @@ test('la copie navigateur reste alignée sur les règles du serveur', () => {
     assert.equal(front.maxTeamsPerProject, back.maxActiveTeamsPerProject, id);
     assert.equal(front.maxTeamLeadsPerProject, back.maxTeamLeadsPerProject, id);
     assert.equal(front.maxMembersPerProject, back.maxMembersPerProject, id);
+    assert.equal(front.maxMissionsPerProject, back.maxMissionsPerProject, id);
   }
   assert.deepEqual(Object.keys(BILLING_PLANS).sort(), Object.keys(server.PLAN_LIMITS).sort());
   assert.deepEqual([...ALL_TERRAIN_ROLES], [...server.ALL_TERRAIN_ROLES]);
