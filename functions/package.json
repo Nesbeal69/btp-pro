@@ -9,6 +9,7 @@
     "migrate:private-contacts": "node migratePrivateContacts.js",
     "migrate:legacy-reclamations": "node migrateLegacyReclamations.js",
     "migrate:legacy-equipment": "node migrateLegacyEquipment.js",
+    "migrate:equipment-mode": "node migrateEquipmentMode.js",
     "migrate:notification-expiry": "node migrateNotificationExpiry.js"
   },
   "dependencies": {

@@ -12,7 +12,7 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { isArchived } = require("./billingPlans");
-const { depotCode, isCompanyAdmin, projectCompanyId } = require("./equipmentAdmin");
+const { depotCode, isCompanyAdmin, lastSeenProjectCode, projectCompanyId } = require("./equipmentAdmin");
 
 const clean = value => String(value ?? "").trim();
 const MAX_MANAGERS = 20;
@@ -122,6 +122,7 @@ async function assignToHolder(db, auth, data = {}, { now = () => new Date() } = 
     const at = now().toISOString();
     tx.update(equipmentRef, {
       ...update,
+      lastSeenProjectCode: lastSeenProjectCode(equipment, update.projectCode),
       companyId,
       assignedTeamId: FieldValue.delete(),
       assignedUserId: FieldValue.delete(),

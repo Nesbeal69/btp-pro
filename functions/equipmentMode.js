@@ -56,6 +56,13 @@ async function countActiveLoans(db, companyId) {
   return snap.data().count;
 }
 
+// Outils confiés à une personne (dotations) : assignedUid, ou ancien assignedUserId. Seuls ces deux champs
+// sont lus : un champ absent échappe à where(..., "==", null), et une inégalité exigerait un index composite.
+async function countAssignedTools(db, companyId) {
+  const tools = await db.collection("equipment").where("companyId", "==", companyId).select("assignedUid", "assignedUserId").get();
+  return tools.docs.filter(doc => clean(doc.get("assignedUid")) || clean(doc.get("assignedUserId"))).length;
+}
+
 // { projectCode } : mode applicable au chantier actif et écran à proposer. Réservé aux membres validés du
 // chantier et à l'administrateur de son entreprise ; ne renvoie aucune donnée personnelle.
 async function getEquipmentSetup(db, auth, data = {}, { now = () => new Date() } = {}) {
@@ -131,7 +138,7 @@ async function setEquipmentMode(db, auth, data = {}, { now = () => new Date() } 
   if (!isCompanyAdmin(user, companyId) || (requested && requested !== companyId)) {
     throw fail("permission-denied", "not-company-admin", "Action réservée à l'administrateur de l'entreprise.");
   }
-  const activeLoans = await countActiveLoans(db, companyId);
+  const [activeLoans, assignedTools] = await Promise.all([countActiveLoans(db, companyId), countAssignedTools(db, companyId)]);
 
   return db.runTransaction(async tx => {
     const companyRef = db.collection("companies").doc(companyId);
@@ -141,10 +148,10 @@ async function setEquipmentMode(db, auth, data = {}, { now = () => new Date() } 
     const at = now().toISOString();
     if (previousMode === mode) {
       if (!company.equipmentOnboardingCompletedAt) tx.update(companyRef, { equipmentOnboardingCompletedAt: at });
-      return { companyId, mode, previousMode, changed: false, activeLoans };
+      return { companyId, mode, previousMode, changed: false, activeLoans, assignedTools };
     }
     if (previousMode && data.confirm !== true) {
-      throw fail("failed-precondition", "confirm-required", "Confirmation requise pour changer de mode.", { activeLoans, previousMode });
+      throw fail("failed-precondition", "confirm-required", "Confirmation requise pour changer de mode.", { activeLoans, assignedTools, previousMode });
     }
     tx.update(companyRef, {
       equipmentMode: mode,
@@ -153,7 +160,7 @@ async function setEquipmentMode(db, auth, data = {}, { now = () => new Date() } 
       equipmentModeChangedAt: at,
       equipmentModeChangedBy: uid,
     });
-    return { companyId, mode, previousMode, changed: true, activeLoans };
+    return { companyId, mode, previousMode, changed: true, activeLoans, assignedTools };
   });
 }
 

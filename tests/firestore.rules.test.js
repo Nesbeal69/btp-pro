@@ -3452,3 +3452,31 @@ test('outillage par personne (mode assignee) : administrateur et gestionnaire du
   // Écritures : inchangées (aucune nouvelle branche) ; le détenteur ne se réattribue rien.
   await assertFails(updateDoc(doc(ctx('worker-a'), 'equipment', 'z-held-a'), { assignedUid: 'worker-b' }));
 });
+
+test('outillage par personne : verrou d\'affectation côté navigateur, autres écritures et mode par chantier inchangés', async () => {
+  const base = { brand: 'MARQUE', name: 'Outil', status: 'Attribué', projectCode, notes: [], assignedUid: 'worker-a', teamId: 'team-a', assignedTo: 'Équipe A' };
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'companies', 'co-z'), { equipmentMode: 'assignee' });
+    await setDoc(doc(db, 'companies', 'co-p'), { equipmentMode: 'project' });
+    await setDoc(doc(db, 'equipment', 'z-held'), { ...base, companyId: 'co-z', id: 'Z-1', teamProjectCode: projectCode });
+    await setDoc(doc(db, 'equipment', 'p-held'), { ...base, companyId: 'co-p', id: 'P-1' });
+    await setDoc(doc(db, 'equipment', 'nodoc-held'), { ...base, companyId: 'co-sans-document', id: 'N-1' });
+    await setDoc(doc(db, 'equipment', 'legacy-held'), { ...base, id: 'L-1' });
+  });
+  const admin = testEnv.authenticatedContext('admin-a').firestore();
+  const reassign = { assignedUid: 'worker-b', teamId: 'team-b', assignedTo: 'Équipe B' };
+
+  // Mode assignee : l'affectation (personne, équipe, chantier d'équipe) ne se change que côté serveur.
+  await assertFails(updateDoc(doc(admin, 'equipment', 'z-held'), reassign));
+  await assertFails(updateDoc(doc(admin, 'equipment', 'z-held'), { teamId: 'team-b' }));
+  await assertFails(updateDoc(doc(admin, 'equipment', 'z-held'), { teamProjectCode: 'SITE-2' }));
+  await assertFails(updateDoc(doc(admin, 'equipment', 'z-held'), { assignedUserId: 'worker-b' }));
+  // Les autres modifications restent ouvertes au gestionnaire du chantier.
+  await assertSucceeds(updateDoc(doc(admin, 'equipment', 'z-held'), { name: 'Renommé', condition: 'Bon' }));
+
+  // Mode par chantier (document d'entreprise présent, absent, ou outil sans entreprise) : comportement inchangé.
+  await assertSucceeds(updateDoc(doc(admin, 'equipment', 'p-held'), reassign));
+  await assertSucceeds(updateDoc(doc(admin, 'equipment', 'nodoc-held'), reassign));
+  await assertSucceeds(updateDoc(doc(admin, 'equipment', 'legacy-held'), reassign));
+});

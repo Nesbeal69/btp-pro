@@ -1583,6 +1583,20 @@ service cloud.firestore {
         return resource.data.get('loan', {}).get('active', false) == true;
       }
 
+      // Entreprise en mode « assignee » : l'affectation (personne, équipe, chantier de l'équipe) ne change que
+      // par les Cloud Functions (assignToHolder, transferEquipment), jamais par le navigateur ; état, notes et
+      // fiche restent modifiables comme en mode par chantier. Le get() n'a lieu que si l'affectation change.
+      function assigneeAssignmentChange() {
+        let companyId = resource.data.get('companyId', null);
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'assignedTo', 'teamId', 'assignedUid', 'assignedTeamId', 'assignedUserId', 'teamProjectCode'
+          ])
+          && companyId is string
+          && companyId.size() > 0
+          && exists(equipmentCompanyPath(companyId))
+          && get(equipmentCompanyPath(companyId)).data.get('equipmentMode', 'project') == 'assignee';
+      }
+
       function isCompanyAdminOf(companyId) {
         return companyId is string
           && companyId.size() > 0
@@ -1715,7 +1729,7 @@ service cloud.firestore {
           );
       }
 
-      allow update: if !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
+      allow update: if !equipmentOnLoan() && !assigneeAssignmentChange() && projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
         && (equipmentTrackedUpdate() || equipmentLegacyUpdate()));
 
       function equipmentLegacyUpdate() {

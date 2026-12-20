@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
-const { transferEquipment, lendEquipment, returnEquipment } = require("./equipmentAdmin");
+const { transferEquipment, lendEquipment, returnEquipment, syncEquipmentCompany } = require("./equipmentAdmin");
 const { assignToHolder, listEquipmentHolders, setEquipmentManagers, syncHolderEquipment } = require("./equipmentAssignee");
 const { getEquipmentSetup } = require("./equipmentMode");
 
@@ -225,4 +225,43 @@ test("prêt : l'équipe de l'emprunteur est enregistrée (lecture par son chef d
   const lent = await tool(w.siteTool);
   assert.equal(lent.loan.toTeamId, "t2");
   await returnEquipment(db, w.as.admX, { equipmentId: w.siteTool });
+});
+
+test("lastSeenProjectCode : dernier chantier connu, conservé au dépôt (informatif)", { skip }, async () => {
+  const w = await seedWorld();
+  await transferEquipment(db, w.as.admX, { equipmentId: w.siteTool, targetProjectCode: w.b });
+  assert.equal((await tool(w.siteTool)).lastSeenProjectCode, w.b);
+  await transferEquipment(db, w.as.admX, { equipmentId: w.siteTool, toDepot: true });
+  let moved = await tool(w.siteTool);
+  assert.equal(moved.locationType, "depot");
+  assert.equal(moved.lastSeenProjectCode, w.b);
+  // Attribution depuis le dépôt : le chantier de la personne devient le dernier chantier connu.
+  await assignToHolder(db, w.as.admX, { equipmentId: w.siteTool, toUid: w.ids.w1 });
+  moved = await tool(w.siteTool);
+  assert.equal(moved.projectCode, w.a);
+  assert.equal(moved.lastSeenProjectCode, w.a);
+  // Restitution au dépôt : le dernier chantier reste affiché ; un outil jamais sorti n'en a pas.
+  await assignToHolder(db, w.as.admX, { equipmentId: w.siteTool, toDepot: true });
+  moved = await tool(w.siteTool);
+  assert.equal(moved.locationType, "depot");
+  assert.equal(moved.lastSeenProjectCode, w.a);
+  assert.equal((await tool(w.depotTool)).lastSeenProjectCode, undefined);
+});
+
+test("syncEquipmentCompany : en mode assignee, un outil détenu reçoit teamProjectCode ; pas en mode project", { skip }, async () => {
+  const w = await seedWorld();
+  const held = `held-${run}-${counter}`;
+  await db.doc(`equipment/${held}`).set({ projectCode: w.a, id: "H-1", name: "Meuleuse", assignedUid: w.ids.w1, teamId: "t1", notes: [] });
+  await syncEquipmentCompany(db, held);
+  let synced = await tool(held);
+  assert.equal(synced.companyId, w.x);
+  assert.equal(synced.teamProjectCode, w.a);
+
+  const p = await seedWorld({ mode: "project" });
+  const projectTool = `held-p-${run}-${counter}`;
+  await db.doc(`equipment/${projectTool}`).set({ projectCode: p.a, id: "H-2", name: "Scie", assignedUid: p.ids.w1, teamId: "t1", notes: [] });
+  await syncEquipmentCompany(db, projectTool);
+  synced = await tool(projectTool);
+  assert.equal(synced.companyId, p.x);
+  assert.equal(synced.teamProjectCode, undefined);
 });

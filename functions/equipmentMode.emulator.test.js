@@ -150,7 +150,7 @@ test("choix du mode : administrateur d'entreprise seulement, premier choix direc
   await rejectsWith(setEquipmentMode(db, w.as.admX, { mode: "partout" }), "invalid-mode");
 
   const chosen = await setEquipmentMode(db, w.as.admX, { mode: "assignee" });
-  assert.deepEqual(chosen, { companyId: w.x, mode: "assignee", previousMode: null, changed: true, activeLoans: 0 });
+  assert.deepEqual(chosen, { companyId: w.x, mode: "assignee", previousMode: null, changed: true, activeLoans: 0, assignedTools: 0 });
   let company = (await db.doc(`companies/${w.x}`).get()).data();
   assert.equal(company.equipmentMode, "assignee");
   assert.equal(company.equipmentModeSource, "admin");
@@ -168,9 +168,15 @@ test("choix du mode : administrateur d'entreprise seulement, premier choix direc
   // Changement ultérieur : confirmation obligatoire, prêts en cours signalés.
   await db.doc(`equipment/loan-${w.x}`).set({ projectCode: w.a, companyId: w.x, id: "P-1", loan: { active: true, toUid: w.ids.comp } });
   await db.doc(`equipment/loan-${w.y}`).set({ projectCode: w.b, companyId: w.y, id: "P-2", loan: { active: true } });
+  // Outils confiés : assignedUid ou ancien assignedUserId ; champ absent ou nul = non confié.
+  await db.doc(`equipment/held-${w.x}`).set({ projectCode: w.a, companyId: w.x, id: "H-1", assignedUid: w.ids.comp });
+  await db.doc(`equipment/legacy-${w.x}`).set({ projectCode: w.a, companyId: w.x, id: "H-2", assignedUserId: w.ids.lead });
+  await db.doc(`equipment/free-${w.x}`).set({ projectCode: w.a, companyId: w.x, id: "H-3", assignedUid: null });
+  await db.doc(`equipment/held-${w.y}`).set({ projectCode: w.b, companyId: w.y, id: "H-4", assignedUid: w.ids.admY });
   await assert.rejects(setEquipmentMode(db, w.as.admX, { mode: "project" }), error => {
     assert.equal(error.details?.reason, "confirm-required");
     assert.equal(error.details?.activeLoans, 1, "seuls les prêts de l'entreprise sont comptés");
+    assert.equal(error.details?.assignedTools, 2, "seuls les outils confiés de l'entreprise sont comptés");
     assert.equal(error.details?.previousMode, "assignee");
     return true;
   });

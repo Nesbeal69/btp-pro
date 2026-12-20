@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import EquipmentOnboarding, { EquipmentModeNotice } from './EquipmentOnboarding';
 import {
-  EQUIPMENT_MODES, applyChosenMode, equipmentModesEnabled, modeErrorKey, postponedOnboarding as postponed, rememberEquipmentSetup, setupCache,
+  EQUIPMENT_MODES, applyChosenMode, applyModeToCache, equipmentModesEnabled, modeErrorKey, postponedOnboarding as postponed, rememberEquipmentSetup, setupCache,
   setupNotice,
 } from './equipmentMode';
 
@@ -35,9 +35,7 @@ export default function EquipmentModeGate({ t, projectCode, call, enabled = equi
     setError('');
     try {
       const result = await call('setEquipmentMode', { mode, companyId: setup.companyId });
-      for (const [code, known] of setupCache) {
-        if (known.companyId === setup.companyId) setupCache.set(code, applyChosenMode(known, result));
-      }
+      applyModeToCache(setup.companyId, result);
       setLoaded({ code: projectCode, setup: applyChosenMode(setup, result) });
     } catch (chooseError) {
       setError(t(modeErrorKey(chooseError)));

@@ -35,6 +35,14 @@ export function applyChosenMode(setup, result) {
   return { ...setup, mode: result.mode, effectiveMode: result.mode, source: 'company', needsOnboarding: false };
 }
 
+// Changement de mode (onboarding ou paramètres) : tous les chantiers connus de l'entreprise basculent.
+export function applyModeToCache(companyId, result) {
+  if (!companyId || !result?.mode) return;
+  for (const [code, known] of setupCache) {
+    if (known.companyId === companyId) setupCache.set(code, applyChosenMode(known, result));
+  }
+}
+
 export function modeErrorKey(error) {
   return error?.details?.reason === 'not-company-admin' ? 'tools.mode.errors.notCompanyAdmin' : 'tools.mode.errors.generic';
 }

@@ -6,6 +6,8 @@
 //   projectCode   emplacement : code du chantier, ou « DEPOT-<companyId> » au dépôt de l'entreprise.
 //   locationType  « depot » au dépôt ; absent (= chantier) pour les outils de chantier, anciens compris.
 //   assignedUid   personne affectée (facultatif ; ancien champ assignedUserId encore lu), teamId : équipe.
+//   lastSeenProjectCode  dernier chantier où l'outil était (informatif) : chantier cible d'un transfert ou d'une
+//                 attribution, chantier quitté quand l'outil rentre au dépôt.
 // Un outil sans companyId reste lu selon son projectCode actuel (règles Firestore inchangées pour lui).
 
 const { FieldValue } = require("firebase-admin/firestore");
@@ -16,6 +18,14 @@ const { canAdministerProject } = require("./projectAdmin");
 const clean = value => String(value ?? "").trim();
 const DEPOT_PREFIX = "DEPOT-";
 const depotCode = companyId => `${DEPOT_PREFIX}${companyId}`;
+
+// Dernier chantier connu (informatif) : le chantier d'arrivée, ou celui que l'outil quitte pour le dépôt.
+function lastSeenProjectCode(equipment, nextCode) {
+  if (nextCode && !nextCode.startsWith(DEPOT_PREFIX)) return nextCode;
+  const current = clean(equipment?.projectCode);
+  if (current && equipment?.locationType !== "depot" && !current.startsWith(DEPOT_PREFIX)) return current;
+  return clean(equipment?.lastSeenProjectCode) || null;
+}
 
 function fail(code, reason, message, details = {}) {
   return new HttpsError(code, message, { reason, ...details });
@@ -117,6 +127,7 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
     tx.update(equipmentRef, {
       companyId,
       projectCode: toDepot ? depotCode(companyId) : targetCode,
+      lastSeenProjectCode: lastSeenProjectCode(equipment, toDepot ? "" : targetCode),
       locationType: toDepot ? "depot" : FieldValue.delete(),
       assignedTeamId: FieldValue.delete(),
       assignedUserId: FieldValue.delete(),
@@ -284,12 +295,14 @@ async function syncEquipmentCompany(db, equipmentId) {
     const project = (await tx.get(db.collection("chantiers").doc(code))).data();
     const update = equipmentCompanyUpdate(equipment, project);
     if (!update) return { action: "none" };
+    const company = (await tx.get(db.collection("companies").doc(update.companyId))).data();
+    if (company?.equipmentMode === "assignee" && clean(equipment.assignedUid)) update.teamProjectCode = code;
     tx.update(ref, update);
     return { action: "company-set", ...update };
   });
 }
 
 module.exports = {
-  DEPOT_PREFIX, depotCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
+  DEPOT_PREFIX, depotCode, lastSeenProjectCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
   lendEquipment, returnEquipment, syncEquipmentCompany,
 };

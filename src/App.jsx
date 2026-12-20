@@ -59,6 +59,8 @@ import {
 import EquipmentTab from './components/equipment/EquipmentTab';
 import EquipmentModeGate from './components/equipment/EquipmentModeGate';
 import CompanyEquipmentView from './components/equipment/CompanyEquipmentView';
+import EquipmentSettings from './components/equipment/EquipmentSettings';
+import { equipmentModesEnabled } from './components/equipment/equipmentMode';
 import {
   CONDITIONS as EQUIPMENT_CONDITIONS,
   EVENT_TYPES as EQUIPMENT_EVENTS,
@@ -5333,13 +5335,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   };
 
   // Transfert d'un outil (vue multi-chantiers) : Cloud Function, contrôles de périmètre côté serveur.
-  const handleTransferTool = async (row, target) => {
+  const handleTransferTool = async (row, target, keepAssignee = false) => {
     setTransferBusyId(row.id);
     try {
-      await callProjectAdmin('transferEquipment', target === DEPOT_SCOPE
+      const result = await callProjectAdmin('transferEquipment', target === DEPOT_SCOPE
         ? { equipmentId: row.id, toDepot: true }
-        : { equipmentId: row.id, targetProjectCode: target });
-      showFeedbackToast(t('dataScope.transferred'), 'success');
+        : { equipmentId: row.id, targetProjectCode: target, ...(keepAssignee ? { keepAssignee: true } : {}) });
+      // keepAssignee refusé par le serveur (personne non membre validé du chantier cible) : affectation remise à zéro.
+      showFeedbackToast(t(keepAssignee && !result?.keptAssignee ? 'dataScope.transferredReset' : 'dataScope.transferred'), 'success');
     } catch (e) {
       console.error('Erreur transfert outil :', e);
       showFeedbackToast(t('dataScope.transferFailed'), 'error');
@@ -8751,6 +8754,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
             onSwitchProject={handleSwitchChantier}
             companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
+            // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
+            equipmentSettings={isCompanyAdmin && myProjectCode && equipmentModesEnabled() ? (
+              <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
+            ) : null}
             // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
             // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
             // l'entreprise chargée.

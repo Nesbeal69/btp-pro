@@ -24,7 +24,8 @@ export function CompanyToolRow({ t, locale, tool, uid, manager, toRecover = fals
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs text-slate-500">
         <span className="inline-flex items-center gap-1">
           {isAtDepot(tool)
-            ? <><Warehouse className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.company.atDepot')}</>
+            ? <><Warehouse className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.company.atDepot')}
+              {tool.lastSeenProjectCode && <span data-last-seen className="text-slate-400">· {t('tools.company.lastSeen', { project: projectName(tool.lastSeenProjectCode) })}</span>}</>
             : <><Building2 className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.company.location', { project: projectName(tool.projectCode) })}</>}
         </span>
         {toRecover && (

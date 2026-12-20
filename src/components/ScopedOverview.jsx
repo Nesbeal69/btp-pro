@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRightLeft, Building2, Loader2, MapPin, Warehouse } from 'lucide-react';
-import { ACTIVE_SCOPE, ALL_SCOPE, DEPOT_SCOPE, scopeRow, transferTargets } from '../utils/dataScope';
+import { ACTIVE_SCOPE, ALL_SCOPE, DEPOT_SCOPE, canKeepAssignee, scopeRow, transferTargets } from '../utils/dataScope';
 
 // Filtre multi-chantiers et vue d'ensemble en lecture (badge chantier sur chaque ligne).
 // « Ce chantier » garde l'onglet habituel ; les autres choix affichent cette vue. Les actions restent sur
@@ -46,9 +46,11 @@ function Badge({ t, row }) {
 
 function TransferControl({ t, row, targets, busy, onTransfer }) {
   const [target, setTarget] = useState('');
+  const [keepAssignee, setKeepAssignee] = useState(false);
   if (!targets.length) return null;
+  const canKeep = canKeepAssignee(row, target);
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       <label className="sr-only" htmlFor={`transfer-${row.id}`}>{t('dataScope.transferTo')}</label>
       <select
         id={`transfer-${row.id}`}
@@ -62,12 +64,18 @@ function TransferControl({ t, row, targets, busy, onTransfer }) {
       <button
         type="button"
         disabled={!target || busy}
-        onClick={() => onTransfer(row, target)}
+        onClick={() => onTransfer(row, target, canKeep && keepAssignee)}
         className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-bold text-white disabled:opacity-50"
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />}
         {t('dataScope.transfer')}
       </button>
+      {canKeep && (
+        <label className="flex basis-full items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+          <input type="checkbox" checked={keepAssignee} onChange={event => setKeepAssignee(event.target.checked)} className="h-3.5 w-3.5 accent-indigo-600" />
+          {t('dataScope.keepAssignee')}
+        </label>
+      )}
     </div>
   );
 }

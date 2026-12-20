@@ -273,6 +273,35 @@ try {
     await assert.rejects(call('listEquipmentHolders', { companyId: 'co-perso' }), reason('not-equipment-manager'));
   });
 
+  await step("paramètres outillage : affectation verrouillée côté navigateur en mode par personne, gestionnaires du parc, dernier chantier", async () => {
+    const F = 'CHT-PERSO6';
+    await as('perso@demo.test');
+    const setup = await call('getEquipmentSetup', { projectCode: F });
+    assert.equal(setup.canChooseMode, true);
+    // L'affectation ne passe que par les fonctions serveur ; le reste de la fiche reste modifiable.
+    const held = doc(db, 'equipment', 'perso-tool-held');
+    await denied(updateDoc(held, { assignedUid: 'demo-intp', assignedTo: 'Intérim' }));
+    await denied(updateDoc(held, { teamId: null }));
+    await updateDoc(held, { name: 'Perforateur SDS' });
+    // Changement de mode : confirmation exigée, outils confiés signalés ; rien n'est changé sans confirmation.
+    await assert.rejects(call('setEquipmentMode', { mode: 'project', companyId: 'co-perso' }), error => (
+      error.details?.reason === 'confirm-required' && error.details.assignedTools >= 1
+    ));
+    assert.equal((await call('getEquipmentSetup', { projectCode: F })).mode, 'assignee');
+    // Gestionnaires du parc : l'administrateur ajoute puis retire une personne active de l'entreprise.
+    assert.deepEqual((await call('setEquipmentManagers', { companyId: 'co-perso', uids: ['demo-parc', 'demo-chefp'] })).uids.sort(), ['demo-chefp', 'demo-parc']);
+    assert.deepEqual((await call('setEquipmentManagers', { companyId: 'co-perso', uids: ['demo-parc'] })).uids, ['demo-parc']);
+    await as('chefperso@demo.test');
+    await assert.rejects(call('setEquipmentManagers', { companyId: 'co-perso', uids: ['demo-chefp'] }));
+    // Dernier chantier connu : conservé quand l'outil revient au dépôt.
+    await as('parc@demo.test');
+    await call('assignToHolder', { equipmentId: 'perso-tool-depot', toUid: 'demo-porteur' });
+    await call('assignToHolder', { equipmentId: 'perso-tool-depot', toDepot: true });
+    const back = (await getDoc(doc(db, 'equipment', 'perso-tool-depot'))).data();
+    assert.equal(back.locationType, 'depot');
+    assert.equal(back.lastSeenProjectCode, F);
+  });
+
   console.log(`\n${steps.length} étapes réussies sur l'émulateur (${PROJECT_ID}).`);
 } catch (error) {
   console.error('✖', error);

@@ -73,6 +73,8 @@ export function scopeRow(kind, item, projectNames = new Map()) {
       ...base,
       title: [clean(item.brand), clean(item.name)].filter(Boolean).join(' ') || clean(item.id),
       detail: [clean(item.id), clean(item.assignedTo)].filter(Boolean).join(' · '),
+      // Outil détenu par une personne : le transfert peut lui laisser (keepAssignee, contrôlé par le serveur).
+      holder: Boolean(clean(item.assignedUid) || clean(item.assignedUserId)),
     };
   }
   if (kind === 'requests') {
@@ -91,6 +93,11 @@ export function scopeRow(kind, item, projectNames = new Map()) {
 
 // Cibles d'un transfert d'outil : autres chantiers gérés de la même entreprise, et le dépôt pour
 // l'administrateur de l'entreprise. Le serveur (transferEquipment) refait tous les contrôles.
+// Option « le détenteur garde l'outil » : outil détenu, vers un chantier (le dépôt remet toujours l'affectation à zéro).
+export function canKeepAssignee(row, target) {
+  return Boolean(row?.holder) && Boolean(target) && target !== DEPOT_SCOPE;
+}
+
 export function transferTargets(row, { managed = [], depotCompanyId = '' } = {}) {
   return [
     ...managed.filter(project => project.code !== row.code).map(project => ({ value: project.code, name: project.name })),

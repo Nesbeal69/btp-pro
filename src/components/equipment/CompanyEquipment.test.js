@@ -10,6 +10,7 @@ let CompanyToolRow;
 let EquipmentModeGate;
 let rememberEquipmentSetup;
 let translations;
+let settings;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   company = await server.ssrLoadModule('/src/components/equipment/companyEquipment.js');
@@ -17,6 +18,7 @@ before(async () => {
   ({ default: EquipmentModeGate } = await server.ssrLoadModule('/src/components/equipment/EquipmentModeGate.jsx'));
   ({ rememberEquipmentSetup } = await server.ssrLoadModule('/src/components/equipment/equipmentMode.js'));
   ({ translations } = await server.ssrLoadModule('/src/i18n/translations.js'));
+  settings = await server.ssrLoadModule('/src/components/equipment/EquipmentSettings.jsx');
 });
 after(async () => { await server.close(); });
 
@@ -105,4 +107,41 @@ test('traductions tools.company complètes en FR / EN / PT / RO', () => {
   ));
   const reference = leaves(translations.fr.tools.company).sort();
   for (const language of ['en', 'pt', 'ro']) assert.deepEqual(leaves(translations[language].tools.company).sort(), reference, language);
+});
+
+test('paramètres : gestionnaires du parc cochés, enregistrement inactif sans changement, liste vide', () => {
+  const people = [{ uid: 'w1', name: 'W Un' }, { uid: 'w2', name: 'W Deux' }];
+  const html = renderToStaticMarkup(React.createElement(settings.EquipmentManagersForm, { t, people, managerUids: ['w2'], onSave: () => {} }));
+  assert.match(html, /data-manager="w2"[^>]*checked=""/);
+  assert.doesNotMatch(html, /data-manager="w1"[^>]*checked=""/);
+  assert.match(html, /tools.settings.managers.title/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>tools\.settings\.managers\.save<\/button>/, 'rien à enregistrer');
+  const empty = renderToStaticMarkup(React.createElement(settings.EquipmentManagersForm, { t, people: [], managerUids: [], onSave: () => {} }));
+  assert.match(empty, /tools.settings.managers.empty/);
+  assert.doesNotMatch(empty, /data-manager=/);
+});
+
+test('paramètres : alerte du changement de mode seulement avec prêts ou outils confiés ; rien avant chargement', () => {
+  const alert = props => renderToStaticMarkup(React.createElement(settings.ModeChangeAlert, { t, ...props }));
+  assert.equal(alert({ activeLoans: 0, assignedTools: 0 }), '');
+  const html = alert({ activeLoans: 2, assignedTools: 5 });
+  assert.match(html, /role="alert"/);
+  assert.match(html, /tools.settings.confirm.alert:{&quot;loans&quot;:2,&quot;assigned&quot;:5}/);
+  assert.match(alert({ activeLoans: 0, assignedTools: 1 }), /data-confirm-alert/);
+  // Avant la réponse de getEquipmentSetup (ou sans droit de choisir le mode) : aucun bloc affiché.
+  const call = () => new Promise(() => {});
+  assert.equal(renderToStaticMarkup(React.createElement(settings.default, { t, projectCode: 'CHT-A', call })), '');
+});
+
+test('traductions tools.settings complètes en FR / EN / PT / RO, options de transfert comprises', () => {
+  const leaves = (node, prefix = '') => Object.entries(node).flatMap(([key, value]) => (
+    value && typeof value === 'object' ? leaves(value, `${prefix}${key}.`) : [`${prefix}${key}`]
+  ));
+  const reference = leaves(translations.fr.tools.settings).sort();
+  assert.ok(reference.length >= 14);
+  for (const language of ['fr', 'en', 'pt', 'ro']) {
+    assert.deepEqual(leaves(translations[language].tools.settings).sort(), reference, language);
+    for (const key of ['keepAssignee', 'transferredReset']) assert.ok(translations[language].dataScope[key], `${language} dataScope.${key}`);
+    assert.match(translations[language].tools.company.lastSeen, /{{project}}/, language);
+  }
 });
