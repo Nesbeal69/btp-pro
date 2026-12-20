@@ -13,6 +13,7 @@ const companyAdmin = require("./companyAdmin");
 const equipmentAdmin = require("./equipmentAdmin");
 const equipmentMode = require("./equipmentMode");
 const equipmentAssignee = require("./equipmentAssignee");
+const chantierDocuments = require("./chantierDocuments");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -67,6 +68,12 @@ exports.setEquipmentMode = adminCallable(equipmentMode.setEquipmentMode);
 exports.assignToHolder = adminCallable(equipmentAssignee.assignToHolder);
 exports.setEquipmentManagers = adminCallable(equipmentAssignee.setEquipmentManagers);
 exports.listEquipmentHolders = adminCallable(equipmentAssignee.listEquipmentHolders);
+// Documents du chantier : partage (avec héritage) et suppression définitive, jamais écrits par le navigateur.
+exports.setDocumentShare = adminCallable(chantierDocuments.setDocumentShare);
+exports.deleteDocumentItem = onCall({ region }, request => {
+  const { getStorage } = require("firebase-admin/storage");
+  return chantierDocuments.deleteDocumentItem(db, request.auth, request.data || {}, { bucket: getStorage().bucket() });
+});
 // Changement d'équipe ou fin d'adhésion : équipe recopiée sur les outils détenus (lecture du chef d'équipe).
 exports.syncHolderEquipment = onDocumentWritten(
   { document: "chantier_members/{membershipId}", region, retry: true },

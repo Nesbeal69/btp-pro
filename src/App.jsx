@@ -25,6 +25,7 @@ import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
 const CompanyWorkspace = React.lazy(() => import('./pages/CompanyWorkspace'));
+const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
 import { supportedLanguages } from './i18n/translations';
 import {
@@ -57,6 +58,7 @@ import {
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
 import EquipmentTab from './components/equipment/EquipmentTab';
+import { isDocumentManager } from './components/documents/documentsModel';
 import EquipmentModeGate from './components/equipment/EquipmentModeGate';
 import CompanyEquipmentView from './components/equipment/CompanyEquipmentView';
 import EquipmentSettings from './components/equipment/EquipmentSettings';
@@ -5921,6 +5923,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, activeClass: 'text-blue-700', visible: hasAccess('pointage') },
     { tab: 'workers', label: t('nav.workers'), Icon: Users, activeClass: 'text-emerald-700', visible: hasAccess('workers') },
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
+    { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, activeClass: 'text-amber-700', visible: hasAccess('documents') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
     { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length, group: 'management' },
     { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, activeClass: 'text-indigo-700', visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
@@ -5935,6 +5938,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   };
 
   const activeProjectCode = activeChantierObj?.code || myProjectCode;
+  // Partage ciblé des documents : membres approuvés du chantier actif.
+  const documentMembers = projectMembershipRecords
+    .filter(membership => membership.status === 'approved' && membership.projectCode === myProjectCode && membership.userUid)
+    .map(membership => ({
+      uid: membership.userUid,
+      name: `${membership.firstName || ''} ${membership.name || ''}`.trim() || membership.userName || membership.userUid,
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
   const headerProject = hasProjectAccess
     ? {
         name: activeChantierObj?.name || activeChantierObj?.code || myProjectCode || 'CHANTIER',
@@ -8728,6 +8739,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               loanedIn={projectLoanedInEquipment}
             />
           </EquipmentModeGate>
+        )}
+
+        {/* Documents : la lecture exige une adhésion approuvée (règles) ; révoqué = onglet masqué et abonnement coupé. */}
+        {activeTab === 'documents' && hasAccess('documents') && (
+          <Suspense fallback={null}>
+            <DocumentsPanel
+              key={myProjectCode}
+              t={t}
+              locale={dateLocale}
+              db={db}
+              projectCode={myProjectCode}
+              uid={authenticatedUserId}
+              userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
+              isManager={isDocumentManager(activeMembership)}
+              readOnly={activeProjectArchived}
+              members={documentMembers}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (

@@ -9,9 +9,10 @@
     "build": "vite build",
     "lint": "oxlint",
     "test:rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test tests/firestore.rules.test.js\"",
-    "test:functions-emulator": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test functions/projectAdmin.emulator.test.js functions/scheduledReminders.emulator.test.js functions/stripeBilling.emulator.test.js functions/onboarding.emulator.test.js functions/equipmentAdmin.emulator.test.js functions/equipmentMode.emulator.test.js functions/equipmentAssignee.emulator.test.js functions/migrateEquipmentMode.emulator.test.js\"",
+    "test:documents-rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore,storage \"node --test tests/documents.rules.test.js\"",
+    "test:functions-emulator": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test functions/projectAdmin.emulator.test.js functions/scheduledReminders.emulator.test.js functions/stripeBilling.emulator.test.js functions/onboarding.emulator.test.js functions/equipmentAdmin.emulator.test.js functions/equipmentMode.emulator.test.js functions/equipmentAssignee.emulator.test.js functions/migrateEquipmentMode.emulator.test.js functions/chantierDocuments.emulator.test.js\"",
     "preview": "vite preview",
-    "emulators": "firebase emulators:start --project demo-btp-pro-local --only auth,firestore,functions",
+    "emulators": "firebase emulators:start --project demo-btp-pro-local --only auth,firestore,functions,storage",
     "emulators:seed": "node scripts/seedEmulator.cjs"
   },
   "dependencies": {

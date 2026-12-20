@@ -9,7 +9,7 @@ import { getMessaging, isSupported as isMessagingSupported } from "firebase/mess
 // Activé seulement par VITE_FIREBASE_EMULATORS=true (fichier .env.emulators) et seulement sur localhost.
 export const EMULATOR_PROJECT_ID = "demo-btp-pro-local";
 export const EMULATOR_HOST = "127.0.0.1";
-export const EMULATOR_PORTS = Object.freeze({ auth: 9099, firestore: 8080, functions: 5001 });
+export const EMULATOR_PORTS = Object.freeze({ auth: 9099, firestore: 8080, functions: 5001, storage: 9199 });
 const isLocalHost = typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname);
 export const USE_EMULATORS = import.meta.env?.VITE_FIREBASE_EMULATORS === "true";
 if (USE_EMULATORS && typeof window !== "undefined" && !isLocalHost) {

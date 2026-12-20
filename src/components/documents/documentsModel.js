@@ -1,0 +1,251 @@
+// Onglet Documents : logique pure (arborescence, tri, recherche, droits, validation des envois).
+//
+// Données : chantiers/{code}/documents/{id}, un document par dossier ou fichier.
+//   kind 'folder' | 'file', name, parentId ('' = racine), ancestorIds (du plus haut au parent),
+//   ownerUid, ownerName, archived, createdAt, updatedAt,
+//   partage : shareAll, allCanEdit, readers[uid], editors[uid], shareSource (id de l'élément qui a fixé le partage),
+//   fichier : size, contentType, storagePath, uploadState 'pending' | 'ready'.
+// Les règles Firestore / Storage appliquent les mêmes droits ; ce module ne sert qu'à l'affichage.
+
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_NAME_LENGTH = 120;
+export const MAX_DEPTH = 10;
+export const MAX_SHARE_MEMBERS = 100;
+export const STORAGE_ROOT = 'chantierDocs';
+// Même liste que storage.rules et firestore.rules (pas de HTML, SVG ni script : rien d'exécutable).
+export const ALLOWED_CONTENT_TYPE = /^(application\/pdf|image\/(jpeg|png|webp|gif|heic|heif)|text\/(plain|csv)|application\/(msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.oasis\.opendocument\.[a-z.]+|zip|octet-stream))$/;
+export const SORT_KEYS = Object.freeze(['name', 'date', 'type', 'size']);
+
+const clean = value => String(value ?? '').trim();
+
+export function toMillis(value) {
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function validName(name) {
+  const value = clean(name);
+  return value.length > 0 && value.length <= MAX_NAME_LENGTH && !/[/\\]/.test(value);
+}
+
+// Type envoyé à Storage : type du navigateur s'il est autorisé, sinon binaire générique (téléchargement simple).
+export function uploadContentType(file) {
+  const type = clean(file?.type).toLowerCase();
+  return ALLOWED_CONTENT_TYPE.test(type) ? type : 'application/octet-stream';
+}
+
+// Clé d'erreur i18n (documents.errors.*) ou null.
+export function validateUpload(file) {
+  if (!file || !validName(file.name)) return 'invalidName';
+  if (!(file.size > 0)) return 'emptyFile';
+  if (file.size > MAX_FILE_BYTES) return 'tooLarge';
+  const type = clean(file.type).toLowerCase();
+  if (type && !ALLOWED_CONTENT_TYPE.test(type) && /^(text\/html|image\/svg|application\/(x-)?javascript|text\/javascript)/.test(type)) return 'blockedType';
+  return null;
+}
+
+export function storageFileName(name) {
+  const base = clean(name).normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const safe = base.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/\.{2,}/g, '.').replace(/^[_.]+|_+$/g, '').slice(0, 80);
+  return safe || 'fichier';
+}
+
+export function storagePathFor(projectCode, itemId, name) {
+  return `${STORAGE_ROOT}/${projectCode}/${itemId}/${storageFileName(name)}`;
+}
+
+// ---------- Droits (copie des règles) ----------
+
+export function isDocumentManager(membership = {}) {
+  return membership?.chantierRole === 'admin' || membership?.terrainRole === 'direction_chantier';
+}
+
+export function canRead(item, { uid, isManager } = {}) {
+  if (!item) return false;
+  return Boolean(isManager || item.shareAll === true || (uid && item.readers?.includes(uid)));
+}
+
+export function canEdit(item, { uid, isManager } = {}) {
+  if (!item) return false;
+  return Boolean(
+    isManager
+    || (uid && item.ownerUid === uid)
+    || (item.shareAll === true && item.allCanEdit === true)
+    || (uid && item.editors?.includes(uid)),
+  );
+}
+
+export function canShare(item, { uid, isManager } = {}) {
+  return Boolean(item && (isManager || (uid && item.ownerUid === uid)));
+}
+
+// Suppression définitive : élément déjà archivé, par son propriétaire ou un gestionnaire.
+export function canDelete(item, context) {
+  return Boolean(item?.archived && canShare(item, context));
+}
+
+// Partage tel qu'affiché dans la modale.
+export function shareState(item = {}) {
+  const scope = item.shareAll === true ? 'all' : 'members';
+  const permission = scope === 'all'
+    ? (item.allCanEdit === true ? 'edit' : 'read')
+    : ((item.editors || []).some(uid => uid !== item.ownerUid) ? 'edit' : 'read');
+  const uids = scope === 'members' ? (item.readers || []).filter(uid => uid !== item.ownerUid) : [];
+  return { scope, permission, uids, inherited: Boolean(item.parentId) && item.shareSource !== item.id };
+}
+
+// ---------- Création (héritage du dossier parent) ----------
+
+// Racine : visible de tout le chantier, en lecture ; le créateur garde la main (propriétaire).
+export function rootShare(uid) {
+  return { shareAll: true, allCanEdit: false, readers: [uid], editors: [uid] };
+}
+
+export function newItemData({ id, kind, name, parent = null, uid, userName = '', file = null, projectCode }) {
+  const share = parent
+    ? {
+      shareAll: parent.shareAll === true,
+      allCanEdit: parent.allCanEdit === true,
+      readers: [...(parent.readers || [])],
+      editors: [...(parent.editors || [])],
+      shareSource: parent.shareSource,
+    }
+    : { ...rootShare(uid), shareSource: id };
+  return {
+    kind,
+    name: clean(name),
+    parentId: parent ? parent.id : '',
+    ancestorIds: parent ? [...(parent.ancestorIds || []), parent.id] : [],
+    ownerUid: uid,
+    ownerName: clean(userName).slice(0, MAX_NAME_LENGTH),
+    archived: false,
+    ...share,
+    ...(kind === 'file' ? {
+      size: file.size,
+      contentType: uploadContentType(file),
+      storagePath: storagePathFor(projectCode, id, file.name),
+      uploadState: 'pending',
+    } : {}),
+  };
+}
+
+export function canCreateIn(parent, context) {
+  if (!parent) return true;
+  return parent.kind === 'folder' && !parent.archived && (parent.ancestorIds || []).length < MAX_DEPTH - 1 && canEdit(parent, context);
+}
+
+// ---------- Arborescence, tri, recherche ----------
+
+export function indexItems(items = []) {
+  return new Map(items.map(item => [item.id, item]));
+}
+
+// Masqué si l'élément ou un ancêtre visible est archivé (sauf affichage des archives).
+export function isHidden(item, byId, { showArchived = false } = {}) {
+  if (showArchived) return false;
+  let current = item;
+  const seen = new Set();
+  while (current && !seen.has(current.id)) {
+    if (current.archived) return true;
+    seen.add(current.id);
+    current = current.parentId ? byId.get(current.parentId) : null;
+  }
+  return false;
+}
+
+// Parent illisible (partage plus restreint) : l'élément remonte à la racine, marqué « partagé avec moi ».
+export function effectiveParentId(item, byId) {
+  return item.parentId && byId.has(item.parentId) ? item.parentId : '';
+}
+
+export function isDetached(item, byId) {
+  return Boolean(item.parentId) && !byId.has(item.parentId);
+}
+
+export function extensionOf(item) {
+  if (item.kind === 'folder') return '';
+  const match = /\.([A-Za-z0-9]{1,8})$/.exec(item.name || '');
+  return match ? match[1].toLowerCase() : '';
+}
+
+function compareBy(key) {
+  switch (key) {
+    case 'date': return (a, b) => toMillis(a.updatedAt || a.createdAt) - toMillis(b.updatedAt || b.createdAt);
+    case 'size': return (a, b) => (a.size || 0) - (b.size || 0);
+    case 'type': return (a, b) => extensionOf(a).localeCompare(extensionOf(b));
+    default: return () => 0;
+  }
+}
+
+const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr', { numeric: true, sensitivity: 'base' });
+
+// Dossiers d'abord, puis tri demandé (nom en départage).
+export function sortItems(items, key = 'name', direction = 'asc') {
+  const sign = direction === 'desc' ? -1 : 1;
+  const primary = compareBy(SORT_KEYS.includes(key) ? key : 'name');
+  return [...items].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+    const result = primary(a, b) || byName(a, b);
+    return result * sign;
+  });
+}
+
+export function normalizeSearch(value) {
+  return clean(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+// Contenu affiché : enfants du dossier courant, ou résultats de recherche dans tout ce qui est visible.
+export function visibleItems(items, { folderId = '', search = '', sortKey = 'name', direction = 'asc', showArchived = false } = {}) {
+  const byId = indexItems(items);
+  const needle = normalizeSearch(search);
+  const shown = items.filter(item => !isHidden(item, byId, { showArchived }));
+  const selected = needle
+    ? shown.filter(item => normalizeSearch(item.name).includes(needle))
+    : shown.filter(item => effectiveParentId(item, byId) === folderId);
+  return sortItems(selected, sortKey, direction);
+}
+
+export function breadcrumb(folderId, items) {
+  const byId = indexItems(items);
+  const trail = [];
+  const seen = new Set();
+  let current = folderId ? byId.get(folderId) : null;
+  while (current && !seen.has(current.id)) {
+    trail.unshift(current);
+    seen.add(current.id);
+    current = current.parentId ? byId.get(current.parentId) : null;
+  }
+  return trail;
+}
+
+export function previewKind(item) {
+  if (!item || item.kind !== 'file') return null;
+  if (item.contentType === 'application/pdf') return 'pdf';
+  if (/^image\/(jpeg|png|webp|gif)$/.test(item.contentType || '')) return 'image';
+  return null;
+}
+
+export function formatBytes(bytes, locale = 'fr') {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} o`;
+  const units = ['Ko', 'Mo', 'Go'];
+  let size = value / 1024;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
+  return `${size.toLocaleString(locale, { maximumFractionDigits: size < 10 ? 1 : 0 })} ${units[unit]}`;
+}
+
+// Requêtes de lecture : exactement les branches des règles (gestionnaire : tout ; sinon partagé à tous + ciblé).
+export function documentQuerySpecs({ uid, isManager }) {
+  if (isManager) return [[]];
+  return [[['shareAll', '==', true]], [['readers', 'array-contains', uid]]];
+}
+
+export function mergeSnapshots(lists = []) {
+  const merged = new Map();
+  lists.flat().forEach(item => merged.set(item.id, item));
+  return [...merged.values()];
+}

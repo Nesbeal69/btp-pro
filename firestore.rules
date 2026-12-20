@@ -1230,6 +1230,123 @@ service cloud.firestore {
         && (!('workSchedule' in request.resource.data) || validWorkSchedule(request.resource.data.workSchedule)));
       allow delete: if false;
 
+      // Documents du chantier (dossiers et fichiers) : voir src/components/documents/documentsModel.js.
+      // Lecture : adhésion approuvée au chantier ET (gestionnaire, partagé à tous ou membre ciblé).
+      // Une adhésion révoquée coupe la lecture et le listing ; l'entreprise n'est pas concernée.
+      // Le partage (shareAll, allCanEdit, readers, editors, shareSource) ne change que par la Cloud Function
+      // setDocumentShare ; la suppression définitive par deleteDocumentItem.
+      match /documents/{itemId} {
+        function docMembership() {
+          return get(membershipPath(request.auth.uid, projectCode)).data;
+        }
+
+        function docManager(membership) {
+          return membership.get('chantierRole', '') == 'admin'
+            || membership.get('terrainRole', '') == 'direction_chantier';
+        }
+
+        function canReadDocument(item) {
+          return docManager(docMembership())
+            || item.shareAll == true
+            || request.auth.uid in item.readers;
+        }
+
+        function canEditDocument(item) {
+          return item.ownerUid == request.auth.uid
+            || (item.shareAll == true && item.allCanEdit == true)
+            || request.auth.uid in item.editors
+            || docManager(docMembership());
+        }
+
+        function validDocumentName(name) {
+          return name is string && name.size() > 0 && name.size() <= 120 && !name.matches('.*[/\\\\].*');
+        }
+
+        function validDocumentFile(item) {
+          return item.size is int && item.size > 0 && item.size <= 25 * 1024 * 1024
+            && item.contentType is string
+            && item.contentType.matches('^(application/pdf|image/(jpeg|png|webp|gif|heic|heif)|text/(plain|csv)|application/(msword|vnd[.]ms-excel|vnd[.]ms-powerpoint|vnd[.]openxmlformats-officedocument[.][a-z.]+|vnd[.]oasis[.]opendocument[.][a-z.]+|zip|octet-stream))$')
+            && item.storagePath is string
+            && item.storagePath.matches('chantierDocs/' + projectCode + '/' + itemId + '/[A-Za-z0-9._-]{1,80}')
+            && item.uploadState == 'pending';
+        }
+
+        // Héritage strict du dossier parent (le partage d'un élément créé ne s'invente pas côté client).
+        function inheritsParent(item, parent) {
+          return parent.kind == 'folder'
+            && parent.archived == false
+            && canEditDocument(parent)
+            && item.ancestorIds == parent.ancestorIds.concat([item.parentId])
+            && item.shareAll == parent.shareAll
+            && item.allCanEdit == parent.allCanEdit
+            && item.readers == parent.readers
+            && item.editors == parent.editors
+            && item.shareSource == parent.shareSource;
+        }
+
+        // Racine : le créateur figure dans les lecteurs et éditeurs, le partage part de l'élément lui-même.
+        function validRootShare(item) {
+          return item.ancestorIds == []
+            && item.shareAll is bool
+            && item.allCanEdit == false
+            && item.readers == [request.auth.uid]
+            && item.editors == [request.auth.uid]
+            && item.shareSource == itemId;
+        }
+
+        allow get, list: if hasProjectAccess(projectCode) && canReadDocument(resource.data);
+
+        allow create: if projectOpen(projectCode) && hasProjectAccess(projectCode)
+          && request.resource.data.keys().hasOnly([
+            'kind', 'name', 'parentId', 'ancestorIds', 'ownerUid', 'ownerName', 'archived', 'createdAt', 'updatedAt',
+            'shareAll', 'allCanEdit', 'readers', 'editors', 'shareSource',
+            'size', 'contentType', 'storagePath', 'uploadState'
+          ])
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerName is string && request.resource.data.ownerName.size() <= 120
+          && request.resource.data.archived == false
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && validDocumentName(request.resource.data.name)
+          && request.resource.data.ancestorIds is list && request.resource.data.ancestorIds.size() < 10
+          && (
+            (request.resource.data.kind == 'folder'
+              && !request.resource.data.keys().hasAny(['size', 'contentType', 'storagePath', 'uploadState']))
+            || (request.resource.data.kind == 'file' && validDocumentFile(request.resource.data))
+          )
+          && (
+            (request.resource.data.parentId == '' && validRootShare(request.resource.data))
+            || (
+              request.resource.data.parentId is string
+              && request.resource.data.parentId != ''
+              && inheritsParent(
+                request.resource.data,
+                get(/databases/$(database)/documents/chantiers/$(projectCode)/documents/$(request.resource.data.parentId)).data
+              )
+            )
+          );
+
+        // Renommer, archiver, restaurer (éditeurs) ; confirmer l'envoi du fichier (propriétaire).
+        allow update: if projectOpen(projectCode) && hasProjectAccess(projectCode)
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid
+          && (
+            (
+              canEditDocument(resource.data)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'archived', 'updatedAt', 'updatedBy'])
+              && validDocumentName(request.resource.data.name)
+              && request.resource.data.archived is bool
+            )
+            || (
+              resource.data.ownerUid == request.auth.uid
+              && resource.data.get('uploadState', '') == 'pending'
+              && request.resource.data.uploadState == 'ready'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uploadState', 'updatedAt', 'updatedBy'])
+            )
+          );
+        allow delete: if false;
+      }
+
       match /rehabQuitusModels/{modelId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);
         allow create, update: if projectOpen(projectCode) && (isRehabOwner() && isProjectAdmin(projectCode)
