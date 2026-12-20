@@ -158,6 +158,7 @@ import {
 } from './components/pointage/pointageModel';
 import PlanningMatrix from './components/PlanningMatrix';
 import PlanningMemberSheet from './components/PlanningMemberSheet';
+import PlanningPlanCard from './components/PlanningPlanCard';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
@@ -208,7 +209,6 @@ import {
   ChevronRight,
   Image as ImageIcon,
   Shield,
-  Trash2,
   Bell,
   BellOff,
   Check,
@@ -5609,6 +5609,37 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
     setPlanningMemberRow(null);
     setPlanningView('list');
   };
+  // Détail d'une case (« +N ») : les feuilles de la case, rendues comme dans la vue Liste. Une feuille
+  // partagée garde « Pour : … » avec tous ses destinataires ; la case, elle, reste celle du membre.
+  const renderPlanningCellDetail = ({ tasks, close }) => {
+    const seenPlans = new Set();
+    const cellPlans = tasks.flatMap(task => {
+      const key = task.plan?.assignmentGroupId || task.plan?.firestoreId;
+      if (!task.plan || seenPlans.has(key)) return [];
+      seenPlans.add(key);
+      return groupPlanningAssignments([task.plan], isAdmin || canViewAllPlanning ? projectPlans : [task.plan]);
+    });
+    return (
+      <div className="space-y-4">
+        {cellPlans.map(plan => (
+          <PlanningPlanCard
+            key={plan.firestoreId || plan.assignmentGroupId}
+            t={t}
+            plan={plan}
+            stacked
+            isToday={plan.date === today}
+            dateLabel={formatDateFr}
+            slotLabel={translatePlanSlot}
+            fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
+            canManage={canManagePlan(plan, planManagementContext)}
+            onOpenPdf={handleDownloadSinglePdf}
+            onEdit={item => { close(); handleOpenEditPlan(item); }}
+            onDelete={item => { close(); handleDeletePlan(item); }}
+          />
+        ))}
+      </div>
+    );
+  };
   const planningMemberData = planningGridActive && planningMemberRow
     ? memberWeeklyAssignments({
       plans: planningScopedPlans,
@@ -7827,6 +7858,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                   onOpenTask={openMatrixTask}
                   onOpenMember={setPlanningMemberRow}
                   slotLabel={translatePlanSlot}
+                  renderCellDetail={renderPlanningCellDetail}
                 />
               </div>
             )}
@@ -7868,99 +7900,19 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                 return mergedPlans.map(plan => {
                   const isToday = plan.date === getTodayDateString();
                   return (
-                    <div 
-                      key={plan.firestoreId || Math.random()} 
-                      className={`bg-white border rounded-3xl p-6 shadow-sm hover:shadow-md transition-all relative overflow-hidden flex flex-col md:flex-row justify-between items-start md:items-center gap-6 dark:bg-white ${
-                        isToday ? 'border-cyan-500 ring-2 ring-cyan-500/20 bg-gradient-to-r from-cyan-50/30 to-white' : 'border-slate-200/80'
-                      }`}
-                    >
-                      <div className="space-y-3 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`px-3 py-1 rounded-xl font-mono font-bold text-xs flex items-center gap-1.5 ${
-                            isToday ? 'bg-cyan-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}>
-                            <CalendarIcon className="w-3.5 h-3.5" /> {isToday ? t('planning.today') : formatDateFr(plan.date)}
-                          </span>
-
-                          <span className="px-3 py-1 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl border border-slate-200 flex items-center gap-1">
-                            👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
-                          </span>
-                        </div>
-
-                        <div className="space-y-3 pt-1">
-                          {(Array.isArray(plan.tasksList) && plan.tasksList.length ? plan.tasksList : [{ slotType: plan.slotType || PLAN_SLOT_TYPES.FULL_DAY, timeLabel: plan.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date), title: plan.title, description: plan.description }]).map((t, tIdx) => {
-                            const badgeColor = 
-                              t.slotType === 'Matin' ? 'bg-amber-100 text-amber-800 border-amber-200' :
-                              t.slotType === 'Après-midi' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
-                              t.slotType === 'Journée complète' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
-                              'bg-blue-100 text-blue-800 border-blue-200';
-
-                            return (
-                              <div key={tIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
-                                    {translatePlanSlot(t.slotType)?.toUpperCase()} ({t.timeLabel})
-                                  </span>
-                                </div>
-                                <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                                  <Home className="w-4 h-4 text-cyan-600 shrink-0" /> {t.title}
-                                </h4>
-                                {t.description && (
-                                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                                    {t.description}
-                                  </p>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="w-full md:w-72 shrink-0 space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t('planning.technicalRoute')}</span>
-                        
-                        {plan.files && plan.files.length > 0 ? (
-                          plan.files.map((fileObj, fIdx) => (
-                            <div key={fIdx} className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 truncate">
-                                <div className="p-2 bg-red-100 text-red-600 rounded-xl shrink-0">
-                                  <FileText className="w-4 h-4" />
-                                </div>
-                                <span className="text-xs text-slate-800 font-bold truncate">{fileObj.name || t('planning.pdfDocument')}</span>
-                              </div>
-                              <button 
-                                onClick={() => handleDownloadSinglePdf(fileObj)} 
-                                className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs rounded-xl font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0"
-                              >
-                                <Download className="w-3.5 h-3.5" /> {t('planning.openPdf')}
-                              </button>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="text-xs text-slate-400 italic">{t('planning.noDocument')}</p>
-                        )}
-
-                        {canManagePlan(plan, planManagementContext) && (
-                          <div className="pt-2 border-t border-slate-200/60 flex justify-end gap-2">
-                            <button 
-                              onClick={() => handleOpenEditPlan(plan)} 
-                              className="text-[10px] bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
-                              title={t('planning.editRoute')}
-                            >
-                              ✏️ {t('common.edit')}
-                            </button>
-
-                            <button 
-                              onClick={() => handleDeletePlan(plan)}
-                              className="text-[10px] bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg font-bold transition-colors flex items-center gap-1"
-                              title={t('planning.deleteCard')}
-                            >
-                              <Trash2 className="w-3 h-3" /> {t('common.delete')}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <PlanningPlanCard
+                      key={plan.firestoreId || plan.assignmentGroupId}
+                      t={t}
+                      plan={plan}
+                      isToday={isToday}
+                      dateLabel={formatDateFr}
+                      slotLabel={translatePlanSlot}
+                      fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
+                      canManage={canManagePlan(plan, planManagementContext)}
+                      onOpenPdf={handleDownloadSinglePdf}
+                      onEdit={handleOpenEditPlan}
+                      onDelete={handleDeletePlan}
+                    />
                   );
                 });
               })()}

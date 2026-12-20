@@ -37,6 +37,7 @@ function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
 const taskMeta = (task, slotLabel) => [task.slotType ? slotLabel(task.slotType) : '', task.timeLabel].filter(Boolean).join(' · ');
 
 // Le badge « +N » ouvre la liste complète de la case (onShowAll), sans ouvrir la première tâche.
+// `renderCellDetail({ tasks, row, date, broadcast, close })` remplace la liste simple (cartes de la vue Liste).
 function TaskCell({ tasks, onOpen, onShowAll, tone, slotLabel, allLabel }) {
   if (!tasks.length) return null;
   return (
@@ -60,7 +61,7 @@ function TaskCell({ tasks, onOpen, onShowAll, tone, slotLabel, allLabel }) {
 
 export default function PlanningMatrix({
   t, locale, today, matrix, filter, onFilterChange, showSaturday, onToggleSaturday, isCurrentWeek, onToday,
-  canCreate, onCreate, onOpenTask, onOpenMember, slotLabel = value => value,
+  canCreate, onCreate, onOpenTask, onOpenMember, slotLabel = value => value, renderCellDetail = null,
 }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   // Liste de la case ouverte par « +N » : { title, tasks, row, date, broadcast }.
@@ -250,8 +251,9 @@ export default function PlanningMatrix({
           subtitle={t('planning.matrix.allTasks', { count: cellList.tasks.length })}
           onClose={() => setCellList(null)}
           closeLabel={t('common.close')}
-          placement="center"
+          placement={renderCellDetail ? 'wide' : 'center'}
         >
+          {renderCellDetail ? renderCellDetail({ ...cellList, close: () => setCellList(null) }) : (
           <ul className="space-y-2">
             {cellList.tasks.map(task => (
               <li key={`${task.plan?.firestoreId || ''}-${task.index}`}>
@@ -273,6 +275,7 @@ export default function PlanningMatrix({
               </li>
             ))}
           </ul>
+          )}
         </Sheet>
       )}
     </section>
