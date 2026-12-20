@@ -70,6 +70,7 @@ test("checkout creates the company once, reuses the Stripe customer and refuses 
 
   const session = stripe.calls.find(call => call.path === "checkout/sessions").params;
   assert.equal(session.get("mode"), "subscription");
+  assert.equal(session.get("allow_promotion_codes"), "true", "promotion code field on Checkout");
   assert.equal(session.get("line_items[0][price]"), "price_pro_y");
   assert.equal(session.get("customer"), company.stripeCustomerId);
   assert.equal(session.get("subscription_data[metadata][companyId]"), user.companyId);
