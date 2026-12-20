@@ -143,5 +143,6 @@ async function syncEquipmentCompany(db, equipmentId) {
 }
 
 module.exports = {
-  DEPOT_PREFIX, depotCode, projectCompanyId, equipmentCompanyUpdate, canManageProjectTools, transferEquipment, syncEquipmentCompany,
+  DEPOT_PREFIX, depotCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
+  syncEquipmentCompany,
 };

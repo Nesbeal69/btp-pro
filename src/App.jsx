@@ -57,6 +57,7 @@ import {
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
 import EquipmentTab from './components/equipment/EquipmentTab';
+import EquipmentModeGate from './components/equipment/EquipmentModeGate';
 import {
   CONDITIONS as EQUIPMENT_CONDITIONS,
   EVENT_TYPES as EQUIPMENT_EVENTS,
@@ -8634,18 +8635,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'tools' && hasAccess('tools') && currentScope('tools') === ACTIVE_SCOPE && (
-          <EquipmentTab
-            projectField={<ProjectField t={t} activeCode={myProjectCode} projects={creationProjects} hint={creationProjects.length > 1 ? t('dataScope.toolProjectHint') : ''} />}
-            t={t}
-            locale={dateLocale}
-            tools={projectEquipment}
-            models={projectEquipmentModels}
-            members={projectRoster}
-            assignees={approvedEquipmentAssignees}
-            teams={activeProjectTeams}
-            context={equipmentContext}
-            actions={equipmentActions}
-          />
+          <EquipmentModeGate t={t} projectCode={myProjectCode} call={callProjectAdmin}>
+            <EquipmentTab
+              projectField={<ProjectField t={t} activeCode={myProjectCode} projects={creationProjects} hint={creationProjects.length > 1 ? t('dataScope.toolProjectHint') : ''} />}
+              t={t}
+              locale={dateLocale}
+              tools={projectEquipment}
+              models={projectEquipmentModels}
+              members={projectRoster}
+              assignees={approvedEquipmentAssignees}
+              teams={activeProjectTeams}
+              context={equipmentContext}
+              actions={equipmentActions}
+            />
+          </EquipmentModeGate>
         )}
 
         {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (

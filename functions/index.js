@@ -11,6 +11,7 @@ const stripeBilling = require("./stripeBilling");
 const onboarding = require("./onboarding");
 const companyAdmin = require("./companyAdmin");
 const equipmentAdmin = require("./equipmentAdmin");
+const equipmentMode = require("./equipmentMode");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -55,6 +56,9 @@ exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPoli
 
 // Outillage de l'entreprise : transfert entre chantiers et dépôt ; entreprise posée à la création.
 exports.transferEquipment = adminCallable(equipmentAdmin.transferEquipment);
+// Mode de gestion de l'outillage (par chantier / par personne) : lu à l'ouverture, choisi par l'entreprise.
+exports.getEquipmentSetup = adminCallable(equipmentMode.getEquipmentSetup);
+exports.setEquipmentMode = adminCallable(equipmentMode.setEquipmentMode);
 exports.syncEquipmentCompany = onDocumentCreated(
   { document: "equipment/{equipmentId}", region, retry: true },
   async event => {

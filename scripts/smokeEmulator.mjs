@@ -188,6 +188,27 @@ try {
     await call('transferEquipment', { equipmentId: 'demo-tool-a', targetProjectCode: A });
   });
 
+  await step("mode outillage : entreprise équipée → « project » sans onboarding ; entreprise neuve → choix de l'administrateur", async () => {
+    await as('compagnon@demo.test');
+    const worker = await call('getEquipmentSetup', { projectCode: B });
+    assert.equal(worker.effectiveMode, 'project');
+    assert.equal(worker.canSteer, false);
+    assert.equal(worker.needsOnboarding, false);
+    await assert.rejects(call('getEquipmentSetup', { projectCode: 'CHT-NEUVE5' }), reason('not-member'));
+    await as('outillage@demo.test');
+    await assert.rejects(call('setEquipmentMode', { mode: 'assignee' }), reason('not-company-admin'));
+    await as('admin@demo.test');
+    const equipped = await call('getEquipmentSetup', { projectCode: A });
+    assert.equal(equipped.mode, 'project');
+    assert.equal(equipped.needsOnboarding, false);
+    await as('neuve@demo.test');
+    const fresh = await call('getEquipmentSetup', { projectCode: 'CHT-NEUVE5' });
+    assert.equal(fresh.needsOnboarding, true, 'rejouer npm run emulators:seed avant le smoke');
+    assert.equal((await call('setEquipmentMode', { mode: 'assignee' })).mode, 'assignee');
+    assert.equal((await call('getEquipmentSetup', { projectCode: 'CHT-NEUVE5' })).needsOnboarding, false);
+    await assert.rejects(call('setEquipmentMode', { mode: 'project' }), reason('confirm-required'));
+  });
+
   console.log(`\n${steps.length} étapes réussies sur l'émulateur (${PROJECT_ID}).`);
 } catch (error) {
   console.error('✖', error);

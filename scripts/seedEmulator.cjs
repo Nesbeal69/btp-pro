@@ -23,6 +23,9 @@ const D = "CHT-DEMOD4"; // 2e chantier du conducteur et du gestionnaire outillag
 const TEAM1 = "demo-team-1";
 const TEAM2 = "demo-team-2";
 const COMPANY = "co-demo";
+// Entreprise fictive sans outil : onboarding du mode de gestion de l'outillage (tools.mode).
+const E = "CHT-NEUVE5";
+const NEW_COMPANY = "co-neuve";
 const now = new Date().toISOString();
 const inMonth = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 
@@ -34,6 +37,7 @@ const FULL_ACCESS = {
 
 const accounts = [
   { uid: "demo-admin", email: "admin@demo.test", firstName: "Admin", name: "Démo", admin: true },
+  { uid: "demo-neuve", email: "neuve@demo.test", firstName: "Admin", name: "Entreprise neuve", admin: true, company: NEW_COMPANY, adminOn: [E] },
   { uid: "demo-sal1", email: "salarie1@demo.test", firstName: "Salarié", name: "Un", on: [[A, "permanent"]] },
   { uid: "demo-sal2", email: "salarie2@demo.test", firstName: "Salarié", name: "Deux", on: [[A, "permanent"]] },
   { uid: "demo-sal3", email: "salarie3@demo.test", firstName: "Salarié", name: "Trois", on: [[A, "permanent"]] },
@@ -72,17 +76,18 @@ async function main() {
   for (const account of accounts) {
     await auth.deleteUser(account.uid).catch(() => {});
     await auth.createUser({ uid: account.uid, email: account.email, password: DEMO_PASSWORD, emailVerified: true });
-    const home = account.admin ? A : account.on[0][0];
+    const adminOn = account.adminOn || [A, B, D];
+    const home = account.admin ? adminOn[0] : account.on[0][0];
     batch.set(db.doc(`users/${account.uid}`), {
       uid: account.uid, firstName: account.firstName, name: account.name, email: account.email,
       status: "approved", projectCode: home, activeChantierCode: home, joinedAt: now.slice(0, 10), restModeEnabled: true,
       ...FULL_ACCESS,
       ...(account.admin
-        ? { role: "Admin", team: "Direction", accountTier: "creator", canCreateChantiers: true, companyId: COMPANY, companyRole: "company_admin", onboarding: { status: "completed", path: "company" } }
+        ? { role: "Admin", team: "Direction", accountTier: "creator", canCreateChantiers: true, companyId: account.company || COMPANY, companyRole: "company_admin", onboarding: { status: "completed", path: "company" } }
         : { role: "Compagnon", team: "Ouvriers", accountTier: "member", canCreateChantiers: false, canAddRequest: false }),
     });
     batch.set(db.doc(`userPrivateEmails/${account.uid}`), { email: account.email });
-    const memberships = account.admin ? [[A, "admin"], [B, "admin"], [D, "admin"]] : account.on;
+    const memberships = account.admin ? adminOn.map(code => [code, "admin"]) : account.on;
     for (const [code, type, extra = {}] of memberships) {
       batch.set(db.doc(`chantier_members/${account.uid}_${code}`), {
         userUid: account.uid, userIdNum: "", userName: `${account.firstName} ${account.name}`,
@@ -110,6 +115,13 @@ async function main() {
       billingPlan: plan, billingCompanyId: COMPANY, mode: "company", companyId: COMPANY,
     });
   }
+  batch.set(db.doc(`companies/${NEW_COMPANY}`), {
+    name: "Entreprise Neuve", legalName: "Entreprise Neuve", scope: "company", ownerUid: "demo-neuve", adminUids: [], createdAt: now,
+  });
+  batch.set(db.doc(`chantiers/${E}`), {
+    code: E, name: "Chantier Neuf E (sans outil)", city: "Ville Démo", createdBy: "demo-neuve", createdByUid: "demo-neuve", createdAt: now,
+    status: "active", billingPlan: "pro", billingCompanyId: NEW_COMPANY, mode: "company", companyId: NEW_COMPANY,
+  });
   batch.set(db.doc(`chantiers/${C}`), {
     code: C, name: "Chantier d'une autre entreprise", createdBy: "demo-autre", createdByUid: "demo-autre", createdAt: now,
     status: "active", billingPlan: "essentiel",
@@ -129,7 +141,7 @@ async function main() {
   await batch.commit();
   console.log(`Émulateurs alimentés (${PROJECT_ID}). Mot de passe des comptes : ${DEMO_PASSWORD}`);
   for (const account of accounts) console.log(`  ${account.email}`);
-  console.log(`  Chantiers : ${A} (Essentiel), ${B} (Pro), ${D} (Pro), ${C} (autre entreprise)`);
+  console.log(`  Chantiers : ${A} (Essentiel), ${B} (Pro), ${D} (Pro), ${C} (autre entreprise), ${E} (entreprise neuve sans outil)`);
 }
 
 main().catch(error => {

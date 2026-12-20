@@ -215,6 +215,33 @@ export const translations = {
     },
     tools: {
       "title": "Outillage",
+      "mode": {
+        "onboarding": {
+          "title": "Comment gérez-vous votre outillage ?",
+          "subtitle": "Ce choix vaut pour toute l’entreprise. Les outils restent dans le même parc quel que soit le mode.",
+          "project": {
+            "title": "Par chantier",
+            "description": "Chaque outil est rattaché à un chantier. Vous le transférez d’un chantier à l’autre ou au dépôt."
+          },
+          "assignee": {
+            "title": "Par personne",
+            "description": "Chaque outil est confié à un compagnon et le suit d’un chantier à l’autre."
+          },
+          "selected": "Sélectionné",
+          "confirm": "Valider ce mode",
+          "later": "Décider plus tard",
+          "saving": "Enregistrement…"
+        },
+        "notice": {
+          "legacy": "Chantier non rattaché à une entreprise : l’outillage est géré par chantier.",
+          "pending": "L’administrateur de l’entreprise n’a pas encore choisi le mode de gestion de l’outillage : gestion par chantier en attendant.",
+          "assigneeSaved": "Mode « par personne » enregistré pour l’entreprise. Cet écran affiche encore la vue par chantier."
+        },
+        "errors": {
+          "generic": "Impossible d’enregistrer le mode. Réessayez.",
+          "notCompanyAdmin": "Seul l’administrateur de l’entreprise peut choisir le mode."
+        }
+      },
       "description": "Parc d’outils du chantier : qui détient quoi, et en quel état.",
       "addTool": "Ajouter un outil",
       "searchPlaceholder": "Rechercher : personne, outil, marque, N° de série…",
@@ -1880,6 +1907,33 @@ export const translations = {
     },
     tools: {
       "title": "Equipment",
+      "mode": {
+        "onboarding": {
+          "title": "How do you manage your equipment?",
+          "subtitle": "This choice applies to the whole company. Tools stay in the same inventory whichever mode you pick.",
+          "project": {
+            "title": "By site",
+            "description": "Each tool belongs to a site. You transfer it from one site to another or to the depot."
+          },
+          "assignee": {
+            "title": "By person",
+            "description": "Each tool is entrusted to a worker and follows them from site to site."
+          },
+          "selected": "Selected",
+          "confirm": "Confirm this mode",
+          "later": "Decide later",
+          "saving": "Saving…"
+        },
+        "notice": {
+          "legacy": "Site not linked to a company: equipment is managed by site.",
+          "pending": "The company administrator has not chosen the equipment management mode yet: managed by site in the meantime.",
+          "assigneeSaved": "“By person” mode saved for the company. This screen still shows the by-site view."
+        },
+        "errors": {
+          "generic": "Could not save the mode. Please try again.",
+          "notCompanyAdmin": "Only the company administrator can choose the mode."
+        }
+      },
       "description": "Site tool inventory: who holds what, and in what condition.",
       "addTool": "Add a tool",
       "searchPlaceholder": "Search: person, tool, brand, serial number…",
@@ -3546,6 +3600,33 @@ export const translations = {
     },
     tools: {
       "title": "Ferramentas",
+      "mode": {
+        "onboarding": {
+          "title": "Como gere as suas ferramentas?",
+          "subtitle": "Esta escolha aplica-se a toda a empresa. As ferramentas ficam no mesmo inventário, seja qual for o modo.",
+          "project": {
+            "title": "Por obra",
+            "description": "Cada ferramenta pertence a uma obra. Transfere-a de uma obra para outra ou para o armazém."
+          },
+          "assignee": {
+            "title": "Por pessoa",
+            "description": "Cada ferramenta é confiada a um trabalhador e acompanha-o de obra em obra."
+          },
+          "selected": "Selecionado",
+          "confirm": "Validar este modo",
+          "later": "Decidir mais tarde",
+          "saving": "A guardar…"
+        },
+        "notice": {
+          "legacy": "Obra não associada a uma empresa: as ferramentas são geridas por obra.",
+          "pending": "O administrador da empresa ainda não escolheu o modo de gestão das ferramentas: gestão por obra entretanto.",
+          "assigneeSaved": "Modo «por pessoa» guardado para a empresa. Este ecrã ainda mostra a vista por obra."
+        },
+        "errors": {
+          "generic": "Não foi possível guardar o modo. Tente novamente.",
+          "notCompanyAdmin": "Só o administrador da empresa pode escolher o modo."
+        }
+      },
       "description": "Inventário de ferramentas da obra: quem tem o quê e em que estado.",
       "addTool": "Adicionar ferramenta",
       "searchPlaceholder": "Pesquisar: pessoa, ferramenta, marca, n.º de série…",
@@ -5214,6 +5295,33 @@ export const translations = {
     },
     tools: {
       "title": "Unelte",
+      "mode": {
+        "onboarding": {
+          "title": "Cum vă gestionați uneltele?",
+          "subtitle": "Această alegere se aplică întregii firme. Uneltele rămân în același inventar, oricare ar fi modul.",
+          "project": {
+            "title": "Pe șantier",
+            "description": "Fiecare unealtă aparține unui șantier. O transferați de pe un șantier pe altul sau la depozit."
+          },
+          "assignee": {
+            "title": "Pe persoană",
+            "description": "Fiecare unealtă este încredințată unui muncitor și îl urmează de pe un șantier pe altul."
+          },
+          "selected": "Selectat",
+          "confirm": "Validează acest mod",
+          "later": "Decid mai târziu",
+          "saving": "Se salvează…"
+        },
+        "notice": {
+          "legacy": "Șantier neasociat unei firme: uneltele sunt gestionate pe șantier.",
+          "pending": "Administratorul firmei nu a ales încă modul de gestionare a uneltelor: gestionare pe șantier între timp.",
+          "assigneeSaved": "Modul „pe persoană” a fost salvat pentru firmă. Acest ecran afișează încă vizualizarea pe șantier."
+        },
+        "errors": {
+          "generic": "Modul nu a putut fi salvat. Încercați din nou.",
+          "notCompanyAdmin": "Doar administratorul firmei poate alege modul."
+        }
+      },
       "description": "Inventarul de unelte al șantierului: cine are ce și în ce stare.",
       "addTool": "Adaugă o unealtă",
       "searchPlaceholder": "Caută: persoană, unealtă, marcă, nr. de serie…",
