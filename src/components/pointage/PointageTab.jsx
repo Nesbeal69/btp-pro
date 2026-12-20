@@ -1,10 +1,13 @@
-import { useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Clock, Download } from 'lucide-react';
 import { isoWeekDates, isoWeekOf, shiftIsoWeek } from '../../utils/isoWeek';
 import { normalizePointage } from './pointageModel';
 import { formatWeekRange } from './dateLabels';
 import TeamPointage from './TeamPointage';
 import WorkerPointage from './WorkerPointage';
+
+// Modale d'export chargée à l'ouverture (le PDF, lui, charge jspdf au clic).
+const PointageReportDialog = lazy(() => import('./PointageReportDialog'));
 
 export default function PointageTab({
   t,
@@ -20,7 +23,10 @@ export default function PointageTab({
   showTeamFilter,
   actions,
   workSchedule = null,
+  projectName = '',
+  selfName = '',
 }) {
+  const [reportOpen, setReportOpen] = useState(false);
   const weekDates = useMemo(() => isoWeekDates(week.year, week.week), [week.year, week.week]);
   const normalized = useMemo(() => (records || []).map(normalizePointage), [records]);
   const currentWeek = isoWeekOf(today);
@@ -41,6 +47,19 @@ export default function PointageTab({
             </p>
           </div>
         </div>
+        {mode !== 'none' && (
+          <button
+            type="button"
+            onClick={() => setReportOpen(true)}
+            aria-haspopup="dialog"
+            title={t('attendance.report.button')}
+            className="inline-flex shrink-0 items-center gap-1.5 self-end rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 sm:self-auto"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span className="sm:hidden">{t('attendance.report.short')}</span>
+            <span className="hidden sm:inline">{t('attendance.report.button')}</span>
+          </button>
+        )}
       </div>
 
       <nav className="flex flex-col items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row" aria-label={t('common.week')}>
@@ -93,6 +112,25 @@ export default function PointageTab({
           actions={actions}
           workSchedule={workSchedule}
         />
+      )}
+
+      {reportOpen && (
+        <Suspense fallback={null}>
+          <PointageReportDialog
+            t={t}
+            locale={locale}
+            today={today}
+            week={week}
+            mode={mode}
+            records={normalized}
+            workers={workers}
+            teams={teams}
+            showTeamFilter={showTeamFilter}
+            projectName={projectName}
+            selfName={selfName}
+            onClose={() => setReportOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

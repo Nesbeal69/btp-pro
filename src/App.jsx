@@ -6773,6 +6773,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             showTeamFilter={isAdmin}
             actions={pointageActions}
             workSchedule={workSchedule}
+            projectName={String(activeChantierObj?.name || '').trim()}
+            selfName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
           />
         )}
 
