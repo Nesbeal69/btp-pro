@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronDown, Plus, Users } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Plus, Users } from 'lucide-react';
+import { Sheet } from './ui/Sheet';
 import { MATRIX_FILTERS } from '../utils/planningMatrix';
 
 // Grille du planning (ordinateur) : `matrix` vient de buildPlanningMatrix (src/utils/planningMatrix.js).
@@ -17,7 +18,7 @@ const dayHeader = (date, locale) => {
 };
 
 function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
-  const meta = [task.slotType ? slotLabel(task.slotType) : '', task.timeLabel].filter(Boolean).join(' · ');
+  const meta = taskMeta(task, slotLabel);
   return (
     <button
       type="button"
@@ -33,18 +34,25 @@ function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
   );
 }
 
-function TaskCell({ tasks, onOpen, tone, slotLabel }) {
+const taskMeta = (task, slotLabel) => [task.slotType ? slotLabel(task.slotType) : '', task.timeLabel].filter(Boolean).join(' · ');
+
+// Le badge « +N » ouvre la liste complète de la case (onShowAll), sans ouvrir la première tâche.
+function TaskCell({ tasks, onOpen, onShowAll, tone, slotLabel, allLabel }) {
   if (!tasks.length) return null;
   return (
     <div className="space-y-1">
       <TaskChip task={tasks[0]} onOpen={() => onOpen(tasks[0])} tone={tone} slotLabel={slotLabel} />
       {tasks.length > 1 && (
-        <span
+        <button
+          type="button"
+          onClick={event => { event.stopPropagation(); onShowAll(); }}
           title={tasks.slice(1).map(task => task.title || task.description).filter(Boolean).join(' · ')}
-          className="inline-block rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-black text-white"
+          aria-haspopup="dialog"
+          aria-label={allLabel}
+          className="inline-block rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-black text-white transition hover:bg-cyan-700"
         >
           +{tasks.length - 1}
-        </span>
+        </button>
       )}
     </div>
   );
@@ -52,9 +60,11 @@ function TaskCell({ tasks, onOpen, tone, slotLabel }) {
 
 export default function PlanningMatrix({
   t, locale, today, matrix, filter, onFilterChange, showSaturday, onToggleSaturday, isCurrentWeek, onToday,
-  canCreate, onCreate, onOpenTask, slotLabel = value => value,
+  canCreate, onCreate, onOpenTask, onOpenMember, slotLabel = value => value,
 }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
+  // Liste de la case ouverte par « +N » : { title, tasks, row, date, broadcast }.
+  const [cellList, setCellList] = useState(null);
   const toggleGroup = id => setCollapsed(current => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id);
@@ -63,6 +73,15 @@ export default function PlanningMatrix({
   });
   const columns = matrix.dates.length;
   const headers = matrix.dates.map(date => ({ date, ...dayHeader(date, locale) }));
+  const longDate = date => headers.find(item => item.date === date)?.long || date;
+  const showAll = (title, tasks, row, date, broadcast = '') => setCellList({ title, tasks, row, date, broadcast });
+  const cellProps = (tasks, row, date, title, broadcast) => ({
+    tasks,
+    slotLabel,
+    allLabel: t('planning.matrix.allTasks', { count: tasks.length }),
+    onOpen: task => onOpenTask(task, row, date),
+    onShowAll: () => showAll(title, tasks, row, date, broadcast),
+  });
   const gridStyle = { gridTemplateColumns: `minmax(11rem, 14rem) repeat(${columns}, minmax(7.5rem, 1fr))` };
 
   const broadcastRow = (id, label, cells) => (
@@ -73,7 +92,7 @@ export default function PlanningMatrix({
       </div>
       {cells.map(cell => (
         <div key={cell.date} className="border-l border-slate-100 p-1.5">
-          <TaskCell tasks={cell.tasks} tone="broadcast" slotLabel={slotLabel} onOpen={task => onOpenTask(task, null, cell.date)} />
+          <TaskCell tone="broadcast" {...cellProps(cell.tasks, null, cell.date, `${label} · ${longDate(cell.date)}`, label)} />
         </div>
       ))}
     </div>
@@ -161,7 +180,15 @@ export default function PlanningMatrix({
                     {group.members.map(row => (
                       <div key={row.key} className="grid border-b border-slate-100" style={gridStyle}>
                         <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2">
-                          <span className="truncate text-xs font-bold text-slate-900">{row.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => onOpenMember(row)}
+                            aria-haspopup="dialog"
+                            title={t('planning.matrix.memberSheet.open', { name: row.name })}
+                            className="truncate text-left text-xs font-bold text-slate-900 underline-offset-2 hover:text-cyan-700 hover:underline"
+                          >
+                            {row.name}
+                          </button>
                           {row.emptyCount > 0 && (
                             <span className="shrink-0 rounded-full bg-amber-50 px-1.5 text-[10px] font-bold text-amber-800" title={t('planning.matrix.rowEmpty', { count: row.emptyCount })}>
                               {row.emptyCount}
@@ -173,7 +200,7 @@ export default function PlanningMatrix({
                           if (cell.tasks.length > 0) {
                             return (
                               <div key={cell.date} className={`border-l border-slate-100 p-1.5 ${cell.date === today ? 'bg-cyan-50/40' : ''}`}>
-                                <TaskCell tasks={cell.tasks} slotLabel={slotLabel} onOpen={task => onOpenTask(task, row, cell.date)} />
+                                <TaskCell {...cellProps(cell.tasks, row, cell.date, `${row.name} · ${longDate(cell.date)}`)} />
                                 {cell.absence && (
                                   <span className="mt-1 inline-block rounded-md bg-violet-50 px-1.5 text-[10px] font-bold text-violet-800">{t(`planning.matrix.absence.${cell.absence}`)}</span>
                                 )}
@@ -216,6 +243,38 @@ export default function PlanningMatrix({
       </div>
 
       <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] leading-4 text-slate-500">{t('planning.matrix.legend')}</p>
+
+      {cellList && (
+        <Sheet
+          title={cellList.title}
+          subtitle={t('planning.matrix.allTasks', { count: cellList.tasks.length })}
+          onClose={() => setCellList(null)}
+          closeLabel={t('common.close')}
+          placement="center"
+        >
+          <ul className="space-y-2">
+            {cellList.tasks.map(task => (
+              <li key={`${task.plan?.firestoreId || ''}-${task.index}`}>
+                <button
+                  type="button"
+                  onClick={() => { setCellList(null); onOpenTask(task, cellList.row, cellList.date); }}
+                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:border-cyan-400 hover:bg-cyan-50/40"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-black text-slate-900">{task.title || task.description}</span>
+                    {taskMeta(task, slotLabel) && <span className="mt-0.5 block text-[11px] font-semibold text-slate-500">{taskMeta(task, slotLabel)}</span>}
+                    {task.title && task.description && <span className="mt-1 block text-xs text-slate-600">{task.description}</span>}
+                    {cellList.broadcast && (
+                      <span className="mt-1 inline-block rounded-md bg-slate-100 px-1.5 text-[10px] font-bold text-slate-600">{cellList.broadcast}</span>
+                    )}
+                  </span>
+                  <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
     </section>
   );
 }

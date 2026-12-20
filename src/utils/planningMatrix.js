@@ -8,6 +8,8 @@
 //   ou « chantier ». Un membre sans tâche nominative garde donc une case vide ;
 // - une absence ou des congés ne s'affichent que s'ils existent déjà dans les pointages chargés.
 
+import { isoWeekDates, isoWeekOf } from './isoWeek.js';
+
 export const MATRIX_FILTERS = Object.freeze({ ALL: 'all', INCOMPLETE: 'incomplete' });
 
 const LEAVE = 'Congés';
@@ -185,4 +187,79 @@ export function buildPlanningMatrix({
     incompleteMembers,
     memberCount: members.length,
   };
+}
+
+// ---------- Interactions de la grille ----------
+
+// Toutes les tâches d'une case (badge « +N ») : nominatives du membre, ou de la ligne de diffusion
+// (memberKey = « team:<id> » ou « project »), dans l'ordre d'affichage.
+export function cellTaskList(matrix, memberKey, date) {
+  if (!matrix || !date) return [];
+  const key = String(memberKey ?? '');
+  if (key === 'project') return matrix.projectCells?.find(cell => cell.date === date)?.tasks || [];
+  if (key.startsWith('team:')) {
+    const group = matrix.groups?.find(item => item.id === key);
+    return group?.teamCells.find(cell => cell.date === date)?.tasks || [];
+  }
+  const row = matrix.groups?.flatMap(group => group.members).find(item => item.key === key);
+  return row?.cells.find(cell => cell.date === date)?.tasks || [];
+}
+
+/**
+ * Fiche d'un membre : ses tâches nominatives et ses absences / congés, regroupées par semaine ISO,
+ * à partir des seules données déjà chargées (aucune lecture d'historique). Les diffusions d'équipe
+ * ou de chantier ne sont pas comptées comme assignations du membre.
+ * Jours vides : jours ouvrés (isWorkingDay) d'une semaine présente sans tâche ni absence.
+ */
+export function memberWeeklyAssignments({
+  plans = [], memberKey, absences = new Map(), isWorkingDay = () => true,
+} = {}) {
+  const key = String(memberKey ?? '').trim();
+  if (!key) return { weeks: [], totals: { weeks: 0, assignments: 0, taskDays: 0, absenceDays: 0, emptyDays: 0 } };
+  const byDate = new Map();
+  const seen = new Set();
+  (Array.isArray(plans) ? plans : []).forEach(plan => {
+    if (!plan?.date || isBroadcastPlan(plan) || !planNominativeTargets(plan).includes(key)) return;
+    const group = clean(plan.assignmentGroupId) || clean(plan.firestoreId);
+    planTasks(plan).forEach((task, index) => {
+      const id = `${plan.date}|${group}|${index}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+      if (!byDate.has(plan.date)) byDate.set(plan.date, []);
+      byDate.get(plan.date).push({ ...task, index, plan });
+    });
+  });
+  const absenceDates = [...absences.entries()]
+    .filter(([cellKey]) => cellKey.startsWith(`${key}|`))
+    .map(([cellKey, kind]) => [cellKey.slice(key.length + 1), kind]);
+  const absenceByDate = new Map(absenceDates);
+
+  const weeks = new Map();
+  [...new Set([...byDate.keys(), ...absenceByDate.keys()])].forEach(date => {
+    const { year, week } = isoWeekOf(date);
+    const id = `${year}-W${String(week).padStart(2, '0')}`;
+    if (!weeks.has(id)) weeks.set(id, { id, year, week, dates: isoWeekDates(year, week), days: [] });
+  });
+
+  const totals = { weeks: weeks.size, assignments: 0, taskDays: 0, absenceDays: 0, emptyDays: 0 };
+  const list = [...weeks.values()].sort((a, b) => b.id.localeCompare(a.id)).map(item => {
+    let assignments = 0;
+    let emptyDays = 0;
+    const days = item.dates.flatMap(date => {
+      const tasks = byDate.get(date) || [];
+      const absence = absenceByDate.get(date) || null;
+      if (!tasks.length && !absence) {
+        if (isWorkingDay(date)) emptyDays += 1;
+        return [];
+      }
+      assignments += tasks.length;
+      if (tasks.length) totals.taskDays += 1;
+      if (absence) totals.absenceDays += 1;
+      return [{ date, tasks, absence }];
+    });
+    totals.assignments += assignments;
+    totals.emptyDays += emptyDays;
+    return { ...item, days, assignments, emptyDays };
+  });
+  return { weeks: list, totals };
 }

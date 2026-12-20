@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, isBroadcastPlan, planNominativeTargets, scopeMatrixMembers,
+  MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, cellTaskList, isBroadcastPlan, memberWeeklyAssignments,
+  planNominativeTargets, scopeMatrixMembers,
 } from './planningMatrix.js';
 
 // Semaine ISO 51 de 2026 : du lundi 14 au dimanche 20 décembre.
@@ -142,4 +143,49 @@ test('regroupement : équipes d’abord, puis métiers, puis sans équipe ; diff
   assert.deepEqual(teamLeadView.groups.map(group => group.teamId), ['T2']);
   assert.equal(teamLeadView.groups[0].hasTeamTasks, false);
   assert.equal(cellOf(teamLeadView, '1', '2026-12-14'), undefined);
+});
+
+test('badge « +N » : la liste de la case contient toutes les tâches, dans l’ordre, pour un membre ou une diffusion', () => {
+  const matrix = buildPlanningMatrix({
+    plans, members: scopeMatrixMembers(members, { isAdmin: true }), dates: WEEK, isWorkingDay: weekdays,
+  });
+  const tasks = cellTaskList(matrix, '1', '2026-12-15');
+  assert.deepEqual(tasks.map(task => task.title), ['Pose radiateur', 'Essais']);
+  assert.deepEqual(tasks.map(task => task.index), [0, 1]);
+  assert.equal(tasks[1].plan.firestoreId, 'p2');
+  assert.deepEqual(cellTaskList(matrix, 'team:T1', '2026-12-17').map(task => task.title), ['Réunion équipe']);
+  assert.deepEqual(cellTaskList(matrix, 'project', '2026-12-18').map(task => task.title), ['Causerie chantier']);
+  assert.deepEqual(cellTaskList(matrix, '2', '2026-12-15'), []);
+  assert.deepEqual(cellTaskList(matrix, '99', '2026-12-14'), []);
+  assert.deepEqual(cellTaskList(null, '1', '2026-12-15'), []);
+});
+
+test('fiche membre : tâches nominatives et absences regroupées par semaine ISO (données chargées seulement)', () => {
+  const absences = absencesFromPointages([
+    { userId: 1, date: '2026-12-16', status: 'Congés', state: 'validated' },
+    { userId: 2, date: '2026-12-16', status: 'Absence', state: 'submitted' },
+    { userId: 1, date: '2026-12-07', status: 'Absence', state: 'rejected' },
+  ]);
+  const mondayToFriday = date => ![0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  const data = memberWeeklyAssignments({ plans, memberKey: 1, absences, isWorkingDay: mondayToFriday });
+  // Semaine 52 (21/12) puis 51 : la plus récente d'abord ; la diffusion d'équipe du 17 n'est pas comptée.
+  assert.deepEqual(data.weeks.map(week => week.id), ['2026-W52', '2026-W51']);
+  const [w52, w51] = data.weeks;
+  assert.deepEqual(w52.days.map(day => day.date), ['2026-12-21']);
+  assert.equal(w52.assignments, 1);
+  assert.equal(w52.emptyDays, 4);
+  assert.deepEqual(w51.days.map(day => day.date), ['2026-12-14', '2026-12-15', '2026-12-16']);
+  assert.deepEqual(w51.days[0].tasks.map(task => task.title), ['Logement 12']);
+  assert.equal(w51.days[2].absence, 'leave');
+  assert.equal(w51.assignments, 3);
+  assert.equal(w51.emptyDays, 2);
+  assert.deepEqual(data.totals, { weeks: 2, assignments: 4, taskDays: 3, absenceDays: 1, emptyDays: 6 });
+  assert.equal(w51.dates[0], '2026-12-14');
+});
+
+test('fiche membre : aucune donnée, membre absent ou clé vide', () => {
+  assert.deepEqual(memberWeeklyAssignments({ plans, memberKey: 4 }).weeks, []);
+  assert.deepEqual(memberWeeklyAssignments({ plans: [], memberKey: '' }).totals, { weeks: 0, assignments: 0, taskDays: 0, absenceDays: 0, emptyDays: 0 });
+  const onlyBroadcast = memberWeeklyAssignments({ plans: [plans[5], plans[6]], memberKey: 1 });
+  assert.equal(onlyBroadcast.totals.assignments, 0);
 });

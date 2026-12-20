@@ -94,7 +94,7 @@ import {
   COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
 import { onboardingPending } from './utils/onboarding';
-import { isoWeekDates, isoWeekOf, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
+import { isoWeekDates, isoWeekOf, isoWeekday, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
   legacyNotificationsActive, notificationsToMarkRead,
@@ -157,8 +157,9 @@ import {
   normalizePointage,
 } from './components/pointage/pointageModel';
 import PlanningMatrix from './components/PlanningMatrix';
+import PlanningMemberSheet from './components/PlanningMemberSheet';
 import {
-  MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, scopeMatrixMembers,
+  MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
 import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
@@ -707,6 +708,8 @@ function AppContent() {
   const [planningView, setPlanningView] = useState('list');
   const [planningMatrixFilter, setPlanningMatrixFilter] = useState(MATRIX_FILTERS.ALL);
   const [planningMatrixSaturday, setPlanningMatrixSaturday] = useState(false);
+  // Fiche « Assignations de [Nom] » ouverte depuis une ligne de la grille.
+  const [planningMemberRow, setPlanningMemberRow] = useState(null);
   const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
@@ -5537,16 +5540,21 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   }
 
   // Grille du planning : mêmes données que la liste (aucune lecture ajoutée), lignes limitées au rôle.
-  const planningMatrix = planningView === 'grid' && activeTab === 'planning'
+  const planningGridActive = planningView === 'grid' && activeTab === 'planning';
+  const planningScopedPlans = planningGridActive
+    ? (isAdmin || canViewAllPlanning
+      ? projectPlans
+      : filterProjectPlansForUser(projectPlans, {
+        projectCode: myProjectCode,
+        userId: currentUser?.userIdNum || currentUser?.id,
+        teamId: activeTeamId,
+        isTeamLead,
+      }))
+    : [];
+  const planningAbsences = planningGridActive ? absencesFromPointages(projectPointages) : new Map();
+  const planningMatrix = planningGridActive
     ? buildPlanningMatrix({
-      plans: (isAdmin || canViewAllPlanning
-        ? projectPlans
-        : filterProjectPlansForUser(projectPlans, {
-          projectCode: myProjectCode,
-          userId: currentUser?.userIdNum || currentUser?.id,
-          teamId: activeTeamId,
-          isTeamLead,
-        })).filter(plan => plan.date && sameIsoWeek(plan.date, { year: selectedYear, week: selectedWeek })),
+      plans: planningScopedPlans.filter(plan => plan.date && sameIsoWeek(plan.date, { year: selectedYear, week: selectedWeek })),
       members: scopeMatrixMembers(approvedProjectMembers, {
         isAdmin,
         canViewAll: canViewAllPlanning,
@@ -5558,7 +5566,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       }),
       dates: currentWeekDays.map(day => day.dateStr),
       teamNames: Object.fromEntries(activeProjectTeams.map(team => [team.firestoreId, team.name])),
-      absences: absencesFromPointages(projectPointages),
+      absences: planningAbsences,
       isWorkingDay: date => isWorkingDay(date, workSchedule),
       showSaturday: planningMatrixSaturday,
       filter: planningMatrixFilter,
@@ -5587,10 +5595,28 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
       handleOpenEditPlan(plan);
       return;
     }
-    const day = currentWeekDays.find(item => item.dateStr === date);
-    setPlanningView('list');
-    if (day) setSelectedDayOfWeek(day.dayIndex);
+    showPlanningListFor(date, row);
   };
+  // Liste du jour (ou de la semaine) concernée, filtrée sur le membre quand le rôle permet ce filtre.
+  const showPlanningListFor = (date, row, wholeWeek = false) => {
+    const week = isoWeekOf(date);
+    if (week) {
+      setSelectedYear(week.year);
+      setSelectedWeek(week.week);
+    }
+    setSelectedDayOfWeek(wholeWeek ? null : isoWeekday(date));
+    if ((isAdmin || canViewAllPlanning) && row?.key) setSelectedWorkerFilter(row.key);
+    setPlanningMemberRow(null);
+    setPlanningView('list');
+  };
+  const planningMemberData = planningGridActive && planningMemberRow
+    ? memberWeeklyAssignments({
+      plans: planningScopedPlans,
+      memberKey: planningMemberRow.key,
+      absences: planningAbsences,
+      isWorkingDay: date => isWorkingDay(date, workSchedule),
+    })
+    : null;
   const planningIsCurrentWeek = (() => {
     const current = isoWeekOf(today);
     return current.year === selectedYear && current.week === selectedWeek;
@@ -7799,9 +7825,27 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                   canCreate={canCreatePlans}
                   onCreate={openMatrixCreate}
                   onOpenTask={openMatrixTask}
+                  onOpenMember={setPlanningMemberRow}
                   slotLabel={translatePlanSlot}
                 />
               </div>
+            )}
+
+            {planningMemberRow && planningMemberData && (
+              <PlanningMemberSheet
+                t={t}
+                locale={dateLocale}
+                name={planningMemberRow.name}
+                data={planningMemberData}
+                slotLabel={translatePlanSlot}
+                canEdit={canCreatePlans}
+                onOpenTask={(task, date) => {
+                  setPlanningMemberRow(null);
+                  openMatrixTask(task, planningMemberRow, date);
+                }}
+                onShowWeek={week => showPlanningListFor(week.dates[0], planningMemberRow, true)}
+                onClose={() => setPlanningMemberRow(null)}
+              />
             )}
 
             <div className={`space-y-4 max-w-4xl mx-auto ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
