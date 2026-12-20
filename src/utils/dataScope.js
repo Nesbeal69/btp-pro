@@ -4,8 +4,9 @@
 //
 // - 1 chantier géré : aucun filtre (comportement classique, zéro clic en plus).
 // - N chantiers gérés (administrateur, direction, conducteur de l'entreprise ; gestionnaire outillage
-//   pour l'outillage) : « Ce chantier » (défaut), « Tous mes chantiers », chaque chantier ; dépôt de
-//   l'entreprise pour l'outillage de l'administrateur d'entreprise.
+//   pour l'outillage) : « Ce chantier » (défaut), « Tous mes chantiers », chaque chantier actif.
+// Le dépôt de l'entreprise n'est pas dans ce filtre : il se consulte dans « Entreprise / Projet »
+// (administrateur d'entreprise) et reste une cible de transfert (transferTargets).
 // Compagnon, intérimaire, chef d'équipe : jamais de filtre multi-chantiers.
 
 export const SCOPE_KINDS = Object.freeze(['tools', 'requests', 'reclamations']);
@@ -37,15 +38,13 @@ export function scopeProjects(kind, { projects = [], memberships = [], canManage
 }
 
 // Choix du filtre ; [] = pas de filtre affiché.
-export function scopeChoices(kind, { managed = [], activeCode = '', depotCompanyId = '' } = {}) {
-  const depot = kind === 'tools' && Boolean(clean(depotCompanyId));
-  if (managed.length < 2 && !depot) return [];
+export function scopeChoices(kind, { managed = [], activeCode = '' } = {}) {
+  if (managed.length < 2) return [];
   const active = upper(activeCode);
   return [
     { value: ACTIVE_SCOPE },
-    ...(managed.length >= 2 ? [{ value: ALL_SCOPE }] : []),
+    { value: ALL_SCOPE },
     ...managed.filter(project => project.code !== active).map(project => ({ value: project.code, name: project.name })),
-    ...(depot ? [{ value: DEPOT_SCOPE }] : []),
   ];
 }
 

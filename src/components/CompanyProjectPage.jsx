@@ -116,6 +116,7 @@ export default function CompanyProjectPage({
   companyWorkspace = null,
   // Outillage de l'entreprise (mode de gestion, gestionnaires du parc) : administrateur d'entreprise seulement.
   equipmentSettings = null,
+  equipmentDepot = null,
 }) {
   const formId = useId();
   const fileRef = useRef(null);
@@ -242,6 +243,7 @@ export default function CompanyProjectPage({
       )}
 
       {equipmentSettings}
+      {equipmentDepot}
 
       {/* (a) Entreprise */}
       <Section icon={Building2} title={t('companySite.company.title')} subtitle={t('companySite.company.subtitle')}>
