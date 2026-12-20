@@ -46,6 +46,8 @@ export function parseCompanyProfile(input = {}) {
 export const IDENTITY_FIELDS = Object.freeze(['name', 'siret']);
 const storedIdentity = company => ({ name: clean(company?.name), siret: siretDigits(company?.siret) });
 export const identityLocked = company => Boolean(storedIdentity(company).name);
+// Nom repris du profil de la personne à l'accueil, sans raison sociale saisie : à vérifier / corriger.
+export const identityIsFallback = company => identityLocked(company) && !clean(company?.legalName);
 export function identityChanges(company, values) {
   const current = storedIdentity(company);
   return IDENTITY_FIELDS.filter(field => current[field] !== String(values?.[field] ?? ''));
@@ -55,7 +57,8 @@ export function identityChanges(company, values) {
 export function companyProfileFromCompany(company) {
   if (!company) return { ...EMPTY_COMPANY_PROFILE };
   return Object.fromEntries(PROFILE_FIELDS.map(field => {
-    const raw = company[STORED_KEYS[field]];
+    // Ancien document sans `name` : la raison sociale saisie à l'accueil sert de nom.
+    const raw = field === 'name' ? (company.name || company.legalName) : company[STORED_KEYS[field]];
     return [field, field === 'logo' ? String(raw || '') : clean(raw)];
   }));
 }

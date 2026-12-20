@@ -111,6 +111,7 @@ import {
   BILLING_PLAN_IDS,
   BILLING_PLANS,
   effectiveAccountPlanId,
+  isLegacyProject,
   canUpgradeToPro,
   checkBillingLimit,
   projectBillingPlanId,
@@ -1185,7 +1186,8 @@ const canCreateChantiers = isCreator;
 const ownedProjectsScope = { uid: authUserUid };
 // Formule réelle du compte (même source que l'abonnement, comme le serveur) : affichage et quota de création.
 const newChantierPlanId = effectiveAccountPlanId({ company: billingCompany, projects: chantiers, uid: authUserUid });
-const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
+// Pendant le chargement de l'entreprise, pas de blocage anticipé (le serveur décide de toute façon).
+const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBillingLimit({
   action: BILLING_ACTIONS.CREATE_PROJECT,
   plan: BILLING_PLANS[newChantierPlanId],
   used: countActiveProjects(chantiers, ownedProjectsScope),
@@ -8307,7 +8309,12 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
             ) : null}
             projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
             onSwitchProject={handleSwitchChantier}
-            plan={canCreateChantiers ? {
+            // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
+            // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
+            // l'entreprise chargée.
+            projectPlanId={activeBillingPlanId}
+            legacyProject={isLegacyProject(activeChantierObj)}
+            plan={canCreateChantiers && !companyLoading ? {
               id: newChantierPlanId,
               used: countActiveProjects(chantiers, ownedProjectsScope),
               limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,

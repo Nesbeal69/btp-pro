@@ -61,3 +61,17 @@ test('Essentiel au quota : quota, blocage clair et accès à Pro ; profil en lec
   assert.match(html, /companySite.company.readOnly/);
   assert.doesNotMatch(html, /<form/);
 });
+
+test('projet historique en Pro, compte en Essentiel : bandeau Pro (comme la barre du haut) et explication', () => {
+  const html = render({ projectPlanId: 'pro', legacyProject: true, plan: { id: 'essentiel', used: 0, limit: 1, locked: false, canCreate: true } });
+  assert.match(html, /companySite.plan.badge:{&quot;plan&quot;:&quot;companySite.plan.names.pro&quot;}/);
+  assert.match(html, /companySite.plan.legacyProject/);
+  assert.match(html, /companySite.plan.quota/);
+  assert.doesNotMatch(html, /companySite.plan.locked/);
+});
+
+test('identité reprise du profil (ancien compte) : signalée, déverrouillable', () => {
+  const html = render({ company: { name: 'Prénom Nom' }, plan: null });
+  assert.match(html, /companySite.identity.fallbackHint/);
+  assert.match(html, /companySite.identity.unlock/);
+});

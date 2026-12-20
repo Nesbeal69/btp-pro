@@ -212,3 +212,16 @@ test('formule réelle : abonnement de l’entreprise prioritaire, aligné sur le
   assert.equal(effectiveAccountPlanId({ projects: essentielProjects, uid: 'u1' }), 'essentiel');
   assert.equal(effectiveAccountPlanId(), 'essentiel');
 });
+
+test('anciens chantiers (sans formule) : Pro pour eux-mêmes, sans forcer la formule du compte', () => {
+  const legacy = { code: 'OLD', createdByUid: 'u1', status: 'active' };
+  // Bandeau et barre du haut : formule du projet actif.
+  assert.equal(projectBillingPlanId(legacy), 'pro');
+  // Compte Pro par abonnement : Pro, même avec seulement d'anciens chantiers.
+  assert.equal(effectiveAccountPlanId({ company: { subscriptionStatus: 'active', plan: 'pro' }, projects: [legacy], uid: 'u1' }), 'pro');
+  // Sans abonnement : comme le serveur, un ancien chantier ne rend pas le compte Pro…
+  assert.equal(effectiveAccountPlanId({ projects: [legacy], uid: 'u1' }), 'essentiel');
+  // …mais il n'occupe pas de place dans le quota : la création reste possible.
+  assert.equal(countActiveProjects([legacy], { uid: 'u1' }), 0);
+  assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.CREATE_PROJECT, plan: BILLING_PLANS.essentiel, used: 0 }).allowed, true);
+});

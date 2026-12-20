@@ -340,6 +340,8 @@ async function updateCompanyProfile(db, auth, data = {}) {
     tx.update(companyRef, {
       ...update,
       name: values.name,
+      // Identité corrigée après déverrouillage : la raison sociale suit le nom (reprise des anciens comptes).
+      ...(data.unlockIdentity === true && identityChanges(company, values).includes("name") ? { legalName: values.name } : {}),
       profileUpdatedAt: FieldValue.serverTimestamp(),
       profileUpdatedBy: uid,
     });

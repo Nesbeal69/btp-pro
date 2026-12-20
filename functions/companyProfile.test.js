@@ -72,3 +72,15 @@ test("identité verrouillée après l'accueil : nom / SIRET modifiables seulemen
   assert.equal(updates.length, 2);
   assert.equal(updates[1].data.name, "Autre nom");
 });
+
+test("reprise d'un ancien compte : nom corrigé après déverrouillage, raison sociale alignée", async () => {
+  const { db, updates } = fakeDb({ "users/u1": admin, "companies/c1": { name: "Prénom Nom", ownerUid: "u1" } });
+  await updateCompanyProfile(db, { uid: "u1" }, { name: "Démo BTP SAS", siret: "12345678900012", unlockIdentity: true });
+  assert.equal(updates[0].data.name, "Démo BTP SAS");
+  assert.equal(updates[0].data.legalName, "Démo BTP SAS");
+  assert.equal(updates[0].data.siret, "12345678900012");
+  // Sans changement de nom : la raison sociale n'est pas touchée.
+  const second = fakeDb({ "users/u1": admin, "companies/c1": { name: "Démo", ownerUid: "u1" } });
+  await updateCompanyProfile(second.db, { uid: "u1" }, { name: "Démo", phone: "01 02 03 04 05" });
+  assert.ok(!("legalName" in second.updates[0].data));
+});

@@ -6,8 +6,8 @@ import {
 import { Field } from './ChantierDetailsFields';
 import { fieldErrors } from '../utils/chantierDetails';
 import {
-  PROFILE_LIMITS, STORED_KEYS, companyProfileFromCompany, exportHeader, formatSiret, identityChanges, identityLocked,
-  parseCompanyProfile,
+  PROFILE_LIMITS, STORED_KEYS, companyProfileFromCompany, exportHeader, formatSiret, identityChanges, identityIsFallback,
+  identityLocked, parseCompanyProfile,
 } from '../utils/companyProfile';
 
 const LOGO_MAX_SIDE = 256;
@@ -81,7 +81,7 @@ function ReadOnlyValue({ label, value, empty }) {
 // Aucune lecture : le document entreprise et les projets sont déjà chargés par l'application.
 export default function CompanyProjectPage({
   t, company, canEditCompany, onSaveCompany, project, canEditProject, onEditProject, scheduleSettings,
-  projects = [], onSwitchProject, plan, onCreateChantier, onUpgrade, onNotify,
+  projects = [], onSwitchProject, plan, projectPlanId = null, legacyProject = false, onCreateChantier, onUpgrade, onNotify,
 }) {
   const formId = useId();
   const fileRef = useRef(null);
@@ -92,6 +92,8 @@ export default function CompanyProjectPage({
   const [dirty, setDirty] = useState(false);
   // Identité verrouillée par défaut dès qu'elle existe ; « confirming » = avertissement avant déverrouillage.
   const locked = identityLocked(company);
+  // Ancien compte : nom repris du profil de la personne à l'accueil (aucune raison sociale saisie).
+  const fallbackIdentity = identityIsFallback(company);
   const [identityMode, setIdentityMode] = useState('locked');
   const identityEditable = !locked || identityMode === 'unlocked';
   const set = key => event => { setValues(current => ({ ...current, [key]: event.target.value })); setDirty(true); };
@@ -156,8 +158,12 @@ export default function CompanyProjectPage({
     }
   };
 
+  // Quota : formule réelle du compte. Bandeau : formule du projet actif (même source que la barre du haut).
   const isEssentiel = plan?.id === 'essentiel';
-  const planName = plan?.id ? t(`companySite.plan.names.${plan.id}`) : '';
+  const bannerPlanId = projectPlanId || plan?.id || null;
+  const planName = bannerPlanId ? t(`companySite.plan.names.${bannerPlanId}`) : '';
+  const accountDiffers = Boolean(plan?.id && projectPlanId && plan.id !== projectPlanId);
+  const identityError = errorText(t, errors.name) || errorText(t, errors.siret);
 
   return (
     <div className="space-y-6">
@@ -232,7 +238,10 @@ export default function CompanyProjectPage({
                   </dl>
                 )}
                 {locked && identityMode === 'locked' && (
-                  <p className="mt-2 text-[11px] text-slate-500">{t('companySite.identity.lockedHint')}</p>
+                  <p className="mt-2 text-[11px] text-slate-500">{t(fallbackIdentity ? 'companySite.identity.fallbackHint' : 'companySite.identity.lockedHint')}</p>
+                )}
+                {!identityEditable && identityError && (
+                  <p role="alert" className="mt-2 text-[11px] font-semibold text-red-700">{t('companySite.identity.invalidStored')}</p>
                 )}
               </div>
 
@@ -359,6 +368,13 @@ export default function CompanyProjectPage({
           </button>
         )}
       >
+        {accountDiffers && (
+          <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+            {t(legacyProject ? 'companySite.plan.legacyProject' : 'companySite.plan.accountDiffers', {
+              project: planName, account: t(`companySite.plan.names.${plan.id}`),
+            })}
+          </p>
+        )}
         {isEssentiel && plan?.locked && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
             <p className="flex items-start gap-2 text-xs text-amber-900">

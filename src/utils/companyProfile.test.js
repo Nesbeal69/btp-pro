@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   PROFILE_FIELDS, PROFILE_LIMITS, STORED_KEYS, companyInitials, companyProfileFromCompany, exportHeader,
-  IDENTITY_FIELDS, canOpenCompanyPage, companyProjectList, exportHeaderLines, identityChanges, identityLocked, formatSiret, parseCompanyProfile,
+  IDENTITY_FIELDS, canOpenCompanyPage, companyProjectList, exportHeaderLines, identityChanges, identityIsFallback, identityLocked, formatSiret, parseCompanyProfile,
 } from './companyProfile.js';
 
 const require = createRequire(import.meta.url);
@@ -118,4 +118,15 @@ test('identité verrouillée : mêmes règles que le serveur', () => {
   assert.equal(identityLocked(company), true);
   assert.equal(identityLocked({ name: ' ' }), false, 'avant l’accueil : identité libre');
   assert.deepEqual(identityChanges(company, { name: 'Démo BTP', siret: '12345678900012' }), []);
+});
+
+test('reprise des anciens comptes : nom repris du profil signalé, raison sociale en secours', () => {
+  // Accueil sans raison sociale : nom = nom de la personne, verrouillé mais signalé « à vérifier ».
+  assert.equal(identityIsFallback({ name: 'Prénom Nom' }), true);
+  assert.equal(identityIsFallback({ name: 'Démo BTP', legalName: 'Démo BTP' }), false);
+  assert.equal(identityIsFallback({}), false);
+  // Ancien document sans `name` : la raison sociale sert de nom, identité libre (non verrouillée).
+  assert.equal(companyProfileFromCompany({ legalName: 'Démo BTP SAS' }).name, 'Démo BTP SAS');
+  assert.equal(identityLocked({ legalName: 'Démo BTP SAS' }), false);
+  assert.equal(companyProfileFromCompany({ name: 'Démo', legalName: 'Autre' }).name, 'Démo');
 });

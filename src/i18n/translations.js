@@ -854,6 +854,8 @@ export const translations = {
         locked: "Essentiel comprend {{limit}} chantier actif : votre chantier actuel reste accessible. Passez en Pro pour en créer d’autres.",
         upgrade: "Passer en Pro",
         badge: "Formule {{plan}}",
+        legacyProject: "Ce projet, créé avant les formules, reste en {{project}}. La création de nouveaux projets suit la formule de votre compte : {{account}}.",
+        accountDiffers: "Le projet actif est en {{project}}. La création de nouveaux projets suit la formule de votre compte : {{account}}.",
       },
       errors: {
         required: "Champ obligatoire.",
@@ -877,6 +879,8 @@ export const translations = {
         confirmUnlock: "Je confirme, déverrouiller",
         lockedHint: "Verrouillée après l’accueil pour éviter toute modification accidentelle.",
         lockedError: "L’identité de l’entreprise est verrouillée : déverrouillez-la avant de la modifier.",
+        fallbackHint: "Nom repris de votre profil lors de l’accueil : vérifiez-le et corrigez-le si besoin via « Modifier l’identité ».",
+        invalidStored: "L’identité enregistrée est incomplète ou invalide : déverrouillez-la pour la corriger.",
       },
     },
     projectForm: {
@@ -2284,6 +2288,8 @@ export const translations = {
         locked: "Essential includes {{limit}} active site: your current site stays available. Upgrade to Pro to create more.",
         upgrade: "Upgrade to Pro",
         badge: "{{plan}} plan",
+        legacyProject: "This project, created before the plans, stays on {{project}}. New projects follow your account plan: {{account}}.",
+        accountDiffers: "The active project is on {{project}}. New projects follow your account plan: {{account}}.",
       },
       errors: {
         required: "Required field.",
@@ -2307,6 +2313,8 @@ export const translations = {
         confirmUnlock: "I confirm, unlock",
         lockedHint: "Locked after onboarding to prevent accidental changes.",
         lockedError: "The company identity is locked: unlock it before editing.",
+        fallbackHint: "Name taken from your profile during onboarding: check it and correct it if needed via “Edit identity”.",
+        invalidStored: "The saved identity is incomplete or invalid: unlock it to correct it.",
       },
     },
     projectForm: {
@@ -3717,6 +3725,8 @@ export const translations = {
         locked: "O Essencial inclui {{limit}} obra ativa: a sua obra atual continua acessível. Passe para Pro para criar mais.",
         upgrade: "Passar para Pro",
         badge: "Plano {{plan}}",
+        legacyProject: "Este projeto, criado antes dos planos, continua em {{project}}. Os novos projetos seguem o plano da sua conta: {{account}}.",
+        accountDiffers: "O projeto ativo está em {{project}}. Os novos projetos seguem o plano da sua conta: {{account}}.",
       },
       errors: {
         required: "Campo obrigatório.",
@@ -3740,6 +3750,8 @@ export const translations = {
         confirmUnlock: "Confirmo, desbloquear",
         lockedHint: "Bloqueada após o acolhimento para evitar alterações acidentais.",
         lockedError: "A identidade da empresa está bloqueada: desbloqueie-a antes de a alterar.",
+        fallbackHint: "Nome retirado do seu perfil no acolhimento: verifique-o e corrija-o se necessário em «Modificar a identidade».",
+        invalidStored: "A identidade guardada está incompleta ou inválida: desbloqueie-a para a corrigir.",
       },
     },
     projectForm: {
@@ -5153,6 +5165,8 @@ export const translations = {
         locked: "Esențial include {{limit}} șantier activ: șantierul actual rămâne accesibil. Treceți la Pro pentru a crea altele.",
         upgrade: "Treceți la Pro",
         badge: "Abonament {{plan}}",
+        legacyProject: "Acest proiect, creat înainte de abonamente, rămâne {{project}}. Proiectele noi urmează abonamentul contului: {{account}}.",
+        accountDiffers: "Proiectul activ este {{project}}. Proiectele noi urmează abonamentul contului: {{account}}.",
       },
       errors: {
         required: "Câmp obligatoriu.",
@@ -5176,6 +5190,8 @@ export const translations = {
         confirmUnlock: "Confirm, deblochează",
         lockedHint: "Blocată după configurarea inițială pentru a evita modificările accidentale.",
         lockedError: "Identitatea companiei este blocată: deblocați-o înainte de a o modifica.",
+        fallbackHint: "Nume preluat din profilul dvs. la configurarea inițială: verificați-l și corectați-l dacă e nevoie prin „Modifică identitatea”.",
+        invalidStored: "Identitatea salvată este incompletă sau invalidă: deblocați-o pentru a o corecta.",
       },
     },
     projectForm: {
