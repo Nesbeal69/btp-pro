@@ -63,7 +63,7 @@ test.after(async () => { if (app) await deleteApp(app); });
 test("transfert : chantier → chantier → dépôt → chantier, affectation remise à zéro, historique complété", { skip }, async () => {
   const w = await seedWorld();
   const result = await transferEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b });
-  assert.deepEqual(result, { equipmentId: w.tool, from: w.a, to: w.b, companyId: w.companyId });
+  assert.deepEqual(result, { equipmentId: w.tool, from: w.a, to: w.b, companyId: w.companyId, keptAssignee: false });
   let tool = (await db.doc(`equipment/${w.tool}`).get()).data();
   assert.equal(tool.projectCode, w.b);
   assert.equal(tool.companyId, w.companyId);
@@ -156,7 +156,7 @@ test("prêt : propriété et affectation inchangées, transfert refusé pendant 
   assert.equal(tool.assignedUid, `lead-${w.companyId}`);
   assert.equal(tool.companyId, w.companyId);
   assert.deepEqual(tool.loan, {
-    active: true, fromProjectCode: w.a, fromUid: `lead-${w.companyId}`, toUid: borrower, toProjectCode: w.b, dueAt: "2026-12-31",
+    active: true, fromProjectCode: w.a, fromUid: `lead-${w.companyId}`, toUid: borrower, toTeamId: null, toProjectCode: w.b, dueAt: "2026-12-31",
     loanedBy: `mgr-${w.companyId}`, loanedAt: "2026-12-20T09:00:00.000Z", returnedAt: null, returnedBy: null,
   });
   assert.deepEqual(tool.notes.map(note => note.type), ["assigned", "loan"]);

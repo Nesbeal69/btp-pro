@@ -68,7 +68,7 @@ test("onboarding : proposé au seul administrateur d'entreprise, jamais au compa
   const w = await seedWorld();
   const admin = await getEquipmentSetup(db, w.as.admX, { projectCode: w.a });
   assert.deepEqual(admin, {
-    projectCode: w.a, companyId: w.x, canSteer: true, canChooseMode: true,
+    projectCode: w.a, companyId: w.x, canSteer: true, canChooseMode: true, canManageCompany: true, heldCompanyIds: [],
     mode: null, effectiveMode: "project", source: "pending", needsOnboarding: true,
   });
   // Pilotage du chantier sans décision d'entreprise : mode par chantier en attendant, pas d'onboarding.
@@ -108,7 +108,7 @@ test("ancien chantier sans entreprise : mode « project », sans onboarding ni �
   await member(w.ids.comp, solo);
   const owner = await getEquipmentSetup(db, w.as.mgr, { projectCode: solo });
   assert.deepEqual(owner, {
-    projectCode: solo, companyId: null, canSteer: true, canChooseMode: false,
+    projectCode: solo, companyId: null, canSteer: true, canChooseMode: false, canManageCompany: false, heldCompanyIds: [],
     mode: "project", effectiveMode: "project", source: "legacy", needsOnboarding: false,
   });
   assert.equal((await getEquipmentSetup(db, w.as.comp, { projectCode: solo })).canSteer, false);

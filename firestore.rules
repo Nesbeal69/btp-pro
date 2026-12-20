@@ -1522,13 +1522,42 @@ service cloud.firestore {
       function canReadEquipment(data) {
         return canReadProjectEquipment(data)
           || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null)))
-          || canReadLoanedEquipment(data);
+          || canReadLoanedEquipment(data)
+          || canReadAssigneeEquipment(data);
+      }
+
+      function equipmentCompanyPath(companyId) {
+        return /databases/$(database)/documents/companies/$(companyId);
+      }
+
+      // Mode « assignee » (outillage par personne) : seulement si l'entreprise de l'outil l'a choisi ; le mode
+      // par chantier n'est pas concerné. Requêtes bornées par companyId == X (chemin du get() prouvable) :
+      //   administrateur / gestionnaire du parc (companies.equipmentManagerUids) : companyId == X ;
+      //   chef d'équipe : companyId == X, teamProjectCode == P, teamId == T (champs posés par le serveur) ;
+      //   personne qui détient l'outil : companyId == X, assignedUid == moi, même après la fin de sa mission,
+      //   jusqu'à la restitution confirmée (assignToHolder).
+      function canReadAssigneeEquipment(data) {
+        let companyId = data.get('companyId', null);
+        return companyId is string
+          && companyId.size() > 0
+          && get(equipmentCompanyPath(companyId)).data.get('equipmentMode', 'project') == 'assignee'
+          && accountApproved(request.auth.uid)
+          && (
+            data.get('assignedUid', null) == request.auth.uid
+            || isCompanyAdminOf(companyId)
+            || request.auth.uid in get(equipmentCompanyPath(companyId)).data.get('equipmentManagerUids', [])
+            || (
+              data.get('teamProjectCode', null) is string
+              && hasProjectTeamLeadMembership(request.auth.uid, data.get('teamProjectCode', null), data.get('teamId', null))
+            )
+          );
       }
 
       // Prêt temporaire (loan, écrit par lendEquipment / returnEquipment uniquement) : l'outil reste à son
       // chantier d'origine ; pendant le prêt, l'emprunteur le lit (même après la fin de sa mission, jusqu'au
       // retour confirmé) et l'administration / le gestionnaire outillage du chantier emprunteur aussi.
-      // Requêtes : loan.active == true avec loan.toUid == moi, ou avec loan.toProjectCode == chantier.
+      // Requêtes : loan.active == true avec loan.toUid == moi, ou avec loan.toProjectCode == chantier
+      // (et loan.toTeamId == équipe pour le chef d'équipe).
       function canReadLoanedEquipment(data) {
         let loan = data.get('loan', {});
         let toProjectCode = loan.get('toProjectCode', null);
@@ -1540,6 +1569,11 @@ service cloud.firestore {
               && toProjectCode.size() > 0
               && canReadTab(toProjectCode, 'canViewTools')
               && (isProjectAdmin(toProjectCode) || isEquipmentManager(toProjectCode))
+            )
+            // Chef d'équipe de l'emprunteur sur le chantier emprunteur : requête avec loan.toTeamId == son équipe.
+            || (
+              toProjectCode is string
+              && hasProjectTeamLeadMembership(request.auth.uid, toProjectCode, loan.get('toTeamId', null))
             )
           );
       }

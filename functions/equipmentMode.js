@@ -9,6 +9,7 @@
 
 const { HttpsError } = require("firebase-functions/v2/https");
 const { canManageProjectTools, isCompanyAdmin, projectCompanyId } = require("./equipmentAdmin");
+const { isEquipmentManagerOf } = require("./equipmentAssignee");
 
 const EQUIPMENT_MODES = Object.freeze(["project", "assignee"]);
 const DEFAULT_MODE = "project";
@@ -35,6 +36,18 @@ async function companyHasEquipment(db, companyId) {
     if (!snap.empty) return true;
   }
   return false;
+}
+
+// Entreprises en mode « assignee » dont la personne détient des outils (y compris après la fin de sa mission,
+// jusqu'à la restitution confirmée) : périmètre de « Mes outils ».
+async function heldCompanyIds(db, uid) {
+  const snap = await db.collection("equipment").where("assignedUid", "==", uid).limit(200).get();
+  const ids = [...new Set(snap.docs.map(doc => clean(doc.data().companyId)).filter(Boolean))].sort();
+  const result = [];
+  for (const companyId of ids) {
+    if ((await db.collection("companies").doc(companyId).get()).data()?.equipmentMode === "assignee") result.push(companyId);
+  }
+  return result;
 }
 
 async function countActiveLoans(db, companyId) {
@@ -67,20 +80,23 @@ async function getEquipmentSetup(db, auth, data = {}, { now = () => new Date() }
   const member = membership?.userUid === uid && membership.status === "approved";
   if (!member && !companyAdmin) throw fail("permission-denied", "not-member", "Accès refusé.");
 
+  const companyRef = companyId ? db.collection("companies").doc(companyId) : null;
+  const company = companyRef ? (await companyRef.get()).data() || null : null;
+  const companyManager = companyAdmin || (Boolean(company) && isEquipmentManagerOf(company, user, uid));
   const base = {
     projectCode,
     companyId,
-    canSteer: companyAdmin || canManageProjectTools({ uid, user, membership, project }),
+    canSteer: companyManager || canManageProjectTools({ uid, user, membership, project }),
     canChooseMode: companyAdmin,
+    // Mode « assignee » : vue de tout le parc de l'entreprise (administrateur, gestionnaire du parc).
+    canManageCompany: companyManager,
+    heldCompanyIds: await heldCompanyIds(db, uid),
   };
   const result = (mode, source) => ({
     ...base, mode, effectiveMode: mode || DEFAULT_MODE, source, needsOnboarding: !mode && companyAdmin,
   });
 
-  if (!companyId) return result(DEFAULT_MODE, "legacy");
-  const companyRef = db.collection("companies").doc(companyId);
-  const company = (await companyRef.get()).data();
-  if (!company) return result(DEFAULT_MODE, "legacy");
+  if (!companyId || !company) return result(DEFAULT_MODE, "legacy");
   const stored = validMode(company.equipmentMode);
   if (stored) return result(stored, "company");
 

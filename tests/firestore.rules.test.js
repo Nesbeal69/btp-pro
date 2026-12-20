@@ -3389,3 +3389,66 @@ test('outillage en prêt : lecture par l\'emprunteur et l\'administration du cha
   await assertFails(setDoc(doc(ctx('admin-a'), 'equipment', 'new-loan'), { ...created, loan }));
   await assertSucceeds(setDoc(doc(ctx('admin-a'), 'equipment', 'new-plain'), created));
 });
+
+test('outillage par personne (mode assignee) : administrateur et gestionnaire du parc, chef d\'équipe, détenteur, mode par chantier inchangé', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'companies', 'co-z'), { equipmentMode: 'assignee', equipmentManagerUids: ['equipment-manager'] });
+    await setDoc(doc(db, 'companies', 'co-p'), { equipmentMode: 'project', equipmentManagerUids: ['equipment-manager'] });
+    await setDoc(doc(db, 'users', 'z-admin'), { uid: 'z-admin', status: 'approved', companyId: 'co-z', companyRole: 'company_admin' });
+    await setDoc(doc(db, 'users', 'ex-interim'), { uid: 'ex-interim', status: 'approved' });
+    const base = { companyId: 'co-z', brand: 'MARQUE', name: 'Outil', status: 'Attribué', notes: [] };
+    await setDoc(doc(db, 'equipment', 'z-held-a'), { ...base, projectCode, id: 'Z-A', assignedUid: 'worker-a', teamId: 'team-a', teamProjectCode: projectCode });
+    await setDoc(doc(db, 'equipment', 'z-held-b'), { ...base, projectCode, id: 'Z-B', assignedUid: 'worker-b', teamId: 'team-b', teamProjectCode: projectCode });
+    await setDoc(doc(db, 'equipment', 'z-depot'), { ...base, projectCode: 'DEPOT-co-z', locationType: 'depot', id: 'Z-D', assignedUid: null, teamId: null, status: 'Disponible' });
+    // Intérimaire en fin de mission : plus aucune adhésion, l'outil reste à récupérer.
+    await setDoc(doc(db, 'equipment', 'z-ex'), { ...base, projectCode: 'SITE-9', id: 'Z-X', assignedUid: 'ex-interim', teamId: null });
+    // Entreprise restée en mode par chantier : aucune branche « par personne ».
+    await setDoc(doc(db, 'equipment', 'p-held'), { ...base, companyId: 'co-p', projectCode: 'SITE-2', id: 'P-1', assignedUid: 'worker-a', teamId: null });
+    // Prêt vers SITE-1 à un membre de l'équipe A (lecture par son chef d'équipe).
+    await setDoc(doc(db, 'equipment', 'loan-team-a'), {
+      ...base, companyId: 'company-a', projectCode: 'SITE-2', id: 'L-A', assignedUid: null, teamId: null,
+      loan: { active: true, toProjectCode: projectCode, toTeamId: 'team-a', toUid: 'worker-a' },
+    });
+  });
+  const ctx = uid => testEnv.authenticatedContext(uid).firestore();
+  const ids = snapshot => snapshot.docs.map(item => item.id).sort();
+  const equipment = (db, ...constraints) => getDocs(query(collection(db, 'equipment'), ...constraints));
+  const company = id => where('companyId', '==', id);
+
+  // Administrateur de l'entreprise et gestionnaire du parc désigné : tout le parc de l'entreprise.
+  assert.deepEqual(ids(await assertSucceeds(equipment(ctx('z-admin'), company('co-z')))), ['z-depot', 'z-ex', 'z-held-a', 'z-held-b']);
+  assert.deepEqual(ids(await assertSucceeds(equipment(ctx('equipment-manager'), company('co-z')))), ['z-depot', 'z-ex', 'z-held-a', 'z-held-b']);
+  await assertFails(equipment(ctx('worker-c'), company('co-z')));
+  await assertFails(equipment(ctx('company-admin'), company('co-z')));
+  await assertFails(equipment(ctx('z-admin'), where('assignedUid', '==', 'worker-a')));
+  // Mode par chantier : la liste de gestionnaires n'ouvre rien, le parc reste lu chantier par chantier.
+  await assertFails(equipment(ctx('equipment-manager'), company('co-p')));
+
+  // Chef d'équipe : les outils détenus par son équipe (teamProjectCode + teamId), jamais une autre équipe.
+  const lead = ctx('lead-a');
+  assert.deepEqual(ids(await assertSucceeds(equipment(lead, company('co-z'), where('teamProjectCode', '==', projectCode), where('teamId', '==', 'team-a')))), ['z-held-a']);
+  await assertFails(equipment(lead, company('co-z'), where('teamProjectCode', '==', projectCode), where('teamId', '==', 'team-b')));
+  await assertFails(equipment(lead, company('co-z')));
+
+  // Détenteur : ses outils seulement ; l'intérimaire sans adhésion garde les siens jusqu'à la restitution.
+  assert.deepEqual(ids(await assertSucceeds(equipment(ctx('worker-a'), company('co-z'), where('assignedUid', '==', 'worker-a')))), ['z-held-a']);
+  await assertFails(equipment(ctx('worker-a'), company('co-z'), where('assignedUid', '==', 'worker-b')));
+  await assertFails(getDoc(doc(ctx('worker-a'), 'equipment', 'z-depot')));
+  await assertFails(equipment(ctx('worker-a'), company('co-p'), where('assignedUid', '==', 'worker-a')));
+  const exInterim = ctx('ex-interim');
+  assert.deepEqual(ids(await assertSucceeds(equipment(exInterim, company('co-z'), where('assignedUid', '==', 'ex-interim')))), ['z-ex']);
+  await testEnv.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'equipment', 'z-ex'), {
+    assignedUid: null, projectCode: 'DEPOT-co-z', locationType: 'depot',
+  }));
+  await assertFails(getDoc(doc(exInterim, 'equipment', 'z-ex')));
+
+  // Prêt : le chef d'équipe de l'emprunteur le voit sur le chantier emprunteur, pas l'autre chef d'équipe.
+  const loanTo = (team) => [where('loan.toProjectCode', '==', projectCode), where('loan.toTeamId', '==', team), where('loan.active', '==', true)];
+  assert.deepEqual(ids(await assertSucceeds(equipment(lead, ...loanTo('team-a')))), ['loan-team-a']);
+  await assertFails(equipment(ctx('lead-b'), ...loanTo('team-a')));
+  await assertFails(equipment(ctx('worker-b'), ...loanTo('team-a')));
+
+  // Écritures : inchangées (aucune nouvelle branche) ; le détenteur ne se réattribue rien.
+  await assertFails(updateDoc(doc(ctx('worker-a'), 'equipment', 'z-held-a'), { assignedUid: 'worker-b' }));
+});

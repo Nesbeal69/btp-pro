@@ -32,7 +32,7 @@ test('écran à afficher : onboarding, bandeaux de pilotage, rien pour le compag
   assert.equal(mode.setupNotice(setup({ mode: null, source: 'pending', needsOnboarding: true, canChooseMode: true })), 'onboarding');
   assert.equal(mode.setupNotice(setup({ mode: null, source: 'pending' })), 'pending');
   assert.equal(mode.setupNotice(setup({ companyId: null, source: 'legacy' })), 'legacy');
-  assert.equal(mode.setupNotice(setup({ mode: 'assignee' })), 'assigneeSaved');
+  assert.equal(mode.setupNotice(setup({ mode: 'assignee' })), null);
   assert.equal(mode.setupNotice(setup()), null);
   for (const source of ['legacy', 'pending']) assert.equal(mode.setupNotice(setup({ canSteer: false, mode: null, source })), null);
   assert.equal(mode.modeErrorKey({ details: { reason: 'not-company-admin' } }), 'tools.mode.errors.notCompanyAdmin');
@@ -79,7 +79,7 @@ test('traductions tools.mode complètes en FR / EN / PT / RO', () => {
     value && typeof value === 'object' ? leaves(value, `${prefix}${key}.`) : [`${prefix}${key}`]
   ));
   const reference = leaves(translations.fr.tools.mode).sort();
-  assert.ok(reference.length >= 15);
+  assert.ok(reference.length >= 14);
   for (const language of ['en', 'pt', 'ro']) {
     assert.deepEqual(leaves(translations[language].tools.mode).sort(), reference, language);
     for (const key of reference) {

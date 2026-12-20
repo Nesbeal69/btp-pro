@@ -4,8 +4,8 @@
 export const EQUIPMENT_MODES = Object.freeze({ PROJECT: 'project', ASSIGNEE: 'assignee' });
 export const MODE_CHOICES = Object.freeze([EQUIPMENT_MODES.PROJECT, EQUIPMENT_MODES.ASSIGNEE]);
 
-// Écran de choix activé seulement par VITE_EQUIPMENT_MODES=on (émulateurs) tant que la vue
-// « par personne » n'est pas livrée : en production l'onglet garde son comportement actuel.
+// Écran de choix et vue « par personne » activés seulement par VITE_EQUIPMENT_MODES=on (émulateurs) tant
+// que les paramètres (lot 4) ne sont pas livrés : en production l'onglet garde son comportement actuel.
 export function equipmentModesEnabled(env = import.meta.env) {
   return env?.VITE_EQUIPMENT_MODES === 'on';
 }
@@ -19,14 +19,13 @@ export function rememberEquipmentSetup(projectCode, setup) {
   if (projectCode && setup) setupCache.set(projectCode, setup);
 }
 
-// 'onboarding' | 'legacy' | 'pending' | 'assigneeSaved' | null. Rien pour un compte sans rôle de pilotage.
+// 'onboarding' | 'legacy' | 'pending' | null. Rien pour un compte sans rôle de pilotage.
 export function setupNotice(setup) {
   if (!setup) return null;
   if (setup.needsOnboarding) return 'onboarding';
   if (!setup.canSteer) return null;
   if (setup.source === 'legacy') return 'legacy';
   if (!setup.mode) return 'pending';
-  if (setup.mode === EQUIPMENT_MODES.ASSIGNEE) return 'assigneeSaved';
   return null;
 }
 

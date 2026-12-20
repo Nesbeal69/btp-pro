@@ -26,6 +26,10 @@ const COMPANY = "co-demo";
 // Entreprise fictive sans outil : onboarding du mode de gestion de l'outillage (tools.mode).
 const E = "CHT-NEUVE5";
 const NEW_COMPANY = "co-neuve";
+// Entreprise fictive en mode « par personne » (outillage qui suit le compagnon) : vue entreprise de l'onglet.
+const F = "CHT-PERSO6";
+const PERSO_COMPANY = "co-perso";
+const PERSO_TEAM = "perso-team-1";
 const now = new Date().toISOString();
 const inMonth = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 
@@ -37,6 +41,11 @@ const FULL_ACCESS = {
 
 const accounts = [
   { uid: "demo-admin", email: "admin@demo.test", firstName: "Admin", name: "Démo", admin: true },
+  { uid: "demo-perso", email: "perso@demo.test", firstName: "Admin", name: "Par personne", admin: true, company: PERSO_COMPANY, adminOn: [F] },
+  { uid: "demo-parc", email: "parc@demo.test", firstName: "Gestionnaire", name: "Parc", on: [[F, "permanent"]] },
+  { uid: "demo-chefp", email: "chefperso@demo.test", firstName: "Chef", name: "Par personne", on: [[F, "permanent", { terrainRole: "chef_equipe", teamId: PERSO_TEAM }]] },
+  { uid: "demo-porteur", email: "porteur@demo.test", firstName: "Compagnon", name: "Porteur", on: [[F, "permanent", { teamId: PERSO_TEAM }]] },
+  { uid: "demo-intp", email: "interimperso@demo.test", firstName: "Intérim", name: "Par personne", on: [[F, "interim"]] },
   { uid: "demo-neuve", email: "neuve@demo.test", firstName: "Admin", name: "Entreprise neuve", admin: true, company: NEW_COMPANY, adminOn: [E] },
   { uid: "demo-sal1", email: "salarie1@demo.test", firstName: "Salarié", name: "Un", on: [[A, "permanent"]] },
   { uid: "demo-sal2", email: "salarie2@demo.test", firstName: "Salarié", name: "Deux", on: [[A, "permanent"]] },
@@ -122,6 +131,25 @@ async function main() {
     code: E, name: "Chantier Neuf E (sans outil)", city: "Ville Démo", createdBy: "demo-neuve", createdByUid: "demo-neuve", createdAt: now,
     status: "active", billingPlan: "pro", billingCompanyId: NEW_COMPANY, mode: "company", companyId: NEW_COMPANY,
   });
+  batch.set(db.doc(`companies/${PERSO_COMPANY}`), {
+    name: "Entreprise Par personne", legalName: "Entreprise Par personne", scope: "company", ownerUid: "demo-perso", adminUids: [],
+    createdAt: now, equipmentMode: "assignee", equipmentModeSource: "admin", equipmentOnboardingCompletedAt: now,
+    equipmentManagerUids: ["demo-parc"],
+  });
+  batch.set(db.doc(`chantiers/${F}`), {
+    code: F, name: "Chantier F (outillage par personne)", city: "Ville Démo", createdBy: "demo-perso", createdByUid: "demo-perso",
+    createdAt: now, status: "active", billingPlan: "pro", billingCompanyId: PERSO_COMPANY, mode: "company", companyId: PERSO_COMPANY,
+  });
+  batch.set(db.doc(`chantier_teams/${PERSO_TEAM}`), { projectCode: F, name: "Équipe F", createdByUid: "demo-perso", status: "active", createdAt: now, updatedAt: now });
+  for (const [id, name, fields] of [
+    ["perso-tool-held", "Perforateur", { projectCode: F, assignedUid: "demo-porteur", assignedTo: "Compagnon Porteur", teamId: PERSO_TEAM, teamProjectCode: F, status: "Attribué" }],
+    ["perso-tool-depot", "Meuleuse", { projectCode: `DEPOT-${PERSO_COMPANY}`, locationType: "depot", assignedUid: null, assignedTo: "Dépôt Central", teamId: null, status: "Disponible" }],
+  ]) {
+    batch.set(db.doc(`equipment/${id}`), {
+      id: id.toUpperCase(), name, brand: "Démo", category: "Électroportatif", condition: "Bon", notes: [], companyId: PERSO_COMPANY,
+      createdAt: now, updatedAt: now, ...fields,
+    });
+  }
   batch.set(db.doc(`chantiers/${C}`), {
     code: C, name: "Chantier d'une autre entreprise", createdBy: "demo-autre", createdByUid: "demo-autre", createdAt: now,
     status: "active", billingPlan: "essentiel",
@@ -141,7 +169,7 @@ async function main() {
   await batch.commit();
   console.log(`Émulateurs alimentés (${PROJECT_ID}). Mot de passe des comptes : ${DEMO_PASSWORD}`);
   for (const account of accounts) console.log(`  ${account.email}`);
-  console.log(`  Chantiers : ${A} (Essentiel), ${B} (Pro), ${D} (Pro), ${C} (autre entreprise), ${E} (entreprise neuve sans outil)`);
+  console.log(`  Chantiers : ${A} (Essentiel), ${B} (Pro), ${D} (Pro), ${C} (autre entreprise), ${E} (entreprise neuve sans outil), ${F} (outillage par personne)`);
 }
 
 main().catch(error => {

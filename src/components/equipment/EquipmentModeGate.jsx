@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import EquipmentOnboarding, { EquipmentModeNotice } from './EquipmentOnboarding';
 import {
-  applyChosenMode, equipmentModesEnabled, modeErrorKey, postponedOnboarding as postponed, rememberEquipmentSetup, setupCache,
+  EQUIPMENT_MODES, applyChosenMode, equipmentModesEnabled, modeErrorKey, postponedOnboarding as postponed, rememberEquipmentSetup, setupCache,
   setupNotice,
 } from './equipmentMode';
 
 // Devant l'onglet Outillage : demande au serveur le mode du chantier actif, propose l'onboarding à
-// l'administrateur d'entreprise, affiche un bandeau aux rôles de pilotage. En cas d'erreur réseau,
-// l'onglet s'affiche comme aujourd'hui (mode par chantier).
-export default function EquipmentModeGate({ t, projectCode, call, enabled = equipmentModesEnabled(), children }) {
+// l'administrateur d'entreprise, affiche un bandeau aux rôles de pilotage. Mode « assignee » : vue de
+// l'entreprise (renderAssignee) à la place de l'onglet par chantier. En cas d'erreur réseau, l'onglet
+// s'affiche comme aujourd'hui (mode par chantier).
+export default function EquipmentModeGate({ t, projectCode, call, enabled = equipmentModesEnabled(), renderAssignee = null, children }) {
   const [loaded, setLoaded] = useState(() => ({ code: projectCode, setup: setupCache.get(projectCode) || null }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -49,6 +50,7 @@ export default function EquipmentModeGate({ t, projectCode, call, enabled = equi
     setPostponedCount(postponed.size);
   };
 
+  if (setup?.effectiveMode === EQUIPMENT_MODES.ASSIGNEE && renderAssignee) return renderAssignee(setup);
   const notice = setupNotice(setup);
   if (notice === 'onboarding' && !postponed.has(setup.companyId)) {
     return <EquipmentOnboarding t={t} busy={busy} error={error} onChoose={choose} onLater={later} />;

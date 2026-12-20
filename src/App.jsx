@@ -58,6 +58,7 @@ import {
 } from './utils/projectScope';
 import EquipmentTab from './components/equipment/EquipmentTab';
 import EquipmentModeGate from './components/equipment/EquipmentModeGate';
+import CompanyEquipmentView from './components/equipment/CompanyEquipmentView';
 import {
   CONDITIONS as EQUIPMENT_CONDITIONS,
   EVENT_TYPES as EQUIPMENT_EVENTS,
@@ -8691,7 +8692,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'tools' && hasAccess('tools') && currentScope('tools') === ACTIVE_SCOPE && (
-          <EquipmentModeGate t={t} projectCode={myProjectCode} call={callProjectAdmin}>
+          <EquipmentModeGate
+            t={t}
+            projectCode={myProjectCode}
+            call={callProjectAdmin}
+            // Mode « par personne » : vue de l'entreprise, sans verrou par chantier.
+            renderAssignee={setup => (
+              <CompanyEquipmentView
+                t={t}
+                locale={dateLocale}
+                setup={setup}
+                uid={authenticatedUserId}
+                teamLead={isTeamLead && activeTeamId ? { projectCode: myProjectCode, teamId: activeTeamId } : null}
+                call={callProjectAdmin}
+                projectName={equipmentContext.projectName}
+                onNotify={showFeedbackToast}
+              />
+            )}
+          >
             <EquipmentTab
               projectField={<ProjectField t={t} activeCode={myProjectCode} projects={creationProjects} hint={creationProjects.length > 1 ? t('dataScope.toolProjectHint') : ''} />}
               t={t}

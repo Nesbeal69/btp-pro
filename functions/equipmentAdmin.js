@@ -54,9 +54,10 @@ async function loadLocation(tx, db, uid, user, code) {
   return { project: projectSnap.data() || null, membership: membershipSnap.data() || null };
 }
 
-// { equipmentId, targetProjectCode } ou { equipmentId, toDepot: true } : déplace l'outil entre chantiers
-// d'une même entreprise ou vers / depuis son dépôt. L'affectation (équipe, personne) est remise à zéro ;
-// l'historique est complété, jamais réécrit.
+// { equipmentId, targetProjectCode, keepAssignee? } ou { equipmentId, toDepot: true } : déplace l'outil entre
+// chantiers d'une même entreprise ou vers / depuis son dépôt. L'affectation (équipe, personne) est remise à zéro,
+// sauf avec keepAssignee: true si la personne qui le détient est membre validé du chantier cible (elle le garde,
+// avec son équipe sur ce chantier). L'historique est complété, jamais réécrit.
 async function transferEquipment(db, auth, data = {}, { now = () => new Date() } = {}) {
   const uid = clean(auth?.uid);
   if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
@@ -101,6 +102,14 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
       if (!canManageProjectTools({ uid, user, ...target })) throw denied();
     }
 
+    // Personne qui détient l'outil : conservée seulement si elle est membre validé du chantier cible.
+    const holderUid = clean(equipment.assignedUid) || clean(equipment.assignedUserId);
+    let kept = null;
+    if (data.keepAssignee === true && target && holderUid) {
+      const membership = (await tx.get(db.collection("chantier_members").doc(`${holderUid}_${targetCode}`))).data();
+      if (membership?.userUid === holderUid && membership.status === "approved") kept = { teamId: clean(membership.teamId) || null };
+    }
+
     const at = now().toISOString();
     const from = fromDepot ? "depot" : sourceCode;
     const to = toDepot ? "depot" : targetCode;
@@ -109,12 +118,14 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
       companyId,
       projectCode: toDepot ? depotCode(companyId) : targetCode,
       locationType: toDepot ? "depot" : FieldValue.delete(),
-      teamId: null,
-      assignedUid: null,
       assignedTeamId: FieldValue.delete(),
       assignedUserId: FieldValue.delete(),
-      assignedTo: "Dépôt Central",
-      status: "Disponible",
+      ...(kept ? {
+        assignedUid: holderUid, teamId: kept.teamId, teamProjectCode: targetCode,
+        assignedTo: clean(equipment.assignedTo) || holderUid, status: "Attribué",
+      } : {
+        teamId: null, assignedUid: null, teamProjectCode: FieldValue.delete(), assignedTo: "Dépôt Central", status: "Disponible",
+      }),
       updatedAt: at,
       transferredAt: at,
       transferredBy: uid,
@@ -123,12 +134,12 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
         author, byUid: uid, text: `${from} → ${to}`, from, to,
       }),
     });
-    return { equipmentId, from, to, companyId };
+    return { equipmentId, from, to, companyId, keptAssignee: Boolean(kept) };
   });
 }
 
 // ---------- Prêt temporaire ----------
-// loan : { active, fromProjectCode, fromUid, toUid, toProjectCode, dueAt, loanedBy, loanedAt, returnedAt, returnedBy }.
+// loan : { active, fromProjectCode, fromUid, toUid, toTeamId, toProjectCode, dueAt, loanedBy, loanedAt, returnedAt, returnedBy }.
 // L'outil reste à son chantier (projectCode, companyId et affectation inchangés) ; pendant le prêt, les règles
 // Firestore refusent toute écriture du navigateur et transferEquipment refuse le transfert. Le dernier prêt
 // reste sur la fiche (active: false) après le retour ; chaque étape est ajoutée à l'historique.
@@ -187,6 +198,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
     if (projectCompanyId(target) !== companyId) {
       throw fail("failed-precondition", "other-company", "Ce chantier appartient à une autre entreprise.");
     }
+    let toTeamId = null;
     if (toUid) {
       const [borrower, membership] = await Promise.all([
         tx.get(db.collection("users").doc(toUid)),
@@ -196,6 +208,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
       if (borrower.data()?.status !== "approved" || member?.userUid !== toUid || member.status !== "approved") {
         throw fail("failed-precondition", "borrower-not-member", "L'emprunteur n'est pas membre validé de ce chantier.");
       }
+      toTeamId = clean(member.teamId) || null;
     }
 
     tx.update(equipmentRef, {
@@ -205,6 +218,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
         fromProjectCode: sourceCode,
         fromUid: clean(equipment.assignedUid) || clean(equipment.assignedUserId) || null,
         toUid,
+        toTeamId,
         toProjectCode: targetCode,
         dueAt,
         loanedBy: uid,
