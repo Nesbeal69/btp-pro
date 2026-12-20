@@ -30,20 +30,29 @@ service firebase.storage {
       return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/documents/$(itemId)).data;
     }
 
+    // Lecture : propriétaire, administrateur du chantier, ou fiche NON archivée partagée avec la personne
+    // (même définition que firestore.rules). Archivé = propriétaire et administrateurs seulement.
     match /chantierDocs/{projectCode}/{itemId}/{fileName} {
       allow read: if request.auth != null
         && approvedChantierMember(projectCode)
         && chantierDoc(projectCode, itemId).storagePath == 'chantierDocs/' + projectCode + '/' + itemId + '/' + fileName
         && (
-          chantierDoc(projectCode, itemId).shareAll == true
-          || request.auth.uid in chantierDoc(projectCode, itemId).readers
+          chantierDoc(projectCode, itemId).ownerId == request.auth.uid
+          || (
+            chantierDoc(projectCode, itemId).archived == false
+            && (
+              chantierDoc(projectCode, itemId).shareMode == 'chantier'
+              || (chantierDoc(projectCode, itemId).shareMode == 'selected'
+                && request.auth.uid in chantierDoc(projectCode, itemId).sharedWithUids)
+            )
+          )
           || chantierDocManager(projectCode)
         );
       // Envoi unique par le propriétaire de la fiche, tant qu'elle est « pending » : taille et type déclarés.
       allow create: if request.auth != null
         && resource == null
         && approvedChantierMember(projectCode)
-        && chantierDoc(projectCode, itemId).ownerUid == request.auth.uid
+        && chantierDoc(projectCode, itemId).ownerId == request.auth.uid
         && chantierDoc(projectCode, itemId).kind == 'file'
         && chantierDoc(projectCode, itemId).uploadState == 'pending'
         && chantierDoc(projectCode, itemId).storagePath == 'chantierDocs/' + projectCode + '/' + itemId + '/' + fileName

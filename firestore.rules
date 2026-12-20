@@ -1231,31 +1231,37 @@ service cloud.firestore {
       allow delete: if false;
 
       // Documents du chantier (dossiers et fichiers) : voir src/components/documents/documentsModel.js.
-      // Lecture : adhésion approuvée au chantier ET (gestionnaire, partagé à tous ou membre ciblé).
-      // Une adhésion révoquée coupe la lecture et le listing ; l'entreprise n'est pas concernée.
-      // Le partage (shareAll, allCanEdit, readers, editors, shareSource) ne change que par la Cloud Function
-      // setDocumentShare ; la suppression définitive par deleteDocumentItem.
+      // Toujours : adhésion approuvée au chantier (révoquée = accès coupé ; l'entreprise n'est pas concernée).
+      // Lecture : administrateur du chantier, propriétaire (ownerId), ou élément NON archivé partagé
+      // (shareMode 'chantier', ou 'selected' avec la personne dans sharedWithUids). 'private' : propriétaire seul.
+      // Un élément archivé n'est donc visible que de son propriétaire et des administrateurs.
+      // Partage (après création), archivage et suppression : Cloud Functions setDocumentShare,
+      // setDocumentArchived, deleteDocumentItem (propriétaire ou administrateur, vérifiés côté serveur).
       match /documents/{itemId} {
-        function docMembership() {
-          return get(membershipPath(request.auth.uid, projectCode)).data;
-        }
-
-        function docManager(membership) {
+        function docManager() {
+          let membership = get(membershipPath(request.auth.uid, projectCode)).data;
           return membership.get('chantierRole', '') == 'admin'
             || membership.get('terrainRole', '') == 'direction_chantier';
         }
 
+        function sharedWithMe(item) {
+          return item.archived == false
+            && (
+              item.shareMode == 'chantier'
+              || (item.shareMode == 'selected' && request.auth.uid in item.sharedWithUids)
+            );
+        }
+
         function canReadDocument(item) {
-          return docManager(docMembership())
-            || item.shareAll == true
-            || request.auth.uid in item.readers;
+          return item.ownerId == request.auth.uid
+            || sharedWithMe(item)
+            || docManager();
         }
 
         function canEditDocument(item) {
-          return item.ownerUid == request.auth.uid
-            || (item.shareAll == true && item.allCanEdit == true)
-            || request.auth.uid in item.editors
-            || docManager(docMembership());
+          return item.ownerId == request.auth.uid
+            || (item.shareEdit == true && sharedWithMe(item))
+            || docManager();
         }
 
         function validDocumentName(name) {
@@ -1271,38 +1277,42 @@ service cloud.firestore {
             && item.uploadState == 'pending';
         }
 
-        // Héritage strict du dossier parent (le partage d'un élément créé ne s'invente pas côté client).
-        function inheritsParent(item, parent) {
+        // Partage hérité du dossier parent (copie exacte), ou partage propre choisi à la création :
+        // tout le chantier ou privé. Une sélection de membres passe par setDocumentShare (adhésions vérifiées).
+        function validCreationShare(item, inheritsFrom) {
+          return (
+              inheritsFrom != null
+              && item.shareMode == inheritsFrom.shareMode
+              && item.sharedWithUids == inheritsFrom.sharedWithUids
+              && item.shareEdit == inheritsFrom.shareEdit
+              && item.shareSource == inheritsFrom.shareSource
+            )
+            || (
+              item.shareSource == itemId
+              && item.sharedWithUids == []
+              && (
+                (item.shareMode == 'chantier' && item.shareEdit is bool)
+                || (item.shareMode == 'private' && item.shareEdit == false)
+              )
+            );
+        }
+
+        function validParent(item, parent) {
           return parent.kind == 'folder'
             && parent.archived == false
             && canEditDocument(parent)
-            && item.ancestorIds == parent.ancestorIds.concat([item.parentId])
-            && item.shareAll == parent.shareAll
-            && item.allCanEdit == parent.allCanEdit
-            && item.readers == parent.readers
-            && item.editors == parent.editors
-            && item.shareSource == parent.shareSource;
-        }
-
-        // Racine : le créateur figure dans les lecteurs et éditeurs, le partage part de l'élément lui-même.
-        function validRootShare(item) {
-          return item.ancestorIds == []
-            && item.shareAll is bool
-            && item.allCanEdit == false
-            && item.readers == [request.auth.uid]
-            && item.editors == [request.auth.uid]
-            && item.shareSource == itemId;
+            && item.ancestorIds == parent.ancestorIds.concat([item.parentId]);
         }
 
         allow get, list: if hasProjectAccess(projectCode) && canReadDocument(resource.data);
 
         allow create: if projectOpen(projectCode) && hasProjectAccess(projectCode)
           && request.resource.data.keys().hasOnly([
-            'kind', 'name', 'parentId', 'ancestorIds', 'ownerUid', 'ownerName', 'archived', 'createdAt', 'updatedAt',
-            'shareAll', 'allCanEdit', 'readers', 'editors', 'shareSource',
+            'kind', 'name', 'parentId', 'ancestorIds', 'ownerId', 'ownerName', 'archived', 'createdAt', 'updatedAt',
+            'shareMode', 'sharedWithUids', 'shareEdit', 'shareSource',
             'size', 'contentType', 'storagePath', 'uploadState'
           ])
-          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerId == request.auth.uid
           && request.resource.data.ownerName is string && request.resource.data.ownerName.size() <= 120
           && request.resource.data.archived == false
           && request.resource.data.createdAt == request.time
@@ -1315,30 +1325,39 @@ service cloud.firestore {
             || (request.resource.data.kind == 'file' && validDocumentFile(request.resource.data))
           )
           && (
-            (request.resource.data.parentId == '' && validRootShare(request.resource.data))
+            (
+              request.resource.data.parentId == ''
+              && request.resource.data.ancestorIds == []
+              && validCreationShare(request.resource.data, null)
+            )
             || (
               request.resource.data.parentId is string
               && request.resource.data.parentId != ''
-              && inheritsParent(
+              && validParent(
+                request.resource.data,
+                get(/databases/$(database)/documents/chantiers/$(projectCode)/documents/$(request.resource.data.parentId)).data
+              )
+              && validCreationShare(
                 request.resource.data,
                 get(/databases/$(database)/documents/chantiers/$(projectCode)/documents/$(request.resource.data.parentId)).data
               )
             )
           );
 
-        // Renommer, archiver, restaurer (éditeurs) ; confirmer l'envoi du fichier (propriétaire).
+        // Renommer (éditeurs, élément non archivé) ; confirmer l'envoi du fichier (propriétaire).
+        // archived / archivedAt / archivedBy et le partage ne s'écrivent que côté serveur.
         allow update: if projectOpen(projectCode) && hasProjectAccess(projectCode)
           && request.resource.data.updatedAt == request.time
           && request.resource.data.updatedBy == request.auth.uid
           && (
             (
-              canEditDocument(resource.data)
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'archived', 'updatedAt', 'updatedBy'])
+              resource.data.archived == false
+              && canEditDocument(resource.data)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt', 'updatedBy'])
               && validDocumentName(request.resource.data.name)
-              && request.resource.data.archived is bool
             )
             || (
-              resource.data.ownerUid == request.auth.uid
+              resource.data.ownerId == request.auth.uid
               && resource.data.get('uploadState', '') == 'pending'
               && request.resource.data.uploadState == 'ready'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uploadState', 'updatedAt', 'updatedBy'])

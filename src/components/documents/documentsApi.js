@@ -5,7 +5,7 @@ import {
   collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
 import { callProjectAdmin } from '../../utils/projectAdminApi';
-import { documentQuerySpecs, mergeSnapshots, newItemData } from './documentsModel';
+import { creationShare, documentQuerySpecs, mergeSnapshots, newItemData } from './documentsModel';
 
 let storagePromise = null;
 
@@ -44,19 +44,28 @@ export function newItemId(db, projectCode) {
   return doc(itemsRef(db, projectCode)).id;
 }
 
-export async function createFolder(db, { projectCode, name, parent, uid, userName }) {
+// share = { scope: 'inherit' | 'chantier' | 'selected' | 'private', permission: 'read' | 'edit', uids }.
+// Une sélection de membres est posée par le serveur juste après la création (élément d'abord privé).
+async function createItem(db, { projectCode, kind, name, parent, uid, userName, file = null, share = {} }) {
   const id = newItemId(db, projectCode);
-  const data = newItemData({ id, kind: 'folder', name, parent, uid, userName, projectCode });
-  await setDoc(doc(itemsRef(db, projectCode), id), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-  return id;
+  const data = newItemData({
+    id, kind, name, parent, uid, userName, file, projectCode, share: share.scope || 'inherit', shareEdit: share.permission === 'edit',
+  });
+  const itemRef = doc(itemsRef(db, projectCode), id);
+  await setDoc(itemRef, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  if (creationShare(share.scope, parent).followUp === 'selected') {
+    await shareDocument({ projectCode, itemId: id, scope: 'selected', permission: share.permission || 'read', uids: share.uids || [] });
+  }
+  return { id, data, itemRef };
+}
+
+export async function createFolder(db, payload) {
+  return (await createItem(db, { ...payload, kind: 'folder' })).id;
 }
 
 // Fiche « pending » d'abord (les règles Storage la vérifient), puis envoi, puis confirmation.
-export async function uploadDocument(db, { projectCode, file, parent, uid, userName, onProgress }) {
-  const id = newItemId(db, projectCode);
-  const data = newItemData({ id, kind: 'file', name: file.name, parent, uid, userName, file, projectCode });
-  const itemRef = doc(itemsRef(db, projectCode), id);
-  await setDoc(itemRef, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+export async function uploadDocument(db, { projectCode, file, parent, uid, userName, share, onProgress }) {
+  const { id, data, itemRef } = await createItem(db, { projectCode, kind: 'file', name: file.name, parent, uid, userName, file, share });
   const { storage, sdk } = await loadStorage();
   await new Promise((resolve, reject) => {
     const task = sdk.uploadBytesResumable(sdk.ref(storage, data.storagePath), file, { contentType: data.contentType });
@@ -77,6 +86,10 @@ export async function readDocumentBlob(item) {
 
 export function shareDocument(payload) {
   return callProjectAdmin('setDocumentShare', payload);
+}
+
+export function archiveDocument(payload) {
+  return callProjectAdmin('setDocumentArchived', payload);
 }
 
 export function deleteDocument(payload) {
