@@ -290,6 +290,8 @@ async function createCheckoutSession(db, auth, data = {}, config) {
     billing_address_collection: "required",
     customer_update: { address: "auto", name: "auto" },
     tax_id_collection: { enabled: true },
+    // Champ « Code promo » sur la page Stripe (codes créés dans le tableau de bord Stripe).
+    allow_promotion_codes: true,
     locale,
     success_url: `${origin}/?billing=success`,
     cancel_url: `${origin}/?billing=cancel`,
