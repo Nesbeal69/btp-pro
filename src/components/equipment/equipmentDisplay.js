@@ -60,6 +60,9 @@ export function describeEvent(t, entry) {
       from: entry.from === 'depot' ? t('dataScope.depot') : entry.from,
       to: entry.to === 'depot' ? t('dataScope.depot') : entry.to,
     });
+    // Prêt temporaire et retour (Cloud Functions lendEquipment / returnEquipment).
+    case 'loan': return t('tools.event.loan', { from: entry.from, to: entry.to });
+    case 'loanReturn': return t('tools.event.loanReturn', { from: entry.from, to: entry.to });
     default: return entry.text || t('tools.event.legacy');
   }
 }

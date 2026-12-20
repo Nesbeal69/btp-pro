@@ -717,3 +717,50 @@ export function ConfirmSheet({ t, title, body, confirmLabel, tone = 'danger', on
     </Sheet>
   );
 }
+
+// ---------- Prêt temporaire à un autre chantier de l'entreprise ----------
+
+export function LendSheet({ t, unit, targets, onClose, onConfirm }) {
+  const [target, setTarget] = useState(targets[0]?.code || '');
+  const [dueAt, setDueAt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const targetId = useId();
+  const dueId = useId();
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const confirm = async () => {
+    setBusy(true);
+    const ok = await onConfirm(unit, { targetProjectCode: target, dueAt });
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Sheet
+      title={t('tools.loan.sheet.title')}
+      onClose={onClose}
+      closeLabel={t('tools.actions.close')}
+      footer={(
+        <Footer>
+          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton busy={busy} disabled={!target} onClick={confirm}>{t('tools.loan.sheet.confirm')}</SheetButton>
+        </Footer>
+      )}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-slate-700">
+          {t('tools.loan.sheet.body', { serial: unit.serial || t('tools.unit.noSerial'), name: `${unit.brand} ${unit.name}`.trim() })}
+        </p>
+        <div>
+          <label htmlFor={targetId} className="mb-1 block text-xs font-bold text-slate-700">{t('tools.loan.sheet.target')}</label>
+          <select id={targetId} value={target} onChange={event => setTarget(event.target.value)} className={inputClass}>
+            {targets.map(option => <option key={option.code} value={option.code}>{option.name || option.code}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={dueId} className="mb-1 block text-xs font-bold text-slate-700">{t('tools.loan.sheet.dueAt')}</label>
+          <input id={dueId} type="date" min={today} value={dueAt} onChange={event => setDueAt(event.target.value)} className={inputClass} />
+          <p className="mt-1 text-[11px] text-slate-500">{t('tools.loan.sheet.dueAtHint')}</p>
+        </div>
+      </div>
+    </Sheet>
+  );
+}

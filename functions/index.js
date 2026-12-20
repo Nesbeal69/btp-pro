@@ -11,6 +11,8 @@ const stripeBilling = require("./stripeBilling");
 const onboarding = require("./onboarding");
 const companyAdmin = require("./companyAdmin");
 const equipmentAdmin = require("./equipmentAdmin");
+const equipmentMode = require("./equipmentMode");
+const equipmentAssignee = require("./equipmentAssignee");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -55,6 +57,28 @@ exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPoli
 
 // Outillage de l'entreprise : transfert entre chantiers et dépôt ; entreprise posée à la création.
 exports.transferEquipment = adminCallable(equipmentAdmin.transferEquipment);
+// Prêt temporaire à un autre chantier de l'entreprise : la propriété ne change pas, retour confirmé.
+exports.lendEquipment = adminCallable(equipmentAdmin.lendEquipment);
+exports.returnEquipment = adminCallable(equipmentAdmin.returnEquipment);
+// Mode de gestion de l'outillage (par chantier / par personne) : lu à l'ouverture, choisi par l'entreprise.
+exports.getEquipmentSetup = adminCallable(equipmentMode.getEquipmentSetup);
+exports.setEquipmentMode = adminCallable(equipmentMode.setEquipmentMode);
+// Mode « assignee » : outil confié à une personne, gestionnaires du parc de l'entreprise, personnes actives.
+exports.assignToHolder = adminCallable(equipmentAssignee.assignToHolder);
+exports.setEquipmentManagers = adminCallable(equipmentAssignee.setEquipmentManagers);
+exports.listEquipmentHolders = adminCallable(equipmentAssignee.listEquipmentHolders);
+// Changement d'équipe ou fin d'adhésion : équipe recopiée sur les outils détenus (lecture du chef d'équipe).
+exports.syncHolderEquipment = onDocumentWritten(
+  { document: "chantier_members/{membershipId}", region, retry: true },
+  async event => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (before && after && before.status === after.status && (before.teamId || null) === (after.teamId || null)) return;
+    if (!before) return;
+    const result = await equipmentAssignee.syncHolderEquipment(db, event.params.membershipId);
+    if (result.action !== "none") logger.info("Holder equipment", { membershipId: event.params.membershipId, ...result });
+  }
+);
 exports.syncEquipmentCompany = onDocumentCreated(
   { document: "equipment/{equipmentId}", region, retry: true },
   async event => {

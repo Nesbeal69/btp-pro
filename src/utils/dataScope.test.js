@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACTIVE_SCOPE, ALL_SCOPE, DEPOT_SCOPE,
-  managesProject, scopeProjects, scopeChoices, scopeCodes, validScope, isDepotCode, scopeRow, transferTargets,
+  managesProject, scopeProjects, scopeChoices, scopeCodes, validScope, isDepotCode, scopeRow, transferTargets, canKeepAssignee,
 } from './dataScope.js';
 
 const member = (projectCode, extra = {}) => ({ projectCode, status: 'approved', chantierRole: 'member', terrainRole: 'compagnon', ...extra });
@@ -51,7 +51,7 @@ test('scopeCodes et validScope', () => {
 test('scopeRow : badge du chantier, dépôt sans badge, outil hérité sans companyId', () => {
   const names = new Map([['CHT-A', 'Atelier']]);
   const tool = scopeRow('tools', { firestoreId: 't1', id: 'PER-1', brand: 'Marque', name: 'Perforateur', projectCode: 'cht-a', assignedTo: 'Équipe 1', status: 'En service' }, names);
-  assert.deepEqual(tool, { id: 't1', code: 'CHT-A', depot: false, badge: 'Atelier', status: 'En service', title: 'Marque Perforateur', detail: 'PER-1 · Équipe 1' });
+  assert.deepEqual(tool, { id: 't1', code: 'CHT-A', depot: false, holder: false, badge: 'Atelier', status: 'En service', title: 'Marque Perforateur', detail: 'PER-1 · Équipe 1' });
   assert.equal(isDepotCode('depot-co'), true);
   const depot = scopeRow('tools', { firestoreId: 't2', name: 'Meuleuse', projectCode: 'DEPOT-co', locationType: 'depot' }, names);
   assert.equal(depot.depot, true);
@@ -70,4 +70,17 @@ test('transferTargets : autres chantiers gérés, dépôt seulement pour l\'admi
   assert.deepEqual(transferTargets({ code: 'CHT-A', depot: false }, { managed }).map(t => t.value), ['CHT-B']);
   assert.deepEqual(transferTargets({ code: 'CHT-A', depot: false }, { managed, depotCompanyId: 'co' }).map(t => t.value), ['CHT-B', DEPOT_SCOPE]);
   assert.deepEqual(transferTargets({ code: 'DEPOT-co', depot: true }, { managed, depotCompanyId: 'co' }).map(t => t.value), ['CHT-A', 'CHT-B']);
+});
+
+test('transfert : option « le détenteur garde l’outil » pour un outil détenu vers un chantier seulement', () => {
+  const held = scopeRow('tools', { firestoreId: 'h', projectCode: 'CHT-A', assignedUid: 'w1' }, new Map());
+  const legacy = scopeRow('tools', { firestoreId: 'l', projectCode: 'CHT-A', assignedUserId: 'w2' }, new Map());
+  const free = scopeRow('tools', { firestoreId: 'f', projectCode: 'CHT-A', assignedUid: null }, new Map());
+  assert.equal(held.holder, true);
+  assert.equal(legacy.holder, true);
+  assert.equal(free.holder, false);
+  assert.equal(canKeepAssignee(held, 'CHT-B'), true);
+  assert.equal(canKeepAssignee(held, 'depot'), false);
+  assert.equal(canKeepAssignee(held, ''), false);
+  assert.equal(canKeepAssignee(free, 'CHT-B'), false);
 });

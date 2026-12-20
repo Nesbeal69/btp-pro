@@ -215,6 +215,136 @@ export const translations = {
     },
     tools: {
       "title": "Outillage",
+      "settings": {
+        "title": "Outillage de l’entreprise",
+        "subtitle": "Mode de gestion du parc et gestionnaires désignés. S’applique à tous les chantiers de l’entreprise.",
+        "current": "Mode actuel",
+        "none": "Aucun mode choisi : les chantiers gèrent leur outillage en attendant.",
+        "saved": "Mode de gestion de l’outillage enregistré.",
+        "confirm": {
+          "title": "Passer en mode « {{mode}} » ?",
+          "body": "Les outils restent dans le même parc ; seule la façon de les suivre change, pour tous les chantiers de l’entreprise.",
+          "alert": "En cours : {{loans}} prêt(s) et {{assigned}} outil(s) affecté(s). Ils sont conservés tels quels ; vérifiez-les après le changement.",
+          "action": "Changer de mode"
+        },
+        "managers": {
+          "title": "Gestionnaires du parc",
+          "hint": "En plus de l’administrateur, ils voient tout le parc de l’entreprise et confient les outils (mode par personne).",
+          "empty": "Aucune personne active dans l’entreprise.",
+          "save": "Enregistrer",
+          "saved": "Gestionnaires du parc enregistrés.",
+          "notMember": "Une personne choisie n’est plus active dans l’entreprise."
+        }
+      },
+      "company": {
+        "title": "Outillage de l’entreprise",
+        "subtitle": "Chaque outil suit la personne qui le détient, d’un chantier à l’autre.",
+        "views": {
+          "people": "Par compagnon",
+          "depot": "Dépôt",
+          "loans": "Prêts actifs",
+          "mine": "Mes outils"
+        },
+        "empty": {
+          "people": "Aucun outil confié.",
+          "depot": "Aucun outil au dépôt.",
+          "loans": "Aucun prêt en cours.",
+          "mine": "Aucun outil à votre nom."
+        },
+        "atDepot": "Au dépôt",
+        "lastSeen": "dernier chantier : {{project}}",
+        "location": "Sur {{project}}",
+        "toRecover": "À récupérer",
+        "toRecoverSummary": "{{count}} personne(s) détiennent encore des outils sans être active(s) dans l’entreprise : outils à récupérer.",
+        "teamHint": "Outils détenus par les membres de votre équipe.",
+        "loading": "Chargement du parc…",
+        "loadError": "Une partie du parc n’a pas pu être chargée.",
+        "actions": {
+          "assign": "Confier",
+          "restitution": "Restitution"
+        },
+        "assignSheet": {
+          "title": "Confier l’outil",
+          "person": "Personne",
+          "chantier": "Chantier",
+          "activeChantier": "Son chantier actif",
+          "confirm": "Confier",
+          "noPeople": "Aucune personne active dans l’entreprise."
+        },
+        "restitutionConfirm": {
+          "title": "Confirmer la restitution",
+          "body": "{{serial}} revient au dépôt de l’entreprise. {{holder}} ne le verra plus dans ses outils."
+        },
+        "toast": {
+          "assigned": "Outil confié.",
+          "returned": "Restitution enregistrée."
+        },
+        "errors": {
+          "generic": "Action impossible. Réessayez.",
+          "denied": "Action réservée au gestionnaire du parc de l’entreprise.",
+          "holderNotMember": "Cette personne n’est plus active dans l’entreprise.",
+          "loanActive": "Outil en prêt : enregistrez d’abord le retour."
+        }
+      },
+      "loan": {
+        "lend": "Prêter",
+        "counter": "prêté(s)",
+        "returnLoan": "Retour de prêt",
+        "badgeOut": "Prêté à {{project}}",
+        "badgeIn": "Prêté par {{project}}",
+        "due": "jusqu’au {{date}}",
+        "overdue": "en retard",
+        "section": "Prêtés à ce chantier ({{count}})",
+        "sheet": {
+          "title": "Prêter l’outil",
+          "body": "{{name}} ({{serial}}) reste rattaché à ce chantier. Pendant le prêt, il ne peut être ni réaffecté ni transféré.",
+          "target": "Chantier emprunteur",
+          "dueAt": "Retour prévu le",
+          "dueAtHint": "Facultatif.",
+          "confirm": "Prêter"
+        },
+        "returnConfirm": {
+          "title": "Confirmer le retour",
+          "body": "{{serial}} revient de {{from}} à {{to}}, avec son affectation d’origine."
+        },
+        "toast": {
+          "lent": "Outil prêté.",
+          "returned": "Retour de prêt enregistré."
+        },
+        "errors": {
+          "loanActive": "Cet outil est déjà en prêt.",
+          "otherCompany": "Ce chantier appartient à une autre entreprise.",
+          "invalid": "Prêt invalide : vérifiez le chantier et la date de retour.",
+          "denied": "Action réservée au gestionnaire du parc.",
+          "generic": "Le prêt n’a pas pu être enregistré. Réessayez."
+        }
+      },
+      "mode": {
+        "onboarding": {
+          "title": "Comment gérez-vous votre outillage ?",
+          "subtitle": "Ce choix vaut pour toute l’entreprise. Les outils restent dans le même parc quel que soit le mode.",
+          "project": {
+            "title": "Par chantier",
+            "description": "Chaque outil est rattaché à un chantier. Vous le transférez d’un chantier à l’autre ou au dépôt."
+          },
+          "assignee": {
+            "title": "Par personne",
+            "description": "Chaque outil est confié à un compagnon et le suit d’un chantier à l’autre."
+          },
+          "selected": "Sélectionné",
+          "confirm": "Valider ce mode",
+          "later": "Décider plus tard",
+          "saving": "Enregistrement…"
+        },
+        "notice": {
+          "legacy": "Chantier non rattaché à une entreprise : l’outillage est géré par chantier.",
+          "pending": "L’administrateur de l’entreprise n’a pas encore choisi le mode de gestion de l’outillage : gestion par chantier en attendant."
+        },
+        "errors": {
+          "generic": "Impossible d’enregistrer le mode. Réessayez.",
+          "notCompanyAdmin": "Seul l’administrateur de l’entreprise peut choisir le mode."
+        }
+      },
       "description": "Parc d’outils du chantier : qui détient quoi, et en quel état.",
       "addTool": "Ajouter un outil",
       "searchPlaceholder": "Rechercher : personne, outil, marque, N° de série…",
@@ -386,6 +516,8 @@ export const translations = {
         "archived": "Retiré du parc",
         "restored": "Remis dans le parc",
         "transferred": "Transféré : {{from}} → {{to}}",
+        "loan": "Prêté : {{from}} → {{to}}",
+        "loanReturn": "Retour de prêt : {{from}} → {{to}}",
         "by": "par {{author}}",
         "legacy": "Note",
         "editedFields": "Fiche modifiée : {{fields}}"
@@ -818,6 +950,8 @@ export const translations = {
       transferTo: "Transférer vers…",
       transfer: "Transférer",
       transferred: "Outil transféré.",
+      transferredReset: "Outil transféré. Son détenteur n’étant pas membre de ce chantier, l’affectation a été remise à zéro.",
+      keepAssignee: "Le détenteur garde l’outil s’il est membre de ce chantier",
       transferFailed: "Transfert impossible. Vérifiez vos droits sur les deux emplacements.",
       projectField: "Chantier",
       projectFieldSwitch: "Choisir un autre chantier y bascule et rouvre ce formulaire, brouillon conservé.",
@@ -1880,6 +2014,136 @@ export const translations = {
     },
     tools: {
       "title": "Equipment",
+      "settings": {
+        "title": "Company equipment",
+        "subtitle": "Equipment management mode and designated managers. Applies to every site of the company.",
+        "current": "Current mode",
+        "none": "No mode chosen: sites manage their own equipment in the meantime.",
+        "saved": "Equipment management mode saved.",
+        "confirm": {
+          "title": "Switch to “{{mode}}” mode?",
+          "body": "Tools stay in the same inventory; only the way they are tracked changes, for every site of the company.",
+          "alert": "In progress: {{loans}} loan(s) and {{assigned}} assigned tool(s). They are kept as they are; check them after the change.",
+          "action": "Change mode"
+        },
+        "managers": {
+          "title": "Equipment managers",
+          "hint": "Besides the administrator, they see the whole company inventory and entrust tools (by-person mode).",
+          "empty": "No active person in the company.",
+          "save": "Save",
+          "saved": "Equipment managers saved.",
+          "notMember": "A selected person is no longer active in the company."
+        }
+      },
+      "company": {
+        "title": "Company equipment",
+        "subtitle": "Each tool follows the person who holds it, from site to site.",
+        "views": {
+          "people": "By worker",
+          "depot": "Depot",
+          "loans": "Active loans",
+          "mine": "My tools"
+        },
+        "empty": {
+          "people": "No tool entrusted.",
+          "depot": "No tool at the depot.",
+          "loans": "No loan in progress.",
+          "mine": "No tool in your name."
+        },
+        "atDepot": "At the depot",
+        "lastSeen": "last site: {{project}}",
+        "location": "On {{project}}",
+        "toRecover": "To recover",
+        "toRecoverSummary": "{{count}} person(s) still hold tools without being active in the company: tools to recover.",
+        "teamHint": "Tools held by your team members.",
+        "loading": "Loading equipment…",
+        "loadError": "Part of the equipment could not be loaded.",
+        "actions": {
+          "assign": "Entrust",
+          "restitution": "Return to depot"
+        },
+        "assignSheet": {
+          "title": "Entrust the tool",
+          "person": "Person",
+          "chantier": "Site",
+          "activeChantier": "Their active site",
+          "confirm": "Entrust",
+          "noPeople": "No active person in the company."
+        },
+        "restitutionConfirm": {
+          "title": "Confirm the return",
+          "body": "{{serial}} goes back to the company depot. {{holder}} will no longer see it in their tools."
+        },
+        "toast": {
+          "assigned": "Tool entrusted.",
+          "returned": "Return saved."
+        },
+        "errors": {
+          "generic": "Action not possible. Please try again.",
+          "denied": "Only the company equipment manager can do this.",
+          "holderNotMember": "This person is no longer active in the company.",
+          "loanActive": "Tool on loan: record its return first."
+        }
+      },
+      "loan": {
+        "lend": "Lend",
+        "counter": "on loan",
+        "returnLoan": "Loan return",
+        "badgeOut": "Lent to {{project}}",
+        "badgeIn": "Lent by {{project}}",
+        "due": "until {{date}}",
+        "overdue": "overdue",
+        "section": "Lent to this site ({{count}})",
+        "sheet": {
+          "title": "Lend the tool",
+          "body": "{{name}} ({{serial}}) stays attached to this site. While on loan, it can be neither reassigned nor transferred.",
+          "target": "Borrowing site",
+          "dueAt": "Expected return on",
+          "dueAtHint": "Optional.",
+          "confirm": "Lend"
+        },
+        "returnConfirm": {
+          "title": "Confirm the return",
+          "body": "{{serial}} comes back from {{from}} to {{to}}, with its original assignment."
+        },
+        "toast": {
+          "lent": "Tool lent.",
+          "returned": "Loan return saved."
+        },
+        "errors": {
+          "loanActive": "This tool is already on loan.",
+          "otherCompany": "This site belongs to another company.",
+          "invalid": "Invalid loan: check the site and the return date.",
+          "denied": "Only the equipment manager can do this.",
+          "generic": "The loan could not be saved. Please try again."
+        }
+      },
+      "mode": {
+        "onboarding": {
+          "title": "How do you manage your equipment?",
+          "subtitle": "This choice applies to the whole company. Tools stay in the same inventory whichever mode you pick.",
+          "project": {
+            "title": "By site",
+            "description": "Each tool belongs to a site. You transfer it from one site to another or to the depot."
+          },
+          "assignee": {
+            "title": "By person",
+            "description": "Each tool is entrusted to a worker and follows them from site to site."
+          },
+          "selected": "Selected",
+          "confirm": "Confirm this mode",
+          "later": "Decide later",
+          "saving": "Saving…"
+        },
+        "notice": {
+          "legacy": "Site not linked to a company: equipment is managed by site.",
+          "pending": "The company administrator has not chosen the equipment management mode yet: managed by site in the meantime."
+        },
+        "errors": {
+          "generic": "Could not save the mode. Please try again.",
+          "notCompanyAdmin": "Only the company administrator can choose the mode."
+        }
+      },
       "description": "Site tool inventory: who holds what, and in what condition.",
       "addTool": "Add a tool",
       "searchPlaceholder": "Search: person, tool, brand, serial number…",
@@ -2051,6 +2315,8 @@ export const translations = {
         "archived": "Retired",
         "restored": "Put back in service",
         "transferred": "Transferred: {{from}} → {{to}}",
+        "loan": "Lent: {{from}} → {{to}}",
+        "loanReturn": "Loan returned: {{from}} → {{to}}",
         "by": "by {{author}}",
         "legacy": "Note",
         "editedFields": "Record edited: {{fields}}"
@@ -2482,6 +2748,8 @@ export const translations = {
       transferTo: "Transfer to…",
       transfer: "Transfer",
       transferred: "Tool transferred.",
+      transferredReset: "Tool transferred. Its holder is not a member of this site, so the assignment was reset.",
+      keepAssignee: "The holder keeps the tool if they are a member of this site",
       transferFailed: "Transfer not possible. Check your rights on both locations.",
       projectField: "Site",
       projectFieldSwitch: "Choosing another site switches to it and reopens this form, draft kept.",
@@ -3546,6 +3814,136 @@ export const translations = {
     },
     tools: {
       "title": "Ferramentas",
+      "settings": {
+        "title": "Ferramentas da empresa",
+        "subtitle": "Modo de gestão do inventário e gestores designados. Aplica-se a todas as obras da empresa.",
+        "current": "Modo atual",
+        "none": "Nenhum modo escolhido: entretanto, as obras gerem as suas ferramentas.",
+        "saved": "Modo de gestão das ferramentas guardado.",
+        "confirm": {
+          "title": "Mudar para o modo «{{mode}}»?",
+          "body": "As ferramentas ficam no mesmo inventário; só muda a forma de as acompanhar, para todas as obras da empresa.",
+          "alert": "Em curso: {{loans}} empréstimo(s) e {{assigned}} ferramenta(s) atribuída(s). Ficam como estão; verifique-as depois da mudança.",
+          "action": "Mudar de modo"
+        },
+        "managers": {
+          "title": "Gestores do inventário",
+          "hint": "Além do administrador, veem todo o inventário da empresa e confiam as ferramentas (modo por pessoa).",
+          "empty": "Nenhuma pessoa ativa na empresa.",
+          "save": "Guardar",
+          "saved": "Gestores do inventário guardados.",
+          "notMember": "Uma pessoa escolhida já não está ativa na empresa."
+        }
+      },
+      "company": {
+        "title": "Ferramentas da empresa",
+        "subtitle": "Cada ferramenta acompanha a pessoa que a tem, de obra em obra.",
+        "views": {
+          "people": "Por trabalhador",
+          "depot": "Armazém",
+          "loans": "Empréstimos ativos",
+          "mine": "As minhas ferramentas"
+        },
+        "empty": {
+          "people": "Nenhuma ferramenta confiada.",
+          "depot": "Nenhuma ferramenta no armazém.",
+          "loans": "Nenhum empréstimo em curso.",
+          "mine": "Nenhuma ferramenta em seu nome."
+        },
+        "atDepot": "No armazém",
+        "lastSeen": "última obra: {{project}}",
+        "location": "Em {{project}}",
+        "toRecover": "A recuperar",
+        "toRecoverSummary": "{{count}} pessoa(s) ainda têm ferramentas sem estarem ativas na empresa: ferramentas a recuperar.",
+        "teamHint": "Ferramentas dos membros da sua equipa.",
+        "loading": "A carregar o inventário…",
+        "loadError": "Não foi possível carregar parte do inventário.",
+        "actions": {
+          "assign": "Confiar",
+          "restitution": "Devolução"
+        },
+        "assignSheet": {
+          "title": "Confiar a ferramenta",
+          "person": "Pessoa",
+          "chantier": "Obra",
+          "activeChantier": "A sua obra ativa",
+          "confirm": "Confiar",
+          "noPeople": "Nenhuma pessoa ativa na empresa."
+        },
+        "restitutionConfirm": {
+          "title": "Confirmar a devolução",
+          "body": "{{serial}} regressa ao armazém da empresa. {{holder}} deixará de a ver nas suas ferramentas."
+        },
+        "toast": {
+          "assigned": "Ferramenta confiada.",
+          "returned": "Devolução registada."
+        },
+        "errors": {
+          "generic": "Ação impossível. Tente novamente.",
+          "denied": "Ação reservada ao gestor do inventário da empresa.",
+          "holderNotMember": "Esta pessoa já não está ativa na empresa.",
+          "loanActive": "Ferramenta emprestada: registe primeiro a devolução."
+        }
+      },
+      "loan": {
+        "lend": "Emprestar",
+        "counter": "emprestado(s)",
+        "returnLoan": "Devolução",
+        "badgeOut": "Emprestado a {{project}}",
+        "badgeIn": "Emprestado por {{project}}",
+        "due": "até {{date}}",
+        "overdue": "em atraso",
+        "section": "Emprestados a esta obra ({{count}})",
+        "sheet": {
+          "title": "Emprestar a ferramenta",
+          "body": "{{name}} ({{serial}}) continua associada a esta obra. Durante o empréstimo, não pode ser reatribuída nem transferida.",
+          "target": "Obra que recebe",
+          "dueAt": "Devolução prevista a",
+          "dueAtHint": "Opcional.",
+          "confirm": "Emprestar"
+        },
+        "returnConfirm": {
+          "title": "Confirmar a devolução",
+          "body": "{{serial}} regressa de {{from}} para {{to}}, com a atribuição de origem."
+        },
+        "toast": {
+          "lent": "Ferramenta emprestada.",
+          "returned": "Devolução registada."
+        },
+        "errors": {
+          "loanActive": "Esta ferramenta já está emprestada.",
+          "otherCompany": "Esta obra pertence a outra empresa.",
+          "invalid": "Empréstimo inválido: verifique a obra e a data de devolução.",
+          "denied": "Ação reservada ao gestor do inventário.",
+          "generic": "Não foi possível registar o empréstimo. Tente novamente."
+        }
+      },
+      "mode": {
+        "onboarding": {
+          "title": "Como gere as suas ferramentas?",
+          "subtitle": "Esta escolha aplica-se a toda a empresa. As ferramentas ficam no mesmo inventário, seja qual for o modo.",
+          "project": {
+            "title": "Por obra",
+            "description": "Cada ferramenta pertence a uma obra. Transfere-a de uma obra para outra ou para o armazém."
+          },
+          "assignee": {
+            "title": "Por pessoa",
+            "description": "Cada ferramenta é confiada a um trabalhador e acompanha-o de obra em obra."
+          },
+          "selected": "Selecionado",
+          "confirm": "Validar este modo",
+          "later": "Decidir mais tarde",
+          "saving": "A guardar…"
+        },
+        "notice": {
+          "legacy": "Obra não associada a uma empresa: as ferramentas são geridas por obra.",
+          "pending": "O administrador da empresa ainda não escolheu o modo de gestão das ferramentas: gestão por obra entretanto."
+        },
+        "errors": {
+          "generic": "Não foi possível guardar o modo. Tente novamente.",
+          "notCompanyAdmin": "Só o administrador da empresa pode escolher o modo."
+        }
+      },
       "description": "Inventário de ferramentas da obra: quem tem o quê e em que estado.",
       "addTool": "Adicionar ferramenta",
       "searchPlaceholder": "Pesquisar: pessoa, ferramenta, marca, n.º de série…",
@@ -3717,6 +4115,8 @@ export const translations = {
         "archived": "Retirada do inventário",
         "restored": "Reposta no inventário",
         "transferred": "Transferido: {{from}} → {{to}}",
+        "loan": "Emprestado: {{from}} → {{to}}",
+        "loanReturn": "Devolução de empréstimo: {{from}} → {{to}}",
         "by": "por {{author}}",
         "legacy": "Nota",
         "editedFields": "Ficha editada: {{fields}}"
@@ -4149,6 +4549,8 @@ export const translations = {
       transferTo: "Transferir para…",
       transfer: "Transferir",
       transferred: "Ferramenta transferida.",
+      transferredReset: "Ferramenta transferida. O detentor não é membro desta obra, por isso a atribuição foi reposta.",
+      keepAssignee: "O detentor fica com a ferramenta se for membro desta obra",
       transferFailed: "Transferência impossível. Verifique os seus direitos nos dois locais.",
       projectField: "Obra",
       projectFieldSwitch: "Escolher outra obra muda para ela e reabre este formulário, com o rascunho.",
@@ -5214,6 +5616,136 @@ export const translations = {
     },
     tools: {
       "title": "Unelte",
+      "settings": {
+        "title": "Uneltele firmei",
+        "subtitle": "Modul de gestionare a inventarului și gestionarii desemnați. Se aplică tuturor șantierelor firmei.",
+        "current": "Modul actual",
+        "none": "Niciun mod ales: între timp, șantierele își gestionează uneltele.",
+        "saved": "Modul de gestionare a uneltelor a fost salvat.",
+        "confirm": {
+          "title": "Treceți la modul „{{mode}}”?",
+          "body": "Uneltele rămân în același inventar; se schimbă doar modul în care sunt urmărite, pentru toate șantierele firmei.",
+          "alert": "În curs: {{loans}} împrumut(uri) și {{assigned}} unealtă(e) alocată(e). Rămân neschimbate; verificați-le după schimbare.",
+          "action": "Schimbă modul"
+        },
+        "managers": {
+          "title": "Gestionarii inventarului",
+          "hint": "Pe lângă administrator, văd tot inventarul firmei și încredințează uneltele (modul pe persoană).",
+          "empty": "Nicio persoană activă în firmă.",
+          "save": "Salvează",
+          "saved": "Gestionarii inventarului au fost salvați.",
+          "notMember": "O persoană aleasă nu mai este activă în firmă."
+        }
+      },
+      "company": {
+        "title": "Uneltele firmei",
+        "subtitle": "Fiecare unealtă urmează persoana care o deține, de pe un șantier pe altul.",
+        "views": {
+          "people": "Pe muncitor",
+          "depot": "Depozit",
+          "loans": "Împrumuturi active",
+          "mine": "Uneltele mele"
+        },
+        "empty": {
+          "people": "Nicio unealtă încredințată.",
+          "depot": "Nicio unealtă în depozit.",
+          "loans": "Niciun împrumut în curs.",
+          "mine": "Nicio unealtă pe numele dvs."
+        },
+        "atDepot": "În depozit",
+        "lastSeen": "ultimul șantier: {{project}}",
+        "location": "Pe {{project}}",
+        "toRecover": "De recuperat",
+        "toRecoverSummary": "{{count}} persoană(e) încă dețin unelte fără a mai fi active în firmă: unelte de recuperat.",
+        "teamHint": "Unelte deținute de membrii echipei dvs.",
+        "loading": "Se încarcă inventarul…",
+        "loadError": "O parte din inventar nu a putut fi încărcată.",
+        "actions": {
+          "assign": "Încredințează",
+          "restitution": "Returnare"
+        },
+        "assignSheet": {
+          "title": "Încredințează unealta",
+          "person": "Persoană",
+          "chantier": "Șantier",
+          "activeChantier": "Șantierul său activ",
+          "confirm": "Încredințează",
+          "noPeople": "Nicio persoană activă în firmă."
+        },
+        "restitutionConfirm": {
+          "title": "Confirmă returnarea",
+          "body": "{{serial}} revine în depozitul firmei. {{holder}} nu o va mai vedea în uneltele sale."
+        },
+        "toast": {
+          "assigned": "Unealtă încredințată.",
+          "returned": "Returnare înregistrată."
+        },
+        "errors": {
+          "generic": "Acțiune imposibilă. Încercați din nou.",
+          "denied": "Acțiune rezervată gestionarului de inventar al firmei.",
+          "holderNotMember": "Această persoană nu mai este activă în firmă.",
+          "loanActive": "Unealtă împrumutată: înregistrați mai întâi returnarea."
+        }
+      },
+      "loan": {
+        "lend": "Împrumută",
+        "counter": "împrumutat(e)",
+        "returnLoan": "Returnare",
+        "badgeOut": "Împrumutat la {{project}}",
+        "badgeIn": "Împrumutat de la {{project}}",
+        "due": "până la {{date}}",
+        "overdue": "întârziat",
+        "section": "Împrumutate acestui șantier ({{count}})",
+        "sheet": {
+          "title": "Împrumută unealta",
+          "body": "{{name}} ({{serial}}) rămâne atașată acestui șantier. Pe durata împrumutului nu poate fi nici realocată, nici transferată.",
+          "target": "Șantierul care împrumută",
+          "dueAt": "Returnare prevăzută pe",
+          "dueAtHint": "Opțional.",
+          "confirm": "Împrumută"
+        },
+        "returnConfirm": {
+          "title": "Confirmă returnarea",
+          "body": "{{serial}} revine de la {{from}} la {{to}}, cu alocarea inițială."
+        },
+        "toast": {
+          "lent": "Unealtă împrumutată.",
+          "returned": "Returnare înregistrată."
+        },
+        "errors": {
+          "loanActive": "Această unealtă este deja împrumutată.",
+          "otherCompany": "Acest șantier aparține altei firme.",
+          "invalid": "Împrumut invalid: verificați șantierul și data returnării.",
+          "denied": "Acțiune rezervată gestionarului de inventar.",
+          "generic": "Împrumutul nu a putut fi salvat. Încercați din nou."
+        }
+      },
+      "mode": {
+        "onboarding": {
+          "title": "Cum vă gestionați uneltele?",
+          "subtitle": "Această alegere se aplică întregii firme. Uneltele rămân în același inventar, oricare ar fi modul.",
+          "project": {
+            "title": "Pe șantier",
+            "description": "Fiecare unealtă aparține unui șantier. O transferați de pe un șantier pe altul sau la depozit."
+          },
+          "assignee": {
+            "title": "Pe persoană",
+            "description": "Fiecare unealtă este încredințată unui muncitor și îl urmează de pe un șantier pe altul."
+          },
+          "selected": "Selectat",
+          "confirm": "Validează acest mod",
+          "later": "Decid mai târziu",
+          "saving": "Se salvează…"
+        },
+        "notice": {
+          "legacy": "Șantier neasociat unei firme: uneltele sunt gestionate pe șantier.",
+          "pending": "Administratorul firmei nu a ales încă modul de gestionare a uneltelor: gestionare pe șantier între timp."
+        },
+        "errors": {
+          "generic": "Modul nu a putut fi salvat. Încercați din nou.",
+          "notCompanyAdmin": "Doar administratorul firmei poate alege modul."
+        }
+      },
       "description": "Inventarul de unelte al șantierului: cine are ce și în ce stare.",
       "addTool": "Adaugă o unealtă",
       "searchPlaceholder": "Caută: persoană, unealtă, marcă, nr. de serie…",
@@ -5385,6 +5917,8 @@ export const translations = {
         "archived": "Scoasă din inventar",
         "restored": "Readusă în inventar",
         "transferred": "Transferat: {{from}} → {{to}}",
+        "loan": "Împrumutat: {{from}} → {{to}}",
+        "loanReturn": "Returnare împrumut: {{from}} → {{to}}",
         "by": "de {{author}}",
         "legacy": "Notă",
         "editedFields": "Fișă modificată: {{fields}}"
@@ -5818,6 +6352,8 @@ export const translations = {
       transferTo: "Transferă către…",
       transfer: "Transferă",
       transferred: "Unealtă transferată.",
+      transferredReset: "Unealtă transferată. Deținătorul nu este membru al acestui șantier, așa că alocarea a fost resetată.",
+      keepAssignee: "Deținătorul păstrează unealta dacă este membru al acestui șantier",
       transferFailed: "Transfer imposibil. Verificați drepturile pe ambele locații.",
       projectField: "Șantier",
       projectFieldSwitch: "Alegerea altui șantier comută pe el și redeschide formularul, cu ciorna păstrată.",

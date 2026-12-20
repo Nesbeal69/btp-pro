@@ -30,7 +30,7 @@ const steps = [];
 const step = async (label, fn) => { await fn(); steps.push(label); console.log(`✔ ${label}`); };
 
 async function waitFor(check, label) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
     if (await check()) return;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
@@ -186,6 +186,120 @@ try {
     await call('transferEquipment', { equipmentId: 'demo-tool-a', toDepot: true });
     assert.equal((await tool('demo-tool-a')).data().locationType, 'depot');
     await call('transferEquipment', { equipmentId: 'demo-tool-a', targetProjectCode: A });
+  });
+
+  await step('outillage : prêt B → D (propriété inchangée, verrou, lecture emprunteur et chantier D), puis retour', async () => {
+    await as('outillage@demo.test');
+    await call('lendEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: D, toUid: 'demo-cond' });
+    const lent = (await tool('demo-tool-free')).data();
+    assert.equal(lent.projectCode, B);
+    assert.equal(lent.loan.active, true);
+    await assert.rejects(call('transferEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: D }), reason('loan-active'));
+    await denied(updateDoc(doc(db, 'equipment', 'demo-tool-free'), { assignedTo: 'Quelqu\'un' }));
+    const loanedTo = constraints => getDocs(query(collection(db, 'equipment'), ...constraints, where('loan.active', '==', true)));
+    await as('conducteur@demo.test');
+    assert.deepEqual((await loanedTo([where('loan.toProjectCode', '==', D)])).docs.map(item => item.id), ['demo-tool-free']);
+    assert.deepEqual((await loanedTo([where('loan.toUid', '==', 'demo-cond')])).docs.map(item => item.id), ['demo-tool-free']);
+    await as('compagnon@demo.test');
+    await denied(loanedTo([where('loan.toProjectCode', '==', D)]));
+    await assert.rejects(call('returnEquipment', { equipmentId: 'demo-tool-free' }), reason('not-tool-manager'));
+    await as('conducteur@demo.test');
+    await call('returnEquipment', { equipmentId: 'demo-tool-free' });
+    assert.equal((await tool('demo-tool-free')).data().loan.active, false);
+    await as('outillage@demo.test');
+    assert.deepEqual((await tool('demo-tool-free')).data().notes.slice(-2).map(note => note.type), ['loan', 'loanReturn']);
+  });
+
+  await step("mode outillage : entreprise équipée → « project » sans onboarding ; entreprise neuve → choix de l'administrateur", async () => {
+    await as('compagnon@demo.test');
+    const worker = await call('getEquipmentSetup', { projectCode: B });
+    assert.equal(worker.effectiveMode, 'project');
+    assert.equal(worker.canSteer, false);
+    assert.equal(worker.needsOnboarding, false);
+    await assert.rejects(call('getEquipmentSetup', { projectCode: 'CHT-NEUVE5' }), reason('not-member'));
+    await as('outillage@demo.test');
+    await assert.rejects(call('setEquipmentMode', { mode: 'assignee' }), reason('not-company-admin'));
+    await as('admin@demo.test');
+    const equipped = await call('getEquipmentSetup', { projectCode: A });
+    assert.equal(equipped.mode, 'project');
+    assert.equal(equipped.needsOnboarding, false);
+    await as('neuve@demo.test');
+    const fresh = await call('getEquipmentSetup', { projectCode: 'CHT-NEUVE5' });
+    assert.equal(fresh.needsOnboarding, true, 'rejouer npm run emulators:seed avant le smoke');
+    assert.equal((await call('setEquipmentMode', { mode: 'assignee' })).mode, 'assignee');
+    assert.equal((await call('getEquipmentSetup', { projectCode: 'CHT-NEUVE5' })).needsOnboarding, false);
+    await assert.rejects(call('setEquipmentMode', { mode: 'project' }), reason('confirm-required'));
+  });
+
+  await step("outillage par personne : gestionnaire du parc, chef d'équipe, porteur ; fin de mission puis restitution ; isolation", async () => {
+    const F = 'CHT-PERSO6';
+    const company = where('companyId', '==', 'co-perso');
+    const tools = (...constraints) => getDocs(query(collection(db, 'equipment'), ...constraints));
+    const ids = snapshot => snapshot.docs.map(item => item.id).sort();
+
+    await as('porteur@demo.test');
+    const setup = await call('getEquipmentSetup', { projectCode: F });
+    assert.equal(setup.effectiveMode, 'assignee');
+    assert.equal(setup.canManageCompany, false);
+    assert.deepEqual(ids(await tools(company, where('assignedUid', '==', 'demo-porteur'))), ['perso-tool-held']);
+    await denied(tools(company));
+
+    await as('chefperso@demo.test');
+    assert.deepEqual(ids(await tools(company, where('teamProjectCode', '==', F), where('teamId', '==', 'perso-team-1'))), ['perso-tool-held']);
+    await denied(tools(company));
+
+    await as('parc@demo.test');
+    assert.equal((await call('getEquipmentSetup', { projectCode: F })).canManageCompany, true);
+    assert.deepEqual(ids(await tools(company)), ['perso-tool-depot', 'perso-tool-held']);
+    const people = (await call('listEquipmentHolders', { companyId: 'co-perso' })).people.map(person => person.uid);
+    assert.ok(people.includes('demo-intp') && people.includes('demo-porteur'));
+    await call('assignToHolder', { equipmentId: 'perso-tool-depot', toUid: 'demo-intp' });
+
+    // Fin de mission : l'intérimaire garde l'outil visible (à récupérer) jusqu'à la restitution confirmée.
+    await as('perso@demo.test');
+    await call('endMission', { membershipId: `demo-intp_${F}` });
+    await as('interimperso@demo.test');
+    await waitFor(async () => (await tools(company, where('assignedUid', '==', 'demo-intp'))).size === 1, 'outil visible après la fin de mission');
+    await as('parc@demo.test');
+    assert.ok(!(await call('listEquipmentHolders', { companyId: 'co-perso' })).people.some(person => person.uid === 'demo-intp'));
+    await call('assignToHolder', { equipmentId: 'perso-tool-depot', toDepot: true });
+    await as('interimperso@demo.test');
+    await denied(getDoc(doc(db, 'equipment', 'perso-tool-depot')));
+
+    // Isolation : l'administrateur d'une autre entreprise ne lit rien, n'attribue rien.
+    await as('admin@demo.test');
+    await denied(tools(company));
+    await assert.rejects(call('assignToHolder', { equipmentId: 'perso-tool-held', toDepot: true }), reason('not-equipment-manager'));
+    await assert.rejects(call('listEquipmentHolders', { companyId: 'co-perso' }), reason('not-equipment-manager'));
+  });
+
+  await step("paramètres outillage : affectation verrouillée côté navigateur en mode par personne, gestionnaires du parc, dernier chantier", async () => {
+    const F = 'CHT-PERSO6';
+    await as('perso@demo.test');
+    const setup = await call('getEquipmentSetup', { projectCode: F });
+    assert.equal(setup.canChooseMode, true);
+    // L'affectation ne passe que par les fonctions serveur ; le reste de la fiche reste modifiable.
+    const held = doc(db, 'equipment', 'perso-tool-held');
+    await denied(updateDoc(held, { assignedUid: 'demo-intp', assignedTo: 'Intérim' }));
+    await denied(updateDoc(held, { teamId: null }));
+    await updateDoc(held, { name: 'Perforateur SDS' });
+    // Changement de mode : confirmation exigée, outils confiés signalés ; rien n'est changé sans confirmation.
+    await assert.rejects(call('setEquipmentMode', { mode: 'project', companyId: 'co-perso' }), error => (
+      error.details?.reason === 'confirm-required' && error.details.assignedTools >= 1
+    ));
+    assert.equal((await call('getEquipmentSetup', { projectCode: F })).mode, 'assignee');
+    // Gestionnaires du parc : l'administrateur ajoute puis retire une personne active de l'entreprise.
+    assert.deepEqual((await call('setEquipmentManagers', { companyId: 'co-perso', uids: ['demo-parc', 'demo-chefp'] })).uids.sort(), ['demo-chefp', 'demo-parc']);
+    assert.deepEqual((await call('setEquipmentManagers', { companyId: 'co-perso', uids: ['demo-parc'] })).uids, ['demo-parc']);
+    await as('chefperso@demo.test');
+    await assert.rejects(call('setEquipmentManagers', { companyId: 'co-perso', uids: ['demo-chefp'] }));
+    // Dernier chantier connu : conservé quand l'outil revient au dépôt.
+    await as('parc@demo.test');
+    await call('assignToHolder', { equipmentId: 'perso-tool-depot', toUid: 'demo-porteur' });
+    await call('assignToHolder', { equipmentId: 'perso-tool-depot', toDepot: true });
+    const back = (await getDoc(doc(db, 'equipment', 'perso-tool-depot'))).data();
+    assert.equal(back.locationType, 'depot');
+    assert.equal(back.lastSeenProjectCode, F);
   });
 
   console.log(`\n${steps.length} étapes réussies sur l'émulateur (${PROJECT_ID}).`);

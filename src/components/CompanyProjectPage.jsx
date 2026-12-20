@@ -114,6 +114,8 @@ export default function CompanyProjectPage({
   // Vue Entreprise : { count, onOpen } pour l'administrateur d'entreprise, null sinon. Carte d'accès sous le
   // bandeau ; le nom est déjà dans le profil (a) et les chantiers se changent depuis « Mes projets ».
   companyWorkspace = null,
+  // Outillage de l'entreprise (mode de gestion, gestionnaires du parc) : administrateur d'entreprise seulement.
+  equipmentSettings = null,
 }) {
   const formId = useId();
   const fileRef = useRef(null);
@@ -238,6 +240,8 @@ export default function CompanyProjectPage({
           </button>
         </section>
       )}
+
+      {equipmentSettings}
 
       {/* (a) Entreprise */}
       <Section icon={Building2} title={t('companySite.company.title')} subtitle={t('companySite.company.subtitle')}>

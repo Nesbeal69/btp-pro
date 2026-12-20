@@ -1,11 +1,11 @@
 // Outillage de l'entreprise contre l'émulateur Firestore (Admin SDK, transactions réelles) :
-// transferts chantier ↔ chantier ↔ dépôt, périmètres, entreprise à la création, migration (simulation puis application).
+// transferts chantier ↔ chantier ↔ dépôt, prêt temporaire et retour, périmètres, entreprise à la création, migration.
 // Lancement : npm run test:functions-emulator (depuis la racine du dépôt).
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
-const { syncEquipmentCompany, transferEquipment } = require("./equipmentAdmin");
+const { lendEquipment, returnEquipment, syncEquipmentCompany, transferEquipment } = require("./equipmentAdmin");
 const { migrateEquipmentCompany } = require("./migrateEquipmentCompany");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -63,7 +63,7 @@ test.after(async () => { if (app) await deleteApp(app); });
 test("transfert : chantier → chantier → dépôt → chantier, affectation remise à zéro, historique complété", { skip }, async () => {
   const w = await seedWorld();
   const result = await transferEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b });
-  assert.deepEqual(result, { equipmentId: w.tool, from: w.a, to: w.b, companyId: w.companyId });
+  assert.deepEqual(result, { equipmentId: w.tool, from: w.a, to: w.b, companyId: w.companyId, keptAssignee: false });
   let tool = (await db.doc(`equipment/${w.tool}`).get()).data();
   assert.equal(tool.projectCode, w.b);
   assert.equal(tool.companyId, w.companyId);
@@ -133,4 +133,93 @@ test("entreprise à la création (déclencheur) et migration : simulation sans �
 
   const solo = await migrateEquipmentCompany(db, { chantier: `${w.a}-SOLO`, apply: true });
   assert.deepEqual(solo.withoutCompany, [{ id: `solo-${w.companyId}`, projectCode: `${w.a}-SOLO` }]);
+});
+
+// Emprunteur validé sur B, compagnon de B sans rôle de pilotage.
+async function withBorrower(w) {
+  const borrower = `bor-${w.companyId}`;
+  await db.doc(`users/${borrower}`).set({ status: "approved", firstName: "Test", name: borrower });
+  await db.doc(`chantier_members/${borrower}_${w.b}`).set({ userUid: borrower, projectCode: w.b, chantierRole: "member", terrainRole: "compagnon", status: "approved" });
+  return borrower;
+}
+
+const NOW = () => new Date("2026-12-20T09:00:00.000Z");
+
+test("prêt : propriété et affectation inchangées, transfert refusé pendant le prêt, retour confirmé", { skip }, async () => {
+  const w = await seedWorld();
+  const borrower = await withBorrower(w);
+  const lent = await lendEquipment(db, w.manager, { equipmentId: w.tool, targetProjectCode: w.b.toLowerCase(), toUid: borrower, dueAt: "2026-12-31" }, { now: NOW });
+  assert.deepEqual(lent, { equipmentId: w.tool, from: w.a, to: w.b, toUid: borrower, dueAt: "2026-12-31", companyId: w.companyId });
+  let tool = (await db.doc(`equipment/${w.tool}`).get()).data();
+  assert.equal(tool.projectCode, w.a, "l'outil reste à son chantier d'origine");
+  assert.equal(tool.teamId, "t1");
+  assert.equal(tool.assignedUid, `lead-${w.companyId}`);
+  assert.equal(tool.companyId, w.companyId);
+  assert.deepEqual(tool.loan, {
+    active: true, fromProjectCode: w.a, fromUid: `lead-${w.companyId}`, toUid: borrower, toTeamId: null, toProjectCode: w.b, dueAt: "2026-12-31",
+    loanedBy: `mgr-${w.companyId}`, loanedAt: "2026-12-20T09:00:00.000Z", returnedAt: null, returnedBy: null,
+  });
+  assert.deepEqual(tool.notes.map(note => note.type), ["assigned", "loan"]);
+
+  await rejectsWith(transferEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b }), "loan-active");
+  await rejectsWith(transferEquipment(db, w.admin, { equipmentId: w.tool, toDepot: true }), "loan-active");
+  await rejectsWith(lendEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b }), "loan-active");
+
+  // Retour : ni le chef d'équipe, ni l'emprunteur seul, ni une autre entreprise.
+  await rejectsWith(returnEquipment(db, w.lead, { equipmentId: w.tool }), "not-tool-manager");
+  await rejectsWith(returnEquipment(db, { uid: borrower, token: {} }, { equipmentId: w.tool }), "not-tool-manager");
+  await rejectsWith(returnEquipment(db, w.outsider, { equipmentId: w.tool }), "not-tool-manager");
+  // Gestionnaire du chantier emprunteur (B) : retour accepté.
+  await db.doc(`chantier_members/bmgr-${w.companyId}_${w.b}`).set({ userUid: `bmgr-${w.companyId}`, projectCode: w.b, chantierRole: "member", terrainRole: "compagnon", canManageEquipment: true, status: "approved" });
+  await db.doc(`users/bmgr-${w.companyId}`).set({ status: "approved", firstName: "Test", name: "bmgr" });
+  assert.deepEqual(await returnEquipment(db, { uid: `bmgr-${w.companyId}`, token: {} }, { equipmentId: w.tool }, { now: NOW }), { equipmentId: w.tool, from: w.b, to: w.a });
+  tool = (await db.doc(`equipment/${w.tool}`).get()).data();
+  assert.equal(tool.loan.active, false);
+  assert.equal(tool.loan.returnedBy, `bmgr-${w.companyId}`);
+  assert.equal(tool.loan.toUid, borrower, "le dernier prêt reste lisible sur la fiche");
+  assert.equal(tool.assignedUid, `lead-${w.companyId}`);
+  assert.deepEqual(tool.notes.map(note => note.type), ["assigned", "loan", "loanReturn"]);
+  await rejectsWith(returnEquipment(db, w.admin, { equipmentId: w.tool }), "no-active-loan");
+
+  // Après le retour : transfert de nouveau possible ; prêt sans emprunteur nommé ni échéance.
+  await lendEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b }, { now: NOW });
+  tool = (await db.doc(`equipment/${w.tool}`).get()).data();
+  assert.equal(tool.loan.toUid, null);
+  assert.equal(tool.loan.dueAt, null);
+  await returnEquipment(db, w.manager, { equipmentId: w.tool });
+  await transferEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b });
+  assert.equal((await db.doc(`equipment/${w.tool}`).get()).data().projectCode, w.b);
+});
+
+test("prêt : droits, isolation entre entreprises et contrôles", { skip }, async () => {
+  const w = await seedWorld();
+  const borrower = await withBorrower(w);
+  const lend = (who, data) => lendEquipment(db, who, { equipmentId: w.tool, targetProjectCode: w.b, ...data }, { now: NOW });
+  await rejectsWith(lend(w.lead), "not-tool-manager");
+  await rejectsWith(lend(w.outsider), "not-tool-manager");
+  await rejectsWith(lend(w.admin, { targetProjectCode: w.other }), "other-company");
+  await rejectsWith(lend(w.admin, { targetProjectCode: w.a }), "same-location");
+  await rejectsWith(lend(w.admin, { targetProjectCode: "CHT-INCONNU" }), "project-not-found");
+  await rejectsWith(lend(w.admin, { dueAt: "2026-12-19" }), "invalid-loan");
+  await rejectsWith(lend(w.admin, { dueAt: "2028-01-01" }), "invalid-loan");
+  await rejectsWith(lend(w.admin, { dueAt: "31/12/2026" }), "invalid-loan");
+  // L'emprunteur doit être validé sur le chantier emprunteur.
+  await rejectsWith(lend(w.admin, { toUid: `lead-${w.companyId}` }), "borrower-not-member");
+  await db.doc(`chantier_members/${borrower}_${w.b}`).update({ status: "pending" });
+  await rejectsWith(lend(w.admin, { toUid: borrower }), "borrower-not-member");
+  await db.doc(`chantiers/${w.b}`).update({ status: "archived" });
+  await rejectsWith(lend(w.admin), "project-archived");
+  assert.equal((await db.doc(`equipment/${w.tool}`).get()).data().loan, undefined, "aucun refus n'écrit de prêt");
+
+  // Dépôt de l'entreprise : on transfère, on ne prête pas.
+  await db.doc(`chantiers/${w.b}`).update({ status: "active" });
+  await transferEquipment(db, w.admin, { equipmentId: w.tool, toDepot: true });
+  await rejectsWith(lend(w.admin), "at-depot");
+
+  // Chantier sans entreprise : pas de prêt possible.
+  const solo = `${w.a}-SOLO`;
+  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", createdByUid: `adm-${w.companyId}` });
+  await db.doc(`chantier_members/adm-${w.companyId}_${solo}`).set({ userUid: `adm-${w.companyId}`, projectCode: solo, chantierRole: "admin", status: "approved" });
+  await db.doc(`equipment/solo-${w.companyId}`).set({ projectCode: solo, id: "S-1" });
+  await rejectsWith(lendEquipment(db, w.admin, { equipmentId: `solo-${w.companyId}`, targetProjectCode: w.b }), "no-company");
 });

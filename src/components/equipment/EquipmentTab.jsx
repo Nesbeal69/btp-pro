@@ -1,17 +1,61 @@
 import { useId, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Camera, CheckCircle2, ChevronDown, History, ImagePlus, Pencil, Plus, Search, SlidersHorizontal, Undo2,
+  AlertTriangle, ArrowRightLeft, Camera, CheckCircle2, ChevronDown, History, ImagePlus, Pencil, Plus, Search, SlidersHorizontal, Undo2,
   UserCheck, Users, Warehouse, Wrench, X,
 } from 'lucide-react';
 import {
-  EMPTY_FILTERS, HOLDER_KINDS, assignmentTargets, buildDirectory, canAssignTool, canCreateTool, canEditTool,
-  canReportTool, countUnits, describeTool, duplicateSerials, filterOptions, groupKey, groupUnits, hasActiveFilters,
+  EMPTY_FILTERS, HOLDER_KINDS, assignmentTargets, buildDirectory, canAssignTool, canCreateTool, canEditTool, canLendTool,
+  canReportTool, canReturnLoan, countUnits, loanOverdue, describeTool, duplicateSerials, filterOptions, groupKey, groupUnits, hasActiveFilters,
   matchesFilters, modelPhotosByKey,
 } from './equipmentModel';
 import { formatEventDate, holderLabel, holderTeamLabel } from './equipmentDisplay';
 import {
-  AssignSheet, BulkEditSheet, ConditionBadge, ConditionSheet, ConfirmSheet, ModelPhotoSheet, ToolFormSheet, UnitSheet,
+  AssignSheet, BulkEditSheet, ConditionBadge, ConditionSheet, ConfirmSheet, LendSheet, ModelPhotoSheet, ToolFormSheet, UnitSheet,
 } from './EquipmentSheets';
+
+const sameProjectName = code => code;
+
+function formatDueDate(dueAt, locale) {
+  return new Date(`${dueAt}T00:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+}
+
+// Prêt en cours : « Prêté à B » sur le chantier d'origine, « Prêté par A » sur le chantier emprunteur.
+export function LoanBadge({ t, locale, loan, direction = 'out', projectName = sameProjectName }) {
+  const overdue = loanOverdue(loan);
+  const label = direction === 'in'
+    ? t('tools.loan.badgeIn', { project: projectName(loan.fromProjectCode) })
+    : t('tools.loan.badgeOut', { project: projectName(loan.toProjectCode) });
+  return (
+    <span
+      data-loan={direction}
+      className={`inline-flex max-w-full shrink-0 items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[11px] font-bold ${overdue ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}
+    >
+      <ArrowRightLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">
+        {label}
+        {loan.dueAt ? ` · ${t('tools.loan.due', { date: formatDueDate(loan.dueAt, locale) })}` : ''}
+        {overdue ? ` · ${t('tools.loan.overdue')}` : ''}
+      </span>
+    </span>
+  );
+}
+
+function LoanActionButtons({ t, unit, permissions, onAction }) {
+  return (
+    <>
+      {permissions.lend && (
+        <button type="button" onClick={() => onAction('lend', unit)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-amber-300 hover:text-amber-700">
+          <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.lend')}
+        </button>
+      )}
+      {permissions.loanReturn && (
+        <button type="button" onClick={() => onAction('loanReturn', unit)} className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">
+          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.returnLoan')}
+        </button>
+      )}
+    </>
+  );
+}
 
 const selectClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
 
@@ -52,7 +96,7 @@ function HolderLine({ t, holder }) {
   );
 }
 
-function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions, onAction }) {
+export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions, onAction, projectName }) {
   const last = unit.lastEvent;
   return (
     <li className={`flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-3 md:px-4 ${selected ? 'bg-indigo-50/70' : ''}`}>
@@ -78,7 +122,10 @@ function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions,
         <span className="ml-auto sm:hidden"><ConditionBadge t={t} condition={unit.condition} /></span>
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="min-w-0 flex-1"><HolderLine t={t} holder={unit.holder} /></div>
+        <div className="min-w-0 flex-1">
+          <HolderLine t={t} holder={unit.holder} />
+          {unit.loan && <div className="mt-1"><LoanBadge t={t} locale={locale} loan={unit.loan} projectName={projectName} /></div>}
+        </div>
         <span className="hidden sm:block"><ConditionBadge t={t} condition={unit.condition} /></span>
         <span className="hidden w-28 shrink-0 truncate text-right text-xs text-slate-400 lg:block" title={last?.author || ''}>
           {last ? formatEventDate(last.time, locale) : '—'}
@@ -100,6 +147,7 @@ function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions,
             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.actions.returnShort')}
           </button>
         )}
+        <LoanActionButtons t={t} unit={unit} permissions={permissions} onAction={onAction} />
         {permissions.report && (
           <button type="button" onClick={() => onAction('report', unit)} className="inline-flex items-center justify-center gap-1 rounded-lg sm:min-w-[6.75rem] border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-amber-300 hover:text-amber-700">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {unit.problem ? t('tools.actions.updateConditionShort') : t('tools.actions.report')}
@@ -132,7 +180,9 @@ function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions,
   );
 }
 
-export default function EquipmentTab({ t, locale, tools, models = [], members, assignees, teams, context, actions, projectField = null }) {
+export default function EquipmentTab({
+  t, locale, tools, models = [], members, assignees, teams, context, actions, projectField = null, loanedIn = [],
+}) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expanded, setExpanded] = useState(() => new Set());
@@ -146,7 +196,13 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
     const duplicates = duplicateSerials(tools.filter(tool => !tool.archivedAt));
     return tools.map(tool => describeTool(tool, directory, duplicates));
   }, [tools, directory]);
-  const unitsById = useMemo(() => new Map(allUnits.map(unit => [unit.id, unit])), [allUnits]);
+  // Outils d'un autre chantier prêtés à celui-ci : affichés à part, hors KPI et filtres.
+  const loanedUnits = useMemo(() => loanedIn.map(tool => describeTool(tool, directory)), [loanedIn, directory]);
+  const unitsById = useMemo(
+    () => new Map([...allUnits, ...loanedUnits].map(unit => [unit.id, unit])),
+    [allUnits, loanedUnits]
+  );
+  const projectName = context.projectName || sameProjectName;
   const activeUnits = useMemo(() => allUnits.filter(unit => !unit.archived), [allUnits]);
   const kpis = useMemo(() => countUnits(activeUnits), [activeUnits]);
   const options = useMemo(() => filterOptions(activeUnits), [activeUnits]);
@@ -171,6 +227,8 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
     report: canReportTool(unit, context),
     edit: canEditTool(unit, context),
     note: canAssignTool(unit, context) || canEditTool(unit, context),
+    lend: canLendTool(unit, context),
+    loanReturn: canReturnLoan(unit, context),
   });
   const selectionEnabled = activeUnits.some(unit => canAssignTool(unit, context));
   const selectedUnits = [...selection].map(id => unitsById.get(id)).filter(unit => unit && canAssignTool(unit, context));
@@ -390,6 +448,9 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
                     <Counter label={t('tools.counts.assigned')} value={group.counts.assigned} tone="bg-blue-50 text-blue-800" />
                     <Counter label={t('tools.counts.free')} value={group.counts.free} tone="bg-emerald-50 text-emerald-800" />
                     <Counter label={t('tools.counts.problems')} value={group.counts.problems} tone={group.counts.problems ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-400'} />
+                    {group.units.some(unit => unit.loan) && (
+                      <Counter label={t('tools.loan.counter')} value={group.units.filter(unit => unit.loan).length} tone="bg-amber-50 text-amber-800" />
+                    )}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-slate-500">
@@ -430,6 +491,7 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
                         onToggle={toggleUnit}
                         permissions={permissionsFor(unit)}
                         onAction={openAction}
+                        projectName={projectName}
                       />
                     ))}
                   </ul>
@@ -449,6 +511,29 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
           </div>
         )}
       </div>
+
+      {loanedUnits.length > 0 && (
+        <section aria-labelledby="tools-loaned-in" className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+          <h3 id="tools-loaned-in" className="flex items-center gap-2 border-b border-amber-100 bg-amber-50/60 px-3 py-2 text-sm font-black text-amber-900 md:px-4">
+            <ArrowRightLeft className="h-4 w-4" aria-hidden="true" /> {t('tools.loan.section', { count: loanedUnits.length })}
+          </h3>
+          <ul className="divide-y divide-slate-100">
+            {loanedUnits.map(unit => (
+              <li key={unit.id} data-loaned-in={unit.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-3 md:px-4">
+                <span className="flex min-w-0 items-center gap-2 sm:w-56 sm:shrink-0">
+                  <span className="truncate rounded-lg bg-slate-900 px-2 py-1 font-mono text-xs font-bold text-white">{unit.serial || t('tools.unit.noSerial')}</span>
+                  <span className="truncate text-sm font-semibold text-slate-800">{`${unit.brand} ${unit.name}`.trim()}</span>
+                </span>
+                <span className="min-w-0 flex-1">{unit.loan && <LoanBadge t={t} locale={locale} loan={unit.loan} direction="in" projectName={projectName} />}</span>
+                <span className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
+                  <ConditionBadge t={t} condition={unit.condition} />
+                  <LoanActionButtons t={t} unit={unit} permissions={{ lend: false, loanReturn: canReturnLoan(unit, context) }} onAction={openAction} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {selectedUnits.length > 0 && (
         <div className="fixed inset-x-3 bottom-20 z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 p-2.5 pl-4 text-white shadow-2xl md:bottom-6" role="region" aria-label={t('tools.selection.label')}>
@@ -503,6 +588,24 @@ export default function EquipmentTab({ t, locale, tools, models = [], members, a
           confirmLabel={t('tools.actions.return')}
           onClose={closeSheet}
           onConfirm={() => assignUnits(sheetUnits, { kind: HOLDER_KINDS.DEPOT }, '')}
+        />
+      )}
+      {sheet?.type === 'lend' && sheetUnit && (
+        <LendSheet t={t} unit={sheetUnit} targets={context.lendTargets || []} onClose={closeSheet} onConfirm={actions.lend} />
+      )}
+      {sheet?.type === 'loanReturn' && sheetUnit?.loan && (
+        <ConfirmSheet
+          t={t}
+          tone="primary"
+          title={t('tools.loan.returnConfirm.title')}
+          body={t('tools.loan.returnConfirm.body', {
+            serial: sheetUnit.serial || t('tools.unit.noSerial'),
+            from: projectName(sheetUnit.loan.toProjectCode),
+            to: projectName(sheetUnit.loan.fromProjectCode),
+          })}
+          confirmLabel={t('tools.loan.returnLoan')}
+          onClose={closeSheet}
+          onConfirm={() => actions.returnLoan(sheetUnit)}
         />
       )}
       {sheet?.type === 'bulkEdit' && context.isAdmin && sheetUnits.length > 0 && (

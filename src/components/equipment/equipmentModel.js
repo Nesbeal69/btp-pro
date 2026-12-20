@@ -183,6 +183,8 @@ export function duplicateSerials(tools) {
 }
 
 export const isArchived = tool => Boolean(tool?.archivedAt);
+// Prêt temporaire en cours (functions/equipmentAdmin.js) : l'outil est verrouillé côté navigateur.
+export const activeLoan = tool => (tool?.loan?.active === true ? tool.loan : null);
 
 /** Vue enrichie d'un outil : détenteur, état et dernier mouvement. */
 export function describeTool(tool, directory, duplicates = new Set()) {
@@ -203,6 +205,7 @@ export function describeTool(tool, directory, duplicates = new Set()) {
     duplicateSerial: duplicates.has(normalizeText(tool.id)),
     lastEvent: lastEvent(tool),
     archived: isArchived(tool),
+    loan: activeLoan(tool),
   };
 }
 
@@ -337,15 +340,25 @@ export function filterOptions(units) {
 
 /** Contexte : { canManageAll, isAdmin, isTeamLead, teamId, uid }. */
 export function canAssignTool(unit, context) {
-  if (!unit || unit.archived) return false;
+  if (!unit || unit.archived || unit.loan) return false;
   if (context.canManageAll) return true;
   if (!context.isTeamLead || !context.teamId) return false;
   const tool = unit.tool;
   return toolTeamId(tool) === context.teamId || isStrictDepot(tool);
 }
 
-export const canReportTool = (unit, context) => Boolean(unit && !unit.archived && context.uid);
-export const canEditTool = (unit, context) => Boolean(unit && context.isAdmin);
+export const canReportTool = (unit, context) => Boolean(unit && !unit.archived && !unit.loan && context.uid);
+export const canEditTool = (unit, context) => Boolean(unit && !unit.loan && context.isAdmin);
+// Prêt : gestionnaire du parc, outil libre de tout prêt, au moins un autre chantier de l'entreprise.
+export const canLendTool = (unit, context) => Boolean(
+  unit && !unit.archived && !unit.loan && context.canManageAll && context.lendTargets?.length,
+);
+export const canReturnLoan = (unit, context) => Boolean(unit?.loan && context.canManageAll);
+
+/** Prêt en retard : échéance (AAAA-MM-JJ) dépassée à la date du jour. */
+export function loanOverdue(loan, today = new Date().toISOString().slice(0, 10)) {
+  return Boolean(loan?.dueAt && loan.dueAt < today);
+}
 export const canCreateTool = context => Boolean(context.isAdmin || (context.isTeamLead && context.teamId));
 
 /** Destinations possibles d'une attribution selon le rôle. */
