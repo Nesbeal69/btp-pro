@@ -2,9 +2,13 @@
 //
 // Données : chantiers/{code}/documents/{id}, un document par dossier ou fichier.
 //   kind 'folder' | 'file', name, parentId ('' = racine), ancestorIds (du plus haut au parent),
-//   ownerUid, ownerName, archived, createdAt, updatedAt,
-//   partage : shareAll, allCanEdit, readers[uid], editors[uid], shareSource (id de l'élément qui a fixé le partage),
+//   ownerId, ownerName, createdAt, updatedAt,
+//   archivage (Cloud Function setDocumentArchived) : archived, archivedAt, archivedBy, archivedWith (dossier
+//     archivé qui a entraîné l'élément ; '' si archivé pour lui-même),
+//   partage : shareMode 'chantier' | 'selected' | 'private', sharedWithUids (membres choisis), shareEdit
+//     (ajout / édition accordé aux personnes partagées), shareSource (id de l'élément qui a fixé le partage),
 //   fichier : size, contentType, storagePath, uploadState 'pending' | 'ready'.
+// Lecture : adhésion approuvée ET (administrateur, propriétaire, ou élément non archivé partagé avec la personne).
 // Les règles Firestore / Storage appliquent les mêmes droits ; ce module ne sert qu'à l'affichage.
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -59,70 +63,82 @@ export function storagePathFor(projectCode, itemId, name) {
 
 // ---------- Droits (copie des règles) ----------
 
+export const SHARE_MODES = Object.freeze(['chantier', 'selected', 'private']);
+
 export function isDocumentManager(membership = {}) {
   return membership?.chantierRole === 'admin' || membership?.terrainRole === 'direction_chantier';
 }
 
+const isOwner = (item, uid) => Boolean(uid && item?.ownerId === uid);
+
+// Partagé avec la personne (hors propriétaire / administrateur) : jamais pour un élément archivé.
+export function sharedWith(item, uid) {
+  if (!item || item.archived) return false;
+  return item.shareMode === 'chantier' || (item.shareMode === 'selected' && Boolean(uid) && (item.sharedWithUids || []).includes(uid));
+}
+
 export function canRead(item, { uid, isManager } = {}) {
-  if (!item) return false;
-  return Boolean(isManager || item.shareAll === true || (uid && item.readers?.includes(uid)));
+  return Boolean(item && (isManager || isOwner(item, uid) || sharedWith(item, uid)));
 }
 
 export function canEdit(item, { uid, isManager } = {}) {
-  if (!item) return false;
-  return Boolean(
-    isManager
-    || (uid && item.ownerUid === uid)
-    || (item.shareAll === true && item.allCanEdit === true)
-    || (uid && item.editors?.includes(uid)),
-  );
+  return Boolean(item && (isManager || isOwner(item, uid) || (item.shareEdit === true && sharedWith(item, uid))));
 }
 
+// Partager, archiver, restaurer, supprimer : propriétaire ou administrateur du chantier.
 export function canShare(item, { uid, isManager } = {}) {
-  return Boolean(item && (isManager || (uid && item.ownerUid === uid)));
+  return Boolean(item && (isManager || isOwner(item, uid)));
 }
 
-// Suppression définitive : élément déjà archivé, par son propriétaire ou un gestionnaire.
+export const canArchive = canShare;
+
+// Suppression définitive : élément déjà archivé.
 export function canDelete(item, context) {
   return Boolean(item?.archived && canShare(item, context));
 }
 
 // Partage tel qu'affiché dans la modale.
 export function shareState(item = {}) {
-  const scope = item.shareAll === true ? 'all' : 'members';
-  const permission = scope === 'all'
-    ? (item.allCanEdit === true ? 'edit' : 'read')
-    : ((item.editors || []).some(uid => uid !== item.ownerUid) ? 'edit' : 'read');
-  const uids = scope === 'members' ? (item.readers || []).filter(uid => uid !== item.ownerUid) : [];
-  return { scope, permission, uids, inherited: Boolean(item.parentId) && item.shareSource !== item.id };
+  const scope = SHARE_MODES.includes(item.shareMode) ? item.shareMode : 'private';
+  return {
+    scope,
+    permission: scope !== 'private' && item.shareEdit === true ? 'edit' : 'read',
+    uids: scope === 'selected' ? [...(item.sharedWithUids || [])] : [],
+    inherited: Boolean(item.parentId) && item.shareSource !== item.id,
+  };
 }
 
-// ---------- Création (héritage du dossier parent) ----------
+// ---------- Création ----------
 
-// Racine : visible de tout le chantier, en lecture ; le créateur garde la main (propriétaire).
-export function rootShare(uid) {
-  return { shareAll: true, allCanEdit: false, readers: [uid], editors: [uid] };
+// Partage choisi à la création : 'inherit' (dossier parent), 'chantier', 'selected' ou 'private'.
+// Une sélection de membres est posée ensuite par le serveur (vérification des adhésions) : l'élément
+// est d'abord créé en privé.
+export function creationShare(choice, parent) {
+  if (choice === 'inherit' && parent) return { mode: 'inherit', followUp: null };
+  if (choice === 'chantier') return { mode: 'chantier', followUp: null };
+  if (choice === 'selected') return { mode: 'private', followUp: 'selected' };
+  return { mode: 'private', followUp: null };
 }
 
-export function newItemData({ id, kind, name, parent = null, uid, userName = '', file = null, projectCode }) {
-  const share = parent
+export function newItemData({ id, kind, name, parent = null, uid, userName = '', file = null, projectCode, share = 'inherit', shareEdit = false }) {
+  const { mode } = creationShare(share, parent);
+  const shareFields = mode === 'inherit'
     ? {
-      shareAll: parent.shareAll === true,
-      allCanEdit: parent.allCanEdit === true,
-      readers: [...(parent.readers || [])],
-      editors: [...(parent.editors || [])],
+      shareMode: parent.shareMode,
+      sharedWithUids: [...(parent.sharedWithUids || [])],
+      shareEdit: parent.shareEdit === true,
       shareSource: parent.shareSource,
     }
-    : { ...rootShare(uid), shareSource: id };
+    : { shareMode: mode, sharedWithUids: [], shareEdit: mode === 'chantier' && shareEdit === true, shareSource: id };
   return {
     kind,
     name: clean(name),
     parentId: parent ? parent.id : '',
     ancestorIds: parent ? [...(parent.ancestorIds || []), parent.id] : [],
-    ownerUid: uid,
+    ownerId: uid,
     ownerName: clean(userName).slice(0, MAX_NAME_LENGTH),
     archived: false,
-    ...share,
+    ...shareFields,
     ...(kind === 'file' ? {
       size: file.size,
       contentType: uploadContentType(file),
@@ -238,10 +254,15 @@ export function formatBytes(bytes, locale = 'fr') {
   return `${size.toLocaleString(locale, { maximumFractionDigits: size < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
-// Requêtes de lecture : exactement les branches des règles (gestionnaire : tout ; sinon partagé à tous + ciblé).
+// Requêtes de lecture : exactement les branches des règles (administrateur : tout ; sinon mes éléments,
+// archivés compris, puis ce qui est partagé avec moi et non archivé).
 export function documentQuerySpecs({ uid, isManager }) {
   if (isManager) return [[]];
-  return [[['shareAll', '==', true]], [['readers', 'array-contains', uid]]];
+  return [
+    [['ownerId', '==', uid]],
+    [['shareMode', '==', 'chantier'], ['archived', '==', false]],
+    [['shareMode', '==', 'selected'], ['sharedWithUids', 'array-contains', uid], ['archived', '==', false]],
+  ];
 }
 
 export function mergeSnapshots(lists = []) {

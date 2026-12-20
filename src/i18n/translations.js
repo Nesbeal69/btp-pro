@@ -260,10 +260,6 @@ export const translations = {
         "who": "Qui peut y accéder ?",
         "inherit": "Comme le dossier parent",
         "inheritHint": "Reprend le partage du dossier qui le contient.",
-        "all": "Tous les membres du chantier",
-        "allHint": "Toute personne ayant accès au chantier.",
-        "members": "Membres sélectionnés",
-        "membersHint": "Seulement les personnes cochées.",
         "pick": "Membres ({{count}} sélectionné(s))",
         "noMembers": "Aucun autre membre approuvé sur ce chantier.",
         "right": "Droit accordé",
@@ -273,8 +269,17 @@ export const translations = {
         "editHint": "Ajouter des fichiers, créer des sous-dossiers, renommer, archiver.",
         "apply": "Appliquer le partage",
         "ownerNote": "Le propriétaire et les administrateurs du chantier gardent toujours l’accès.",
-        "badgeAll": "Tous",
-        "badgeMembers": "{{count}} membre(s)"
+        "chantier": "Tout le chantier",
+        "chantierHint": "Tous les membres actifs du chantier.",
+        "selected": "Membres sélectionnés",
+        "selectedHint": "Seulement les membres actifs cochés.",
+        "private": "Privé",
+        "privateHint": "Vous seul (et les administrateurs du chantier).",
+        "badge": {
+          "chantier": "Chantier",
+          "private": "Privé"
+        },
+        "badgeSelected": "{{count}} membre(s)"
       },
       "errors": {
         "invalidName": "Nom invalide (1 à 120 caractères, sans « / »).",
@@ -290,8 +295,16 @@ export const translations = {
         "not-archived": "Archivez l’élément avant de le supprimer.",
         "project-archived": "Chantier archivé : action impossible.",
         "item-not-found": "Élément introuvable.",
-        "item-archived": "Élément archivé : restaurez-le d’abord."
-      }
+        "item-archived": "Élément archivé : restaurez-le d’abord.",
+        "parent-archived": "Restaurez d’abord le dossier qui le contient.",
+        "no-members": "Choisissez au moins une personne.",
+        "invalid-archive": "Demande invalide."
+      },
+      "ownerBadge": "Propriétaire : {{name}}",
+      "archivesManagerHint": "Administrateur : vous voyez toutes les archives du chantier, avec leur propriétaire.",
+      "archivesMemberHint": "Vous ne voyez que vos propres éléments archivés.",
+      "uploadTitle": "Ajouter {{count}} fichier(s)",
+      "uploadSubmit": "Envoyer"
     },
     tools: {
       "title": "Outillage",
@@ -2141,10 +2154,6 @@ export const translations = {
         "who": "Who can access it?",
         "inherit": "Same as parent folder",
         "inheritHint": "Uses the sharing of the folder that contains it.",
-        "all": "All site members",
-        "allHint": "Anyone with access to the site.",
-        "members": "Selected members",
-        "membersHint": "Only the people you tick.",
         "pick": "Members ({{count}} selected)",
         "noMembers": "No other approved member on this site.",
         "right": "Permission",
@@ -2154,8 +2163,17 @@ export const translations = {
         "editHint": "Add files, create subfolders, rename, archive.",
         "apply": "Apply sharing",
         "ownerNote": "The owner and site administrators always keep access.",
-        "badgeAll": "Everyone",
-        "badgeMembers": "{{count}} member(s)"
+        "chantier": "Whole site",
+        "chantierHint": "All active site members.",
+        "selected": "Selected members",
+        "selectedHint": "Only the active members you tick.",
+        "private": "Private",
+        "privateHint": "Only you (and site administrators).",
+        "badge": {
+          "chantier": "Site",
+          "private": "Private"
+        },
+        "badgeSelected": "{{count}} member(s)"
       },
       "errors": {
         "invalidName": "Invalid name (1 to 120 characters, no “/”).",
@@ -2171,8 +2189,16 @@ export const translations = {
         "not-archived": "Archive the item before deleting it.",
         "project-archived": "Archived site: action unavailable.",
         "item-not-found": "Item not found.",
-        "item-archived": "Archived item: restore it first."
-      }
+        "item-archived": "Archived item: restore it first.",
+        "parent-archived": "Restore the folder that contains it first.",
+        "no-members": "Choose at least one person.",
+        "invalid-archive": "Invalid request."
+      },
+      "ownerBadge": "Owner: {{name}}",
+      "archivesManagerHint": "Administrator: you see all site archives, with their owner.",
+      "archivesMemberHint": "You only see your own archived items.",
+      "uploadTitle": "Add {{count}} file(s)",
+      "uploadSubmit": "Upload"
     },
     tools: {
       "title": "Equipment",
@@ -4023,10 +4049,6 @@ export const translations = {
         "who": "Quem pode aceder?",
         "inherit": "Igual à pasta superior",
         "inheritHint": "Usa a partilha da pasta que o contém.",
-        "all": "Todos os membros da obra",
-        "allHint": "Qualquer pessoa com acesso à obra.",
-        "members": "Membros selecionados",
-        "membersHint": "Apenas as pessoas assinaladas.",
         "pick": "Membros ({{count}} selecionado(s))",
         "noMembers": "Nenhum outro membro aprovado nesta obra.",
         "right": "Permissão",
@@ -4036,8 +4058,17 @@ export const translations = {
         "editHint": "Adicionar ficheiros, criar subpastas, mudar o nome, arquivar.",
         "apply": "Aplicar a partilha",
         "ownerNote": "O proprietário e os administradores da obra mantêm sempre o acesso.",
-        "badgeAll": "Todos",
-        "badgeMembers": "{{count}} membro(s)"
+        "chantier": "Toda a obra",
+        "chantierHint": "Todos os membros ativos da obra.",
+        "selected": "Membros selecionados",
+        "selectedHint": "Apenas os membros ativos assinalados.",
+        "private": "Privado",
+        "privateHint": "Só você (e os administradores da obra).",
+        "badge": {
+          "chantier": "Obra",
+          "private": "Privado"
+        },
+        "badgeSelected": "{{count}} membro(s)"
       },
       "errors": {
         "invalidName": "Nome inválido (1 a 120 caracteres, sem «/»).",
@@ -4053,8 +4084,16 @@ export const translations = {
         "not-archived": "Arquive o elemento antes de o eliminar.",
         "project-archived": "Obra arquivada: ação impossível.",
         "item-not-found": "Elemento não encontrado.",
-        "item-archived": "Elemento arquivado: restaure-o primeiro."
-      }
+        "item-archived": "Elemento arquivado: restaure-o primeiro.",
+        "parent-archived": "Restaure primeiro a pasta que o contém.",
+        "no-members": "Escolha pelo menos uma pessoa.",
+        "invalid-archive": "Pedido inválido."
+      },
+      "ownerBadge": "Proprietário: {{name}}",
+      "archivesManagerHint": "Administrador: vê todos os arquivos da obra, com o respetivo proprietário.",
+      "archivesMemberHint": "Só vê os seus próprios elementos arquivados.",
+      "uploadTitle": "Adicionar {{count}} ficheiro(s)",
+      "uploadSubmit": "Enviar"
     },
     tools: {
       "title": "Ferramentas",
@@ -5907,10 +5946,6 @@ export const translations = {
         "who": "Cine are acces?",
         "inherit": "Ca dosarul părinte",
         "inheritHint": "Preia partajarea dosarului care îl conține.",
-        "all": "Toți membrii șantierului",
-        "allHint": "Oricine are acces la șantier.",
-        "members": "Membri selectați",
-        "membersHint": "Doar persoanele bifate.",
         "pick": "Membri ({{count}} selectați)",
         "noMembers": "Niciun alt membru aprobat pe acest șantier.",
         "right": "Drept acordat",
@@ -5920,8 +5955,17 @@ export const translations = {
         "editHint": "Adăugare fișiere, creare subdosare, redenumire, arhivare.",
         "apply": "Aplică partajarea",
         "ownerNote": "Proprietarul și administratorii șantierului păstrează întotdeauna accesul.",
-        "badgeAll": "Toți",
-        "badgeMembers": "{{count}} membru(i)"
+        "chantier": "Tot șantierul",
+        "chantierHint": "Toți membrii activi ai șantierului.",
+        "selected": "Membri selectați",
+        "selectedHint": "Doar membrii activi bifați.",
+        "private": "Privat",
+        "privateHint": "Doar dumneavoastră (și administratorii șantierului).",
+        "badge": {
+          "chantier": "Șantier",
+          "private": "Privat"
+        },
+        "badgeSelected": "{{count}} membru(i)"
       },
       "errors": {
         "invalidName": "Nume invalid (1–120 caractere, fără „/”).",
@@ -5937,8 +5981,16 @@ export const translations = {
         "not-archived": "Arhivați elementul înainte de a-l șterge.",
         "project-archived": "Șantier arhivat: acțiune imposibilă.",
         "item-not-found": "Element negăsit.",
-        "item-archived": "Element arhivat: restaurați-l mai întâi."
-      }
+        "item-archived": "Element arhivat: restaurați-l mai întâi.",
+        "parent-archived": "Restaurați mai întâi dosarul care îl conține.",
+        "no-members": "Alegeți cel puțin o persoană.",
+        "invalid-archive": "Cerere invalidă."
+      },
+      "ownerBadge": "Proprietar: {{name}}",
+      "archivesManagerHint": "Administrator: vedeți toate arhivele șantierului, cu proprietarul lor.",
+      "archivesMemberHint": "Vedeți doar propriile elemente arhivate.",
+      "uploadTitle": "Adaugă {{count}} fișier(e)",
+      "uploadSubmit": "Trimite"
     },
     tools: {
       "title": "Unelte",
