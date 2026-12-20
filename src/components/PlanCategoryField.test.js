@@ -79,6 +79,7 @@ test('carte : tâche sans catégorie en rendu neutre, tâche classée avec la co
     t, plan, dateLabel: date => date, slotLabel: slot => slot, fallbackTimeLabel: () => '', onOpenPdf() {}, onEdit() {}, onDelete() {},
   }));
   assert.doesNotMatch(html, /border-l-red-500/, 'aucune couleur sans catégorie');
-  assert.match(html, /border-l-4 border-l-blue-500/);
+  assert.match(html, /border-l-4 [^"]*border-l-blue-500/);
+  assert.match(html, /border-slate-300 bg-slate-100\/70/, 'surface neutre à bordure nette sans catégorie');
   assert.equal(html.split('border-l-4').length - 1, 1);
 });

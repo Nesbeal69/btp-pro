@@ -26,8 +26,9 @@ function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
       type="button"
       onClick={onOpen}
       title={[task.category, task.title, task.description, meta].filter(Boolean).join(' · ')}
-      // Couleur de la catégorie (bordure gauche marquée + fond teinté) ; sans catégorie, rendu neutre ; diffusion en pointillé.
-      className={`block w-full min-w-0 rounded-lg border border-slate-200/80 px-2 py-1 text-left transition hover:shadow-sm ${taskColorStyle(task).cell} ${
+      // Couleur de la catégorie (bordure gauche marquée + fond teinté) ; sans catégorie, surface grise à
+      // bordure nette ; diffusion en pointillé.
+      className={`block w-full min-w-0 rounded-lg border px-2 py-1 text-left transition hover:shadow-md ${taskColorStyle(task).cell} ${
         tone === 'member' ? '' : 'border-dashed'
       }`}
     >
@@ -292,7 +293,7 @@ export default function PlanningMatrix({
                 <button
                   type="button"
                   onClick={() => { setCellList(null); onOpenTask(task, cellList.row, cellList.date); }}
-                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:border-cyan-400 hover:bg-cyan-50/40"
+                  className={`flex w-full items-start justify-between gap-3 rounded-2xl border p-3 text-left transition hover:shadow-md ${taskColorStyle(task).cell}`}
                 >
                   <span className="min-w-0">
                     <span className="block text-sm font-black text-slate-900">{task.title || task.description}</span>

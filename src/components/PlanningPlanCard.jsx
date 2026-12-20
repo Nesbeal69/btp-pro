@@ -39,7 +39,7 @@ export default function PlanningPlanCard({
               'bg-blue-100 text-blue-800 border-blue-200';
 
             return (
-              <div key={tIdx} className={`p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5 ${taskColorStyle(task).block}`}>
+              <div key={tIdx} className={`p-3.5 rounded-2xl border space-y-1.5 ${taskColorStyle(task).block}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
                     {slotLabel(task.slotType)?.toUpperCase()} ({task.timeLabel})

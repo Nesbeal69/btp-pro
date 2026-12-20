@@ -8,8 +8,8 @@ test('palette : 8 couleurs BTP, identifiants uniques, classes complètes', () =>
   assert.deepEqual(PLAN_COLORS.map(color => color.id), ['blue', 'green', 'violet', 'orange', 'red', 'teal', 'amber', 'slate']);
   PLAN_COLORS.forEach(color => {
     assert.match(color.swatch, /^bg-[a-z]+-500$/);
-    assert.match(color.cell, /^border-l-4 border-l-[a-z]+-500 bg-[a-z]+-(50|100)/);
-    assert.match(color.block, /^border-l-4 border-l-[a-z]+-500$/);
+    assert.match(color.cell, /^border-l-4 border-slate-200\/80 border-l-[a-z]+-500 bg-[a-z]+-(50|100)/);
+    assert.match(color.block, /^border-l-4 border-slate-200\/80 bg-slate-50 border-l-[a-z]+-500$/);
   });
   assert.equal(normalizePlanColor('teal'), 'teal');
   assert.equal(normalizePlanColor('rose'), null);
@@ -32,7 +32,11 @@ test('couleur strictement liée à la catégorie, rendu neutre sans catégorie',
   assert.equal(resolveTaskColor(null), null);
   assert.equal(taskColorStyle({ title: 'Pose radiateur', color: 'red' }), NEUTRAL_TASK_STYLE);
   assert.doesNotMatch(NEUTRAL_TASK_STYLE.cell, /border-l-/);
-  assert.equal(NEUTRAL_TASK_STYLE.block, '');
+  // Surface neutre lisible : bordure 1px nette et fond gris clair, sans couleur de catégorie.
+  assert.match(NEUTRAL_TASK_STYLE.cell, /border-slate-300/);
+  assert.match(NEUTRAL_TASK_STYLE.cell, /bg-slate-100/);
+  assert.match(NEUTRAL_TASK_STYLE.block, /border-slate-300/);
+  PLAN_COLORS.forEach(color => assert.notEqual(color.cell, NEUTRAL_TASK_STYLE.cell));
   assert.equal(taskColorStyle({ category: 'Colonnes', color: 'blue' }).id, 'blue');
 });
 
