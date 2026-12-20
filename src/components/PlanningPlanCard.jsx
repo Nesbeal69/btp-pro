@@ -1,6 +1,7 @@
 import { Calendar as CalendarIcon, Download, FileText, Home, Trash2 } from 'lucide-react';
 import { PLAN_SLOT_TYPES } from '../utils/workSchedule';
 import { planRecipientName } from '../utils/planningAssignments';
+import { planColor, resolveTaskColor } from '../utils/planColors';
 
 // Carte d'une feuille de route (vue Liste du planning et détail d'une case de la grille) :
 // date + « Pour : … » (tous les destinataires de la feuille), créneaux avec horaire, logement et détail,
@@ -37,7 +38,7 @@ export default function PlanningPlanCard({
               'bg-blue-100 text-blue-800 border-blue-200';
 
             return (
-              <div key={tIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5">
+              <div key={tIdx} className={`p-3.5 bg-slate-50 rounded-2xl border border-l-4 border-slate-200/80 space-y-1.5 ${planColor(resolveTaskColor(task).id).block}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
                     {slotLabel(task.slotType)?.toUpperCase()} ({task.timeLabel})

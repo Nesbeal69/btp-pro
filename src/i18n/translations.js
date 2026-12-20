@@ -482,6 +482,22 @@ export const translations = {
       deleteError: 'Impossible de supprimer la demande. Veuillez réessayer.',
     },
     planning: {
+      colors: {
+        label: "Couleur / catégorie",
+        auto: "Auto",
+        autoHint: "Automatique : couleur déduite du titre (même type de tâche, même couleur).",
+        legendTitle: "Couleurs de la semaine",
+        names: {
+          blue: "Bleu",
+          green: "Vert",
+          violet: "Violet",
+          orange: "Orange",
+          red: "Rouge",
+          teal: "Turquoise",
+          amber: "Ambre",
+          slate: "Ardoise",
+        },
+      },
       matrix: {
         title: "Grille du planning",
         viewLabel: "Affichage du planning",
@@ -1876,6 +1892,22 @@ export const translations = {
       deleteError: 'Could not delete the request. Please try again.',
     },
     planning: {
+      colors: {
+        label: "Colour / category",
+        auto: "Auto",
+        autoHint: "Automatic: colour derived from the title (same type of task, same colour).",
+        legendTitle: "Colours this week",
+        names: {
+          blue: "Blue",
+          green: "Green",
+          violet: "Violet",
+          orange: "Orange",
+          red: "Red",
+          teal: "Turquoise",
+          amber: "Amber",
+          slate: "Slate",
+        },
+      },
       matrix: {
         title: "Planning grid",
         viewLabel: "Planning display",
@@ -3271,6 +3303,22 @@ export const translations = {
       deleteError: 'Não foi possível eliminar o pedido. Tente novamente.',
     },
     planning: {
+      colors: {
+        label: "Cor / categoria",
+        auto: "Auto",
+        autoHint: "Automático: cor deduzida do título (mesmo tipo de tarefa, mesma cor).",
+        legendTitle: "Cores da semana",
+        names: {
+          blue: "Azul",
+          green: "Verde",
+          violet: "Violeta",
+          orange: "Laranja",
+          red: "Vermelho",
+          teal: "Turquesa",
+          amber: "Âmbar",
+          slate: "Ardósia",
+        },
+      },
       matrix: {
         title: "Grelha do planeamento",
         viewLabel: "Visualização do planeamento",
@@ -4668,6 +4716,22 @@ export const translations = {
       deleteError: 'Solicitarea nu a putut fi ștearsă. Încercați din nou.',
     },
     planning: {
+      colors: {
+        label: "Culoare / categorie",
+        auto: "Auto",
+        autoHint: "Automat: culoare dedusă din titlu (același tip de sarcină, aceeași culoare).",
+        legendTitle: "Culorile săptămânii",
+        names: {
+          blue: "Albastru",
+          green: "Verde",
+          violet: "Violet",
+          orange: "Portocaliu",
+          red: "Roșu",
+          teal: "Turcoaz",
+          amber: "Chihlimbar",
+          slate: "Ardezie",
+        },
+      },
       matrix: {
         title: "Grila planificării",
         viewLabel: "Afișare planificare",

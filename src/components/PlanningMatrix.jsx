@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { ArrowUpRight, ChevronDown, Plus, Users } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Palette, Plus, Users } from 'lucide-react';
+import PlanAbsenceBadge from './PlanAbsenceBadge';
 import { Sheet } from './ui/Sheet';
 import { MATRIX_FILTERS } from '../utils/planningMatrix';
+import { planColor, planColorLegend, resolveTaskColor } from '../utils/planColors';
 
 // Grille du planning (ordinateur) : `matrix` vient de buildPlanningMatrix (src/utils/planningMatrix.js).
 // Case vide = aucune tâche nominative : fond neutre en pointillé, sans texte. Les diffusions d'équipe
@@ -24,12 +26,13 @@ function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
       type="button"
       onClick={onOpen}
       title={[task.title, task.description, meta].filter(Boolean).join(' · ')}
-      className={`block w-full min-w-0 rounded-lg border px-2 py-1 text-left transition hover:shadow-sm ${
-        tone === 'member' ? 'border-cyan-200 bg-cyan-50 hover:border-cyan-400' : 'border-slate-200 bg-slate-50 hover:border-slate-400'
+      // Couleur de la tâche (choisie ou automatique) : bordure gauche marquée + fond teinté ; diffusion en pointillé.
+      className={`block w-full min-w-0 rounded-lg border border-l-4 border-slate-200/80 px-2 py-1 text-left transition hover:shadow-sm ${planColor(resolveTaskColor(task).id).cell} ${
+        tone === 'member' ? '' : 'border-dashed'
       }`}
     >
       <span className="block truncate text-[11px] font-bold text-slate-900">{task.title || task.description}</span>
-      {meta && <span className="block truncate text-[10px] text-slate-500">{meta}</span>}
+      {meta && <span className="block truncate text-[10px] font-medium text-slate-600">{meta}</span>}
     </button>
   );
 }
@@ -74,6 +77,14 @@ export default function PlanningMatrix({
   });
   const columns = matrix.dates.length;
   const headers = matrix.dates.map(date => ({ date, ...dayHeader(date, locale) }));
+  // Légende : couleurs des tâches affichées cette semaine (lignes visibles et diffusions).
+  const colorLegend = planColorLegend([
+    ...matrix.projectCells.flatMap(cell => cell.tasks),
+    ...matrix.groups.flatMap(group => [
+      ...group.teamCells.flatMap(cell => cell.tasks),
+      ...group.members.flatMap(row => row.cells.flatMap(cell => cell.tasks)),
+    ]),
+  ]);
   const longDate = date => headers.find(item => item.date === date)?.long || date;
   const showAll = (title, tasks, row, date, broadcast = '') => setCellList({ title, tasks, row, date, broadcast });
   const cellProps = (tasks, row, date, title, broadcast) => ({
@@ -203,7 +214,7 @@ export default function PlanningMatrix({
                               <div key={cell.date} className={`border-l border-slate-100 p-1.5 ${cell.date === today ? 'bg-cyan-50/40' : ''}`}>
                                 <TaskCell {...cellProps(cell.tasks, row, cell.date, `${row.name} · ${longDate(cell.date)}`)} />
                                 {cell.absence && (
-                                  <span className="mt-1 inline-block rounded-md bg-violet-50 px-1.5 text-[10px] font-bold text-violet-800">{t(`planning.matrix.absence.${cell.absence}`)}</span>
+                                  <PlanAbsenceBadge t={t} kind={cell.absence} className="mt-1" />
                                 )}
                               </div>
                             );
@@ -211,7 +222,7 @@ export default function PlanningMatrix({
                           if (cell.absence) {
                             return (
                               <div key={cell.date} className="flex items-center border-l border-slate-100 p-1.5">
-                                <span className="rounded-md bg-violet-50 px-2 py-1 text-[10px] font-bold text-violet-800">{t(`planning.matrix.absence.${cell.absence}`)}</span>
+                                <PlanAbsenceBadge t={t} kind={cell.absence} />
                               </div>
                             );
                           }
@@ -243,6 +254,26 @@ export default function PlanningMatrix({
         </div>
       </div>
 
+      {colorLegend.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 px-4 py-2.5" aria-label={t('planning.colors.legendTitle')}>
+          <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            <Palette className="h-3.5 w-3.5" aria-hidden="true" /> {t('planning.colors.legendTitle')}
+          </span>
+          {colorLegend.map(entry => (
+            <span key={entry.id} className="flex min-w-0 max-w-[16rem] items-center gap-1.5 text-[11px] text-slate-700" title={entry.titles.join(' · ')}>
+              <span className={`h-3 w-3 shrink-0 rounded-sm ${planColor(entry.id).swatch}`} aria-hidden="true" />
+              <span className="truncate">
+                <strong className="font-bold">{t(`planning.colors.names.${entry.id}`)}</strong>
+                {entry.titles.length > 0 && ` · ${entry.titles.join(', ')}${entry.more ? ` +${entry.more}` : ''}`}
+              </span>
+            </span>
+          ))}
+          <span className="flex items-center gap-1.5 text-[11px] text-slate-600">
+            <PlanAbsenceBadge t={t} kind="leave" />
+            <PlanAbsenceBadge t={t} kind="absence" />
+          </span>
+        </div>
+      )}
       <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] leading-4 text-slate-500">{t('planning.matrix.legend')}</p>
 
       {cellList && (

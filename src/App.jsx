@@ -159,6 +159,7 @@ import {
 import PlanningMatrix from './components/PlanningMatrix';
 import PlanningMemberSheet from './components/PlanningMemberSheet';
 import PlanningPlanCard from './components/PlanningPlanCard';
+import PlanColorPicker from './components/PlanColorPicker';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
@@ -9926,6 +9927,17 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                       className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
                     />
                   </div>
+
+                  <PlanColorPicker
+                    t={t}
+                    task={tItem}
+                    onChange={color => {
+                      const updated = [...newPlanData.tasksList];
+                      const { color: _previous, ...rest } = updated[idx];
+                      updated[idx] = color ? { ...rest, color } : rest;
+                      setNewPlanData({ ...newPlanData, tasksList: updated });
+                    }}
+                  />
                 </div>
               ))}
             </div>
@@ -10166,6 +10178,17 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                       className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
                     />
                   </div>
+
+                  <PlanColorPicker
+                    t={t}
+                    task={tItem}
+                    onChange={color => {
+                      const updated = [...editingPlan.tasksList];
+                      const { color: _previous, ...rest } = updated[idx];
+                      updated[idx] = color ? { ...rest, color } : rest;
+                      setEditingPlan({ ...editingPlan, tasksList: updated });
+                    }}
+                  />
                 </div>
               ))}
             </div>
