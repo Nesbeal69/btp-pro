@@ -77,6 +77,7 @@ export default function PlanningMemberSheet({
                       className={`mt-1 flex w-full items-start justify-between gap-2 rounded-xl border border-l-4 border-slate-200/80 px-2.5 py-2 text-left transition ${planColor(resolveTaskColor(task).id).cell}`}
                     >
                       <span className="min-w-0">
+                        {task.category && <span className="block truncate text-[10px] font-black uppercase tracking-wide text-slate-500">{task.category}</span>}
                         <span className="block truncate text-xs font-bold text-slate-900">{task.title || task.description}</span>
                         {(task.slotType || task.timeLabel) && (
                           <span className="block truncate text-[10px] text-slate-500">

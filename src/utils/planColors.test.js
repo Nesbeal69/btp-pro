@@ -55,9 +55,9 @@ test('légende : uniquement les couleurs présentes, dans l’ordre de la palett
     { title: 'Colonnes', color: 'blue' },
   ]);
   assert.deepEqual(legend, [
-    { id: 'blue', count: 1, titles: ['Colonnes'], more: 0 },
-    { id: 'red', count: 4, titles: ['Pose radiateur', 'Purge'], more: 1 },
+    { id: 'blue', category: null, count: 1, titles: ['Colonnes'], more: 0 },
+    { id: 'red', category: null, count: 4, titles: ['Pose radiateur', 'Purge'], more: 1 },
   ]);
   assert.deepEqual(planColorLegend([]), []);
-  assert.deepEqual(planColorLegend([{ title: '' }]), [{ id: 'slate', count: 1, titles: [], more: 0 }]);
+  assert.deepEqual(planColorLegend([{ title: '' }]), [{ id: 'slate', category: null, count: 1, titles: [], more: 0 }]);
 });

@@ -43,6 +43,12 @@ export default function PlanningPlanCard({
                   <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider border ${badgeColor}`}>
                     {slotLabel(task.slotType)?.toUpperCase()} ({task.timeLabel})
                   </span>
+                  {task.category && (
+                    <span className="inline-flex max-w-[12rem] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${planColor(resolveTaskColor(task).id).swatch}`} aria-hidden="true" />
+                      <span className="truncate">{task.category}</span>
+                    </span>
+                  )}
                 </div>
                 <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <Home className="w-4 h-4 text-cyan-600 shrink-0" /> {task.title}

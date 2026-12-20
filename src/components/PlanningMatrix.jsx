@@ -25,12 +25,13 @@ function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
     <button
       type="button"
       onClick={onOpen}
-      title={[task.title, task.description, meta].filter(Boolean).join(' · ')}
+      title={[task.category, task.title, task.description, meta].filter(Boolean).join(' · ')}
       // Couleur de la tâche (choisie ou automatique) : bordure gauche marquée + fond teinté ; diffusion en pointillé.
       className={`block w-full min-w-0 rounded-lg border border-l-4 border-slate-200/80 px-2 py-1 text-left transition hover:shadow-sm ${planColor(resolveTaskColor(task).id).cell} ${
         tone === 'member' ? '' : 'border-dashed'
       }`}
     >
+      {task.category && <span className="block truncate text-[9px] font-black uppercase tracking-wide text-slate-500">{task.category}</span>}
       <span className="block truncate text-[11px] font-bold text-slate-900">{task.title || task.description}</span>
       {meta && <span className="block truncate text-[10px] font-medium text-slate-600">{meta}</span>}
     </button>
@@ -260,10 +261,10 @@ export default function PlanningMatrix({
             <Palette className="h-3.5 w-3.5" aria-hidden="true" /> {t('planning.colors.legendTitle')}
           </span>
           {colorLegend.map(entry => (
-            <span key={entry.id} className="flex min-w-0 max-w-[16rem] items-center gap-1.5 text-[11px] text-slate-700" title={entry.titles.join(' · ')}>
+            <span key={`${entry.id}|${entry.category || ''}`} className="flex min-w-0 max-w-[16rem] items-center gap-1.5 text-[11px] text-slate-700" title={entry.titles.join(' · ')}>
               <span className={`h-3 w-3 shrink-0 rounded-sm ${planColor(entry.id).swatch}`} aria-hidden="true" />
               <span className="truncate">
-                <strong className="font-bold">{t(`planning.colors.names.${entry.id}`)}</strong>
+                <strong className="font-bold">{entry.category || t(`planning.colors.names.${entry.id}`)}</strong>
                 {entry.titles.length > 0 && ` · ${entry.titles.join(', ')}${entry.more ? ` +${entry.more}` : ''}`}
               </span>
             </span>

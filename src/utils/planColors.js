@@ -60,20 +60,24 @@ export function resolveTaskColor(task) {
 }
 
 // Légende : couleurs réellement présentes, dans l'ordre de la palette, avec quelques titres d'exemple.
+// Une tâche classée (champ optionnel `category`) forme sa propre entrée, nommée par la catégorie,
+// placée après les entrées sans catégorie de la même couleur.
 export function planColorLegend(tasks, { samples = 2 } = {}) {
-  const byColor = new Map();
+  const entries = new Map();
   (Array.isArray(tasks) ? tasks : []).forEach(task => {
     const { id } = resolveTaskColor(task);
-    if (!byColor.has(id)) byColor.set(id, { id, count: 0, titles: [] });
-    const entry = byColor.get(id);
+    const category = String(task?.category || '').replace(/\s+/g, ' ').trim() || null;
+    const key = category ? `${id}|${category.toLowerCase()}` : id;
+    if (!entries.has(key)) entries.set(key, { id, category, count: 0, titles: [] });
+    const entry = entries.get(key);
     entry.count += 1;
     const title = String(task?.title || task?.description || '').trim();
     if (title && !entry.titles.includes(title)) entry.titles.push(title);
   });
-  return PLAN_COLORS
-    .filter(color => byColor.has(color.id))
-    .map(color => {
-      const entry = byColor.get(color.id);
-      return { id: color.id, count: entry.count, titles: entry.titles.slice(0, samples), more: Math.max(0, entry.titles.length - samples) };
-    });
+  const order = new Map(PLAN_COLORS.map((color, index) => [color.id, index]));
+  return [...entries.values()]
+    .sort((a, b) => (order.get(a.id) - order.get(b.id))
+      || (a.category ? 1 : 0) - (b.category ? 1 : 0)
+      || String(a.category || '').localeCompare(String(b.category || ''), 'fr', { sensitivity: 'base' }))
+    .map(entry => ({ id: entry.id, category: entry.category, count: entry.count, titles: entry.titles.slice(0, samples), more: Math.max(0, entry.titles.length - samples) }));
 }

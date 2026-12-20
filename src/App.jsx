@@ -160,6 +160,9 @@ import PlanningMatrix from './components/PlanningMatrix';
 import PlanningMemberSheet from './components/PlanningMemberSheet';
 import PlanningPlanCard from './components/PlanningPlanCard';
 import PlanColorPicker from './components/PlanColorPicker';
+import PlanCategoryField from './components/PlanCategoryField';
+import usePlanCategories from './hooks/usePlanCategories';
+import { applyCategoryToTask } from './utils/planCategories';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
@@ -819,6 +822,8 @@ const isCreator = Boolean(
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
     : null;
+  // Catégories facultatives des tâches du planning : stockage local par chantier, sans Firestore.
+  const planCategories = usePlanCategories(myProjectCode);
 
   const users = useMemo(() => {
     const profilesById = new Map();
@@ -9928,6 +9933,19 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                     />
                   </div>
 
+                  <PlanCategoryField
+                    t={t}
+                    task={tItem}
+                    categories={planCategories.categories}
+                    onCreate={planCategories.create}
+                    onArchive={planCategories.setArchived}
+                    onSelect={category => {
+                      const updated = [...newPlanData.tasksList];
+                      updated[idx] = applyCategoryToTask(updated[idx], category);
+                      setNewPlanData({ ...newPlanData, tasksList: updated });
+                    }}
+                  />
+
                   <PlanColorPicker
                     t={t}
                     task={tItem}
@@ -10178,6 +10196,19 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
                       className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
                     />
                   </div>
+
+                  <PlanCategoryField
+                    t={t}
+                    task={tItem}
+                    categories={planCategories.categories}
+                    onCreate={planCategories.create}
+                    onArchive={planCategories.setArchived}
+                    onSelect={category => {
+                      const updated = [...editingPlan.tasksList];
+                      updated[idx] = applyCategoryToTask(updated[idx], category);
+                      setEditingPlan({ ...editingPlan, tasksList: updated });
+                    }}
+                  />
 
                   <PlanColorPicker
                     t={t}
