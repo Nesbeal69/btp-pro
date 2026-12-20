@@ -10,6 +10,7 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { LIMIT_REASONS, PLAN_IDS, companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
+const { STORED_KEYS, parseCompanyProfile } = require("./companyProfile");
 
 const clean = value => String(value ?? "").trim();
 const MAX_USERS = 20;
@@ -322,7 +323,29 @@ async function setChantierAdmins(db, auth, data = {}) {
   });
 }
 
+// ---------- Profil de l'entreprise ----------
+
+// Profil (nom, contact, adresse, SIRET, logo) : modifiable par un administrateur de l'entreprise, en
+// Essentiel comme en Pro. Une seule écriture ; l'abonnement et le périmètre ne sont jamais touchés.
+async function updateCompanyProfile(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const { values, errors } = parseCompanyProfile(data);
+  if (errors.length) throw fail("invalid-argument", "invalid-profile", "Profil invalide.", { errors });
+  return db.runTransaction(async tx => {
+    const { companyId, companyRef } = await loadCompanyAdmin(db, uid, tx);
+    const update = Object.fromEntries(Object.entries(STORED_KEYS).map(([field, key]) => [key, values[field] || FieldValue.delete()]));
+    tx.update(companyRef, {
+      ...update,
+      name: values.name,
+      profileUpdatedAt: FieldValue.serverTimestamp(),
+      profileUpdatedBy: uid,
+    });
+    return { companyId };
+  });
+}
+
 module.exports = {
+  updateCompanyProfile,
   companyProjects,
   listCompanyChantiers,
   ensureCompanyAccess,

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Loader2, Pencil } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
-import { ChantierDateFields, ChantierIdentityFields } from './ChantierDetailsFields';
+import { ChantierDateFields, ChantierExportFields, ChantierIdentityFields } from './ChantierDetailsFields';
 import { chantierDetailsFromProject, fieldErrors, parseChantierDetails } from '../utils/chantierDetails';
 
 // Modification des informations du chantier par l'administrateur (Cloud Function updateChantierDetails).
@@ -88,6 +88,7 @@ export default function EditChantierDetailsSheet({ t, project, loadPrivateDetail
         <fieldset disabled={busy || loading} className="space-y-4">
           <ChantierIdentityFields t={t} values={values} onChange={setValues} errors={errors} />
           <ChantierDateFields t={t} values={values} onChange={setValues} errors={errors} />
+          <ChantierExportFields t={t} values={values} onChange={setValues} errors={errors} />
         </fieldset>
         {formError && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">{formError}</p>}
       </form>

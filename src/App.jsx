@@ -130,6 +130,7 @@ import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
+import CompanySiteSheet from './components/CompanySiteSheet';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -748,6 +749,8 @@ function AppContent() {
   const [projectMembershipsLoaded, setProjectMembershipsLoaded] = useState(false);
   const [showCreateChantierModal, setShowCreateChantierModal] = useState(false);
   const [showEditChantierDetails, setShowEditChantierDetails] = useState(false);
+  // Écran « Entreprise & Chantier » (administrateur) : profil entreprise, chantier actif, formule.
+  const [showCompanySite, setShowCompanySite] = useState(false);
   // Confirmation en cours (ConfirmSheet) : { title, body, confirmLabel, danger, resolve }.
   const [confirmRequest, setConfirmRequest] = useState(null);
   const [showJoinChantierModal, setShowJoinChantierModal] = useState(false);
@@ -1307,6 +1310,8 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
   };
 
   const saveChantierDetails = details => callProjectAdmin('updateChantierDetails', { projectCode: myProjectCode, ...details });
+  // Profil de l'entreprise du compte (Cloud Function) : relu par le suivi déjà en place du document entreprise.
+  const saveCompanyProfile = profile => callProjectAdmin('updateCompanyProfile', profile);
 
   const handleJoinAdditionalChantier = async (e) => {
     e.preventDefault();
@@ -5763,6 +5768,7 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
         onOpenCompany={isEnterpriseCompany ? openCompanyView : null}
+        onOpenCompanySite={isAdmin || (isCompanyAdmin && billingCompanyId) ? () => setShowCompanySite(true) : null}
         onLogout={handleLogout}
       />
 
@@ -5805,6 +5811,44 @@ const projectCreationLocked = canCreateChantiers && !checkBillingLimit({
           danger={confirmRequest.danger}
           onConfirm={() => settleConfirm(true)}
           onCancel={() => settleConfirm(false)}
+        />
+      )}
+      {showCompanySite && (
+        <CompanySiteSheet
+          key={billingCompany ? 'company-loaded' : 'company-pending'}
+          t={t}
+          company={billingCompany}
+          canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
+          onSaveCompany={saveCompanyProfile}
+          project={activeChantierObj}
+          canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
+          onEditProject={() => setShowEditChantierDetails(true)}
+          scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
+            <WorkScheduleSettings
+              t={t}
+              locale={dateLocale}
+              schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+              isCustom={hasCustomWorkSchedule}
+              onSave={saveWorkSchedule}
+              onReset={() => saveWorkSchedule(null)}
+              onNotify={showFeedbackToast}
+            />
+          ) : null}
+          plan={canCreateChantiers ? {
+            id: newChantierPlanId,
+            used: countActiveProjects(chantiers, ownedProjectsScope),
+            limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
+            locked: projectCreationLocked,
+            canCreate: true,
+          } : null}
+          onCreateChantier={() => {
+            setShowCompanySite(false);
+            if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+            else setShowCreateChantierModal(true);
+          }}
+          onUpgrade={canManageBilling ? () => { setShowCompanySite(false); openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO }); } : null}
+          onClose={() => setShowCompanySite(false)}
+          onNotify={showFeedbackToast}
         />
       )}
       {showEditChantierDetails && activeChantierObj && (

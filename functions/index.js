@@ -52,6 +52,7 @@ exports.startOnboarding = adminCallable(onboarding.startOnboarding);
 exports.listCompanyChantiers = adminCallable(companyAdmin.listCompanyChantiers);
 exports.ensureCompanyAccess = adminCallable(companyAdmin.ensureCompanyAccess);
 exports.setChantierAdmins = adminCallable(companyAdmin.setChantierAdmins);
+exports.updateCompanyProfile = adminCallable(companyAdmin.updateCompanyProfile);
 
 // ---------- Abonnements Stripe (entreprise) ----------
 // Secrets (Secret Manager, jamais dans le code ni côté navigateur) :

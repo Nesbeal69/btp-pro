@@ -10,7 +10,7 @@ const {
   ALL_TERRAIN_ROLES, LIMIT_REASONS, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, countsTowardQuota, exceeds,
   isArchived, isLegacyProject, projectPlanId,
 } = require("./billingPlans");
-const { PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
+const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
 
 const clean = value => String(value ?? "").trim();
@@ -251,9 +251,13 @@ async function updateChantierDetails(db, auth, data = {}) {
     const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
     requireActiveProject(project);
     const setOrDelete = keys => Object.fromEntries(keys.map(key => [key, values[key] || FieldValue.delete()]));
+    // Champs facultatifs (nom d'export, notes) : modifiés seulement s'ils sont envoyés, pour qu'un
+    // ancien formulaire ne les efface pas.
+    const sentOptional = OPTIONAL_PUBLIC_FIELDS.filter(key => Object.prototype.hasOwnProperty.call(data, key));
     tx.update(projectRef, {
       name: values.name,
       ...setOrDelete(PUBLIC_FIELDS),
+      ...setOrDelete(sentOptional),
       detailsUpdatedAt: FieldValue.serverTimestamp(),
       detailsUpdatedBy: uid,
     });

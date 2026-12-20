@@ -1,0 +1,50 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { FieldValue } = require("firebase-admin/firestore");
+const { updateCompanyProfile } = require("./companyAdmin");
+
+// Base factice : documents par chemin, transaction qui lit et enregistre les mises à jour.
+function fakeDb(docs) {
+  const updates = [];
+  const ref = path => ({ path });
+  const db = {
+    collection: name => ({ doc: id => ref(`${name}/${id}`) }),
+    runTransaction: async fn => fn({
+      get: async target => ({ data: () => docs[target.path] }),
+      update: (target, data) => updates.push({ path: target.path, data }),
+    }),
+  };
+  return { db, updates };
+}
+
+const admin = { status: "approved", companyId: "c1", companyRole: "company_admin" };
+
+test("profil entreprise : un administrateur de l'entreprise l'enregistre en une écriture", async () => {
+  const { db, updates } = fakeDb({ "users/u1": admin, "companies/c1": { name: "Ancien", ownerUid: "u1", subscription: { status: "active" } } });
+  const result = await updateCompanyProfile(db, { uid: "u1" }, {
+    name: " Démo BTP ", phone: "01 02 03 04 05", email: "Contact@Exemple.fr", address: "", siret: "123 456 789", logo: "",
+  });
+  assert.deepEqual(result, { companyId: "c1" });
+  assert.equal(updates.length, 1);
+  const { path, data } = updates[0];
+  assert.equal(path, "companies/c1");
+  assert.equal(data.name, "Démo BTP");
+  assert.equal(data.contactPhone, "01 02 03 04 05");
+  assert.equal(data.contactEmail, "contact@exemple.fr");
+  assert.equal(data.siret, "123456789");
+  assert.ok(data.address instanceof FieldValue, "champ vidé = supprimé");
+  assert.ok(data.logoDataUrl instanceof FieldValue);
+  assert.equal(data.profileUpdatedBy, "u1");
+  assert.ok(!("subscription" in data) && !("scope" in data) && !("ownerUid" in data), "abonnement et périmètre jamais touchés");
+});
+
+test("profil entreprise : refus sans droit ou avec des valeurs invalides", async () => {
+  const { db, updates } = fakeDb({ "users/u2": { ...admin, companyRole: "member" }, "companies/c1": { ownerUid: "u1" } });
+  await assert.rejects(() => updateCompanyProfile(db, { uid: "u2" }, { name: "Démo" }), err => err.details?.reason === "not-company-admin");
+  await assert.rejects(() => updateCompanyProfile(db, null, { name: "Démo" }), err => err.details?.reason === "unauthenticated");
+  await assert.rejects(
+    () => updateCompanyProfile(db, { uid: "u1" }, { name: "", email: "x" }),
+    err => err.details?.reason === "invalid-profile" && err.details.errors.includes("name:required") && err.details.errors.includes("email:invalid"),
+  );
+  assert.equal(updates.length, 0);
+});

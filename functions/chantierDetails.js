@@ -9,13 +9,25 @@ const PROJECT_TYPES = Object.freeze([
 
 const DETAIL_LIMITS = Object.freeze({
   name: 120, city: 80, address: 200, clientName: 120, reference: 60, teamName: 80, teamSpecialty: 80,
+  exportName: 120, notes: 1000,
 });
 
 const PUBLIC_FIELDS = Object.freeze(["city", "address", "projectType", "plannedStartDate", "plannedEndDate"]);
 const PRIVATE_FIELDS = Object.freeze(["clientName", "reference"]);
+// Facultatifs, publics : nom d'opération / groupement prioritaire sur l'en-tête des exports, et notes
+// du chantier (accès, consignes, horaires types). Modifiés seulement quand ils sont envoyés.
+const OPTIONAL_PUBLIC_FIELDS = Object.freeze(["exportName", "notes"]);
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const clean = value => String(value ?? "").trim().replace(/\s+/g, " ");
+// Notes : retours à la ligne conservés (3 lignes vides au plus réduites à une), espaces simplifiés.
+const cleanNotes = value => String(value ?? "")
+  .replace(/\r\n?/g, "\n")
+  .split("\n")
+  .map(line => line.replace(/[ \t]+/g, " ").trim())
+  .join("\n")
+  .replace(/\n{3,}/g, "\n\n")
+  .trim();
 
 function isValidDate(value) {
   const match = DATE_PATTERN.exec(value);
@@ -40,10 +52,12 @@ function parseChantierDetails(input = {}) {
     projectType: clean(source.projectType).toLowerCase(),
     plannedStartDate: clean(source.plannedStartDate),
     plannedEndDate: clean(source.plannedEndDate),
+    exportName: clean(source.exportName),
+    notes: cleanNotes(source.notes),
   };
   const errors = [];
   if (!values.name) errors.push("name:required");
-  for (const key of ["name", "city", "address", "clientName", "reference"]) {
+  for (const key of ["name", "city", "address", "clientName", "reference", "exportName", "notes"]) {
     if (values[key].length > DETAIL_LIMITS[key]) errors.push(`${key}:tooLong`);
   }
   if (values.projectType && !PROJECT_TYPES.includes(values.projectType)) errors.push("projectType:invalid");
@@ -75,6 +89,7 @@ module.exports = {
   DETAIL_LIMITS,
   PUBLIC_FIELDS,
   PRIVATE_FIELDS,
+  OPTIONAL_PUBLIC_FIELDS,
   isValidDate,
   parseChantierDetails,
   parseFirstTeam,

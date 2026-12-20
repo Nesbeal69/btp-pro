@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Briefcase, Building2, CalendarCheck, CalendarDays, Hash, Layers, Lock, MapPin, Navigation } from 'lucide-react';
+import { Briefcase, Building2, CalendarCheck, CalendarDays, FileText, Hash, Layers, Lock, MapPin, Navigation } from 'lucide-react';
 import { DETAIL_LIMITS, PROJECT_TYPES, detailErrorText as errorText } from '../utils/chantierDetails';
 
 // Champs des informations d'un chantier, communs à la création et à la modification.
@@ -127,6 +127,29 @@ export function ChantierDateFields({ t, values, onChange, errors = {} }) {
         {props => (
           <input {...props} type="date" min={values.plannedStartDate || '2000-01-01'} max="2100-12-31"
             value={values.plannedEndDate} onChange={set('plannedEndDate')} />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+// Facultatifs : nom d'opération / groupement (titre des exports s'il est renseigné) et notes du chantier
+// (accès, consignes, horaires types), visibles par les membres.
+export function ChantierExportFields({ t, values, onChange, errors = {} }) {
+  const set = key => event => onChange({ ...values, [key]: event.target.value });
+  return (
+    <div className="space-y-3.5">
+      <Field label={t('projectForm.fields.exportName')} hint={t('projectForm.fields.exportNameHint')} icon={FileText} error={errorText(t, errors.exportName)}>
+        {props => (
+          <input {...props} type="text" maxLength={DETAIL_LIMITS.exportName} autoComplete="off"
+            placeholder={t('projectForm.fields.exportNamePlaceholder')} value={values.exportName || ''} onChange={set('exportName')} />
+        )}
+      </Field>
+      <Field label={t('projectForm.fields.notes')} hint={t('projectForm.fields.notesHint')} error={errorText(t, errors.notes)}>
+        {props => (
+          <textarea {...props} rows={4} maxLength={DETAIL_LIMITS.notes}
+            className={`${props.className} min-h-24 resize-y`}
+            placeholder={t('projectForm.fields.notesPlaceholder')} value={values.notes || ''} onChange={set('notes')} />
         )}
       </Field>
     </div>
