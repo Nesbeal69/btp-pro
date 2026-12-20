@@ -6,17 +6,15 @@ import { dayTypeLabel } from './pointageDisplay';
 import { formatDayLabel, formatWeekRange } from './dateLabels';
 import { formatHours } from './pointageModel';
 import {
-  REPORT_MAX_DAYS, REPORT_PERIODS, buildPointageReport, recentMonths, reportFileName, reportToCsv, resolveReportPeriod,
+  REPORT_MAX_DAYS, REPORT_PERIODS, buildPointageReport, recentMonths, reportFileName, resolveReportPeriod,
 } from './pointageReport';
 
-// Export du pointage (CSV / PDF) à partir des pointages déjà chargés : `records` est déjà limité au
+// Export du pointage (Excel / PDF) à partir des pointages déjà chargés : `records` est déjà limité au
 // périmètre du rôle (administrateur : chantier ; chef d'équipe : son équipe ; compagnon : lui-même).
 // Les filtres équipe / membre ne sont proposés qu'en vue équipe, sur la liste déjà visible à l'écran.
 
 const FIELD = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:bg-white';
 const LABEL = 'mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500';
-
-const decimalSeparator = locale => (new Intl.NumberFormat(locale).format(1.5).includes(',') ? ',' : '.');
 
 export default function PointageReportDialog({
   t, locale, today, week, mode, records, workers = [], teams = [], showTeamFilter = false,
@@ -103,12 +101,15 @@ export default function PointageReportDialog({
     }
   };
 
-  const downloadCsv = () => run(async () => {
-    const csv = reportToCsv(report, labels(), { decimal: decimalSeparator(locale) });
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const downloadXlsx = () => run(async () => {
+    const [{ reportToXlsx }, { XLSX_MIME }] = await Promise.all([
+      import('./pointageReportXlsx'),
+      import('../../utils/xlsxWriter'),
+    ]);
+    const url = URL.createObjectURL(new Blob([reportToXlsx(report, labels())], { type: XLSX_MIME }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = reportFileName(report, 'csv');
+    link.download = reportFileName(report, 'xlsx');
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -137,11 +138,11 @@ export default function PointageReportDialog({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={downloadCsv}
+            onClick={downloadXlsx}
             disabled={!report || empty || busy}
             className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" /> {t('attendance.report.csv')}
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" /> {t('attendance.report.excel')}
           </button>
           <button
             type="button"

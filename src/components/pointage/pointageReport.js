@@ -1,6 +1,7 @@
 // Rapport de pointage : période, filtrage et totaux, calculés uniquement à partir des pointages
 // déjà chargés (`projectPointages`, déjà limités au périmètre du rôle par les requêtes et les règles).
 // Aucune lecture Firestore ici ; les libellés sont fournis par l'appelant (traductions).
+// Exports : Excel (pointageReportXlsx.js) et PDF (pointageReportPdf.js).
 import { isoWeekDates } from '../../utils/isoWeek.js';
 import { DAY_TYPES, STATES, needsReview, normalizePointage } from './pointageModel.js';
 
@@ -117,42 +118,7 @@ export function buildPointageReport({
   return { from, to, members: list, totals: roundTotals(totals) };
 }
 
-// ---------- CSV (séparateur « ; », UTF-8 avec BOM pour Excel) ----------
-
-function csvCell(value) {
-  let text = value == null ? '' : String(value);
-  // Une cellule commençant par = + - @ serait lue comme une formule par le tableur.
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-const csvRow = cells => cells.map(csvCell).join(';');
-
-// labels : { columns: { member, team, date, type, status, hours, start, end, reason },
-//   summaryTitle, summaryColumns: { member, team, presentDays, leaveDays, absenceDays, hours, validatedHours, pending },
-//   total, dayType(dayType), state(day), teamName(teamId), date(date) }
-export function reportToCsv(report, labels, { decimal = ',' } = {}) {
-  const hours = value => String(roundHours(value)).replace('.', decimal);
-  const c = labels.columns;
-  const s = labels.summaryColumns;
-  const lines = [csvRow([c.member, c.team, c.date, c.type, c.status, c.hours, c.start, c.end, c.reason])];
-  report.members.forEach(member => member.days.forEach(day => {
-    lines.push(csvRow([
-      member.name, labels.teamName(member.teamId), labels.date(day.date), labels.dayType(day.dayType),
-      labels.state(day), hours(day.hours), day.startTime, day.endTime, day.reason,
-    ]));
-  }));
-  lines.push('', csvRow([labels.summaryTitle]));
-  lines.push(csvRow([s.member, s.team, s.presentDays, s.leaveDays, s.absenceDays, s.hours, s.validatedHours, s.pending]));
-  const summaryLine = (name, team, totals) => csvRow([
-    name, team, totals.presentDays, totals.leaveDays, totals.absenceDays, hours(totals.hours), hours(totals.validatedHours), totals.pending,
-  ]);
-  report.members.forEach(member => lines.push(summaryLine(member.name, labels.teamName(member.teamId), member.totals)));
-  lines.push(summaryLine(labels.total, '', report.totals));
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
-}
-
-// Nom de fichier sans code chantier : « pointage_2026-12-01_2026-12-31.csv ».
+// Nom de fichier sans code chantier : « pointage_2026-12-01_2026-12-31.xlsx ».
 export const reportFileName = (report, extension) => `pointage_${report.from}_${report.to}.${extension}`;
 
 // Mois proposés : le mois courant et les 11 précédents.

@@ -1,10 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  REPORT_MAX_DAYS, REPORT_PERIODS, buildPointageReport, daysInclusive, recentMonths, reportFileName, reportToCsv,
-  resolveReportPeriod,
+  REPORT_MAX_DAYS, REPORT_PERIODS, buildPointageReport, daysInclusive, recentMonths, reportFileName, resolveReportPeriod,
 } from './pointageReport.js';
 import { pdfSafe } from './pointageReportPdf.js';
+import { reportToXlsxSheets } from './pointageReportXlsx.js';
+import { XLSX_STYLES } from '../../utils/xlsxWriter.js';
+
+const LABELS = {
+  columns: { member: 'Membre', team: 'Équipe', date: 'Date', type: 'Type', status: 'Statut', hours: 'Heures', start: 'Début', end: 'Fin', reason: 'Motif' },
+  summaryTitle: 'Récapitulatif',
+  summaryColumns: { member: 'Membre', team: 'Équipe', presentDays: 'Présent', leaveDays: 'Congés', absenceDays: 'Absences', hours: 'Heures', validatedHours: 'Validées', pending: 'En attente' },
+  detailTitle: 'Détail',
+  total: 'Total',
+  dayType: value => value,
+  state: day => day.state,
+  teamName: id => (id === 'T1' ? 'Plomberie' : ''),
+  brand: 'BÂTIR+ PRO',
+  title: 'Rapport de pointage',
+  project: 'Chantier fictif',
+  period: 'Du 1 au 31',
+  generated: 'Édité le 20/12/2026',
+};
 
 const workers = [
   { key: '1', name: 'Alice Test', teamId: 'T1' },
@@ -80,35 +97,30 @@ test('compagnon : ses journées seules, avec son nom quand aucun membre n’est 
   assert.equal(report.totals.validatedHours, 8);
 });
 
-test('CSV : BOM UTF-8, séparateur « ; », virgule décimale, échappement et protection des formules', () => {
+test('Excel : récapitulatif (titre, en-tête, membres, total) et détail en vraies valeurs', () => {
   const report = buildPointageReport({
     records: [
-      { userId: 9, date: '2026-12-01', status: 'Absence', hours: 0, state: 'submitted', absenceReason: '=SOMME(A1); "rdv"' },
+      { userId: 9, date: '2026-12-01', status: 'Absence', hours: 0, state: 'submitted', absenceReason: 'Rendez-vous <médecin> & co' },
       { userId: 9, date: '2026-12-02', status: 'Présent', hours: 7.5, state: 'validated', isValidated: true, startTime: '08:00', endTime: '16:00' },
     ],
     workers: [{ key: '9', name: 'Équipier Test', teamId: 'T1' }],
     from: '2026-12-01',
     to: '2026-12-31',
   });
-  const labels = {
-    columns: { member: 'Membre', team: 'Équipe', date: 'Date', type: 'Type', status: 'Statut', hours: 'Heures', start: 'Début', end: 'Fin', reason: 'Motif' },
-    summaryTitle: 'Récapitulatif',
-    summaryColumns: { member: 'Membre', team: 'Équipe', presentDays: 'Présent', leaveDays: 'Congés', absenceDays: 'Absences', hours: 'Heures', validatedHours: 'Validées', pending: 'En attente' },
-    total: 'Total',
-    dayType: value => value,
-    state: day => day.state,
-    teamName: id => (id === 'T1' ? 'Plomberie' : ''),
-    date: date => date,
-  };
-  const csv = reportToCsv(report, labels);
-  assert.ok(csv.startsWith('\uFEFFMembre;Équipe;Date;'));
-  const lines = csv.split('\r\n');
-  assert.equal(lines[1], `Équipier Test;Plomberie;2026-12-01;Absence;submitted;0;;;"'=SOMME(A1); ""rdv"""`);
-  assert.equal(lines[2], 'Équipier Test;Plomberie;2026-12-02;Présent;validated;7,5;08:00;16:00;');
-  assert.ok(lines.includes('Équipier Test;Plomberie;1;0;1;7,5;7,5;1'));
-  assert.ok(lines.includes('Total;;1;0;1;7,5;7,5;1'));
-  assert.ok(reportToCsv(report, labels, { decimal: '.' }).includes(';7.5;08:00;'));
-  assert.equal(reportFileName(report, 'csv'), 'pointage_2026-12-01_2026-12-31.csv');
+  const [summary, detail] = reportToXlsxSheets(report, LABELS);
+  assert.equal(summary.name, 'Récapitulatif');
+  assert.equal(summary.freezeRows, 5);
+  assert.deepEqual(summary.autoFilter, { row: 5, columns: 8, lastRow: 6 });
+  assert.equal(summary.rows[0][0].v, 'BÂTIR+ PRO — Rapport de pointage');
+  assert.equal(summary.rows[1][0].v, 'Chantier fictif · Du 1 au 31');
+  assert.equal(summary.rows[4][0].s, XLSX_STYLES.HEADER);
+  assert.deepEqual(summary.rows[5].map(cell => cell.v), ['Équipier Test', 'Plomberie', 1, 0, 1, 7.5, 7.5, 1]);
+  assert.deepEqual(summary.rows[6].map(cell => cell.v), ['Total', '', 1, 0, 1, 7.5, 7.5, 1]);
+  assert.equal(summary.rows[6][5].s, XLSX_STYLES.TOTAL_HOURS);
+  assert.equal(detail.rows.length, 3);
+  assert.deepEqual(detail.rows[2].map(cell => cell.v), ['Équipier Test', 'Plomberie', 46358, 'Présent', 'validated', 7.5, '08:00', '16:00', '']);
+  assert.equal(detail.rows[2][2].s, XLSX_STYLES.DATE);
+  assert.equal(reportFileName(report, 'xlsx'), 'pointage_2026-12-01_2026-12-31.xlsx');
 });
 
 test('mois proposés et texte PDF', () => {
