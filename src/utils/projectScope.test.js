@@ -506,6 +506,9 @@ test('company chantiers: attached, paid by the company or created by its owner (
     { code: 'C', createdByUid: 'owner-1' },
     { code: 'D', companyId: 'co-2', billingCompanyId: 'co-2' },
     { code: 'E', createdByUid: 'someone-else' },
+    // Créé par le propriétaire mais rattaché ou facturé à une autre entreprise : cloisonné.
+    { code: 'F', createdByUid: 'owner-1', companyId: 'co-2' },
+    { code: 'G', createdByUid: 'owner-1', billingCompanyId: 'co-2' },
   ];
   assert.deepEqual(companyChantiers(projects, company).map(project => project.code), ['A', 'B', 'C']);
   assert.equal(isCompanyChantier({ billingCompanyId: 'co-1' }, { companyId: '' }), false);

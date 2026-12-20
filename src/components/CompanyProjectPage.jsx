@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowRightLeft, Building2, Check, FileText, FolderKanban, Hash, ImagePlus, Loader2, Lock, Mail, MapPin, Pencil,
+  AlertTriangle, ArrowRight, ArrowRightLeft, Building2, Check, FileText, FolderKanban, Hash, ImagePlus, Loader2, Lock, Mail, MapPin, Pencil,
   Phone, Plus, Sparkles, Trash2,
 } from 'lucide-react';
 import { Field } from './ChantierDetailsFields';
@@ -111,8 +111,8 @@ function EntryPolicyToggle({ t, enabled, onChange }) {
 export default function CompanyProjectPage({
   t, company, canEditCompany, onSaveCompany, project, canEditProject, onEditProject, scheduleSettings, onChangeEntryPolicy,
   projects = [], onSwitchProject, plan, projectPlanId = null, legacyProject = false, onCreateChantier, onUpgrade, onNotify,
-  // Espace Entreprise (ancienne carte de l'Accueil) : { count, onOpen } pour l'administrateur d'une entreprise,
-  // null sinon. Le nom est déjà dans le profil (a) et les chantiers se changent depuis la liste ci-dessous.
+  // Vue Entreprise : { count, onOpen } pour l'administrateur d'entreprise, null sinon. Carte d'accès sous le
+  // bandeau ; le nom est déjà dans le profil (a) et les chantiers se changent depuis « Mes projets ».
   companyWorkspace = null,
 }) {
   const formId = useId();
@@ -211,6 +211,33 @@ export default function CompanyProjectPage({
           <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-black">{t('companySite.plan.badge', { plan: planName })}</span>
         )}
       </div>
+
+      {/* Vue Entreprise : accès direct, juste sous le bandeau (administrateur d'entreprise). */}
+      {companyWorkspace && (
+        <section aria-labelledby="company-workspace-access" className="flex flex-col gap-3 rounded-2xl border border-violet-200 bg-violet-50/50 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white">
+              <Building2 className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h3 id="company-workspace-access" className="flex flex-wrap items-center gap-2 text-sm font-black text-slate-900">
+                {t('scope.companyWorkspace')}
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200">
+                  {t('scope.accessibleCompanyProjects')} · {companyWorkspace.count}
+                </span>
+              </h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{t('companyView.dashboardHint')}</p>
+              {companyWorkspace.count === 0 && (
+                <p className="mt-1 text-xs text-slate-500">{t('scope.noAccessibleCompanyProjects')}</p>
+              )}
+            </div>
+          </div>
+          <button type="button" onClick={companyWorkspace.onOpen}
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-violet-700">
+            {t('companyView.open')} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </section>
+      )}
 
       {/* (a) Entreprise */}
       <Section icon={Building2} title={t('companySite.company.title')} subtitle={t('companySite.company.subtitle')}>
@@ -403,26 +430,6 @@ export default function CompanyProjectPage({
           </button>
         )}
       >
-        {companyWorkspace && (
-          <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-black text-slate-900">{t('scope.companyWorkspace')}</p>
-              <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-bold text-violet-700">
-                {t('scope.accessibleCompanyProjects')} · {companyWorkspace.count}
-              </span>
-            </div>
-            {companyWorkspace.count === 0 && (
-              <p className="mt-2 text-xs text-slate-500">{t('scope.noAccessibleCompanyProjects')}</p>
-            )}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] leading-relaxed text-slate-500">{t('companyView.dashboardHint')}</p>
-              <button type="button" onClick={companyWorkspace.onOpen}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-700">
-                {t('companyView.open')}
-              </button>
-            </div>
-          </div>
-        )}
         {accountDiffers && (
           <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
             {t(legacyProject ? 'companySite.plan.legacyProject' : 'companySite.plan.accountDiffers', {

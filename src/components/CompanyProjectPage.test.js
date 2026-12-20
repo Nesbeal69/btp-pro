@@ -76,16 +76,18 @@ test('identité reprise du profil (ancien compte) : signalée, déverrouillable'
   assert.match(html, /companySite.identity.unlock/);
 });
 
-test('Espace Entreprise : dans « Mes projets » pour l’administrateur d’entreprise, absent sinon', () => {
+test('Vue Entreprise : carte d’accès sous le bandeau, avant le profil, pour l’administrateur d’entreprise ; absente sinon', () => {
   const without = render({});
   assert.doesNotMatch(without, /scope\.companyWorkspace|companyView\.open/);
   const html = render({ companyWorkspace: { count: 2, onOpen() {} } });
-  assert.equal(html.split('<section').length - 1, 3);
-  const projectsAt = html.indexOf('companySite.projects.title');
-  assert.ok(projectsAt > 0 && html.indexOf('scope.companyWorkspace') > projectsAt);
+  assert.equal(html.split('<section').length - 1, 4, 'access card + 3 sections');
+  const accessAt = html.indexOf('scope.companyWorkspace');
+  assert.ok(accessAt > html.indexOf('companySite.title') && accessAt < html.indexOf('companySite.company.title'), 'between banner and company profile');
+  assert.equal(html.split('companyView.open').length - 1, 1, 'a single access button');
+  assert.match(html, /aria-labelledby="company-workspace-access"/);
   assert.match(html, /scope\.accessibleCompanyProjects · 2/);
   assert.match(html, /companyView\.dashboardHint/);
-  assert.match(html, /bg-violet-600[^>]*>companyView\.open</);
+  assert.match(html, /bg-violet-600[^>]*>companyView\.open\s*</);
   assert.doesNotMatch(html, /scope\.noAccessibleCompanyProjects/);
   assert.match(render({ companyWorkspace: { count: 0, onOpen() {} } }), /scope\.noAccessibleCompanyProjects/);
 });

@@ -176,9 +176,9 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   const third = (await createChantier(db, { uid: owner }, { name: "Chantier D" }, { generateCode: nextCode })).code;
   assert.equal((await member(worker, third)).chantierRole, "admin", "future chantiers included");
 
-  // Le délégué voit la vue Entreprise mais ne gère ni la délégation globale ni la facturation.
-  assert.equal((await listCompanyChantiers(db, { uid: worker })).me.isOwner, false);
-  await assert.rejects(setChantierAdmins(db, { uid: worker }, { userUids: [worker], target: "all", action: "revoke" }), reason("owner-required"));
+  // Le délégué « tous chantiers » sans chantier créé n'a pas la vue Entreprise (créateurs seulement).
+  await assert.rejects(listCompanyChantiers(db, { uid: worker }), reason("creator-required"));
+  await assert.rejects(setChantierAdmins(db, { uid: worker }, { userUids: [worker], target: "all", action: "revoke" }), reason("creator-required"));
   const stripe = { secretKey: "sk_test_fake", allowedOrigins: ["https://app.example.test"],
     prices: { essentiel: { month: "p1", year: "p2" }, pro: { month: "p3", year: "p4" } } };
   await assert.rejects(createCheckoutSession(db, { uid: worker }, { plan: "pro", interval: "month" }, stripe), reason("not-company-owner"));
@@ -258,6 +258,12 @@ test("Essentiel company (no subscription): delegating administrators requires Pr
 
   // Administrateur « tous chantiers » resté d'une période Pro : pas d'accès ajouté sur un chantier Essentiel.
   await db.doc(`users/${worker}`).set({ status: "approved", companyId, companyRole: "company_admin" }, { merge: true });
+  await assert.rejects(ensureCompanyAccess(db, { uid: worker }, { projectCode: first }), reason("creator-required"),
+    "a delegate who never created a chantier has no company view");
+  // Même délégué, créateur d'un chantier de l'entreprise : la limite Essentiel s'applique.
+  const own = nextCode();
+  await db.doc(`chantiers/${own}`).set({ code: own, name: "Chantier du délégué", createdByUid: worker, companyId, status: "active", billingPlan: "essentiel" });
+  await db.doc(`users/${worker}`).set({ accountTier: "creator" }, { merge: true });
   await assert.rejects(ensureCompanyAccess(db, { uid: worker }, { projectCode: first }), reason("delegation-requires-pro"));
   assert.equal((await ensureCompanyAccess(db, { uid: owner }, { projectCode: first })).created, false, "the creator keeps access");
 });
@@ -306,4 +312,66 @@ test("company workspace accounts: roles per chantier, pending requests apart, mi
   assert.ok(!everyone.includes(`foreign-member-${run}`) && !everyone.includes(`foreign-wait-${run}`), "nothing from another company");
   assert.ok(!/@/.test(everyone), "no e-mail address in the payload");
   await assert.rejects(listCompanyChantiers(db, { uid: conductor }), reason("not-company-admin"));
+});
+
+test("company workspace for a creator account (solo path): own chantiers listed, chantiers of another company excluded", { skip }, async () => {
+  const owner = `solo-ws-${run}`;
+  const code = await seedSignup(owner, { email: `solo-ws-${run}@demo.test` });
+  const { companyId } = await startOnboarding(db, { uid: owner }, { path: "solo", chantier: { name: "Maison Solo" } });
+  assert.equal((await user(owner)).companyRole, "company_admin");
+  assert.equal((await db.doc(`companies/${companyId}`).get()).data().scope, "account");
+  // Créés par le même propriétaire, mais rattaché / facturé à une autre entreprise : cloisonnés.
+  const attachedElsewhere = nextCode();
+  const billedElsewhere = nextCode();
+  await db.doc(`chantiers/${attachedElsewhere}`).set({ code: attachedElsewhere, name: "Autre A", createdByUid: owner, companyId: `other-co-${run}`, status: "active" });
+  await db.doc(`chantiers/${billedElsewhere}`).set({ code: billedElsewhere, name: "Autre B", createdByUid: owner, billingCompanyId: `other-co-${run}`, status: "active" });
+
+  const listed = await listCompanyChantiers(db, { uid: owner });
+  assert.deepEqual(listed.chantiers.map(item => item.code), [code]);
+  assert.equal(listed.company.scope, "account");
+  assert.ok(!/@/.test(JSON.stringify(listed)), "no e-mail address in the payload");
+  await assert.rejects(ensureCompanyAccess(db, { uid: owner }, { projectCode: attachedElsewhere }), reason("not-company-project"));
+  await assert.rejects(ensureCompanyAccess(db, { uid: owner }, { projectCode: billedElsewhere }), reason("not-company-project"));
+});
+
+test("company view for chantier creators only: legacy creator without company (fallback), non-creators refused", { skip }, async () => {
+  // Ancien compte créateur (avant l'accueil et sans abonnement) : ni companyId ni companyRole ; son
+  // chantier n'a aucun champ créateur, seule son adhésion d'administrateur le relie.
+  const legacyOwner = `legacy-owner-${run}`;
+  const legacyCode = nextCode();
+  const doclessCode = nextCode();
+  await db.doc(`users/${legacyOwner}`).set({ status: "approved", accountTier: "creator", firstName: "Lee", name: "Ancien", email: `legacy-${run}@demo.test` });
+  await db.doc(`chantiers/${legacyCode}`).set({ code: legacyCode, name: "Ancien chantier", createdAt: "2026-11-01T00:00:00.000Z" });
+  for (const code of [legacyCode, doclessCode]) {
+    await db.doc(`chantier_members/${legacyOwner}_${code}`).set({ userUid: legacyOwner, projectCode: code, chantierRole: "admin", status: "approved" });
+  }
+  const listed = await listCompanyChantiers(db, { uid: legacyOwner });
+  assert.deepEqual(listed.chantiers.map(item => item.code), [legacyCode], "legacy chantier listed; a chantier without document is not");
+  assert.equal(listed.company.scope, "account");
+  assert.equal(listed.me.isOwner, true);
+  assert.ok(!/@/.test(JSON.stringify(listed)), "no e-mail address in the payload");
+  const profile = await user(legacyOwner);
+  assert.equal(profile.companyRole, "company_admin");
+  assert.equal(profile.companyId, listed.company.id);
+  assert.equal((await db.doc(`chantiers/${legacyCode}`).get()).data().companyId, undefined, "chantier left untouched");
+  assert.equal((await listCompanyChantiers(db, { uid: legacyOwner })).company.id, listed.company.id, "idempotent");
+
+  // Compagnon nommé administrateur d'un ancien chantier, sans compte créateur : aucune entreprise créée.
+  const promoted = `legacy-admin-member-${run}`;
+  await db.doc(`users/${promoted}`).set({ status: "approved", accountTier: "member", canCreateChantiers: false, firstName: "Max", name: "Membre" });
+  await db.doc(`chantier_members/${promoted}_${legacyCode}`).set({ userUid: promoted, projectCode: legacyCode, chantierRole: "admin", status: "approved" });
+  await assert.rejects(listCompanyChantiers(db, { uid: promoted }), reason("not-company-admin"));
+  assert.equal((await user(promoted)).companyId, undefined, "no company created for a non-creator");
+
+  // Conducteur de l'entreprise : jamais la vue.
+  const conductor = `legacy-conductor-${run}`;
+  await db.doc(`users/${conductor}`).set({ status: "approved", accountTier: "member", companyId: listed.company.id, companyRole: "conducteur_travaux" });
+  await assert.rejects(listCompanyChantiers(db, { uid: conductor }), reason("not-company-admin"));
+
+  // Compte créateur rattaché à l'entreprise comme administrateur, mais sans chantier créé : refusé.
+  const attached = `legacy-attached-${run}`;
+  await db.doc(`users/${attached}`).set({ status: "approved", accountTier: "creator", companyId: listed.company.id, companyRole: "company_admin" });
+  await db.doc(`chantier_members/${attached}_${legacyCode}`).set({ userUid: attached, projectCode: legacyCode, chantierRole: "member", status: "approved" });
+  await assert.rejects(listCompanyChantiers(db, { uid: attached }), reason("creator-required"));
+  await assert.rejects(ensureCompanyAccess(db, { uid: attached }, { projectCode: legacyCode }), reason("creator-required"));
 });
