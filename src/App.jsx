@@ -1006,15 +1006,16 @@ const myApprovedChantiers = useMemo(() => {
   })])), [myApprovedChantiers, myMemberships, currentUser]);
   const depotCompanyId = isCompanyAdmin ? billingCompanyId : '';
   const scopeChoiceLists = Object.fromEntries(SCOPE_KINDS.map(kind => [kind, scopeChoices(kind, {
-    managed: scopeManaged[kind], activeCode: myProjectCode, depotCompanyId,
+    managed: scopeManaged[kind], activeCode: myProjectCode,
   })]));
   const currentScope = kind => validScope(dataScopes[kind], scopeChoiceLists[kind]);
   const scopedDocuments = {
     tools: useScopedDocuments('equipment', {
       codes: scopeCodes(currentScope('tools'), scopeManaged.tools),
-      depotCompanyId: currentScope('tools') === DEPOT_SCOPE ? depotCompanyId : '',
       enabled: currentScope('tools') !== ACTIVE_SCOPE,
     }),
+    // Dépôt de l'entreprise : lu seulement dans « Entreprise / Projet », pour l'administrateur d'entreprise.
+    depot: useScopedDocuments('equipment', { depotCompanyId, enabled: activeTab === 'company' && Boolean(depotCompanyId) }),
     requests: useScopedDocuments('requests', {
       codes: scopeCodes(currentScope('requests'), scopeManaged.requests), enabled: currentScope('requests') !== ACTIVE_SCOPE,
     }),
@@ -8755,6 +8756,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onSwitchProject={handleSwitchChantier}
             companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
             // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
+            equipmentDepot={depotCompanyId ? (
+              <section aria-labelledby="company-depot-title" data-company-depot className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div>
+                  <h3 id="company-depot-title" className="text-sm font-black text-slate-900">{t('dataScope.depot')}</h3>
+                  <p className="text-xs text-slate-500">{t('dataScope.depotHint')}</p>
+                </div>
+                <ScopedOverview
+                  t={t}
+                  kind="tools"
+                  documents={scopedDocuments.depot.documents}
+                  loading={scopedDocuments.depot.loading}
+                  error={scopedDocuments.depot.error}
+                  projectNames={scopeProjectNames}
+                  managed={scopeManaged.tools}
+                  depotCompanyId={depotCompanyId}
+                  canTransfer
+                  busyId={transferBusyId}
+                  onTransfer={handleTransferTool}
+                />
+              </section>
+            ) : null}
             equipmentSettings={isCompanyAdmin && myProjectCode && equipmentModesEnabled() ? (
               <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
             ) : null}

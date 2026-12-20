@@ -91,3 +91,11 @@ test('Vue Entreprise : carte d’accès sous le bandeau, avant le profil, pour l
   assert.doesNotMatch(html, /scope\.noAccessibleCompanyProjects/);
   assert.match(render({ companyWorkspace: { count: 0, onOpen() {} } }), /scope\.noAccessibleCompanyProjects/);
 });
+
+test('dépôt de l’entreprise : bloc affiché dans « Entreprise / Projet » quand il est fourni, absent sinon', () => {
+  const depot = React.createElement('section', { 'data-company-depot': true }, 'DEPOT');
+  const html = render({ equipmentDepot: depot });
+  assert.match(html, /data-company-depot/);
+  assert.ok(html.indexOf('data-company-depot') < html.indexOf('companySite.company.title'), 'avant le profil de l’entreprise');
+  assert.doesNotMatch(render({}), /data-company-depot/);
+});

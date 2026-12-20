@@ -33,7 +33,9 @@ test('scopeChoices : aucun filtre pour 1 chantier, filtres et dépôt sinon', ()
   const managed = [{ code: 'CHT-A', name: 'Atelier' }, { code: 'CHT-B', name: 'Bureaux' }];
   assert.deepEqual(scopeChoices('tools', { managed: managed.slice(0, 1), activeCode: 'CHT-A' }), []);
   assert.deepEqual(scopeChoices('requests', { managed, activeCode: 'cht-a' }).map(c => c.value), [ACTIVE_SCOPE, ALL_SCOPE, 'CHT-B']);
-  assert.deepEqual(scopeChoices('tools', { managed: managed.slice(0, 1), activeCode: 'CHT-A', depotCompanyId: 'co' }).map(c => c.value), [ACTIVE_SCOPE, DEPOT_SCOPE]);
+  // Le dépôt n'est jamais dans le filtre (consulté dans « Entreprise / Projet »), même pour l'administrateur d'entreprise.
+  assert.deepEqual(scopeChoices('tools', { managed: managed.slice(0, 1), activeCode: 'CHT-A', depotCompanyId: 'co' }), []);
+  assert.ok(!scopeChoices('tools', { managed, activeCode: 'CHT-A', depotCompanyId: 'co' }).some(c => c.value === DEPOT_SCOPE));
   assert.deepEqual(scopeChoices('requests', { managed: managed.slice(0, 1), depotCompanyId: 'co' }), []);
 });
 
