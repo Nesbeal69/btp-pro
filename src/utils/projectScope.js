@@ -460,6 +460,8 @@ export function isCompanyChantier(project, { companyId, ownerUid } = {}) {
   const id = cleanId(companyId);
   if (!id) return false;
   const owner = cleanId(ownerUid);
+  // Même cloisonnement que le serveur (companyProjects) : rattaché ou facturé ailleurs = jamais compté.
+  if ([p.companyId, p.billingCompanyId].some(value => cleanId(value) && cleanId(value) !== id)) return false;
   return cleanId(p.companyId) === id
     || cleanId(p.billingCompanyId) === id
     || Boolean(owner && cleanId(p.createdByUid) === owner);

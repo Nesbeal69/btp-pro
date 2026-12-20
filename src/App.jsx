@@ -1191,11 +1191,10 @@ const myApprovedChantiers = useMemo(() => {
     if (!isCompanyAdmin || !billingCompanyId) return [];
     return companyChantiers(myApprovedChantiers, { companyId: billingCompanyId, ownerUid: companyOwnerUid });
   }, [isCompanyAdmin, billingCompanyId, companyOwnerUid, myApprovedChantiers]);
-  // Entreprise « company » (parcours Entreprise) ou entreprise antérieure ayant des chantiers rattachés.
-  const isEnterpriseCompany = isCompanyAdmin && Boolean(billingCompanyId) && (
-    billingCompany?.scope === 'company'
-    || (!billingCompany?.scope && myApprovedChantiers.some(chantier => normalizeProjectScope(chantier).companyId === billingCompanyId))
-  );
+  // Vue Entreprise : tout administrateur d'entreprise validé (même condition que le serveur, loadCompanyAdmin),
+  // quel que soit le parcours d'origine (Entreprise ou compte créateur). Le serveur cloisonne par companyId.
+  const isEnterpriseCompany = isCompanyAdmin && Boolean(billingCompanyId)
+    && String(currentUser?.status || '').trim().toLowerCase() === 'approved';
   const companyLoading = watchBillingCompany && billingCompanySnapshot?.id !== billingCompanyId;
   // La vue se ferme d'elle-même quand le chantier ouvert depuis elle est accessible.
   const companySwitchDone = Boolean(companySwitchTarget) && myProjectCode === companySwitchTarget && hasProjectAccess;

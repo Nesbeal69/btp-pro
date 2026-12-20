@@ -60,7 +60,15 @@ async function companyProjects(db, companyId, company, tx = null) {
   if (clean(company.ownerUid)) queries.push(db.collection("chantiers").where("createdByUid", "==", clean(company.ownerUid)));
   const snapshots = await Promise.all(queries.map(query => read(query.limit(MAX_LISTED))));
   const byCode = new Map();
-  for (const snapshot of snapshots) for (const document of snapshot.docs) byCode.set(document.id, { ...document.data(), code: document.id });
+  for (const snapshot of snapshots) {
+    for (const document of snapshot.docs) {
+      const project = document.data();
+      // Cloisonnement strict : un chantier rattaché ou facturé à une autre entreprise n'en fait jamais
+      // partie, même s'il a été créé par le propriétaire de celle-ci.
+      if ([project.companyId, project.billingCompanyId].some(value => clean(value) && clean(value) !== companyId)) continue;
+      byCode.set(document.id, { ...project, code: document.id });
+    }
+  }
   return [...byCode.values()];
 }
 

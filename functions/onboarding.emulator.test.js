@@ -307,3 +307,23 @@ test("company workspace accounts: roles per chantier, pending requests apart, mi
   assert.ok(!/@/.test(everyone), "no e-mail address in the payload");
   await assert.rejects(listCompanyChantiers(db, { uid: conductor }), reason("not-company-admin"));
 });
+
+test("company workspace for a creator account (solo path): own chantiers listed, chantiers of another company excluded", { skip }, async () => {
+  const owner = `solo-ws-${run}`;
+  const code = await seedSignup(owner, { email: `solo-ws-${run}@demo.test` });
+  const { companyId } = await startOnboarding(db, { uid: owner }, { path: "solo", chantier: { name: "Maison Solo" } });
+  assert.equal((await user(owner)).companyRole, "company_admin");
+  assert.equal((await db.doc(`companies/${companyId}`).get()).data().scope, "account");
+  // Créés par le même propriétaire, mais rattaché / facturé à une autre entreprise : cloisonnés.
+  const attachedElsewhere = nextCode();
+  const billedElsewhere = nextCode();
+  await db.doc(`chantiers/${attachedElsewhere}`).set({ code: attachedElsewhere, name: "Autre A", createdByUid: owner, companyId: `other-co-${run}`, status: "active" });
+  await db.doc(`chantiers/${billedElsewhere}`).set({ code: billedElsewhere, name: "Autre B", createdByUid: owner, billingCompanyId: `other-co-${run}`, status: "active" });
+
+  const listed = await listCompanyChantiers(db, { uid: owner });
+  assert.deepEqual(listed.chantiers.map(item => item.code), [code]);
+  assert.equal(listed.company.scope, "account");
+  assert.ok(!/@/.test(JSON.stringify(listed)), "no e-mail address in the payload");
+  await assert.rejects(ensureCompanyAccess(db, { uid: owner }, { projectCode: attachedElsewhere }), reason("not-company-project"));
+  await assert.rejects(ensureCompanyAccess(db, { uid: owner }, { projectCode: billedElsewhere }), reason("not-company-project"));
+});
