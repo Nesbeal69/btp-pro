@@ -1,54 +1,88 @@
-// Affichage des réclamations en tableau : fonctions pures, sans accès aux données.
+// Affichage des réclamations par logement : fonctions pures, sans accès aux données.
 
 export const URGENCIES = ['Critique', 'Urgent', 'Normal'];
 const URGENCY_RANK = { Critique: 0, Urgent: 1, Normal: 2 };
 
 export const urgencyOf = item => (URGENCIES.includes(item?.urgency) ? item.urgency : 'Normal');
+export const isDone = item => item?.status === 'Fait';
 
 const time = value => {
   const parsed = new Date(value || 0).getTime();
   return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-// Même ordre que l'ancienne grille : logements avec réclamations en cours d'abord, puis urgence, puis date.
-export function sortGroups(groups) {
-  return [...groups].sort((a, b) => {
-    const aPending = a.pendingCount > 0;
-    const bPending = b.pendingCount > 0;
-    if (aPending !== bPending) return aPending ? -1 : 1;
-    const rank = (URGENCY_RANK[a.highestPriorityItem?.urgency] ?? 2) - (URGENCY_RANK[b.highestPriorityItem?.urgency] ?? 2);
-    if (rank) return rank;
-    return time(b.highestPriorityItem?.createdAt) - time(a.highestPriorityItem?.createdAt);
-  });
-}
+// « Bât. A », « bat a » et « A » ne sont pas fusionnés : seuls la casse, les accents et les espaces sont ignorés.
+const normalize = value => String(value ?? '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\s+/g, ' ').trim().toLowerCase();
+export const housingKey = (building, apartment) => `${normalize(building)}|${normalize(apartment)}`;
 
-// Une ligne par réclamation ; signalements : les mêmes réclamations que l'ancienne grille (displayItems).
-export function buildRows(groups, view) {
-  return sortGroups(groups).flatMap(group => {
-    const items = view === 'archives' ? group.items : (group.displayItems || group.items);
-    return items.map((item, index) => ({ key: item.firestoreId || `${group.key}_${index}`, item, group }));
+// Plus urgente d'abord, puis la plus récente.
+const byPriority = (a, b) => (URGENCY_RANK[urgencyOf(a)] - URGENCY_RANK[urgencyOf(b)]) || (time(b.createdAt) - time(a.createdAt));
+
+// Une ligne par logement : fusionne les groupes reçus dont la clé normalisée est identique.
+// Signalements : l'urgence et les filtres ne tiennent compte que des réclamations actives ; archives : de toutes.
+export function buildHousingRows(groups, view) {
+  const archives = view === 'archives';
+  const byKey = new Map();
+  groups.forEach(group => {
+    const key = housingKey(group.building, group.apartment);
+    const row = byKey.get(key);
+    if (!row) {
+      byKey.set(key, {
+        key, building: group.building || '', apartment: group.apartment || '', floor: group.floor || '',
+        clientName: group.clientName || '', items: [...(group.items || [])],
+      });
+      return;
+    }
+    row.items.push(...(group.items || []));
+    row.floor ||= group.floor || '';
+    row.clientName ||= group.clientName || '';
+  });
+
+  const rows = [...byKey.values()].map(row => {
+    const active = archives ? [...row.items] : row.items.filter(item => !isDone(item));
+    const resolved = archives ? [] : row.items.filter(isDone);
+    active.sort(byPriority);
+    resolved.sort((a, b) => time(b.createdAt) - time(a.createdAt));
+    const latest = [...row.items].sort((a, b) => time(b.createdAt) - time(a.createdAt))[0] || null;
+    return {
+      ...row,
+      items: [...active, ...resolved],
+      activeCount: archives ? 0 : active.length,
+      resolvedCount: resolved.length,
+      maxUrgency: active.length ? urgencyOf(active[0]) : null,
+      priorityItem: active[0] || latest,
+      latestItem: latest,
+    };
+  });
+
+  return rows.sort((a, b) => {
+    if (!archives && (a.activeCount > 0) !== (b.activeCount > 0)) return a.activeCount > 0 ? -1 : 1;
+    const rank = (URGENCY_RANK[a.maxUrgency] ?? 3) - (URGENCY_RANK[b.maxUrgency] ?? 3);
+    if (rank) return rank;
+    return time(b.latestItem?.createdAt) - time(a.latestItem?.createdAt);
   });
 }
 
 export function countByUrgency(rows) {
   const counts = { all: rows.length, Critique: 0, Urgent: 0, Normal: 0 };
-  rows.forEach(row => { counts[urgencyOf(row.item)] += 1; });
+  rows.forEach(row => { if (row.maxUrgency) counts[row.maxUrgency] += 1; });
   return counts;
 }
 
 export const filterByUrgency = (rows, urgency) => (
-  urgency === 'all' ? rows : rows.filter(row => urgencyOf(row.item) === urgency)
+  urgency === 'all' ? rows : rows.filter(row => row.maxUrgency === urgency)
 );
 
-// Historique du tiroir : passages de la réclamation et autres réclamations du même logement, du plus ancien au plus récent.
-export function relatedEvents(item, group) {
-  const passages = (item?.passages || []).map((passage, index) => ({
-    key: `p${index}`, kind: 'passage', date: passage.date, text: passage.details || '', author: passage.author || '', status: passage.status || '',
-  }));
-  const others = (group?.items || [])
-    .filter(other => other !== item && (!item?.firestoreId || other.firestoreId !== item.firestoreId))
-    .map((other, index) => ({
-      key: `r${other.firestoreId || index}`, kind: 'reclamation', date: other.createdAt, text: other.observation || '', author: other.createdBy || '', status: other.status || '',
-    }));
-  return [...passages, ...others].sort((a, b) => time(a.date) - time(b.date));
+// Corps d'état du logement : ceux des réclamations actives (ou de toutes si aucune), sans doublon.
+export function housingTrades(row, teamLabels) {
+  const active = row.items.filter(item => !isDone(item));
+  const source = active.length ? active : row.items;
+  return [...new Set(source.flatMap(item => teamLabels(item)))];
 }
+
+// Historique d'une réclamation : ses passages, du plus ancien au plus récent.
+export const passageEvents = item => (item?.passages || [])
+  .map((passage, index) => ({ key: `p${index}`, date: passage.date, text: passage.details || '', author: passage.author || '', status: passage.status || '' }))
+  .sort((a, b) => time(a.date) - time(b.date));
