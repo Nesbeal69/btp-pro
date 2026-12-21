@@ -6,6 +6,8 @@ import {
 import { Sheet } from '../ui/Sheet';
 import { normalizeFieldText, toParagraphs } from '../../utils/fieldText';
 import { buildRows, countByUrgency, filterByUrgency, housingHistory, isDone, ticketEvents, URGENCIES, urgencyOf } from './reclamationsModel';
+import { activeFilterCount, displayValue, emptyClaimFilters, extractClaimFacets, filterRowsByClaimFilters, parseClaimFilters } from './claimFilters';
+import ClaimFiltersBar from './ClaimFiltersBar';
 
 const URGENCY_KEYS = { Critique: 'urgencyCritical', Urgent: 'urgencyUrgent', Normal: 'urgencyNormal' };
 // Couleurs ciblées : rouge = Critique, orange = Urgent, ambre = en cours, vert = résolu, indigo = corps d'état.
@@ -23,6 +25,21 @@ const URGENCY_EDGE = {
 const URGENCY_BAR = { Critique: 'bg-red-500', Urgent: 'bg-orange-400', Normal: 'bg-slate-200' };
 const TIMELINE_LIMIT = 3;
 
+// Filtres mémorisés par chantier ; sans stockage disponible, aucun filtre.
+const readStoredFilters = storageKey => {
+  if (!storageKey || typeof window === 'undefined') return emptyClaimFilters();
+  try { return parseClaimFilters(window.localStorage.getItem(storageKey)); } catch { return emptyClaimFilters(); }
+};
+const writeStoredFilters = (storageKey, filters) => {
+  if (!storageKey || typeof window === 'undefined') return;
+  try {
+    if (activeFilterCount(filters)) window.localStorage.setItem(storageKey, JSON.stringify(filters));
+    else window.localStorage.removeItem(storageKey);
+  } catch {
+    // Stockage indisponible (navigation privée) : les filtres restent pour la session.
+  }
+};
+
 const formatDate = (value, locale) => {
   const date = new Date(value || '');
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(locale);
@@ -33,9 +50,17 @@ const formatDate = (value, locale) => {
 export default function ReclamationsTable({
   groups, view, t, dateLocale, today, teamLabels, canUpdateStatus, canEdit, isAdmin,
   onUpdate, onEdit, onHistory, onHousingHistory, onArchive, onRestore,
-  initialMobileKey = null, initialPanel = 'ticket', initialDisplay = 'split',
+  initialMobileKey = null, initialPanel = 'ticket', initialDisplay = 'split', filterStorageKey = null, initialFilters = null,
 }) {
   const [urgency, setUrgency] = useState('all');
+  // Filtres par facettes, propres à chaque chantier : changer de chantier recharge les siens.
+  const [filterState, setFilterState] = useState(() => ({ key: filterStorageKey, filters: initialFilters || readStoredFilters(filterStorageKey) }));
+  if (filterState.key !== filterStorageKey) setFilterState({ key: filterStorageKey, filters: readStoredFilters(filterStorageKey) });
+  const claimFilters = filterState.filters;
+  const setClaimFilters = filters => {
+    setFilterState({ key: filterStorageKey, filters });
+    writeStoredFilters(filterStorageKey, filters);
+  };
   const [selectedKey, setSelectedKey] = useState(initialMobileKey);
   const [mobileOpen, setMobileOpen] = useState(Boolean(initialMobileKey));
   const [panel, setPanel] = useState(initialPanel);
@@ -44,9 +69,13 @@ export default function ReclamationsTable({
   const archives = view === 'archives';
   const tt = (key, values) => t(`complaints.table.${key}`, values);
 
+  // Onglet et recherche (rows), puis facettes, puis urgence ; les compteurs suivent les filtres actifs.
   const rows = useMemo(() => buildRows(groups, view), [groups, view]);
-  const counts = useMemo(() => countByUrgency(rows), [rows]);
-  const visibleRows = useMemo(() => filterByUrgency(rows, urgency), [rows, urgency]);
+  const facets = useMemo(() => extractClaimFacets(filterByUrgency(rows, urgency), claimFilters, teamLabels), [rows, urgency, claimFilters, teamLabels]);
+  const filteredRows = useMemo(() => filterRowsByClaimFilters(rows, claimFilters, teamLabels), [rows, claimFilters, teamLabels]);
+  const filtering = activeFilterCount(claimFilters) > 0;
+  const counts = useMemo(() => countByUrgency(filteredRows), [filteredRows]);
+  const visibleRows = useMemo(() => filterByUrgency(filteredRows, urgency), [filteredRows, urgency]);
   // Par défaut (ou si la sélection sort des filtres), la première réclamation de la liste.
   const selected = visibleRows.find(row => row.key === selectedKey) || visibleRows[0] || null;
   const selectedHousing = selected?.housingKey;
@@ -86,9 +115,10 @@ export default function ReclamationsTable({
       <Wrench className="h-3.5 w-3.5 shrink-0 text-indigo-400" aria-hidden="true" /><span className="truncate">{tradeText(item)}</span>
     </span>
   ) : <span className="text-xs text-slate-400">—</span>);
-  const buildingLabel = group => (group.building ? tt('building', { name: group.building }) : tt('noBuilding'));
-  const apartmentLabel = group => tt('apartment', { name: group.apartment || '—' });
-  const floorLabel = group => (group.floor ? tt('floor', { floor: group.floor }) : '');
+  // « Bâtiment 23 » saisi en entier ne devient pas « Bâtiment Bâtiment 23 ».
+  const buildingLabel = group => (group.building ? tt('building', { name: displayValue('buildings', group.building) }) : tt('noBuilding'));
+  const apartmentLabel = group => tt('apartment', { name: displayValue('housings', group.apartment) || '—' });
+  const floorLabel = group => (group.floor ? tt('floor', { floor: displayValue('floors', group.floor) }) : '');
   // Autres tickets (actifs ou résolus) du même logement.
   const others = row => {
     const count = row.othersActive + row.othersResolved;
@@ -349,7 +379,9 @@ export default function ReclamationsTable({
     </div>
   );
 
-  const emptyTexts = archives
+  const emptyTexts = filtering
+    ? [t('complaints.filters.emptyTitle'), t('complaints.filters.emptyDescription')]
+    : archives
     ? [t('complaints.noArchived'), t('complaints.noArchivedDescription')]
     : view === 'resolved'
       ? [tt('noResolved'), tt('noResolvedDescription')]
@@ -361,6 +393,11 @@ export default function ReclamationsTable({
       </div>
       <h4 className="text-sm font-semibold text-slate-800">{emptyTexts[0]}</h4>
       <p className="mx-auto max-w-xs text-xs text-slate-500">{emptyTexts[1]}</p>
+      {filtering && (
+        <button type="button" onClick={() => setClaimFilters(emptyClaimFilters())} className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />{t('complaints.filters.resetAll')}
+        </button>
+      )}
     </div>
   );
 
@@ -392,6 +429,7 @@ export default function ReclamationsTable({
     <div ref={rootRef} className="scroll-mt-4 lg:flex lg:items-start lg:gap-4">
       <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:flex-1 dark:border-slate-200 dark:bg-white">
         <div className="border-b border-slate-200 px-4">{filters}</div>
+        <ClaimFiltersBar facets={facets} filters={claimFilters} onChange={setClaimFilters} t={t} />
 
         {visibleRows.length === 0 ? empty : (
           <>

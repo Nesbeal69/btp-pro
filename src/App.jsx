@@ -107,6 +107,7 @@ import {
 } from './utils/notificationState';
 import PointageTab from './components/pointage/PointageTab';
 import ReclamationsTable from './components/reclamations/ReclamationsTable';
+import { claimFiltersStorageKey } from './components/reclamations/claimFilters';
 import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
@@ -7824,6 +7825,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 onHousingHistory={items => setSelectedReclamationHistory(items)}
                 onArchive={handleArchiveReclamation}
                 onRestore={handleRestoreReclamation}
+                filterStorageKey={claimFiltersStorageKey(myProjectCode)}
               />
             )}
           </div>
