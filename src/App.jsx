@@ -222,6 +222,7 @@ import {
   Key,
   FolderOpen,
   Archive,
+  CheckCircle2,
   AlertTriangle,
   Home,
   ChevronLeft,
@@ -7553,7 +7554,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 {reclamationView === 'cards' && (
                   <select
                     value={reclamationStatusFilter}
-                    onChange={e => setReclamationStatusFilter(e.target.value)}
+                    onChange={e => {
+                      // « Toutes résolues » : les réclamations résolues ont leur propre onglet.
+                      if (e.target.value === 'Fait') { setReclamationStatusFilter('all'); setReclamationView('resolved'); }
+                      else setReclamationStatusFilter(e.target.value);
+                    }}
                     className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
                   >
                     <option value="all" className="bg-slate-900">🔍 {t('complaints.allStatuses')}</option>
@@ -7569,6 +7574,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
                   >
                     {t('complaints.reports')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReclamationStatusFilter('all'); setReclamationView('resolved'); }}
+                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'resolved' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 inline mr-1" />
+                    {t('complaints.table.tabResolved')} ({projectActiveReclamations.filter(item => item.status === 'Fait').length})
                   </button>
                   <button
                     type="button"
@@ -7790,7 +7803,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
             )}
 
-            {(reclamationView === 'cards' || reclamationView === 'archives') && (
+            {(reclamationView === 'cards' || reclamationView === 'resolved' || reclamationView === 'archives') && (
               <ReclamationsTable
                 groups={filteredGroupedReclamations}
                 view={reclamationView}
@@ -7804,6 +7817,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 onUpdate={sig => { setResolvingReclamation(sig); setResolutionText(''); }}
                 onEdit={openReclamationEditor}
                 onHistory={sig => setSelectedReclamationHistory([sig])}
+                onHousingHistory={items => setSelectedReclamationHistory(items)}
                 onArchive={handleArchiveReclamation}
                 onRestore={handleRestoreReclamation}
               />
