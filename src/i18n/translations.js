@@ -837,7 +837,7 @@ export const translations = {
     complaints: {
       title: 'Réclamations Chantier',
       description: 'Suivi des interventions par logement, appartement et étage avec historique.',
-      searchPlaceholder: 'Appartement, nom...', allStatuses: 'Tous les statuts',
+      searchPlaceholder: 'Logement, bâtiment, occupant ou mot-clé…', allStatuses: 'Tous les statuts',
       inProgress: 'Réclamations en cours', resolved: 'Toutes résolues',
       reports: 'Signalements', agenda: 'Agenda', archives: 'Archives',
       add: 'Ajouter une réclamation', appointments: 'Agenda des rendez-vous',
@@ -878,6 +878,7 @@ export const translations = {
         update: 'Mettre à jour', edit: 'Modifier', history: 'Historique ({{count}})', archive: 'Archiver', restore: 'Restaurer',
         expand: 'Agrandir en pleine page', collapse: 'Réduire', openHint: 'Double-clic : ouvrir en pleine page',
         breadcrumbLabel: "Fil d'Ariane", breadcrumbRoot: 'Réclamations',
+        tabOpen: 'En cours', viewsLabel: 'Vues des réclamations', clearSearch: 'Effacer la recherche',
       },
     },
     workers: {
@@ -2773,7 +2774,7 @@ export const translations = {
     complaints: {
       title: 'Site snags',
       description: 'Track work by unit, apartment and floor, with history.',
-      searchPlaceholder: 'Apartment, name...', allStatuses: 'All statuses',
+      searchPlaceholder: 'Unit, building, occupant or keyword…', allStatuses: 'All statuses',
       inProgress: 'Open snags', resolved: 'Resolved', reports: 'Reports',
       agenda: 'Appointments', archives: 'Archives', add: 'Add snag',
       appointments: 'Appointment calendar', activeAppointments: '{{count}} active appointment(s)',
@@ -2814,6 +2815,7 @@ export const translations = {
         update: 'Update', edit: 'Edit', history: 'History ({{count}})', archive: 'Archive', restore: 'Restore',
         expand: 'Open full page', collapse: 'Reduce', openHint: 'Double-click: open full page',
         breadcrumbLabel: 'Breadcrumb', breadcrumbRoot: 'Snags',
+        tabOpen: 'Open', viewsLabel: 'Snag views', clearSearch: 'Clear search',
       },
     },
     workers: {
@@ -4712,7 +4714,7 @@ export const translations = {
     complaints: {
       title: 'Reclamações da obra',
       description: 'Acompanhe as intervenções por unidade, apartamento e andar, com histórico.',
-      searchPlaceholder: 'Apartamento, nome...', allStatuses: 'Todos os estados',
+      searchPlaceholder: 'Unidade, edifício, ocupante ou palavra-chave…', allStatuses: 'Todos os estados',
       inProgress: 'Reclamações em curso', resolved: 'Todas resolvidas',
       reports: 'Ocorrências', agenda: 'Agenda', archives: 'Arquivo', add: 'Adicionar reclamação',
       appointments: 'Agenda de marcações', activeAppointments: '{{count}} marcação(ões) ativa(s)',
@@ -4753,6 +4755,7 @@ export const translations = {
         update: 'Atualizar', edit: 'Editar', history: 'Histórico ({{count}})', archive: 'Arquivar', restore: 'Restaurar',
         expand: 'Abrir em página inteira', collapse: 'Reduzir', openHint: 'Duplo clique: abrir em página inteira',
         breadcrumbLabel: 'Navegação estrutural', breadcrumbRoot: 'Reclamações',
+        tabOpen: 'Em curso', viewsLabel: 'Vistas das reclamações', clearSearch: 'Limpar a pesquisa',
       },
     },
     workers: {
@@ -6652,7 +6655,7 @@ export const translations = {
     complaints: {
       title: 'Reclamații pe șantier',
       description: 'Urmăriți intervențiile pe unitate, apartament și etaj, cu istoric.',
-      searchPlaceholder: 'Apartament, nume...', allStatuses: 'Toate stările',
+      searchPlaceholder: 'Locuință, clădire, ocupant sau cuvânt-cheie…', allStatuses: 'Toate stările',
       inProgress: 'Reclamații în curs', resolved: 'Toate rezolvate',
       reports: 'Sesizări', agenda: 'Agendă', archives: 'Arhivă',
       add: 'Adaugă reclamație', appointments: 'Agenda întâlnirilor',
@@ -6694,6 +6697,7 @@ export const translations = {
         update: 'Actualizați', edit: 'Modificați', history: 'Istoric ({{count}})', archive: 'Arhivați', restore: 'Restaurați',
         expand: 'Deschideți pe toată pagina', collapse: 'Restrângeți', openHint: 'Dublu clic: deschideți pe toată pagina',
         breadcrumbLabel: 'Cale de navigare', breadcrumbRoot: 'Reclamații',
+        tabOpen: 'În curs', viewsLabel: 'Vizualizări reclamații', clearSearch: 'Ștergeți căutarea',
       },
     },
     workers: {

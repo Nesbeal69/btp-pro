@@ -7528,86 +7528,90 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
         {activeTab === 'reclamations' && hasAccess('reclamations') && currentScope('reclamations') === ACTIVE_SCOPE && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-red-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-red-600/20 border border-red-400/30 rounded-2xl">
-                  <AlertTriangle className="w-7 h-7 text-red-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('complaints.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('complaints.description')}</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-48">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={reclamationSearch}
-                    onChange={e => setReclamationSearch(e.target.value)}
-                    placeholder={t('complaints.searchPlaceholder')}
-                    className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none"
-                  />
+            {/* Bandeau noir/rouge : titre + actions, puis recherche et vues (En cours, Résolues, Archives). */}
+            <div className="overflow-hidden rounded-3xl border border-red-900/40 bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 text-white shadow-lg">
+              <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between md:px-7 md:pt-6">
+                <div className="flex min-w-0 items-center gap-4">
+                  <div className="shrink-0 rounded-2xl border border-red-400/30 bg-red-600/20 p-3.5">
+                    <AlertTriangle className="h-6 w-6 text-red-400" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-xl font-black tracking-wide">{t('complaints.title')}</h2>
+                    <p className="mt-0.5 text-xs text-slate-300">{t('complaints.description')}</p>
+                  </div>
                 </div>
 
-                {reclamationView === 'cards' && (
-                  <select
-                    value={reclamationStatusFilter}
-                    onChange={e => {
-                      // « Toutes résolues » : les réclamations résolues ont leur propre onglet.
-                      if (e.target.value === 'Fait') { setReclamationStatusFilter('all'); setReclamationView('resolved'); }
-                      else setReclamationStatusFilter(e.target.value);
-                    }}
-                    className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
-                  >
-                    <option value="all" className="bg-slate-900">🔍 {t('complaints.allStatuses')}</option>
-                    <option value="À faire" className="bg-slate-900">⚠️ {t('complaints.inProgress')}</option>
-                    <option value="Fait" className="bg-slate-900">✅ {t('complaints.resolved')}</option>
-                  </select>
-                )}
-
-                <div className="flex items-center gap-1 p-1 bg-black/30 border border-white/10 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('cards')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    {t('complaints.reports')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setReclamationStatusFilter('all'); setReclamationView('resolved'); }}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'resolved' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 inline mr-1" />
-                    {t('complaints.table.tabResolved')} ({projectActiveReclamations.filter(item => item.status === 'Fait').length})
-                  </button>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setReclamationView('agenda')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'agenda' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
+                    aria-pressed={reclamationView === 'agenda'}
+                    aria-label={`${t('complaints.agenda')} (${reclamationAppointments.length})`}
+                    className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-sm font-bold transition-colors ${reclamationView === 'agenda' ? 'border-white bg-white text-red-700' : 'border-white/20 bg-white/5 text-white hover:bg-white/10'}`}
                   >
-                    📅 {t('complaints.agenda')} ({reclamationAppointments.length})
+                    <CalendarIcon className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">{t('complaints.agenda')}</span>
+                    <span className={`rounded-full px-1.5 text-xs tabular-nums ${reclamationView === 'agenda' ? 'bg-red-50 text-red-700' : 'bg-white/15 text-white'}`}>{reclamationAppointments.length}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('archives')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'archives' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    <Archive className="w-3.5 h-3.5 inline mr-1" />
-                    {t('complaints.archives')} ({projectArchivedReclamations.length})
-                  </button>
+                  {(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddReclamationModal(true)}
+                      className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-red-600/30 transition-colors hover:bg-red-500"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" /> {t('complaints.add')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-white/10 bg-black/25 px-5 py-3 md:flex-row md:items-center md:px-7">
+                <div className="relative min-w-0 flex-1 md:min-w-[320px]">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={reclamationSearch}
+                    onChange={e => setReclamationSearch(e.target.value)}
+                    placeholder={t('complaints.searchPlaceholder')}
+                    aria-label={t('complaints.searchPlaceholder')}
+                    className="w-full rounded-xl border border-white/15 bg-black/40 py-2.5 pl-10 pr-10 text-sm text-white placeholder-slate-400 focus:border-red-400/60 focus:outline-none focus:ring-2 focus:ring-red-500/20 [&::-webkit-search-cancel-button]:hidden"
+                  />
+                  {reclamationSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setReclamationSearch('')}
+                      className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+                      aria-label={t('complaints.table.clearSearch')}
+                      title={t('complaints.table.clearSearch')}
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
 
-                 {(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations) && (
-                  <button 
-                    onClick={() => setShowAddReclamationModal(true)} 
-                    className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
-                  >
-                    <Plus className="w-4 h-4" /> {t('complaints.add')}
-                  </button>
-                )}
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/30 p-1 md:flex" role="group" aria-label={t('complaints.table.viewsLabel')}>
+                  {[
+                    ['cards', t('complaints.table.tabOpen'), projectActiveReclamations.filter(item => item.status !== 'Fait').length],
+                    ['resolved', t('complaints.table.tabResolved'), projectActiveReclamations.filter(item => item.status === 'Fait').length],
+                    ['archives', t('complaints.archives'), projectArchivedReclamations.length],
+                  ].map(([value, label, count]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={reclamationView === value}
+                      onClick={() => {
+                        setReclamationStatusFilter('all');
+                        setReclamationView(value);
+                      }}
+                      className={`inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-bold sm:gap-2 sm:px-3.5 transition-colors ${reclamationView === value ? 'bg-white text-red-700 shadow-sm' : 'text-white/75 hover:bg-white/10 hover:text-white'}`}
+                    >
+                      {value === 'resolved' && <CheckCircle2 className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />}
+                      {value === 'archives' && <Archive className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />}
+                      {label}
+                      <span className={`min-w-[1.5rem] rounded-full px-1.5 text-center text-xs tabular-nums ${reclamationView === value ? 'bg-red-50 text-red-700' : 'bg-white/10 text-white/80'}`}>{count}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
