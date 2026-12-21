@@ -74,49 +74,62 @@ test('historique du logement : actives et résolues ensemble, ordre chronologiqu
   ]);
 });
 
-test('tableau : colonnes, lien logement, badge compteur, description sur 2 lignes', () => {
+test('tableau : colonnes, une ligne par active, badge compteur, description sur 2 lignes', () => {
   const html = render();
-  for (const key of ['colHousing', 'colUrgency', 'colTrade', 'colDescription', 'colReportedBy', 'colStatus', 'colActions']) {
+  for (const key of ['colHousing', 'colUrgency', 'colTrade', 'colDescription', 'colReportedBy', 'colStatus']) {
     assert.match(html, new RegExp(`complaints\\.table\\.${key}`));
   }
-  assert.equal((html.match(/<tr class="h-\[72px\]/g) || []).length, 3);
-  assert.equal((html.match(/complaints\.table\.siblingsActive:\{&quot;count&quot;:2\}/g) || []).length, 4);
-  assert.match(html, /title="complaints\.table\.openHousing"/);
+  assert.equal((html.match(/<tr aria-selected=/g) || []).length, 3);
+  assert.match(html, /complaints\.table\.siblingsActive:\{&quot;count&quot;:2\}/);
   assert.match(html, /line-clamp-2/);
-  assert.doesNotMatch(html, /Texte résolu/);
   assert.doesNotMatch(html, /role="dialog"/);
 });
 
-test('les actions suivent les droits existants', () => {
-  const full = render();
-  for (const key of ['update', 'edit', 'archive']) assert.match(full, new RegExp(`complaints\\.table\\.${key}`));
-  const limited = render({ isAdmin: false, canEdit: () => false, canUpdateStatus: () => false });
-  for (const key of ['update', 'edit', 'archive']) assert.doesNotMatch(limited, new RegExp(`complaints\\.table\\.${key}"`));
+test('panneau de droite : première réclamation présélectionnée, détails et historique du logement', () => {
+  const html = render();
+  assert.match(html, /<tr aria-selected="true"/);
+  assert.equal((html.match(/aria-selected="true"/g) || []).length, 1);
+  assert.match(html, /<aside aria-label="complaints\.table\.detailsTitle"/);
+  const aside = html.slice(html.indexOf('<aside'));
+  assert.match(aside, /complaints\.table\.fullDescription/);
+  assert.match(aside, /Fuite r2/);
+  assert.match(aside, /complaints\.table\.occupant:\{&quot;name&quot;:&quot;Occupant Demo&quot;\}/);
+  assert.match(aside, /complaints\.table\.relatedEvents:\{&quot;count&quot;:5\}/);
+  assert.match(aside, /complaints\.table\.fullHistory:\{&quot;count&quot;:3\}/);
+  assert.ok(aside.indexOf('Texte résolu') < aside.indexOf('Réparé'), 'ordre chronologique, résolues comprises');
+});
+
+test('les actions du panneau suivent les droits existants', () => {
+  const aside = extra => { const html = render(extra); return html.slice(html.indexOf('<aside')); };
+  const full = aside();
+  for (const key of ['update', 'edit', 'history', 'archive']) assert.match(full, new RegExp(`complaints\\.table\\.${key}`));
+  const limited = aside({ isAdmin: false, canEdit: () => false, canUpdateStatus: () => false });
+  for (const key of ['update', 'edit', 'archive']) assert.doesNotMatch(limited, new RegExp(`complaints\\.table\\.${key}<`));
   assert.match(limited, /complaints\.table\.history/);
-  const archives = render({ view: 'archives' });
+  const archives = aside({ view: 'archives' });
   assert.match(archives, /complaints\.table\.restore/);
   assert.match(archives, /complaints\.table\.statusArchived/);
   assert.doesNotMatch(archives, /complaints\.table\.update/);
-  assert.doesNotMatch(render({ view: 'archives', isAdmin: false }), /complaints\.table\.restore/);
+  assert.doesNotMatch(aside({ view: 'archives', isAdmin: false }), /complaints\.table\.restore/);
 });
 
-test('onglet Résolues : uniquement les résolues', () => {
+test('onglet Résolues : uniquement les résolues dans le tableau', () => {
   const html = render({ view: 'resolved' });
-  assert.match(html, /Texte résolu/);
-  assert.doesNotMatch(html, /Fuite r2/);
+  assert.equal((html.match(/<tr aria-selected=/g) || []).length, 2);
   assert.match(html, /complaints\.table\.statusDone/);
 });
 
-test('fenêtre logement : historique chronologique et bouton Historique complet', () => {
-  const html = render({ initialHousing: model.housingKey('B', '7') });
+test('mobile : détails en plein écran au toucher', () => {
+  const html = render({ initialMobileKey: 'r4' });
   assert.match(html, /role="dialog"/);
-  assert.match(html, /complaints\.table\.housingTitle/);
-  assert.match(html, /complaints\.table\.fullHistory:\{&quot;count&quot;:3\}/);
-  assert.ok(html.indexOf('Texte résolu') < html.indexOf('Réparé'), 'ordre chronologique');
+  const dialog = html.slice(html.indexOf('role="dialog"'));
+  assert.match(dialog, /Fuite r4/);
+  assert.match(dialog, /complaints\.table\.update/);
 });
 
 test('listes vides : messages adaptés', () => {
   assert.match(render({ groups: [] }), /complaints\.noFound/);
+  assert.match(render({ groups: [] }), /complaints\.table\.selectPrompt/);
   assert.match(render({ groups: [], view: 'resolved' }), /complaints\.table\.noResolved/);
   assert.match(render({ groups: [], view: 'archives' }), /complaints\.noArchived/);
 });
