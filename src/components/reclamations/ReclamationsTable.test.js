@@ -86,7 +86,7 @@ test('tableau : colonnes, une ligne par active, indicateur du logement, accent d
   assert.equal((html.match(/<tr aria-selected=/g) || []).length, 3);
   assert.equal((html.match(/complaints\.table\.others:\{&quot;count&quot;:2\}/g) || []).length, 4);
   assert.match(html, /complaints\.table\.othersTitle:\{&quot;active&quot;:1,&quot;resolved&quot;:1\}/);
-  assert.match(html, /shadow-\[inset_3px_0_0_0_rgb\(220_38_38\)\]/);
+  assert.match(html, /shadow-\[inset_3px_0_0_0_rgb\(239_68_68\)\]/);
   assert.match(html, /Fuite sous evier dans le WC\. Locataire disponible le 14\/12 jusque 13h00/);
   assert.doesNotMatch(html, /FUITE SOUS EVIER/);
   assert.match(html, /tabular-nums/);
@@ -117,7 +117,7 @@ test('panneau de droite : dossier logement, actives puis résolues', () => {
   assert.match(aside, /complaints\.table\.fullHistory:\{&quot;count&quot;:3\}/);
   assert.ok(aside.indexOf('Fuite r4') < aside.indexOf('Texte résolu'), 'actives avant résolues');
   // Seule l'autre active visible (r4) est sélectionnable ; la résolue (r3) n'est pas dans le tableau.
-  assert.equal((aside.match(/<button type="button" class="block w-full px-3\.5/g) || []).length, 1);
+  assert.equal((aside.match(/<button type="button" class="block w-full py-3 pl-5/g) || []).length, 1);
 });
 
 test('les actions du panneau suivent les droits existants', () => {
@@ -150,17 +150,30 @@ test('mobile : panneau de détails au toucher d’une carte', () => {
   assert.match(dialog, /complaints\.table\.update/);
 });
 
-test('panneau : description en casse normale et bloc Accès & disponibilités', () => {
+test('panneau : une seule description complète, tout le texte, en casse normale', () => {
   const html = render({ initialMobileKey: 'r1' });
   const dialog = html.slice(html.indexOf('role="dialog"'));
-  assert.match(dialog, /complaints\.table\.accessTitle/);
-  assert.match(dialog, /complaints\.table\.availabilityLabel/);
-  assert.match(dialog, /Locataire disponible le 14\/12 jusque 13h00/);
-  assert.match(dialog, /complaints\.table\.contactLabel/);
-  assert.match(dialog, /Appeler Demo Gardien avant/);
-  assert.match(dialog, /normal-case[^>]*>Fuite sous evier dans le WC</);
-  // Sans créneau ni consigne, pas de bloc d'accès.
-  assert.doesNotMatch(render().split('<aside')[1], /complaints\.table\.accessTitle/);
+  assert.match(dialog, /complaints\.table\.fullDescription/);
+  assert.match(dialog, />Fuite sous evier dans le WC\.</);
+  assert.match(dialog, />Locataire disponible le 14\/12 jusque 13h00 mais appeler Demo Gardien avant</);
+  assert.doesNotMatch(dialog, /accessTitle|availabilityLabel|contactLabel/);
+});
+
+test('pleine page : fil d’Ariane, fiche seule, onglet conservé, bouton Réduire', () => {
+  const split = render();
+  assert.match(split, /title="complaints\.table\.openHint"/);
+  assert.match(split, /aria-label="complaints\.table\.expand"/);
+  assert.doesNotMatch(split, /complaints\.table\.breadcrumbRoot/);
+  const html = render({ initialDisplay: 'fullpage', initialPanel: 'housing' });
+  assert.match(html, /<nav aria-label="complaints\.table\.breadcrumbLabel"/);
+  assert.match(html, /complaints\.table\.breadcrumbRoot<\/button>.*complaints\.table\.building:\{&quot;name&quot;:&quot;B&quot;\}<\/button>.*aria-current="page"[^>]*>complaints\.table\.apartment:\{&quot;name&quot;:&quot;7&quot;\}/);
+  assert.match(html, /aria-label="complaints\.table\.collapse"/);
+  assert.doesNotMatch(html, /<table/);
+  assert.doesNotMatch(html, /<aside/);
+  assert.match(html, /role="tab" aria-selected="true"[^>]*>complaints\.table\.tabHousing/);
+  assert.match(html, /complaints\.table\.update/);
+  // Sans réclamation, pas de pleine page : la liste vide s'affiche.
+  assert.match(render({ groups: [], initialDisplay: 'fullpage' }), /complaints\.noFound/);
 });
 
 test('historique du ticket court : trois derniers passages et lien vers la suite', () => {

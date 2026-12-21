@@ -33,35 +33,12 @@ export function normalizeFieldText(text) {
   return capitalizeSentences(lowered);
 }
 
-const AVAILABILITY = /disponib|\ble \d{1,2}\b|\bdispo\b|cr[ée]neau|\b\d{1,2}\/\d{1,2}\b|\b\d{1,2}\s?h(?:\s?\d{2})?\b|matin|apr[èe]s-?midi|\bsoir\b|\babsent|\bpr[ée]sent\b|\blundi|\bmardi|\bmercredi|\bjeudi|\bvendredi|\bsamedi/i;
-const CONTACT = /contact|pr[ée]venir|appeler|avertir|t[ée]l[ée]phon|joindre|sonner|interphone|\bcl[ée]s?\b|gardien|digicode/i;
-
-const tidy = part => {
-  const cleaned = part.replace(/\s*=\s*/g, ' : ').replace(/\s+/g, ' ').replace(/^[\s,;:+-]+|[\s,;:+-]+$/g, '').trim();
-  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : '';
-};
-
-// Découpe une saisie en phrases : retours à la ligne, points, points-virgules, passages entre
-// guillemets, « mais », et « + » suivi d'un nouveau créneau (« + le 15/12 », « + si… »).
-function splitParts(text) {
-  return text
-    .replace(/["«“]([^"»”]+)["»”]/g, '\n$1\n')
-    .split(/\n|[.;!?](?=\s|$)|\s+mais\s+|\s*\+\s*(?=(?:le|la|les|si|et|puis|sinon)\b)/i)
-    .map(tidy)
-    .filter(Boolean);
-}
-
-// Sépare le constat des disponibilités et des consignes de contact. Si tout le texte est classé
-// en disponibilités ou contacts, le constat garde le texte complet pour ne rien perdre.
-export function splitFieldNote(text) {
-  const normalized = normalizeFieldText(text);
-  const parts = splitParts(normalized);
-  const result = { description: [], availability: [], contact: [] };
-  parts.forEach(part => {
-    if (CONTACT.test(part)) result.contact.push(part);
-    else if (AVAILABILITY.test(part)) result.availability.push(part);
-    else result.description.push(part);
-  });
-  if (!result.description.length) result.description = normalized ? [normalized] : [];
-  return result;
+// Paragraphes d'affichage : retours à la ligne saisis, fins de phrase et fin d'un passage entre
+// guillemets. Tout le texte est conservé, dans l'ordre ; seule la première lettre reprend une majuscule.
+export function toParagraphs(text) {
+  return normalizeFieldText(text)
+    .split(/\n+|(?<=[.!?…])\s+(?=["«“]?\p{Lu})|(?<=\p{L}["»”])\s+(?=\p{L})/u)
+    .map(part => part.trim())
+    .filter(Boolean)
+    .map(part => part.replace(/^(["«“(]?)(\p{Ll})/u, (match, quote, char) => quote + char.toUpperCase()));
 }
