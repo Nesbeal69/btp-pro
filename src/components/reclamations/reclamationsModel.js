@@ -33,20 +33,26 @@ const inView = (item, view) => {
 };
 
 // Une ligne par réclamation de la vue (signalements : actives, résolues : résolues, archives : toutes),
-// avec le nombre de réclamations actives du même logement.
+// avec le nombre d'autres réclamations actives et résolues du même logement.
 export function buildRows(groups, view) {
-  const activeByHousing = new Map();
+  const totals = new Map();
   const rows = [];
   groups.forEach(group => {
     const key = housingKey(group.building, group.apartment);
+    const total = totals.get(key) || { active: 0, resolved: 0 };
+    totals.set(key, total);
     (group.items || []).forEach((item, index) => {
-      if (view !== 'archives' && !isDone(item)) activeByHousing.set(key, (activeByHousing.get(key) || 0) + 1);
+      if (isDone(item)) total.resolved += 1; else total.active += 1;
       if (inView(item, view)) rows.push({ key: item.firestoreId || `${group.key}_${index}`, item, group, housingKey: key });
     });
   });
   const order = ORDERS[view] || ORDERS.cards;
   return rows
-    .map(row => ({ ...row, activeInHousing: activeByHousing.get(row.housingKey) || 0 }))
+    .map(row => {
+      const total = totals.get(row.housingKey);
+      const done = isDone(row.item);
+      return { ...row, othersActive: total.active - (done ? 0 : 1), othersResolved: total.resolved - (done ? 1 : 0) };
+    })
     .sort((a, b) => order(a.item, b.item));
 }
 
@@ -59,6 +65,14 @@ export function countByUrgency(rows) {
 export const filterByUrgency = (rows, urgency) => (
   urgency === 'all' ? rows : rows.filter(row => urgencyOf(row.item) === urgency)
 );
+
+// Historique d'une réclamation : son signalement puis ses passages, du plus ancien au plus récent.
+export const ticketEvents = item => [
+  { key: 'created', kind: 'created', date: item?.createdAt, item, text: item?.observation || '', author: item?.createdBy || '' },
+  ...(item?.passages || []).map((passage, index) => ({
+    key: `p${index}`, kind: 'passage', date: passage.date, item, text: passage.details || '', author: passage.author || '', status: passage.status || '',
+  })),
+].sort((a, b) => time(a.date) - time(b.date));
 
 // Logement : toutes ses réclamations reçues (actives et résolues, ou archivées) et leur historique
 // chronologique (signalements et passages), du plus ancien au plus récent.

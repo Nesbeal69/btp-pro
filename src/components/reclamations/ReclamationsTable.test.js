@@ -49,20 +49,22 @@ test('clé de logement normalisée : casse, accents et espaces ignorés', () => 
   assert.notEqual(model.housingKey('A', '12'), model.housingKey('A', '13'));
 });
 
-test('signalements : une ligne par réclamation active, plus urgente d’abord, compteur du logement', () => {
+test('signalements : une ligne par réclamation active, plus urgente d’abord, autres tickets du logement', () => {
   const rows = model.buildRows(groups, 'cards');
   assert.deepEqual(ids(rows), ['r2', 'r1', 'r4']);
-  assert.deepEqual(rows.map(row => row.activeInHousing), [2, 1, 2]);
+  assert.deepEqual(rows.map(row => [row.othersActive, row.othersResolved]), [[1, 1], [0, 0], [1, 1]]);
   assert.deepEqual(model.countByUrgency(rows), { all: 3, Critique: 1, Urgent: 1, Normal: 1 });
   assert.deepEqual(ids(model.filterByUrgency(rows, 'Urgent')), ['r1']);
   assert.equal(model.urgencyOf({ urgency: 'inconnue' }), 'Normal');
 });
 
 test('résolues : rangées à part, dernière activité d’abord ; archives : toutes', () => {
-  assert.deepEqual(ids(model.buildRows(groups, 'resolved')), ['r3', 'r5']);
+  const resolved = model.buildRows(groups, 'resolved');
+  assert.deepEqual(ids(resolved), ['r3', 'r5']);
+  assert.deepEqual(resolved.map(row => [row.othersActive, row.othersResolved]), [[2, 0], [0, 0]]);
   const archived = model.buildRows([group('Z', '1', [rec('x', { archivedAt: '2026-12-01' }), rec('y', { status: 'Fait', archivedAt: '2026-12-05' })])], 'archives');
   assert.deepEqual(ids(archived), ['y', 'x']);
-  assert.deepEqual(archived.map(row => row.activeInHousing), [0, 0]);
+  assert.deepEqual(archived.map(row => [row.othersActive, row.othersResolved]), [[1, 0], [0, 1]]);
 });
 
 test('historique du logement : actives et résolues ensemble, ordre chronologique', () => {
@@ -72,39 +74,58 @@ test('historique du logement : actives et résolues ensemble, ordre chronologiqu
   assert.deepEqual(history.events.map(event => `${event.kind}:${event.text}`), [
     'created:Texte résolu', 'created:Fuite r2', 'created:Fuite r4', 'passage:Joint changé', 'passage:Réparé',
   ]);
+  assert.deepEqual(model.ticketEvents(groups[1].items[1]).map(event => `${event.kind}:${event.text}`), ['created:Texte résolu', 'passage:Réparé']);
 });
 
-test('tableau : colonnes, une ligne par active, badge compteur, description sur 2 lignes', () => {
+test('tableau : colonnes, une ligne par active, indicateur du logement, accent d’urgence, description sur 2 lignes', () => {
   const html = render();
   for (const key of ['colHousing', 'colUrgency', 'colTrade', 'colDescription', 'colReportedBy', 'colStatus']) {
     assert.match(html, new RegExp(`complaints\\.table\\.${key}`));
   }
   assert.equal((html.match(/<tr aria-selected=/g) || []).length, 3);
-  assert.match(html, /complaints\.table\.siblingsActive:\{&quot;count&quot;:2\}/);
+  assert.equal((html.match(/complaints\.table\.others:\{&quot;count&quot;:2\}/g) || []).length, 4);
+  assert.match(html, /complaints\.table\.othersTitle:\{&quot;active&quot;:1,&quot;resolved&quot;:1\}/);
+  assert.match(html, /shadow-\[inset_4px_0_0_0_rgb\(239_68_68\)\]/);
+  assert.match(html, /tabular-nums/);
   assert.match(html, /line-clamp-2/);
   assert.doesNotMatch(html, /role="dialog"/);
 });
 
-test('panneau de droite : première réclamation présélectionnée, détails et historique du logement', () => {
+test('panneau de droite : première réclamation présélectionnée, onglet Ticket', () => {
   const html = render();
-  assert.match(html, /<tr aria-selected="true"/);
-  assert.equal((html.match(/aria-selected="true"/g) || []).length, 1);
+  assert.equal((html.match(/<tr aria-selected="true"/g) || []).length, 1);
   assert.match(html, /<aside aria-label="complaints\.table\.detailsTitle"/);
   const aside = html.slice(html.indexOf('<aside'));
+  assert.match(aside, /role="tab" aria-selected="true"[^>]*>.*?complaints\.table\.tabTicket/);
+  assert.match(aside, /complaints\.table\.tabHousing:\{&quot;count&quot;:3\}/);
   assert.match(aside, /complaints\.table\.fullDescription/);
-  assert.match(aside, /Fuite r2/);
-  assert.match(aside, /complaints\.table\.occupant:\{&quot;name&quot;:&quot;Occupant Demo&quot;\}/);
-  assert.match(aside, /complaints\.table\.relatedEvents:\{&quot;count&quot;:5\}/);
+  assert.match(aside, /Occupant Demo/);
+  assert.match(aside, /complaints\.table\.ticketTimeline/);
+  assert.match(aside, /Joint changé/);
+  assert.doesNotMatch(aside, /Texte résolu/);
+  assert.match(aside, /<footer class="sticky bottom-0/);
+});
+
+test('panneau de droite : dossier logement, actives puis résolues, chronologie', () => {
+  const aside = render({ initialPanel: 'housing' }).split('<aside')[1];
+  assert.match(aside, /complaints\.table\.activeSection:\{&quot;count&quot;:2\}/);
+  assert.match(aside, /complaints\.table\.resolvedSection:\{&quot;count&quot;:1\}/);
+  assert.match(aside, /complaints\.table\.housingTimeline:\{&quot;count&quot;:5\}/);
   assert.match(aside, /complaints\.table\.fullHistory:\{&quot;count&quot;:3\}/);
-  assert.ok(aside.indexOf('Texte résolu') < aside.indexOf('Réparé'), 'ordre chronologique, résolues comprises');
+  assert.ok(aside.indexOf('Fuite r4') < aside.indexOf('Texte résolu'), 'actives avant résolues');
+  assert.ok(aside.lastIndexOf('Texte résolu') < aside.indexOf('Réparé'), 'chronologie');
+  // Seule l'autre active visible (r4) est sélectionnable ; la résolue (r3) n'est pas dans le tableau.
+  assert.equal((aside.match(/<button type="button" class="block w-full rounded-xl/g) || []).length, 1);
 });
 
 test('les actions du panneau suivent les droits existants', () => {
   const aside = extra => { const html = render(extra); return html.slice(html.indexOf('<aside')); };
   const full = aside();
-  for (const key of ['update', 'edit', 'history', 'archive']) assert.match(full, new RegExp(`complaints\\.table\\.${key}`));
+  for (const key of ['update', 'edit', 'history', 'archive']) assert.match(full, new RegExp(`complaints\\.table\\.${key}["<:]`));
+  assert.ok(full.indexOf('complaints.table.update') < full.indexOf('complaints.table.edit'), 'Mettre à jour en premier');
+  assert.ok(full.lastIndexOf('complaints.table.archive') > full.lastIndexOf('complaints.table.history'), 'Archiver en fin de barre');
   const limited = aside({ isAdmin: false, canEdit: () => false, canUpdateStatus: () => false });
-  for (const key of ['update', 'edit', 'archive']) assert.doesNotMatch(limited, new RegExp(`complaints\\.table\\.${key}<`));
+  for (const key of ['update', 'edit', 'archive']) assert.doesNotMatch(limited, new RegExp(`complaints\\.table\\.${key}["<]`));
   assert.match(limited, /complaints\.table\.history/);
   const archives = aside({ view: 'archives' });
   assert.match(archives, /complaints\.table\.restore/);
@@ -119,7 +140,7 @@ test('onglet Résolues : uniquement les résolues dans le tableau', () => {
   assert.match(html, /complaints\.table\.statusDone/);
 });
 
-test('mobile : détails en plein écran au toucher', () => {
+test('mobile : panneau de détails au toucher d’une carte', () => {
   const html = render({ initialMobileKey: 'r4' });
   assert.match(html, /role="dialog"/);
   const dialog = html.slice(html.indexOf('role="dialog"'));

@@ -11,11 +11,6 @@ const PLACEMENTS = {
     overlay: 'items-end justify-center md:items-center md:p-6',
     panel: 'max-h-[92vh] w-full rounded-t-3xl md:max-h-[85vh] md:max-w-lg md:rounded-3xl',
   },
-  // Plein écran (détails ouverts sur mobile).
-  full: {
-    overlay: 'items-stretch justify-stretch',
-    panel: 'h-full w-full',
-  },
   // Fenêtre centrée plus large et plus haute sur PC (formulaires) : moins de défilement.
   wide: {
     overlay: 'items-end justify-center md:items-center md:p-6',
