@@ -25,7 +25,8 @@ const group = (building, apartment, items, extra = {}) => ({
   key: `${building}_${apartment}`, building, apartment, floor: '2', clientName: 'Occupant Demo', items, ...extra,
 });
 const groups = [
-  group('A', '12', [rec('r1', { urgency: 'Urgent', createdAt: '2026-12-03T08:00:00.000Z' })]),
+  group('A', '12', [rec('r1', { urgency: 'Urgent', createdAt: '2026-12-03T08:00:00.000Z',
+    observation: 'FUITE SOUS EVIER DANS LE WC. LOCATAIRE DISPONIBLE LE 14/12 JUSQUE 13H00 mais appeler Demo Gardien avant' })]),
   group('B', '7', [
     rec('r2', { urgency: 'Critique', passages: [{ date: '2026-12-05T08:00:00.000Z', details: 'Joint changé', author: 'Demo Deux', status: 'À faire' }] }),
     rec('r3', { urgency: 'Urgent', status: 'Fait', observation: 'Texte résolu', createdAt: '2026-11-20T08:00:00.000Z',
@@ -85,7 +86,9 @@ test('tableau : colonnes, une ligne par active, indicateur du logement, accent d
   assert.equal((html.match(/<tr aria-selected=/g) || []).length, 3);
   assert.equal((html.match(/complaints\.table\.others:\{&quot;count&quot;:2\}/g) || []).length, 4);
   assert.match(html, /complaints\.table\.othersTitle:\{&quot;active&quot;:1,&quot;resolved&quot;:1\}/);
-  assert.match(html, /shadow-\[inset_4px_0_0_0_rgb\(239_68_68\)\]/);
+  assert.match(html, /shadow-\[inset_3px_0_0_0_rgb\(220_38_38\)\]/);
+  assert.match(html, /Fuite sous evier dans le WC\. Locataire disponible le 14\/12 jusque 13h00/);
+  assert.doesNotMatch(html, /FUITE SOUS EVIER/);
   assert.match(html, /tabular-nums/);
   assert.match(html, /line-clamp-2/);
   assert.doesNotMatch(html, /role="dialog"/);
@@ -99,23 +102,22 @@ test('panneau de droite : première réclamation présélectionnée, onglet Tick
   assert.match(aside, /role="tab" aria-selected="true"[^>]*>.*?complaints\.table\.tabTicket/);
   assert.match(aside, /complaints\.table\.tabHousing:\{&quot;count&quot;:3\}/);
   assert.match(aside, /complaints\.table\.fullDescription/);
-  assert.match(aside, /Occupant Demo/);
+  assert.match(aside, /complaints\.table\.metaOccupant:\{&quot;name&quot;:&quot;Occupant Demo&quot;\}/);
+  assert.match(aside, /complaints\.table\.eventCreatedBy/);
   assert.match(aside, /complaints\.table\.ticketTimeline/);
   assert.match(aside, /Joint changé/);
   assert.doesNotMatch(aside, /Texte résolu/);
   assert.match(aside, /<footer class="sticky bottom-0/);
 });
 
-test('panneau de droite : dossier logement, actives puis résolues, chronologie', () => {
+test('panneau de droite : dossier logement, actives puis résolues', () => {
   const aside = render({ initialPanel: 'housing' }).split('<aside')[1];
   assert.match(aside, /complaints\.table\.activeSection:\{&quot;count&quot;:2\}/);
   assert.match(aside, /complaints\.table\.resolvedSection:\{&quot;count&quot;:1\}/);
-  assert.match(aside, /complaints\.table\.housingTimeline:\{&quot;count&quot;:5\}/);
   assert.match(aside, /complaints\.table\.fullHistory:\{&quot;count&quot;:3\}/);
   assert.ok(aside.indexOf('Fuite r4') < aside.indexOf('Texte résolu'), 'actives avant résolues');
-  assert.ok(aside.lastIndexOf('Texte résolu') < aside.indexOf('Réparé'), 'chronologie');
   // Seule l'autre active visible (r4) est sélectionnable ; la résolue (r3) n'est pas dans le tableau.
-  assert.equal((aside.match(/<button type="button" class="block w-full rounded-xl/g) || []).length, 1);
+  assert.equal((aside.match(/<button type="button" class="block w-full px-3\.5/g) || []).length, 1);
 });
 
 test('les actions du panneau suivent les droits existants', () => {
@@ -146,6 +148,29 @@ test('mobile : panneau de détails au toucher d’une carte', () => {
   const dialog = html.slice(html.indexOf('role="dialog"'));
   assert.match(dialog, /Fuite r4/);
   assert.match(dialog, /complaints\.table\.update/);
+});
+
+test('panneau : description en casse normale et bloc Accès & disponibilités', () => {
+  const html = render({ initialMobileKey: 'r1' });
+  const dialog = html.slice(html.indexOf('role="dialog"'));
+  assert.match(dialog, /complaints\.table\.accessTitle/);
+  assert.match(dialog, /complaints\.table\.availabilityLabel/);
+  assert.match(dialog, /Locataire disponible le 14\/12 jusque 13h00/);
+  assert.match(dialog, /complaints\.table\.contactLabel/);
+  assert.match(dialog, /Appeler Demo Gardien avant/);
+  assert.match(dialog, /normal-case[^>]*>Fuite sous evier dans le WC</);
+  // Sans créneau ni consigne, pas de bloc d'accès.
+  assert.doesNotMatch(render().split('<aside')[1], /complaints\.table\.accessTitle/);
+});
+
+test('historique du ticket court : trois derniers passages et lien vers la suite', () => {
+  const passages = [1, 2, 3, 4, 5].map(day => ({ date: `2026-12-0${day}T08:00:00.000Z`, details: `Passage ${day}`, author: 'Demo Deux', status: 'À faire' }));
+  const aside = render({ groups: [group('D', '1', [rec('long', { passages })])] }).split('<aside')[1];
+  assert.doesNotMatch(aside, /Passage 2</);
+  assert.match(aside, /Passage 3</);
+  assert.match(aside, /Passage 5</);
+  assert.doesNotMatch(aside, /complaints\.table\.eventCreatedBy/);
+  assert.match(aside, /complaints\.table\.showAllSteps:\{&quot;count&quot;:5\}/);
 });
 
 test('listes vides : messages adaptés', () => {
