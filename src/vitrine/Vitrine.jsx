@@ -65,6 +65,11 @@ const plans = [
   { id: 'pro', items: 4, featured: true, badge: 'landing.proPrice' }
 ];
 
+// Photo de fond de l'accueil, réglages : flou (blur-none, blur-xs, blur-sm, blur-md…) et opacité du voile
+// blanc (bg-white/60 = photo plus visible, bg-white/85 = texte plus contrasté ; rester à 70 ou plus).
+const HERO_BLUR = 'blur-sm';
+const HERO_VEIL = 'bg-white/75';
+
 function useReveal() {
   const rootRef = useRef(null);
 
@@ -257,31 +262,22 @@ export default function Vitrine({ onOpenAuth }) {
 
       <main>
         {/* Accueil */}
-        <section id="accueil" className="relative isolate scroll-mt-24 overflow-hidden bg-blue-950">
-          <div className="absolute inset-0 -z-10" aria-hidden="true">
-            <div className="absolute -right-40 -top-40 h-[36rem] w-[36rem] rounded-full bg-sky-500/20 blur-3xl" />
-            <div className="absolute -bottom-56 -left-24 h-[32rem] w-[32rem] rounded-full bg-blue-600/25 blur-3xl" />
-            <div
-              className="absolute inset-0 opacity-[0.07]"
-              style={{
-                backgroundImage: 'linear-gradient(rgba(255,255,255,.9) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.9) 1px, transparent 1px)',
-                backgroundSize: '56px 56px',
-                maskImage: 'radial-gradient(ellipse at 30% 40%, black 30%, transparent 75%)',
-                WebkitMaskImage: 'radial-gradient(ellipse at 30% 40%, black 30%, transparent 75%)'
-              }}
-            />
+        <section id="accueil" className="relative isolate scroll-mt-24 overflow-hidden bg-slate-100">
+          <div className="absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
+            <img src="/hero-chantier.jpg" alt="" width="1920" height="1280" fetchPriority="high" decoding="async" className={`h-full w-full scale-105 object-cover ${HERO_BLUR}`} />
+            <div className={`absolute inset-0 ${HERO_VEIL}`} />
           </div>
 
           <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 sm:pb-16 sm:pt-12 lg:grid-cols-[1fr_1fr] lg:gap-12 lg:px-8 lg:pb-16 lg:pt-10 xl:pt-14">
             <div className="max-w-2xl">
-              <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-sky-300/25 bg-sky-400/10 px-3 py-1.5 text-xs font-semibold text-sky-200">
+              <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-blue-800">
                 <HardHat size={14} /> {t('landing.heroEyebrow')}
               </p>
-              <h1 data-reveal className="mt-5 text-4xl font-black leading-[1.05] tracking-tight text-white sm:text-5xl 2xl:text-6xl">
+              <h1 data-reveal className="mt-5 text-4xl font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl 2xl:text-6xl">
                 {t('landing.heroTitle')}
-                <span className="mt-2 block bg-gradient-to-r from-sky-300 to-blue-300 bg-clip-text text-transparent">{t('landing.heroTitleAccent')}</span>
+                <span className="mt-2 block bg-gradient-to-r from-blue-800 to-blue-700 bg-clip-text text-transparent">{t('landing.heroTitleAccent')}</span>
               </h1>
-              <p data-reveal className="mt-5 max-w-xl text-base leading-7 text-slate-300 sm:text-lg">
+              <p data-reveal className="mt-5 max-w-xl text-base leading-7 text-slate-800 sm:text-lg">
                 {t('landing.heroText')}
               </p>
 
@@ -289,22 +285,22 @@ export default function Vitrine({ onOpenAuth }) {
                 <button type="button" onClick={openCreate} className="group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-950/40 ring-1 ring-sky-300/30 transition hover:bg-blue-500">
                   {t('landing.start')} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
                 </button>
-                <a href="#fonctionnalites" className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-white/10">
+                <a href="#fonctionnalites" className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 transition hover:bg-white">
                   {t('landing.discover')}
                 </a>
               </div>
 
-              <p data-reveal className="mt-4 text-sm text-slate-400">
+              <p data-reveal className="mt-4 text-sm text-slate-800">
                 {t('landing.existingCode')}{' '}
-                <button type="button" onClick={openJoin} className="font-semibold text-sky-200 underline underline-offset-4 transition hover:text-white">
+                <button type="button" onClick={openJoin} className="font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950">
                   {t('landing.requestAccess')}
                 </button>
               </p>
 
-              <ul data-reveal className="mt-7 grid gap-2.5 border-t border-white/10 pt-5 sm:grid-cols-3">
+              <ul data-reveal className="mt-7 grid gap-2.5 border-t border-slate-900/15 pt-5 sm:grid-cols-3">
                 {['landing.heroPoint1', 'landing.heroPoint2', 'landing.heroPoint3'].map(key => (
-                  <li key={key} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-300">
-                    <Check size={15} className="mt-0.5 shrink-0 text-sky-300" /> {t(key)}
+                  <li key={key} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-800">
+                    <Check size={15} className="mt-0.5 shrink-0 text-blue-700" /> {t(key)}
                   </li>
                 ))}
               </ul>
