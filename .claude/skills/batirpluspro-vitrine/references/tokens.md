@@ -149,7 +149,8 @@ Icônes : `lucide-react` exclusivement, de 14 à 22 px.
 |---|---|---|---|
 | `logo-vitrine.webp` | 120 × 120 | 5 Ko | En-tête (40 px) et pied de page (32 px) |
 | `logo-off.png` | 2000 × 2000 | 1 400 Ko | Application et écran de connexion, plus dans la vitrine |
-| `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Fond de l'accueil, `blur-sm` + voile `bg-white/75` |
+| `hero-chantier-fond.webp` | 960 × 640 | 78 Ko | Fond de l'accueil, `blur-sm` + voile `bg-white/75` |
+| `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Original net du précédent, non chargé par la page |
 | `mobile-preview.webp` | 780 × 1640 | 77 Ko | Téléphone, seule capture affichée sous 640 px |
 | `vitrine-dashboard.webp` | 1600 × 993 | 67 Ko | Tableau de bord, à partir de 640 px |
 

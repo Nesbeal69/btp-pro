@@ -66,6 +66,7 @@ const plans = [
 
 // Photo de fond de l'accueil, réglages : flou (blur-none, blur-xs, blur-sm, blur-md…) et opacité du voile
 // blanc (bg-white/60 = photo plus visible, bg-white/85 = texte plus contrasté ; rester à 70 ou plus).
+// Fichier réduit à 960 px, suffisant sous le flou ; original net : public/hero-chantier.jpg.
 const HERO_BLUR = 'blur-sm';
 const HERO_VEIL = 'bg-white/75';
 
@@ -125,7 +126,7 @@ function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
 }
 
 // Captures réelles à données fictives : tableau de bord sur ordinateur, téléphone en bas à droite.
-// Sous 640 px, le tableau de bord serait illisible : seul le téléphone est affiché.
+// Sous 640 px, le tableau de bord serait illisible : seul le téléphone est affiché (loading="lazy" évite de le télécharger).
 function AppPreview({ t }) {
   return (
     <div className="relative mx-auto w-full max-w-xl sm:pb-24 lg:max-w-none">
@@ -135,6 +136,7 @@ function AppPreview({ t }) {
           alt={t('landing.previewAlt')}
           width="1600"
           height="993"
+          loading="lazy"
           decoding="async"
           className="block h-auto w-full"
         />
@@ -246,7 +248,7 @@ export default function Vitrine({ onOpenAuth }) {
         {/* Accueil */}
         <section id="accueil" className="relative isolate scroll-mt-24 overflow-hidden bg-slate-100">
           <div className="absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
-            <img src="/hero-chantier.jpg" alt="" width="1920" height="1280" fetchPriority="high" decoding="async" className={`h-full w-full scale-105 object-cover ${HERO_BLUR}`} />
+            <img src="/hero-chantier-fond.webp" alt="" width="960" height="640" fetchPriority="high" decoding="async" className={`h-full w-full scale-105 object-cover ${HERO_BLUR}`} />
             <div className={`absolute inset-0 ${HERO_VEIL}`} />
           </div>
 
