@@ -16,6 +16,13 @@ import AppSidebar from './components/AppSidebar';
 import DashboardActivity from './components/DashboardActivity';
 import { openLegalDocument } from './components/legalDocuments';
 import DashboardToday from './components/DashboardToday';
+import DashboardCustomizeSheet from './components/dashboard/DashboardCustomizeSheet';
+import DashboardHeader from './components/dashboard/DashboardHeader';
+import DashboardPlanning from './components/dashboard/DashboardPlanning';
+import DashboardWidgets from './components/dashboard/DashboardWidgets';
+import { useDashboardPreferences } from './hooks/useDashboardPreferences';
+import { buildFieldTeam, buildWeekHours } from './utils/dashboardData';
+import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
 import { buildTodayDashboard, dashboardProfile } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
@@ -185,7 +192,7 @@ import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './ut
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planSelectedIds, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
@@ -211,14 +218,8 @@ import {
   Briefcase,
   Copy,
   Calendar as CalendarIcon,
-  FileText,
-  Download,
-  Eye,
-  EyeOff,
   Phone,
   Search,
-  ArrowUpRight,
-  Key,
   FolderOpen,
   Archive,
   AlertTriangle,
@@ -240,9 +241,6 @@ import {
   PenLine,
   Eraser,
   Lock,
-  MapPin,
-  CalendarRange,
-  Pencil
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -689,6 +687,7 @@ function AppContent() {
 
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showDashboardCustomize, setShowDashboardCustomize] = useState(false);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
@@ -1184,7 +1183,7 @@ const myApprovedChantiers = useMemo(() => {
   const companyRoleApplies = companyRole === 'conducteur_travaux'
     || (companyRole === 'company_admin' && Boolean(billingCompanyId) && activeProjectCompanyId === billingCompanyId);
   const activeRoleKey = (companyRoleApplies ? companyRole : '') || (isAdmin ? 'admin' : activeTerrainRole);
-  const activeRoleLabel = {
+  const roleLabels = {
     admin: t('accounts.adminRole'),
     company_admin: t('scope.roles.companyAdmin'),
     conducteur_travaux: t('scope.roles.conductor'),
@@ -1194,7 +1193,8 @@ const myApprovedChantiers = useMemo(() => {
     intervenant: t('scope.roles.intervenant'),
     direction_chantier: t('scope.roles.siteDirection'),
     bureau_coordination: t('scope.roles.officeCoordination'),
-  }[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
+  };
+  const activeRoleLabel = roleLabels[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
   // « Chantiers accessibles » : même périmètre que la vue Entreprise (rattachés, payés par l'entreprise
   // ou créés par son propriétaire), parmi les chantiers où l'utilisateur a accès.
   // Chantiers créés par ce compte (createdByUid / createdBy ; anciens chantiers sans champ créateur :
@@ -3790,7 +3790,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )
     );
   }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
-  const pendingRequestCount = pendingRequests.length;
 
   const reclamationRdvSummary = useMemo(() => {
     const activeAppointments = projectActiveReclamations.filter(rec =>
@@ -3801,29 +3800,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
 
     return {
-      upcomingCount: upcomingAppointments.length,
       overdueCount: activeAppointments.filter(rec => rec.rdvDate < today).length,
       nextAppointment: upcomingAppointments[0] || null
     };
   }, [projectActiveReclamations, today]);
-  const upcomingAppointmentDetails = reclamationRdvSummary.nextAppointment
-    ? [
-        reclamationRdvSummary.nextAppointment.rdvDate.split('-').reverse().join('/'),
-        reclamationRdvSummary.nextAppointment.rdvTime,
-        reclamationRdvSummary.nextAppointment.building
-          ? `${t('dashboard.buildingShort')} ${reclamationRdvSummary.nextAppointment.building}`
-          : '',
-        reclamationRdvSummary.nextAppointment.apartment
-          ? `${t('dashboard.unit')} ${reclamationRdvSummary.nextAppointment.apartment}`
-          : '',
-      ].filter(Boolean).join(' · ')
+  const nextAppointment = reclamationRdvSummary.nextAppointment;
+  const nextAppointmentHint = nextAppointment
+    ? `${t('dashboard.nextAppointment')} : ${[
+      new Date(`${nextAppointment.rdvDate}T12:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' }),
+      nextAppointment.rdvTime,
+    ].filter(Boolean).join(' ')}`
     : '';
-  const upcomingAppointmentReminder = reclamationRdvSummary.nextAppointment
-    ? t('dashboard.appointmentReminder', {
-        count: reclamationRdvSummary.upcomingCount,
-        details: upcomingAppointmentDetails,
-      })
-    : t('dashboard.noUpcomingAppointments');
   const reclamationAppointments = useMemo(() => {
     const query = reclamationSearch.toLowerCase().trim();
     return projectActiveReclamations
@@ -3853,10 +3840,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     isFieldWorker: currentUserIsFieldWorker,
   });
   // Calcul léger : pas de useMemo (évite de bloquer l'optimisation du React Compiler).
-  const dashboardTodayView = (() => {
+  const dashboardCounts = (() => {
     const urgent = item => ['Urgent', 'Critique'].includes(item?.urgency);
     const openReclamations = projectActiveReclamations.filter(item => item.status !== 'Fait');
-    const counts = {
+    return {
       reclamationsOpen: openReclamations.length,
       rdvToday: openReclamations.filter(item => item.hasRdv && item.rdvDate === today).length,
       rdvOverdue: reclamationRdvSummary.overdueCount,
@@ -3870,8 +3857,38 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       mySignatures: pendingSecurityTalkSignatureCount,
       myPhoneRequests: myIncomingPhoneRequests.length,
     };
-    return buildTodayDashboard({ profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts });
   })();
+  const dashboardTodayView = buildTodayDashboard({
+    profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts: dashboardCounts,
+  });
+
+  // Widgets de l'accueil : mêmes données que les onglets, affichage choisi par l'utilisateur.
+  const dashboardHours = useMemo(() => buildWeekHours(projectPointages, {
+    today,
+    workerKeys: pointageMode === 'team' ? pointageWorkers.map(worker => worker.key) : null,
+    schedule: workSchedule,
+  }), [projectPointages, today, pointageMode, pointageWorkers, workSchedule]);
+  const dashboardTeam = useMemo(
+    () => buildFieldTeam(projectRoster, { teamId: isTeamLead ? activeTeamId : null, locale: dateLocale }),
+    [projectRoster, isTeamLead, activeTeamId, dateLocale]
+  );
+  const saveDashboardPreferences = useCallback(
+    preferences => updateDoc(doc(db, 'users', authUserUid), { dashboardPrefs: preferences }),
+    [authUserUid]
+  );
+  const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
+    uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
+  });
+  const dashboardDefaultPreset = defaultPresetFor({ roleKey: activeRoleKey, terrainRole: activeTerrainRole, isAdmin });
+  const dashboardLayout = dashboardPreferences || presetLayout(dashboardDefaultPreset);
+  // Sans pointage à saisir ni à valider (bureau, coordination), les heures n'ont rien à montrer.
+  const canShowDashboardModule = module => hasAccess(module) && (module !== 'pointage' || pointageMode !== 'none');
+  const handleSaveDashboardLayout = async layout => {
+    setShowDashboardCustomize(false);
+    const result = await saveDashboardLayout(layout);
+    if (result === 'synced') showFeedbackToast(t('dashboard.customize.saved'), 'success');
+    else showFeedbackToast(t(result === 'local' ? 'dashboard.customize.savedLocal' : 'dashboard.customize.saveFailed'), result === 'local' ? 'info' : 'error');
+  };
   // Places restantes d'un chantier Essentiel, affichées sous les demandes d'adhésion.
   const essentielPlacesLeft = activeBillingPlanId === 'essentiel'
     ? Math.max(0, (BILLING_PLANS.essentiel.maxMembersPerProject || 0) - countApprovedMembers(memberships, myProjectCode))
@@ -5932,6 +5949,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
   const showSidebar = headerNavItems.length > 1;
   // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
+  const renderDashboardPlanning = () => {
+    const task = todayPlanTasks[0];
+    return (
+      <DashboardPlanning
+        t={t}
+        dateLabel={new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
+        task={task}
+        taskCount={todayPlanTasks.length}
+        slotLabel={task ? `${translatePlanSlot(task.slotType || PLAN_SLOT_TYPES.FULL_DAY)} · ${task.timeLabel || fallbackPlanTimeLabel(workSchedule, task.plan.date)}` : ''}
+        onOpenFile={handleDownloadSinglePdf}
+        onOpenPlanning={() => navigateToTab('planning')}
+      />
+    );
+  };
   const openDashboardActivity = async (notification) => {
     await markNotificationsAsRead([notification]);
     if (headerNavItems.some(item => item.tab === notification.tabName)) navigateToTab(notification.tabName);
@@ -6248,6 +6279,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           onSave={saveChantierDetails}
           onClose={() => setShowEditChantierDetails(false)}
           onNotify={showFeedbackToast}
+        />
+      )}
+      {showDashboardCustomize && activeTab === 'dashboard' && (
+        <DashboardCustomizeSheet
+          t={t}
+          layout={dashboardLayout}
+          defaultPreset={dashboardDefaultPreset}
+          canAccess={canShowDashboardModule}
+          onSave={handleSaveDashboardLayout}
+          onClose={() => setShowDashboardCustomize(false)}
         />
       )}
       {showHelp && (
@@ -6890,261 +6931,58 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
         {activeTab === 'dashboard' && hasProjectAccess && (
           <div className="min-w-0 space-y-4 md:space-y-6">
-            <div className="relative flex min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-blue-800/50 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 px-4 py-4 text-white shadow-xl md:flex-row md:items-center md:rounded-3xl md:px-8 md:py-6">
-              <div className="pointer-events-none absolute right-0 top-0 hidden h-48 w-48 translate-x-8 -translate-y-8 rounded-full bg-blue-500/10 blur-2xl md:block"></div>
-              
-              <div className="relative z-10 min-w-0 space-y-1">
-                <div className="mb-1 inline-flex items-center gap-2 rounded-2xl border border-blue-400/30 bg-blue-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-300 md:text-[11px]">
-                  ✨ {t('dashboard.dashboardTitle')} • {t('common.active')}
-                </div>
-                <h1 className="break-words text-lg font-black tracking-tight sm:text-xl md:text-2xl">
-                  {t('dashboard.welcome', { name: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim() })}
-                </h1>
-                <p className="text-xs leading-5 text-slate-300">{t('dashboard.intro')}</p>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-bold capitalize text-slate-100">
-                    {activeRoleLabel}
-                  </span>
-                  {canManageActiveProject && (
-                    <span className="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
-                      {t('scope.projectManager')}
-                    </span>
-                  )}
-                </div>
-                <ChantierSummaryLine
-                  t={t}
-                  project={activeChantierObj}
-                  locale={dateLocale}
-                  onEdit={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
-                />
-              </div>
-
-              {canManageActiveProject && (
-              <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
-                <Key className="h-4 w-4 shrink-0 text-blue-400" />
-                <div className="min-w-0 text-xs">
-                  <span className="text-[10px] font-bold text-slate-300 md:hidden">{t('dashboard.projectCode')}</span>
-                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 md:block">{t('dashboard.projectCode')}</span>
-                  <strong
-                    className={`hidden break-all font-mono tracking-widest text-white transition-all duration-300 select-none md:block md:break-normal ${
-                      showProjectCode ? 'blur-none' : 'blur-sm'
-                    }`}
-                  >
-                    {myProjectCode}
-                  </strong>
-                  {showProjectCode && (
-                    <strong className="block max-w-[11rem] break-all font-mono text-[10px] tracking-wide text-white md:hidden">
-                      {myProjectCode}
-                    </strong>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowProjectCode((prev) => !prev)}
-                  title={showProjectCode ? t('dashboard.hideCode') : t('dashboard.showCode')}
-                  aria-label={showProjectCode ? t('dashboard.hideCode') : t('dashboard.showCode')}
-                  aria-expanded={showProjectCode}
-                  className="rounded-lg bg-white/10 px-2.5 py-2 text-slate-200 transition hover:bg-white/20 hover:text-white md:p-1.5"
-                >
-                  {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              )}
-            </div>
-
-            <div className={`grid min-w-0 gap-4 md:gap-6 ${projectNotifications.length ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : ''}`}>
-            {/* Compagnon : « Mes actions » sous le résumé du jour sur téléphone, au-dessus sur ordinateur. */}
-            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
-            <div className={`min-w-0 empty:hidden ${dashboardTodayProfile === 'terrain' ? 'order-2 md:order-1' : ''}`}>
-              <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
-            </div>
-
-            <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm ${dashboardTodayProfile === 'terrain' ? 'order-1 md:order-2 md:rounded-3xl md:p-5' : 'md:hidden'}`}>
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
-                <span className="shrink-0 text-[10px] font-semibold text-slate-500">
-                  {new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
-                </span>
-              </div>
-              <div className={`grid grid-cols-2 gap-2 md:gap-3 ${dashboardTodayProfile === 'terrain' ? 'md:grid-cols-3' : ''}`}>
-                {hasAccess('planning') && (
-                  (() => {
-                    const task = todayPlanTasks[0];
-                    const plan = task?.plan;
-                    const planFiles = Array.isArray(plan?.files) ? plan.files.filter(file => file?.data) : [];
-                    const badgeColor = task?.slotType === 'Matin'
-                      ? 'bg-amber-100 text-amber-800 border-amber-200'
-                      : task?.slotType === 'Après-midi'
-                        ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
-                        : task?.slotType === 'Journée complète'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                          : 'bg-blue-100 text-blue-800 border-blue-200';
-
-                    return (
-                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15 md:row-span-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-base font-black tracking-tight text-slate-950">{t('dashboard.todayPlanning')}</h3>
-                          <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
-                            <CalendarIcon className="h-3.5 w-3.5" /> <span className="uppercase">{t('common.today')}</span>
-                          </span>
-                        </div>
-
-                        {task ? (
-                          <div className="mt-3 space-y-2.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
-                                👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
-                              </span>
-                              <span className={`rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${badgeColor}`}>
-                                {translatePlanSlot(task.slotType || PLAN_SLOT_TYPES.FULL_DAY)} · {task.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date)}
-                              </span>
-                            </div>
-
-                            <div className="space-y-1 rounded-xl border border-slate-200/80 bg-white/80 p-3">
-                              <h4 className="flex items-start gap-2 text-sm font-black text-slate-900">
-                                <Home className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600" />
-                                <span>{task.title || t('planning.untitled')}</span>
-                              </h4>
-                              {task.description && (
-                                <p className="whitespace-pre-line pl-6 text-xs leading-relaxed text-slate-600">
-                                  {task.description}
-                                </p>
-                              )}
-                            </div>
-                            {todayPlanTasks.length > 1 && (
-                              <p className="text-[10px] font-semibold text-cyan-800">
-                                {t('planning.tasksToday', { count: todayPlanTasks.length })}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="mt-3 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs font-semibold text-slate-700">
-                            {t('dashboard.noTask')}
-                          </p>
-                        )}
-
-                        <div className="mt-3 space-y-2 rounded-xl border border-slate-200/70 bg-slate-50 p-3">
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            {t('planning.technicalRoute')}
-                          </span>
-                          {planFiles.length > 0 ? (
-                            planFiles.slice(0, 2).map((file, index) => (
-                              <div key={`${file.name || 'document'}-${index}`} className="flex items-center justify-between gap-2">
-                                <span className="flex min-w-0 items-center gap-2 truncate text-xs font-bold text-slate-800">
-                                  <FileText className="h-4 w-4 shrink-0 text-red-600" />
-                                  <span className="truncate">{file.name || t('planning.pdfDocument')}</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadSinglePdf(file)}
-                                  className="shrink-0 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-cyan-500"
-                                >
-                                  <Download className="mr-1 inline h-3 w-3" /> {t('common.open')}
-                                </button>
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-[10px] italic text-slate-500">{t('planning.noDocument')}</p>
-                          )}
-                          {planFiles.length > 2 && (
-                            <p className="text-[10px] text-slate-500">{t('planning.moreDocuments', { count: planFiles.length - 2 })}</p>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            goToTodayPlanning();
-                            setActiveTab('planning');
-                          }}
-                          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-cyan-500"
-                        >
-                          {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" />
-                        </button>
-                      </article>
-                    );
-                  })()
-                )}
-                {hasAccess('requests') && dashboardTodayProfile === 'terrain' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRequestStatusFilter('En attente');
-                      setRequestSearch('');
-                      setRequestWorkerFilter('all');
-                      setActiveTab('requests');
-                    }}
-                    className="group flex min-h-[148px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] hover:border-amber-300 hover:shadow-md md:min-h-[160px] md:p-4"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[10px] font-bold text-slate-700 sm:text-xs">{t('dashboard.pendingMaterial')}</span>
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                          <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-2xl font-black leading-none tracking-tight text-slate-950">{pendingRequestCount}</span>
-                      <span className="mt-1 flex min-h-8 items-start text-[10px] leading-4 text-slate-600">
-                        {t('dashboard.requestsToProcess', { count: pendingRequestCount })}
-                      </span>
-                    </span>
-                    <span className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2 text-[10px] font-bold text-amber-700 sm:text-xs">
-                      <span className="truncate">{t('dashboard.filterRequests')}</span>
-                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    </span>
-                  </button>
-                )}
-                {hasAccess('reclamations') && dashboardTodayProfile === 'terrain' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReclamationView('cards');
-                      setReclamationStatusFilter('À faire');
-                      setReclamationSearch('');
-                      setActiveTab('reclamations');
-                    }}
-                    className="group flex min-h-[148px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] hover:border-rose-300 hover:shadow-md md:min-h-[160px] md:p-4"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[10px] font-bold text-slate-700 sm:text-xs">{t('dashboard.activeComplaints')}</span>
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
-                          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-2xl font-black leading-none tracking-tight text-slate-950">
-                        {projectActiveReclamations.filter(item => item.status !== 'Fait').length}
-                      </span>
-                      <span
-                        className={`mt-1 flex min-h-8 min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-[9px] leading-3 ${
-                          reclamationRdvSummary.upcomingCount > 0
-                            ? 'border-rose-100 bg-rose-50 text-rose-700'
-                            : 'border-slate-200 bg-slate-50 text-slate-600'
-                        }`}
-                        title={upcomingAppointmentReminder}
-                      >
-                        <CalendarIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="line-clamp-2 min-w-0">{upcomingAppointmentReminder}</span>
-                      </span>
-                    </span>
-                    <span className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2 text-[10px] font-bold text-rose-700 sm:text-xs">
-                      <span className="truncate">{t('dashboard.viewComplaints')}</span>
-                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    </span>
-                  </button>
-                )}
-              </div>
-            </section>
-
-            </div>
-            <DashboardActivity
+            <DashboardHeader
               t={t}
-              items={projectNotifications}
               locale={dateLocale}
-              isRead={notification => isNotificationRead(notification, authUserUid)}
-              onOpen={openDashboardActivity}
+              firstName={currentUser?.firstName || currentUser?.name || ''}
+              roleLabel={activeRoleLabel}
+              project={activeChantierObj}
+              projectName={activeChantierObj?.name || myProjectCode}
+              projectCode={canManageActiveProject ? myProjectCode : ''}
+              codeVisible={showProjectCode}
+              onToggleCode={() => setShowProjectCode(previous => !previous)}
+              onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
+              onCustomize={() => setShowDashboardCustomize(true)}
             />
+
+            {/* Compagnon : planning du jour et actions d'abord. Gestion : indicateurs d'abord. */}
+            {dashboardTodayProfile === 'terrain' && (
+              <>
+                {hasAccess('planning') && renderDashboardPlanning()}
+                <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+              </>
+            )}
+
+            <DashboardWidgets
+              t={t}
+              locale={dateLocale}
+              ids={visibleWidgets(dashboardLayout, canShowDashboardModule)}
+              counts={dashboardCounts}
+              hints={dashboardTodayProfile === 'terrain' ? { rdvToday: nextAppointmentHint } : {}}
+              hours={dashboardHours}
+              hoursPersonal={pointageMode !== 'team'}
+              team={dashboardTeam}
+              roleLabels={{ ...roleLabels, admin: t('dashboard.widgets.adminRole') }}
+              onNavigate={openDashboardTarget}
+              onCustomize={() => setShowDashboardCustomize(true)}
+            />
+
+            <div className={`grid min-w-0 items-start gap-4 empty:hidden md:gap-5 ${dashboardTodayProfile !== 'terrain' && projectNotifications.length ? 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
+              {dashboardTodayProfile !== 'terrain' && (
+                <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+              )}
+              <DashboardActivity
+                t={t}
+                items={projectNotifications}
+                locale={dateLocale}
+                isRead={notification => isNotificationRead(notification, authUserUid)}
+                onOpen={openDashboardActivity}
+              />
             </div>
+
+            {dashboardTodayProfile !== 'terrain' && hasAccess('planning') && (
+              <div className="md:hidden">{renderDashboardPlanning()}</div>
+            )}
           </div>
         )}
 
@@ -10951,43 +10789,6 @@ export default function App() {
     <AppErrorBoundary>
       <AppContent />
     </AppErrorBoundary>
-  );
-}
-
-// Ville / adresse, type et dates prévues du chantier actif (visibles par tous les membres).
-// Le client et la référence interne ne sont jamais affichés ici : ils restent dans la fenêtre administrateur.
-function ChantierSummaryLine({ t, project, locale, onEdit }) {
-  if (!project) return null;
-  const formatDate = value => (value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const place = [project.address, project.city].filter(Boolean).join(', ');
-  const start = formatDate(project.plannedStartDate);
-  const end = formatDate(project.plannedEndDate);
-  const dates = start && end ? `${start} → ${end}` : start || (end ? `→ ${end}` : '');
-  if (!place && !dates && !project.projectType && !onEdit) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-300">
-      {place && (
-        <span className="inline-flex min-w-0 items-center gap-1">
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-300" aria-hidden="true" />
-          <span className="break-words">{place}</span>
-        </span>
-      )}
-      {project.projectType && <span>{t(`projectForm.types.${project.projectType}`)}</span>}
-      {dates && (
-        <span className="inline-flex items-center gap-1">
-          <CalendarRange className="h-3.5 w-3.5 shrink-0 text-blue-300" aria-hidden="true" /> {dates}
-        </span>
-      )}
-      {onEdit && (
-        <button
-          type="button"
-          onClick={onEdit}
-          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
-        >
-          <Pencil className="h-3 w-3" aria-hidden="true" /> {t('projectForm.infoButton')}
-        </button>
-      )}
-    </div>
   );
 }
 

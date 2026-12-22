@@ -901,6 +901,25 @@ test('new member profiles and private contact documents are created atomically w
   );
 });
 
+test('dashboard preferences: only the account itself writes a bounded, well-formed value', async () => {
+  const prefs = { version: 1, preset: 'custom', order: ['hoursWeek', 'fieldTeam'], hidden: ['fieldTeam'], updatedAt: 1766448000000 };
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'users', 'worker-a'), { role: 'Compagnon' });
+  });
+  const workerDb = testEnv.authenticatedContext('worker-a').firestore();
+  const ref = doc(workerDb, 'users', 'worker-a');
+  await assertSucceeds(updateDoc(ref, { dashboardPrefs: prefs }));
+  for (const invalid of [
+    'admin', { ...prefs, order: 'hoursWeek' }, { ...prefs, extra: true }, { ...prefs, order: Array(31).fill('x') },
+    { ...prefs, updatedAt: 'now' }, { order: [] },
+  ]) await assertFails(updateDoc(ref, { dashboardPrefs: invalid }));
+  await assertFails(updateDoc(ref, { dashboardPrefs: prefs, role: 'Admin' }));
+  for (const uid of ['worker-b', 'admin-a']) {
+    const otherDb = testEnv.authenticatedContext(uid).firestore();
+    await assertFails(updateDoc(doc(otherDb, 'users', 'worker-a'), { dashboardPrefs: { ...prefs, updatedAt: 1766448000001 } }));
+  }
+});
+
 test('private contacts honor sharing and accepted requests while email remains admin-only', async () => {
   await testEnv.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
