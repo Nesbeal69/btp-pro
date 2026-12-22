@@ -23,10 +23,10 @@ Les variables sont celles générées par Tailwind. La valeur `oklch` est la vra
 | `--color-blue-100` | `93.2% .032 255.585` | `#dbeafe` | Bordures douces, texte secondaire sur bleu |
 | `--color-blue-200` | `88.2% .059 254.128` | `#bedbff` | Bordure du badge d'accueil, filet des étapes |
 | `--color-blue-400` | `70.7% .165 254.624` | `#51a2ff` | Milieu du filet des étapes |
-| `--color-blue-500` | `62.3% .214 259.815` | `#2b7fff` | Survol du bouton d'accueil, anneau de focus du sélecteur de langue |
-| `--color-blue-600` | `54.6% .245 262.881` | `#155dfc` | Bouton principal de l'accueil, « PRO » du logo texte, coches |
-| `--color-blue-700` | `48.8% .243 264.376` | `#1447e6` | **Accent principal** : boutons, surtitres, icônes, offre Pro, appel final |
-| `--color-blue-800` | `42.4% .199 265.638` | `#193cb8` | Survol des boutons, texte sur bouton blanc, dégradés |
+| `--color-blue-500` | `62.3% .214 259.815` | `#2b7fff` | Anneau de focus du sélecteur de langue |
+| `--color-blue-600` | `54.6% .245 262.881` | `#155dfc` | « PRO » du logo texte, coches |
+| `--color-blue-700` | `48.8% .243 264.376` | `#1447e6` | **Accent principal** : boutons, surtitres, icônes, contour de focus, offre Pro, appel final |
+| `--color-blue-800` | `42.4% .199 265.638` | `#193cb8` | Survol des boutons, seconde ligne du titre d'accueil, texte sur bouton blanc, dégradés |
 | `--color-blue-900` | `37.9% .146 265.522` | `#1c398e` | Ombres teintées seulement (`/5`) |
 | `--color-blue-950` | `28.2% .091 267.935` | `#162456` | **Section sombre** « Pensé pour le terrain », logo texte, ombres |
 
@@ -36,7 +36,7 @@ Les variables sont celles générées par Tailwind. La valeur `oklch` est la vra
 |---|---|---|---|
 | `--color-sky-200` | `90.1% .058 230.902` | `#b8e6fe` | Surtitre et coches de l'offre Pro, badge « Un périmètre clair » |
 | `--color-sky-300` | `82.8% .111 230.318` | `#74d4ff` | Surtitre et icônes sur `blue-950` |
-| `--color-sky-400` | `74.6% .16 232.661` | `#00bcff` | Halos flous, fond d'icône `/10` |
+| `--color-sky-400` | `74.6% .16 232.661` | `#00bcff` | Halo de l'appel final, fond d'icône `/10` |
 | `--color-sky-500` | `68.5% .169 237.323` | `#00a6f4` | Halo flou `/15` |
 
 ### Ardoise : neutres
@@ -84,7 +84,7 @@ Les variables sont celles générées par Tailwind. La valeur `oklch` est la vra
 | `blue-700` / `slate-50` | 6,52 | oui |
 | `blue-700` / `blue-50` | 6,26 | oui |
 | blanc / `blue-600` | 5,26 | oui |
-| blanc / `blue-500` | 3,76 | **non** (survol actuel du bouton d'accueil) |
+| blanc / `blue-500` | 3,76 | **non** |
 | blanc / `blue-800` | 8,84 | oui |
 | blanc / `blue-950` | 14,72 | oui |
 | `slate-300` / `blue-950` | 9,92 | oui |
@@ -106,7 +106,7 @@ Accueil, voile `bg-white/75` au-dessus d'un pixel noir (pire cas théorique) : `
 
 | Rôle | Classes actuelles |
 |---|---|
-| Titre d'accueil (h1) | `text-4xl sm:text-5xl 2xl:text-6xl font-black leading-[1.05] tracking-tight` (36 / 48 / 60 px) |
+| Titre d'accueil (h1) | `text-[2rem] sm:text-5xl 2xl:text-6xl font-black leading-[1.05] tracking-tight` (32 / 48 / 60 px) |
 | Titre de section (h2) | `text-3xl sm:text-4xl font-black tracking-tight` (30 / 36 px) |
 | Titre de l'appel final | `text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight` (30 / 36 / 48 px) |
 | Titre de carte (h3) | `text-base font-black` ; profils `text-2xl sm:text-3xl` ; offres `text-2xl` |
@@ -114,7 +114,7 @@ Accueil, voile `bg-white/75` au-dessus d'un pixel noir (pire cas théorique) : `
 | Introduction de section | `text-base leading-7` |
 | Texte de carte | `text-sm leading-6` |
 | Boutons | `text-sm font-black` ou `font-bold` |
-| Plus petits textes | `text-[9px]` (signature du logo), `text-[11px]` (badges, encadré de notification) |
+| Plus petits textes | `text-[11px]` (badges des offres) |
 
 Graisses utilisées : 300 (« PRO » du logo), 500, 600, 700, 900. `tabular-nums` est utilisé dans l'application, **pas encore dans la vitrine**.
 
@@ -137,11 +137,9 @@ Graisses utilisées : 300 (« PRO » du logo), 500, 600, 700, 900. `tabular-nums
 
 | Nom | Définition |
 |---|---|
-| `.vitrine-float` | 8 px vertical, `6s ease-in-out infinite` |
-| `.vitrine-float-slow` | même mouvement, `8s ease-in-out -3s infinite` |
 | `[data-reveal]` | opacité `0.7s ease`, translation de 18 px en `0.7s cubic-bezier(0.2, 0.7, 0.2, 1)` ; actif seulement sous `.vitrine-reveal-ready` |
 
-`prefers-reduced-motion: reduce` désactive les trois. Les éléments d'une grille se décalent de 70 à 90 ms (`transitionDelay`).
+`prefers-reduced-motion: reduce` le désactive. Les éléments d'une grille se décalent de 70 à 90 ms (`transitionDelay`).
 
 ## Icônes et images
 
@@ -149,9 +147,12 @@ Icônes : `lucide-react` exclusivement, de 14 à 22 px.
 
 | Fichier (`public/`) | Dimensions | Poids | Emploi |
 |---|---|---|---|
-| `logo-off.png` | 2000 × 2000 | 1 400 Ko | En-tête (40 px) et pied de page (32 px) |
+| `logo-vitrine.webp` | 120 × 120 | 5 Ko | En-tête (40 px) |
+| `logo-off.png` | 2000 × 2000 | 1 400 Ko | Pied de page (32 px) et application |
 | `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Fond de l'accueil, `blur-sm` + voile `bg-white/75` |
-| `mobile-preview.webp` | 900 × 1825 | 96 Ko | Téléphone, masqué sous 640 px |
-| `vitrine-dashboard.webp` | 1600 × 705 | 45 Ko | Capture du tableau de bord |
+| `mobile-preview.webp` | 780 × 1640 | 77 Ko | Téléphone, seule capture affichée sous 640 px |
+| `vitrine-dashboard.webp` | 1600 × 993 | 67 Ko | Tableau de bord, à partir de 640 px |
+
+Les deux captures viennent de l'application lancée en local, avec un chantier et des noms fictifs.
 
 Le logo est bleu marine et bleu ciel, avec une maison, un immeuble et un casque. `logo.png` porte le nom « BÂTIR+ PRO » ; `logo-off.png` est la version sans texte. Ses teintes ne sont définies nulle part dans le code : ne pas en déduire de tokens.

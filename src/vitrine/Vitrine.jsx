@@ -7,7 +7,6 @@ import {
   Building2,
   CalendarDays,
   Check,
-  CircleCheck,
   Clock3,
   FileWarning,
   HardHat,
@@ -70,6 +69,9 @@ const plans = [
 const HERO_BLUR = 'blur-sm';
 const HERO_VEIL = 'bg-white/75';
 
+// Contour de focus clavier de l'en-tête et de l'accueil.
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700';
+
 function useReveal() {
   const rootRef = useRef(null);
 
@@ -105,8 +107,8 @@ function SectionHeading({ eyebrow, title, text, centered = false, dark = false }
   );
 }
 
-// Téléphone (style iPhone sobre) affichant la capture mobile. L'image doit être anonymisée AVANT
-// d'être placée dans public/ : un flou CSS ne protège rien, le fichier reste téléchargeable tel quel.
+// Téléphone (style iPhone sobre) affichant la capture mobile. Les captures viennent de l'application lancée
+// en local, avec un chantier et des noms fictifs : jamais de données client, même floutées.
 function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
   return (
     <div className={`pointer-events-none select-none ${className}`}>
@@ -115,53 +117,33 @@ function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
           <div className="flex h-4 items-center justify-center bg-white" aria-hidden="true">
             <span className="h-[7px] w-9 rounded-full bg-slate-950" />
           </div>
-          <img src={src} alt={alt} width="900" height="1825" decoding="async" className="block h-auto w-full" />
+          <img src={src} alt={alt} width="780" height="1640" decoding="async" className="block h-auto w-full" />
         </div>
       </div>
     </div>
   );
 }
 
-// Captures réelles anonymisées (tableau de bord ordinateur + mobile) et deux encadrés flottants animés.
-// Téléphone en bas à droite (masqué sous 640 px), encadrés à gauche pour ne pas se chevaucher.
+// Captures réelles à données fictives : tableau de bord sur ordinateur, téléphone en bas à droite.
+// Sous 640 px, le tableau de bord serait illisible : seul le téléphone est affiché.
 function AppPreview({ t }) {
   return (
-    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-32 sm:pt-12 md:pb-40 lg:max-w-none lg:pb-48 xl:pb-52">
-      <div className="absolute -inset-6 top-6 rounded-[2.5rem] bg-sky-400/10 blur-2xl" aria-hidden="true" />
-
-      <div className="relative">
-        <figure className="relative overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50 ring-1 ring-black/5">
-          <img
-            src="/vitrine-dashboard.webp"
-            alt={t('landing.previewAlt')}
-            width="1600"
-            height="705"
-            decoding="async"
-            className="block h-auto w-full"
-          />
-        </figure>
-
-        <div className="vitrine-float absolute -bottom-5 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:-left-3 lg:-left-6" aria-hidden="true">
-          <CircleCheck size={17} className="text-blue-600" />
-          <span className="text-xs font-bold text-slate-800">{t('landing.mockSigned')}</span>
-        </div>
-      </div>
+    <div className="relative mx-auto w-full max-w-xl sm:pb-24 lg:max-w-none">
+      <figure className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-blue-950/50 sm:block">
+        <img
+          src="/vitrine-dashboard.webp"
+          alt={t('landing.previewAlt')}
+          width="1600"
+          height="993"
+          decoding="async"
+          className="block h-auto w-full"
+        />
+      </figure>
 
       <PhoneMockup
         alt={t('landing.mobilePreviewAlt')}
-        className="absolute bottom-0 right-2 hidden w-40 rotate-[3deg] sm:block md:w-44 lg:-right-2 lg:w-48 xl:w-52"
+        className="mx-auto w-60 sm:absolute sm:bottom-0 sm:right-2 sm:w-40 md:w-44 lg:-right-2 lg:w-36 xl:w-48"
       />
-
-      <div className="vitrine-float-slow absolute right-2 top-0 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:-left-3 sm:right-auto sm:w-64 lg:-left-6" aria-hidden="true">
-        <div className="flex items-start gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white"><BellRing size={15} /></span>
-          <div className="min-w-0">
-            <p className="text-xs font-black text-slate-900">{t('landing.mockNotif')}</p>
-            <p className="mt-0.5 text-[11px] leading-4 text-slate-500">{t('landing.mockNotifText')}</p>
-          </div>
-        </div>
-      </div>
-
     </div>
   );
 }
@@ -196,17 +178,17 @@ export default function Vitrine({ onOpenAuth }) {
     <div ref={rootRef} className="min-h-screen overflow-x-clip bg-white text-slate-900">
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <a href="#accueil" onClick={closeMenu} className="flex items-center gap-3" aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
-            <img src="/logo-off.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
+          <a href="#accueil" onClick={closeMenu} className={`flex min-h-11 shrink-0 items-center gap-3 rounded-lg ${FOCUS}`} aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
+            <img src="/logo-vitrine.webp" alt="" width="120" height="120" className="h-10 w-10 shrink-0 object-contain" />
             <span className="leading-none">
               <span className="block text-lg font-black tracking-tight text-blue-950">BÂTIR+ <span className="font-light text-blue-600">PRO</span></span>
-              <span className="mt-1 block text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">{t('landing.tagline')}</span>
+              <span className="mt-1 block text-xs font-semibold text-slate-600 lg:hidden xl:block">{t('landing.tagline')}</span>
             </span>
           </a>
 
-          <nav className="hidden items-center gap-7 lg:flex" aria-label={t('landing.navLabel')}>
+          <nav className="hidden items-center gap-5 lg:flex xl:gap-7" aria-label={t('landing.navLabel')}>
             {navItems.map(([label, href]) => (
-              <a key={href} href={href} className="text-sm font-semibold text-slate-600 transition hover:text-blue-700">
+              <a key={href} href={href} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded text-sm font-semibold text-slate-600 transition hover:text-blue-700 ${FOCUS}`}>
                 {label}
               </a>
             ))}
@@ -214,17 +196,17 @@ export default function Vitrine({ onOpenAuth }) {
 
           <div className="hidden items-center gap-2 lg:flex">
             <LanguageSelector />
-            <button type="button" onClick={() => openAuth('login')} className="rounded-xl px-3 py-2 text-sm font-bold text-slate-700 transition hover:text-blue-700">
+            <button type="button" onClick={() => openAuth('login')} className={`min-h-11 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-bold text-slate-700 transition hover:text-blue-700 ${FOCUS}`}>
               {t('landing.login')}
             </button>
-            <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-700/30 transition hover:bg-blue-800">
+            <button type="button" onClick={openCreate} className={`hidden min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-blue-700 bg-white px-4 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-50 xl:inline-flex ${FOCUS}`}>
               {t('landing.start')} <ArrowRight size={16} />
             </button>
           </div>
 
           <button
             type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-800 lg:hidden"
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-800 lg:hidden ${FOCUS}`}
             onClick={() => setMenuOpen(value => !value)}
             aria-label={menuOpen ? t('common.close') : t('nav.menu')}
             aria-expanded={menuOpen}
@@ -237,7 +219,7 @@ export default function Vitrine({ onOpenAuth }) {
           <div className="max-h-[calc(100dvh-72px)] overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 shadow-lg lg:hidden">
             <nav className="mx-auto flex max-w-7xl flex-col gap-1" aria-label={t('landing.navLabel')}>
               {navItems.map(([label, href]) => (
-                <a key={href} href={href} onClick={closeMenu} className="rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <a key={href} href={href} onClick={closeMenu} className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 ${FOCUS}`}>
                   {label}
                 </a>
               ))}
@@ -245,13 +227,13 @@ export default function Vitrine({ onOpenAuth }) {
                 <LanguageSelector className="w-full justify-between px-3" />
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
-                <button type="button" onClick={() => openAuth('login')} className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold">
+                <button type="button" onClick={() => openAuth('login')} className={`min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold ${FOCUS}`}>
                   {t('landing.login')}
                 </button>
-                <button type="button" onClick={openCreate} className="rounded-xl bg-blue-700 px-3 py-2.5 text-sm font-bold text-white">
+                <button type="button" onClick={openCreate} className={`min-h-11 rounded-xl bg-blue-700 px-3 text-sm font-bold text-white ${FOCUS}`}>
                   {t('landing.start')}
                 </button>
-                <button type="button" onClick={openJoin} className="col-span-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 underline underline-offset-4">
+                <button type="button" onClick={openJoin} className={`col-span-2 min-h-11 rounded-xl px-3 text-xs font-semibold text-slate-600 underline underline-offset-4 ${FOCUS}`}>
                   {t('landing.requestAccess')}
                 </button>
               </div>
@@ -273,29 +255,29 @@ export default function Vitrine({ onOpenAuth }) {
               <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-blue-800">
                 <HardHat size={14} /> {t('landing.heroEyebrow')}
               </p>
-              <h1 data-reveal className="mt-5 text-4xl font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl 2xl:text-6xl">
+              <h1 data-reveal className="mt-5 text-[2rem] font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl 2xl:text-6xl">
                 {t('landing.heroTitle')}
-                <span className="mt-2 block bg-gradient-to-r from-blue-800 to-blue-700 bg-clip-text text-transparent">{t('landing.heroTitleAccent')}</span>
+                <span className="mt-2 block text-blue-800">{t('landing.heroTitleAccent')}</span>
               </h1>
               <p data-reveal className="mt-5 max-w-xl text-base leading-7 text-slate-800 sm:text-lg">
                 {t('landing.heroText')}
               </p>
 
               <div data-reveal className="mt-7 flex flex-col gap-3 sm:flex-row">
-                <button type="button" onClick={openCreate} className="group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-950/40 ring-1 ring-sky-300/30 transition hover:bg-blue-500">
+                <button type="button" onClick={openCreate} className={`group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-3.5 text-sm font-black text-white shadow-md shadow-blue-700/25 transition hover:bg-blue-800 ${FOCUS}`}>
                   {t('landing.start')} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
                 </button>
-                <a href="#fonctionnalites" className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 transition hover:bg-white">
+                <a href="#fonctionnalites" className={`inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 transition hover:bg-white ${FOCUS}`}>
                   {t('landing.discover')}
                 </a>
               </div>
 
-              <p data-reveal className="mt-4 text-sm text-slate-800">
-                {t('landing.existingCode')}{' '}
-                <button type="button" onClick={openJoin} className="font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950">
+              <div data-reveal className="mt-4 flex flex-wrap items-center gap-x-1.5 text-sm text-slate-800">
+                <span>{t('landing.existingCode')}</span>
+                <button type="button" onClick={openJoin} className={`rounded py-3 font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950 ${FOCUS}`}>
                   {t('landing.requestAccess')}
                 </button>
-              </p>
+              </div>
 
               <ul data-reveal className="mt-7 grid gap-2.5 border-t border-slate-900/15 pt-5 sm:grid-cols-3">
                 {['landing.heroPoint1', 'landing.heroPoint2', 'landing.heroPoint3'].map(key => (
