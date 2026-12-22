@@ -449,6 +449,18 @@ service cloud.firestore {
           && (!preferences.keys().hasAny(['security']) || preferences.security is bool);
       }
 
+      // Affichage de l'accueil (ordre et widgets masqués) : aucun droit n'en dépend.
+      function validDashboardPrefs(prefs) {
+        return prefs is map
+          && prefs.keys().hasOnly(['version', 'preset', 'order', 'hidden', 'updatedAt'])
+          && prefs.keys().hasAll(['version', 'preset', 'order', 'hidden', 'updatedAt'])
+          && prefs.version is int
+          && prefs.preset is string && prefs.preset.size() <= 30
+          && prefs.order is list && prefs.order.size() <= 30
+          && prefs.hidden is list && prefs.hidden.size() <= 30
+          && prefs.updatedAt is int;
+      }
+
       function validProfileRole(role) {
         return role is string
           && role.matches('(?s).*\\S.*')
@@ -601,10 +613,12 @@ service cloud.firestore {
             || request.resource.data.sharePhone is bool)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
             || validNotificationPreferences(request.resource.data.notifTabs))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dashboardPrefs'])
+            || validDashboardPrefs(request.resource.data.dashboardPrefs))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'language', 'activeChantierCode',
-            'projectCode', 'adminProjectCode'
+            'projectCode', 'adminProjectCode', 'dashboardPrefs'
           ])
           && (
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([

@@ -209,3 +209,12 @@ Le délai est un nombre entier de minutes de 0 à 1440 ; `false` désactive la c
 La transaction empêche les créations concurrentes en double et une seule tentative FCM est réclamée par notification. Comme FCM n'offre pas de transaction avec Firestore, une panne après cette réclamation peut empêcher la livraison ; les échecs sont journalisés et ne sont pas automatiquement renvoyés. La vérification parcourt chaque minute les feuilles et RDV des dates concernées, ce qui entraîne des lectures Firestore proportionnelles à leur nombre.
 
 Déploiement : `firebase deploy --project batirplus --only functions:sendScheduledReminders,functions:sendNotificationPush`, puis redéployer le client web. Le déploiement planifié nécessite Cloud Scheduler et la facturation Firebase.
+
+## Accueil personnalisable
+
+Bouton « Personnaliser » de l'accueil : widgets affichés, ordre, modèle par rôle (Chef d'équipe, Conducteur, Admin), réinitialisation.
+
+- **Widgets et modèles** : `src/utils/dashboardLayout.js`. Un modèle ne change que l'affichage : un widget hors droits n'est ni affiché ni proposé. Ajouter un widget : une entrée dans `DASHBOARD_WIDGETS` et dans chaque modèle, son rendu dans `src/components/dashboard/DashboardWidgets.jsx`, son nom dans `dashboard.widgets` (4 langues).
+- **Données** : dérivées des lectures déjà en place dans `App.jsx` (aucune requête ajoutée). Les heures suivent les règles de l'onglet Pointage (`src/utils/dashboardData.js`).
+- **Préférences** : champ `dashboardPrefs` de `users/{uid}`, lu avec le profil à la connexion, une écriture par enregistrement. Copie dans le stockage local (`btp:dashboard:{uid}`), utilisée si l'écriture est refusée ou impossible ; la version la plus récente gagne.
+- **Déploiement** : `firebase deploy --project batirplus --only firestore:rules` avant le client web. Sans cette règle, les préférences restent sur l'appareil.
