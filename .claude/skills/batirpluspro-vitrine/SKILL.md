@@ -208,7 +208,6 @@ Relevés dans le code le 22 décembre 2026. Vérifier qu'ils existent encore. Le
 | Écart | Où |
 |---|---|
 | Les CGU annoncent un accès gratuit « pendant la phase de lancement » et des offres « Multi-chantiers » et « Sur-mesure » sur devis ; la page vend Pro à 89 €/mois. **À faire trancher par le propriétaire.** | `PrivacyFooter.jsx`, section 5 des CGU |
-| Logo de 2000 × 2000 px et 1,4 Mo affiché à 32 px (l'en-tête utilise déjà `logo-vitrine.webp`) | `PrivacyFooter.jsx` |
 | Halos flous (section sombre, appel final) et surtitre à chaque section | `Vitrine.jsx` |
 | Textes de 11 px | Badges des offres |
 | Sélecteur de langue mobile de 40 px, sous les 44 px visés (partagé avec l'application) | `LanguageSelector.jsx` |

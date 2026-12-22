@@ -75,7 +75,7 @@ export default function PrivacyFooter({ showLogo = false }) {
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             {showLogo ? (
-              <img src="/logo-off.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
+              <img src="/logo-vitrine.webp" alt="Logo BÂTIR+ PRO" width="120" height="120" className="h-8 w-8 shrink-0 object-contain" />
             ) : (
               <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
             )}
