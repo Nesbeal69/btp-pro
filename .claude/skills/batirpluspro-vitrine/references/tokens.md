@@ -152,8 +152,8 @@ Icônes : `lucide-react` exclusivement, de 14 à 22 px.
 | `hero-chantier-fond.webp` | 960 × 640 | 78 Ko | Fond de l'accueil, `blur-sm` + voile `bg-white/75` |
 | `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Original net du précédent, non chargé par la page |
 | `mobile-preview.webp` | 780 × 1640 | 77 Ko | Téléphone, seule capture affichée sous 640 px |
-| `vitrine-dashboard.webp` | 1600 × 993 | 67 Ko | Tableau de bord, à partir de 640 px |
+| `vitrine-dashboard.webp` | 1600 × 993 | 60 Ko | Maquette du tableau de bord, à partir de 640 px |
 
-Les deux captures viennent de l'application lancée en local, avec un chantier et des noms fictifs.
+`mobile-preview.webp` est une capture de l'application lancée en local. `vitrine-dashboard.webp` est une **maquette composée** à la demande du propriétaire : le graphique des heures et la liste d'équipe n'existent pas sur l'accueil réel. Chantier et noms fictifs dans les deux.
 
 Le logo est bleu marine et bleu ciel, avec une maison, un immeuble et un casque. `logo.png` porte le nom « BÂTIR+ PRO » ; `logo-off.png` est la version sans texte. Ses teintes ne sont définies nulle part dans le code : ne pas en déduire de tokens.

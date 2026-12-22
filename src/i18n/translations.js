@@ -1792,7 +1792,7 @@ export const translations = {
       termsTitle: 'Conditions générales d’utilisation — {{brand}}', version: 'Version en vigueur : décembre 2026',
     },
     landing: {
-      previewAlt: "Tableau de bord BÂTIR+ PRO : planning, demandes de matériel et réclamations du chantier.",
+      previewAlt: "Aperçu du tableau de bord BÂTIR+ PRO : réclamations, rendez-vous, matériel en attente, heures pointées et équipe du chantier.",
       mobilePreviewAlt: "Application BÂTIR+ PRO sur mobile : tableau de bord et planning du jour.",
       offersEyebrow: "Formules",
       offersTitle: "Essentiel gratuit, Pro quand vous grandissez.",
@@ -3702,7 +3702,7 @@ export const translations = {
       termsTitle: 'Terms of use — {{brand}}', version: 'Current version: December 2026',
     },
     landing: {
-      previewAlt: "BÂTIR+ PRO dashboard: site planning, material requests and claims.",
+      previewAlt: "BÂTIR+ PRO dashboard preview: claims, appointments, pending material, logged hours and site team.",
       mobilePreviewAlt: "BÂTIR+ PRO on mobile: dashboard and today’s planning.",
       offersEyebrow: "Plans",
       offersTitle: "Essentiel for free, Pro as you grow.",
@@ -5616,7 +5616,7 @@ export const translations = {
       termsTitle: 'Termos de utilização — {{brand}}', version: 'Versão em vigor: dezembro de 2026',
     },
     landing: {
-      previewAlt: "Painel BÂTIR+ PRO: planeamento, pedidos de material e reclamações da obra.",
+      previewAlt: "Pré-visualização do painel BÂTIR+ PRO: reclamações, marcações, material pendente, horas registadas e equipa da obra.",
       mobilePreviewAlt: "BÂTIR+ PRO no telemóvel: painel e planeamento do dia.",
       offersEyebrow: "Fórmulas",
       offersTitle: "Essentiel gratuito, Pro quando crescer.",
@@ -7534,7 +7534,7 @@ export const translations = {
       termsTitle: 'Condiții de utilizare — {{brand}}', version: 'Versiune în vigoare: decembrie 2026',
     },
     landing: {
-      previewAlt: "Tabloul de bord BÂTIR+ PRO: planificare, cereri de materiale și reclamații pe șantier.",
+      previewAlt: "Previzualizare a tabloului de bord BÂTIR+ PRO: reclamații, programări, materiale în așteptare, ore pontate și echipa șantierului.",
       mobilePreviewAlt: "BÂTIR+ PRO pe mobil: tablou de bord și planificarea zilei.",
       offersEyebrow: "Abonamente",
       offersTitle: "Essentiel gratuit, Pro când vă extindeți.",

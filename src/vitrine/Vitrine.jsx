@@ -108,7 +108,7 @@ function SectionHeading({ eyebrow, title, text, centered = false, dark = false }
   );
 }
 
-// Téléphone (style iPhone sobre) affichant la capture mobile. Les captures viennent de l'application lancée
+// Téléphone (style iPhone sobre) affichant la capture mobile. Elle vient de l'application lancée
 // en local, avec un chantier et des noms fictifs : jamais de données client, même floutées.
 function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
   return (
@@ -125,7 +125,8 @@ function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
   );
 }
 
-// Captures réelles à données fictives : tableau de bord sur ordinateur, téléphone en bas à droite.
+// Ordinateur : maquette composée du tableau de bord (heures pointées et équipe ne sont pas sur l'accueil réel).
+// Téléphone : capture réelle à données fictives, en bas à gauche pour ne couvrir que le menu de la maquette.
 // Sous 640 px, le tableau de bord serait illisible : seul le téléphone est affiché (loading="lazy" évite de le télécharger).
 function AppPreview({ t }) {
   return (
@@ -144,7 +145,7 @@ function AppPreview({ t }) {
 
       <PhoneMockup
         alt={t('landing.mobilePreviewAlt')}
-        className="mx-auto w-60 sm:absolute sm:bottom-0 sm:right-2 sm:w-40 md:w-44 lg:-right-2 lg:w-36 xl:w-48"
+        className="mx-auto w-60 sm:absolute sm:bottom-0 sm:-left-6 sm:w-32 lg:-left-8 lg:w-28 xl:w-36"
       />
     </div>
   );
