@@ -108,6 +108,7 @@ import {
 import PointageTab from './components/pointage/PointageTab';
 import ReclamationsTable from './components/reclamations/ReclamationsTable';
 import { claimFiltersStorageKey } from './components/reclamations/claimFilters';
+import { ClaimSearchInput } from './components/reclamations/ClaimFiltersToolbar';
 import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
@@ -3719,14 +3720,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       group.highestPriorityItem = unresolvedItems[0] || group.items[0];
       return group;
     }).filter(group => {
-      const query = reclamationSearch.toLowerCase().trim();
-      const matchesSearch = (
-        group.apartment.toLowerCase().includes(query) ||
-        group.building.toLowerCase().includes(query) ||
-        group.clientName.toLowerCase().includes(query) ||
-        group.items.some(i => i.observation?.toLowerCase().includes(query))
-      );
-
       let matchesStatus = true;
       if (!showArchived && reclamationStatusFilter === 'À faire') {
         matchesStatus = group.items.some(i => i.status !== 'Fait');
@@ -3734,9 +3727,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         matchesStatus = group.items.every(i => i.status === 'Fait');
       }
 
-      return matchesSearch && matchesStatus;
+      return matchesStatus;
     });
-  }, [projectActiveReclamations, projectArchivedReclamations, reclamationSearch, reclamationStatusFilter, reclamationView]);
+  }, [projectActiveReclamations, projectArchivedReclamations, reclamationStatusFilter, reclamationView]);
 
   const today = getTodayDateString();
   const todayPlanTasks = useMemo(() => {
@@ -7566,31 +7559,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 border-t border-white/10 bg-black/25 px-5 py-3 md:flex-row md:items-center md:px-7">
-                <div className="relative min-w-0 flex-1 md:min-w-[320px]">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={reclamationSearch}
-                    onChange={e => setReclamationSearch(e.target.value)}
-                    placeholder={t('complaints.searchPlaceholder')}
-                    aria-label={t('complaints.searchPlaceholder')}
-                    className="w-full rounded-xl border border-white/15 bg-black/40 py-2.5 pl-10 pr-10 text-sm text-white placeholder-slate-400 focus:border-red-400/60 focus:outline-none focus:ring-2 focus:ring-red-500/20 [&::-webkit-search-cancel-button]:hidden"
-                  />
-                  {reclamationSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setReclamationSearch('')}
-                      className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
-                      aria-label={t('complaints.table.clearSearch')}
-                      title={t('complaints.table.clearSearch')}
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/30 p-1 md:flex" role="group" aria-label={t('complaints.table.viewsLabel')}>
+              <div className="border-t border-white/10 bg-black/25 px-5 py-3 md:px-7">
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/30 p-1 md:inline-flex" role="group" aria-label={t('complaints.table.viewsLabel')}>
                   {[
                     ['cards', t('complaints.table.tabOpen'), projectActiveReclamations.filter(item => item.status !== 'Fait').length],
                     ['resolved', t('complaints.table.tabResolved'), projectActiveReclamations.filter(item => item.status === 'Fait').length],
@@ -7616,6 +7586,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
             </div>
 
+            {reclamationView === 'agenda' && (
+              <ClaimSearchInput value={reclamationSearch} onChange={setReclamationSearch} t={t} className="max-w-xl" />
+            )}
             {reclamationView === 'agenda' && (
               <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-5">
                 <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm dark:bg-white dark:border-slate-200">
@@ -7826,6 +7799,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 onArchive={handleArchiveReclamation}
                 onRestore={handleRestoreReclamation}
                 filterStorageKey={claimFiltersStorageKey(myProjectCode)}
+                search={reclamationSearch}
+                onSearchChange={setReclamationSearch}
               />
             )}
           </div>

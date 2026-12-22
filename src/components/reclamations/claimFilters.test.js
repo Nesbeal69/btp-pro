@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import {
   activeFilterCount, emptyClaimFilters, extractClaimFacets, filterRowsByClaimFilters, matchesClaimFilters,
   normalizeFacetValue, parseClaimFilters, claimFiltersStorageKey, removeFilterValue, toggleFilterValue,
+  filterRowsBySearch, matchesClaimSearch,
 } from './claimFilters.js';
 import { buildRows } from './reclamationsModel.js';
 
@@ -103,22 +104,43 @@ const render = extra => renderToStaticMarkup(React.createElement(table.default, 
   onUpdate() {}, onEdit() {}, onHistory() {}, onHousingHistory() {}, onArchive() {}, onRestore() {}, ...extra,
 }));
 
-test('tableau : barre de facettes, filtres actifs, urgences recomptées, réinitialisation si vide', () => {
+test('recherche générale : tous les champs utiles, mots de liaison, accents et casse ignorés', () => {
+  const withPassage = rows.map(row => (row.item.firestoreId === 'r3'
+    ? { ...row, item: { ...row.item, passages: [{ details: 'Joint remplacé', author: 'Demo Six' }] } } : row));
+  assert.deepEqual(ids(filterRowsBySearch(rows, 'logement 171', teamLabels)), ['r1', 'r3']);
+  assert.deepEqual(ids(filterRowsBySearch(rows, 'BÂT 23 172', teamLabels)), ['r2']);
+  assert.deepEqual(ids(filterRowsBySearch(rows, 'electricien', teamLabels)), ['r2']);
+  assert.deepEqual(ids(filterRowsBySearch(rows, 'occupant autre', teamLabels)), ['r3']);
+  assert.deepEqual(ids(filterRowsBySearch(rows, 'demo deux', teamLabels)), ['r2']);
+  assert.deepEqual(ids(filterRowsBySearch(rows, 'fuite r5', teamLabels)), ['r5']);
+  assert.deepEqual(ids(filterRowsBySearch(withPassage, 'remplace', teamLabels)), ['r3']);
+  assert.equal(filterRowsBySearch(rows, '   ', teamLabels).length, rows.length);
+  assert.equal(matchesClaimSearch(rows[0], 'introuvable', teamLabels), false);
+});
+
+test('tableau : recherche + bouton Filtres, panneau fermé, filtres actifs seulement si utiles', () => {
   const plain = render();
-  assert.match(plain, /complaints\.filters\.buildings/);
+  assert.match(plain, /complaints\.searchPlaceholder/);
+  assert.match(plain, /aria-controls="claim-filters-panel"/);
+  assert.doesNotMatch(plain, /complaints\.filters\.buildings/);
   assert.doesNotMatch(plain, /complaints\.filters\.active/);
   for (const id of ['r1', 'r2', 'r3', 'r5']) assert.match(plain, new RegExp(`Fuite ${id}`));
 
   const html = render({ initialFilters: filters({ buildings: ['64'] }) });
   assert.match(html, /complaints\.filters\.active/);
-  assert.match(html, /complaints\.filters\.resetAll/);
+  assert.match(html, /complaints\.filters\.clearAll/);
+  assert.match(html, /complaints\.filters\.remove/);
   assert.match(html, /Fuite r3/);
   for (const id of ['r1', 'r2', 'r5']) assert.doesNotMatch(html, new RegExp(`Fuite ${id}`));
 
+  const searched = render({ search: '172', onSearchChange() {} });
+  assert.match(searched, /Fuite r2/);
+  for (const id of ['r1', 'r3', 'r5']) assert.doesNotMatch(searched, new RegExp(`Fuite ${id}`));
+
   const none = render({ initialFilters: filters({ buildings: ['99'] }) });
   assert.match(none, /complaints\.filters\.emptyTitle/);
-  // Sans réclamation : pas de barre de facettes.
-  assert.doesNotMatch(render({ groups: [] }), /complaints\.filters\.buildings/);
+  assert.match(none, /complaints\.filters\.resetAll/);
+  assert.match(render({ groups: [] }), /complaints\.noFound/);
 });
 
 test('filtres : libellés traduits dans les 4 langues', () => {

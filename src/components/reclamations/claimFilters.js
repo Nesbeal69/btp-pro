@@ -157,3 +157,26 @@ export function parseClaimFilters(text) {
   }
   return filters;
 }
+
+// Mots de liaison saisis avec la valeur (« logement 171 », « bât 23 ») : ignorés par la recherche.
+const SEARCH_STOP_WORDS = new Set(['batiment', 'batiments', 'bat', 'bt', 'logement', 'logements', 'lgt', 'appartement', 'appt', 'apt', 'etage', 'niveau', 'building', 'unit', 'floor']);
+
+/**
+ * Recherche générale sur une réclamation : bâtiment, logement, étage, occupant, description,
+ * signalé par, corps d'état et passages. Chaque mot doit apparaître (casse et accents ignorés).
+ */
+export function matchesClaimSearch(row, query, teamLabels = () => []) {
+  const words = fold(query).split(' ').map(word => word.replace(/\.$/, '')).filter(word => word && !SEARCH_STOP_WORDS.has(word));
+  if (!words.length) return true;
+  const { item = {}, group = {} } = row;
+  const text = fold([
+    group.building, group.apartment, group.floor, group.clientName,
+    item.observation, item.createdBy, ...(teamLabels(item) || []),
+    ...(item.passages || []).flatMap(passage => [passage.details, passage.author]),
+  ].filter(Boolean).join(' '));
+  return words.every(word => text.includes(word));
+}
+
+export const filterRowsBySearch = (rows, query, teamLabels) => (
+  fold(query) ? rows.filter(row => matchesClaimSearch(row, query, teamLabels)) : rows
+);

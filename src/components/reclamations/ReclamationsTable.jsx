@@ -6,8 +6,8 @@ import {
 import { Sheet } from '../ui/Sheet';
 import { normalizeFieldText, toParagraphs } from '../../utils/fieldText';
 import { buildRows, countByUrgency, filterByUrgency, housingHistory, isDone, ticketEvents, URGENCIES, urgencyOf } from './reclamationsModel';
-import { activeFilterCount, displayValue, emptyClaimFilters, extractClaimFacets, filterRowsByClaimFilters, parseClaimFilters } from './claimFilters';
-import ClaimFiltersBar from './ClaimFiltersBar';
+import { activeFilterCount, displayValue, emptyClaimFilters, extractClaimFacets, filterRowsByClaimFilters, filterRowsBySearch, parseClaimFilters } from './claimFilters';
+import ClaimFiltersToolbar from './ClaimFiltersToolbar';
 
 const URGENCY_KEYS = { Critique: 'urgencyCritical', Urgent: 'urgencyUrgent', Normal: 'urgencyNormal' };
 // Couleurs ciblées : rouge = Critique, orange = Urgent, ambre = en cours, vert = résolu, indigo = corps d'état.
@@ -51,8 +51,13 @@ export default function ReclamationsTable({
   groups, view, t, dateLocale, today, teamLabels, canUpdateStatus, canEdit, isAdmin,
   onUpdate, onEdit, onHistory, onHousingHistory, onArchive, onRestore,
   initialMobileKey = null, initialPanel = 'ticket', initialDisplay = 'split', filterStorageKey = null, initialFilters = null,
+  search: controlledSearch, onSearchChange,
 }) {
   const [urgency, setUrgency] = useState('all');
+  // Recherche générale : pilotée par la page si elle la fournit, sinon locale.
+  const [localSearch, setLocalSearch] = useState('');
+  const search = onSearchChange ? (controlledSearch || '') : localSearch;
+  const setSearch = onSearchChange || setLocalSearch;
   // Filtres par facettes, propres à chaque chantier : changer de chantier recharge les siens.
   const [filterState, setFilterState] = useState(() => ({ key: filterStorageKey, filters: initialFilters || readStoredFilters(filterStorageKey) }));
   if (filterState.key !== filterStorageKey) setFilterState({ key: filterStorageKey, filters: readStoredFilters(filterStorageKey) });
@@ -69,8 +74,9 @@ export default function ReclamationsTable({
   const archives = view === 'archives';
   const tt = (key, values) => t(`complaints.table.${key}`, values);
 
-  // Onglet et recherche (rows), puis facettes, puis urgence ; les compteurs suivent les filtres actifs.
-  const rows = useMemo(() => buildRows(groups, view), [groups, view]);
+  // Onglet (rows), recherche, puis facettes, puis urgence ; les compteurs suivent les filtres actifs.
+  const allRows = useMemo(() => buildRows(groups, view), [groups, view]);
+  const rows = useMemo(() => filterRowsBySearch(allRows, search, teamLabels), [allRows, search, teamLabels]);
   const facets = useMemo(() => extractClaimFacets(filterByUrgency(rows, urgency), claimFilters, teamLabels), [rows, urgency, claimFilters, teamLabels]);
   const filteredRows = useMemo(() => filterRowsByClaimFilters(rows, claimFilters, teamLabels), [rows, claimFilters, teamLabels]);
   const filtering = activeFilterCount(claimFilters) > 0;
@@ -428,8 +434,16 @@ export default function ReclamationsTable({
   return (
     <div ref={rootRef} className="scroll-mt-4 lg:flex lg:items-start lg:gap-4">
       <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:flex-1 dark:border-slate-200 dark:bg-white">
+        <ClaimFiltersToolbar
+          search={search}
+          onSearchChange={setSearch}
+          facets={facets}
+          filters={claimFilters}
+          onChange={setClaimFilters}
+          resultCount={visibleRows.length}
+          t={t}
+        />
         <div className="border-b border-slate-200 px-4">{filters}</div>
-        <ClaimFiltersBar facets={facets} filters={claimFilters} onChange={setClaimFilters} t={t} />
 
         {visibleRows.length === 0 ? empty : (
           <>
