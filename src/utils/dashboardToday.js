@@ -17,6 +17,9 @@ export function dashboardProfile({ isManager = false, isFieldWorker = false } = 
   return isFieldWorker ? DASHBOARD_PROFILES.TERRAIN : DASHBOARD_PROFILES.ANNEXE;
 }
 
+// Compagnon sans action : le widget n'a rien à montrer (l'accueil reste épuré).
+export const hasTodayContent = view => Boolean(view) && !(view.profile === DASHBOARD_PROFILES.TERRAIN && view.actions.length === 0);
+
 const count = value => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;

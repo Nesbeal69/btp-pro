@@ -1,33 +1,42 @@
-import { AlertTriangle, ArrowUpRight, Calendar, ClipboardList, SlidersHorizontal } from 'lucide-react';
+import { Fragment } from 'react';
+import { ArrowUpRight, SlidersHorizontal } from 'lucide-react';
 import { dashboardWidget, layoutRows } from '../../utils/dashboardLayout';
 import { formatHours } from '../pointage/pointageModel';
 import { formatDayLabel, formatShortDay, formatWeekRange } from '../pointage/dateLabels';
+import DashboardReorder from './DashboardReorder';
+import ReclamationsCard from './ReclamationsCard';
+import WidgetMark from './WidgetMark';
+import { WIDGET_STYLES, panelClass } from './widgetStyle';
 
-const KPI_STYLES = Object.freeze({
-  reclamationsOpen: { Icon: AlertTriangle, tone: 'bg-blue-50 border-blue-100', iconTone: 'bg-white' },
-  rdvToday: { Icon: Calendar, tone: 'bg-white border-slate-200', iconTone: 'bg-blue-50' },
-  requestsPending: { Icon: ClipboardList, tone: 'bg-blue-100 border-blue-200', iconTone: 'bg-white' },
-});
-
-const KPI_COLUMNS = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3' };
+// Mobile : toujours une colonne.
+const COLUMNS = {
+  kpi: { equal: 'sm:grid-cols-2', left: 'sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]', right: 'sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' },
+  panel: { equal: 'md:grid-cols-2', left: 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]', right: 'md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' },
+};
+const rowColumns = ({ size, ids: [left, right] }) => {
+  if (!right) return '';
+  const leftWide = Boolean(dashboardWidget(left).wide);
+  if (leftWide === Boolean(dashboardWidget(right).wide)) return COLUMNS[size].equal;
+  return COLUMNS[size][leftWide ? 'left' : 'right'];
+};
 const TEAM_VISIBLE = 5;
-const CARD = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 md:rounded-3xl md:p-6';
 
-function KpiCard({ t, id, value, hint, onOpen }) {
-  const { Icon, tone, iconTone } = KPI_STYLES[id];
+// Indicateur : fond pastel du module, icône dans un disque blanc, libellé au-dessus du chiffre.
+function KpiCard({ t, id, value, onOpen }) {
+  const { Icon, icon, surface } = WIDGET_STYLES[id];
   return (
     <button
       type="button"
+      data-kpi={id}
       onClick={onOpen}
-      className={`flex min-w-0 items-start gap-4 rounded-2xl border p-3 sm:items-center text-left transition hover:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:rounded-3xl md:p-5 ${tone}`}
+      className={`flex min-w-0 items-center gap-3 rounded-2xl border p-3 text-left transition hover:border-blue-400 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:gap-4 md:rounded-3xl md:p-5 ${surface}`}
     >
-      <span className={`hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-blue-700 sm:flex ${iconTone}`}>
-        <Icon className="h-5 w-5" aria-hidden="true" />
+      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white shadow-xs sm:max-md:h-10 sm:max-md:w-10 md:h-14 md:w-14 ${icon}`}>
+        <Icon className="h-5 w-5 md:h-6 md:w-6" aria-hidden="true" />
       </span>
       <span className="min-w-0">
-        <span className="block text-2xl font-black leading-none tabular-nums text-slate-950 md:text-3xl">{value}</span>
-        <span className="mt-1.5 block text-xs font-medium leading-tight text-slate-700 md:text-sm">{t(`dashboard.widgets.${id}`)}</span>
-        {hint && <span className="mt-1 block text-[11px] leading-tight text-slate-600">{hint}</span>}
+        <span className="block text-xs font-medium leading-tight text-slate-700 md:text-sm">{t(`dashboard.widgets.${id}`)}</span>
+        <span className="mt-1 block text-2xl font-black leading-none tabular-nums text-slate-950 md:text-3xl">{value}</span>
       </span>
     </button>
   );
@@ -38,13 +47,14 @@ function HoursCard({ t, locale, data, personal, onOpen }) {
   const max = Math.max(...days.map(day => day.hours), 0);
   const label = hours => t('dashboard.widgets.hoursValue', { hours: formatHours(hours, locale) });
   return (
-    <section aria-labelledby="dashboard-hours-title" className={`${CARD} flex flex-col`}>
+    <section aria-labelledby="dashboard-hours-title" className={`${panelClass('hoursWeek')} flex flex-col`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="dashboard-hours-title" className="text-base font-black text-slate-950 md:text-lg">
+          <h2 id="dashboard-hours-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg">
+            <WidgetMark id="hoursWeek" />
             {t(personal ? 'dashboard.widgets.hoursMine' : 'dashboard.widgets.hoursWeek')}
           </h2>
-          <p className="text-xs text-slate-500 md:text-sm">{formatWeekRange(days.map(day => day.date), locale)}</p>
+          <p className="text-xs text-slate-600 md:text-sm">{formatWeekRange(days.map(day => day.date), locale)}</p>
         </div>
         <p className="shrink-0 text-2xl font-black leading-none tabular-nums text-slate-950 md:text-3xl">{label(total)}</p>
       </div>
@@ -54,18 +64,18 @@ function HoursCard({ t, locale, data, personal, onOpen }) {
             <li key={day.date} title={`${formatDayLabel(day.date, locale)} : ${label(day.hours)}`} className="flex min-w-0 flex-1 flex-col text-center">
               <span className="sr-only">{`${formatDayLabel(day.date, locale)} : ${label(day.hours)}`}</span>
               <span aria-hidden="true" className="flex h-44 flex-col justify-end border-b border-slate-200 px-1 sm:px-2 md:h-60 md:px-3">
-                <span className={`mb-1.5 whitespace-nowrap text-[11px] font-bold tabular-nums sm:text-sm ${day.isToday ? 'text-blue-700' : 'text-slate-700'}`}>
+                <span className={`mb-1.5 whitespace-nowrap text-[11px] font-bold tabular-nums sm:text-sm ${day.isToday ? 'text-emerald-800' : 'text-slate-700'}`}>
                   {day.hours > 0 ? label(day.hours) : '–'}
                 </span>
                 {day.hours > 0 && (
                   <span
-                    className={`mx-auto w-full max-w-20 rounded-t-lg ${day.isToday ? 'bg-blue-700' : 'bg-blue-200'}`}
+                    className={`mx-auto w-full max-w-20 rounded-t-lg ${day.isToday ? 'bg-emerald-600' : 'bg-emerald-200'}`}
                     // 82 % : place gardée pour la valeur au-dessus de la barre la plus haute.
                     style={{ height: `${Math.max(2, (day.hours / max) * 82)}%` }}
                   />
                 )}
               </span>
-              <span aria-hidden="true" className={`mt-2 truncate text-xs sm:text-sm ${day.isToday ? 'font-bold text-blue-700' : 'text-slate-600'}`}>
+              <span aria-hidden="true" className={`mt-2 truncate text-xs sm:text-sm ${day.isToday ? 'font-bold text-emerald-800' : 'text-slate-600'}`}>
                 {formatShortDay(day.date, locale).weekday}
               </span>
             </li>
@@ -85,16 +95,16 @@ function HoursCard({ t, locale, data, personal, onOpen }) {
 
 function TeamCard({ t, members, roleLabels, wide, onOpen }) {
   return (
-    <section aria-labelledby="dashboard-team-title" className={`${CARD} flex flex-col`}>
+    <section aria-labelledby="dashboard-team-title" className={`${panelClass('fieldTeam')} flex flex-col`}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="dashboard-team-title" className="text-base font-black text-slate-950 md:text-lg">{t('dashboard.widgets.fieldTeam')}</h2>
-        <span className="text-sm font-bold tabular-nums text-slate-500">{members.length}</span>
+        <h2 id="dashboard-team-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg"><WidgetMark id="fieldTeam" /> {t('dashboard.widgets.fieldTeam')}</h2>
+        <span className="text-sm font-bold tabular-nums text-slate-600">{members.length}</span>
       </div>
       {members.length > 0 ? (
         <ul className={`mt-2 ${wide ? 'grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3' : 'divide-y divide-slate-100'}`}>
           {members.slice(0, wide ? 6 : TEAM_VISIBLE).map(member => (
             <li key={member.uid} className="flex min-w-0 items-center gap-3 py-2.5">
-              <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-black text-blue-800">{member.initials}</span>
+              <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-black text-emerald-800">{member.initials}</span>
               <span className="min-w-0">
                 <span className="block truncate text-sm font-bold text-slate-950">{member.name}</span>
                 <span className="block truncate text-xs text-slate-600">{roleLabels[member.role] || t('common.worker')}</span>
@@ -114,8 +124,13 @@ function TeamCard({ t, members, roleLabels, wide, onOpen }) {
   );
 }
 
+const NO_APPOINTMENTS = { items: [], more: 0, overdue: 0 };
+
 // `ids` : widgets visibles dans l'ordre choisi, déjà limités aux droits. Aucune lecture ici.
-export default function DashboardWidgets({ t, locale, ids, counts, hints = {}, hours, hoursPersonal, team, roleLabels, onNavigate, onCustomize }) {
+// `reorder` : mode « Réorganiser » actif (réglages de DashboardReorder) ; sinon null, aucun geste sur les cartes.
+// `appointments` : résultat de buildReclamationAppointments.
+// `panels` : widgets rendus par l'accueil (id → élément) ; null = rien à montrer, la place est rendue aux autres.
+export default function DashboardWidgets({ t, locale, ids, panels = {}, counts, appointments = NO_APPOINTMENTS, onOpenAppointment, hours, hoursPersonal, team, roleLabels, onNavigate, onCustomize, reorder = null }) {
   if (ids.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center">
@@ -128,27 +143,47 @@ export default function DashboardWidgets({ t, locale, ids, counts, hints = {}, h
   }
 
   const renderPanel = (id, alone) => {
+    if (Object.hasOwn(panels, id)) return <Fragment key={id}>{panels[id]}</Fragment>;
     const open = () => onNavigate(dashboardWidget(id).target);
     return id === 'hoursWeek'
       ? <HoursCard key={id} t={t} locale={locale} data={hours} personal={hoursPersonal} onOpen={open} />
       : <TeamCard key={id} t={t} members={team} roleLabels={roleLabels} wide={alone} onOpen={open} />;
   };
 
+  const renderKpi = (id, compact) => {
+    const open = () => onNavigate(dashboardWidget(id).target);
+    return id === 'reclamationsOpen'
+      ? (
+        <ReclamationsCard
+          key={id} t={t} locale={locale} count={counts[id] || 0} appointments={appointments} compact={compact}
+          onOpen={open} onOpenAppointment={onOpenAppointment} onOpenOverdue={() => onNavigate('rdvOverdue')}
+        />
+      )
+      : <KpiCard key={id} t={t} id={id} value={counts[id] || 0} onOpen={open} />;
+  };
+
+  if (reorder) {
+    return (
+      <DashboardReorder
+        t={t}
+        {...reorder}
+        renderCard={id => (panels[id] === null ? null : dashboardWidget(id).size === 'kpi' ? renderKpi(id, true) : renderPanel(id, false))}
+      />
+    );
+  }
+
   return (
     <div className="space-y-3 md:space-y-5">
-      {layoutRows(ids).map(row => {
+      {layoutRows(ids.filter(id => panels[id] !== null)).map(row => {
         if (row.size === 'kpi') {
           return (
-            <div key={row.ids.join()} className={`grid gap-2 md:gap-5 ${KPI_COLUMNS[row.ids.length]}`}>
-              {row.ids.map(id => (
-                <KpiCard key={id} t={t} id={id} value={counts[id] || 0} hint={hints[id]} onOpen={() => onNavigate(dashboardWidget(id).target)} />
-              ))}
+            <div key={row.ids.join()} className={`grid gap-2 md:gap-5 ${rowColumns(row)}`}>
+              {row.ids.map(id => renderKpi(id, false))}
             </div>
           );
         }
-        const columns = row.ids.length < 2 ? '' : row.ids[0] === 'hoursWeek' ? 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]';
         return (
-          <div key={row.ids.join()} className={`grid gap-3 md:gap-5 ${columns}`}>
+          <div key={row.ids.join()} className={`grid gap-3 md:gap-5 ${rowColumns(row)}`}>
             {row.ids.map(id => renderPanel(id, row.ids.length === 1))}
           </div>
         );

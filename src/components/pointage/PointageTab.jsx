@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock, Download } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { isoWeekDates, isoWeekOf, shiftIsoWeek } from '../../utils/isoWeek';
 import { normalizePointage } from './pointageModel';
 import { formatWeekRange } from './dateLabels';
@@ -31,56 +31,40 @@ export default function PointageTab({
   const normalized = useMemo(() => (records || []).map(normalizePointage), [records]);
   const currentWeek = isoWeekOf(today);
   const isCurrentWeek = currentWeek && currentWeek.year === week.year && currentWeek.week === week.week;
-  const navButton = 'inline-flex items-center gap-1 rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200';
+  const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-bold text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-blue-600';
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-blue-900/40 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 p-5 text-white shadow-lg sm:flex-row sm:items-center md:p-7">
-        <div className="flex items-center gap-4">
-          <div className="rounded-2xl border border-blue-400/30 bg-blue-600/20 p-3.5">
-            <Clock className="h-7 w-7 text-blue-400" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 className="text-xl font-black tracking-wide">{t('attendance.title')}</h2>
-            <p className="mt-0.5 text-xs text-slate-300">
-              {mode === 'team' ? t('attendance.teamDescription') : t('attendance.description')}
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('nav.attendance')}</h2>
+          <p className="text-sm text-slate-600">{mode === 'team' ? t('attendance.teamDescription') : t('attendance.description')}</p>
         </div>
+        <nav className="order-last flex w-full flex-wrap items-center gap-2 md:order-none md:w-auto" aria-label={t('common.week')}>
+          {!isCurrentWeek && currentWeek && (
+            <button type="button" className={`${button} w-full border border-slate-300 bg-white px-3 md:w-auto md:text-xs`} onClick={() => onWeekChange(currentWeek)}>
+              {t('attendance.thisWeek')}
+            </button>
+          )}
+          <div className="flex w-full items-center rounded-xl border border-slate-300 bg-white md:w-auto">
+            <button type="button" className={`${button} w-11`} onClick={() => onWeekChange(shiftIsoWeek(week, -1))} aria-label={t('common.previousWeek')} title={t('common.previousWeek')}>
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <p className="min-w-40 flex-1 text-center text-sm font-bold leading-tight tabular-nums text-slate-950">
+              {t('attendance.weekLabel', { week: week.week, year: week.year })}
+              <span className="block text-xs font-normal text-slate-600">{formatWeekRange(weekDates, locale)}</span>
+            </p>
+            <button type="button" className={`${button} w-11`} onClick={() => onWeekChange(shiftIsoWeek(week, 1))} aria-label={t('common.nextWeek')} title={t('common.nextWeek')}>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </nav>
         {mode !== 'none' && (
-          <button
-            type="button"
-            onClick={() => setReportOpen(true)}
-            aria-haspopup="dialog"
-            title={t('attendance.report.button')}
-            className="inline-flex shrink-0 items-center gap-1.5 self-end rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 sm:self-auto"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            <span className="sm:hidden">{t('attendance.report.short')}</span>
-            <span className="hidden sm:inline">{t('attendance.report.button')}</span>
+          <button type="button" onClick={() => setReportOpen(true)} aria-haspopup="dialog" aria-label={t('attendance.report.button')} title={t('attendance.report.button')} className={`${button} shrink-0 border border-slate-300 bg-white px-3.5`}>
+            <Download className="h-4 w-4" aria-hidden="true" />{t('attendance.report.short')}
           </button>
         )}
       </div>
-
-      <nav className="flex flex-col items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row" aria-label={t('common.week')}>
-        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
-          <button type="button" className={navButton} onClick={() => onWeekChange(shiftIsoWeek(week, -1))} aria-label={t('common.previousWeek')}>
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">{t('common.previousWeek')}</span>
-          </button>
-          <div className="text-center">
-            <p className="text-sm font-black text-slate-900">{t('attendance.weekLabel', { week: week.week, year: week.year })}</p>
-            <p className="text-[11px] font-semibold text-slate-500">{formatWeekRange(weekDates, locale)}</p>
-          </div>
-          <button type="button" className={navButton} onClick={() => onWeekChange(shiftIsoWeek(week, 1))} aria-label={t('common.nextWeek')}>
-            <span className="hidden sm:inline">{t('common.nextWeek')}</span><ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-        {!isCurrentWeek && currentWeek && (
-          <button type="button" className={`${navButton} bg-blue-50 text-blue-800 hover:bg-blue-100`} onClick={() => onWeekChange(currentWeek)}>
-            {t('attendance.thisWeek')}
-          </button>
-        )}
-      </nav>
 
       {mode === 'none' && (
         <p className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-600">
@@ -111,6 +95,7 @@ export default function PointageTab({
           showTeamFilter={showTeamFilter}
           actions={actions}
           workSchedule={workSchedule}
+          onOpenWeek={onWeekChange}
         />
       )}
 

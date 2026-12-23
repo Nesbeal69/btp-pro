@@ -200,7 +200,7 @@ export function DayValues({ t, locale, day, label }) {
 export function ActionButton({ tone = 'primary', busy = false, children, className = '', ...props }) {
   const tones = {
     primary: 'bg-blue-600 text-white hover:bg-blue-500 shadow-sm',
-    success: 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm',
+    success: 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-sm',
     danger: 'bg-red-50 text-red-700 hover:bg-red-100',
     neutral: 'bg-slate-100 text-slate-700 hover:bg-slate-200',
   };

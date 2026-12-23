@@ -25,6 +25,18 @@ L’interface propose le français (`fr`, langue par défaut et de repli), l’a
 
 Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/translations.js`, puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, complétez `supportedLanguages`, `languageNames`, `dateLocales` et `translations`. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
 
+## Onglet Pointage
+
+`src/components/pointage/` : `teamWeek.js` porte les filtres et les journées visées par les actions groupées (valider, corriger un oubli, absence / congé), `TeamWeekTable.jsx` le tableau, `TeamBulk.jsx` la barre et ses fenêtres. Une action groupée fait une écriture par journée et ne remplace jamais une journée déjà saisie. Aucune lecture Firestore dans l'onglet.
+
+## Onglet Matériel
+
+`src/components/requests/` pour l'affichage, `src/utils/materialRequests.js` pour les titres courts, les filtres et les compteurs. Demandes et droits viennent d'`App.jsx` : aucune lecture Firestore dans la page.
+
+## Page Réclamations
+
+`src/components/reclamations/` pour l'affichage, `src/utils/reclamations.js` pour les regroupements, la recherche et les compteurs. Données et droits viennent d'`App.jsx` : aucune lecture Firestore dans la page. `src/utils/reclamationText.js` calcule à l'affichage le titre court, la disponibilité citée ; zone et lieu (champs `building` / `apartment`) s'affichent tels que saisis. Regroupement (par lieu / par urgence) et affichage (cartes / liste) sont gardés sur l'appareil (`btp:reclamations:display`).
+
 ## Réclamations historiques sans équipe
 
 Les anciennes réclamations sans équipe, liste cible ni portée sont partagées avec les membres approuvés autorisés à consulter les réclamations du chantier, à l'exception des chefs d'équipe qui ne voient que les réclamations affectées à leur équipe. Les membres autorisés peuvent enregistrer un statut et un passage ; les autres modifications restent soumises aux droits habituels.
@@ -212,9 +224,9 @@ Déploiement : `firebase deploy --project batirplus --only functions:sendSchedul
 
 ## Accueil personnalisable
 
-Bouton « Personnaliser » de l'accueil : widgets affichés, ordre, modèle par rôle (Chef d'équipe, Conducteur, Admin), réinitialisation.
+Bouton « Personnaliser » de l'accueil : modèle par rôle (Chef d'équipe, Conducteur, Admin), liste unique des widgets permis (recherche, catégories, aperçu, « Actif » / « Ajouter », ordre des actifs par poignée ou flèches), réinitialisation. Bouton « Réorganiser » : déplacement direct des cartes sur l'accueil, à la souris ou au doigt par leur poignée, ou avec les flèches (`DashboardReorder.jsx`) ; hors de ce mode, aucun geste n'est actif. Échap annule le geste en cours. Rien n'est enregistré avant « Enregistrer ».
 
-- **Widgets et modèles** : `src/utils/dashboardLayout.js`. Un modèle ne change que l'affichage : un widget hors droits n'est ni affiché ni proposé. Ajouter un widget : une entrée dans `DASHBOARD_WIDGETS` et dans chaque modèle, son rendu dans `src/components/dashboard/DashboardWidgets.jsx`, son nom dans `dashboard.widgets` (4 langues).
+- **Widgets et modèles** : `src/utils/dashboardLayout.js`. Un modèle ne change que l'affichage : un widget hors droits n'est ni affiché ni proposé. Ajouter un widget : une entrée dans `DASHBOARD_WIDGETS` (droit exigé, catégorie, taille) et dans chaque modèle, son rendu dans `src/components/dashboard/DashboardWidgets.jsx` ou dans `panels` (`App.jsx`), son icône et sa couleur dans `widgetStyle.js` (orange = matériel, vert = effectifs et pointage, bleu / ardoise = le reste ; contrastes WCAG AA testés), son nom dans `dashboard.widgets` et sa description dans `dashboard.customize.description` (4 langues).
 - **Données** : dérivées des lectures déjà en place dans `App.jsx` (aucune requête ajoutée). Les heures suivent les règles de l'onglet Pointage (`src/utils/dashboardData.js`).
-- **Préférences** : champ `dashboardPrefs` de `users/{uid}`, lu avec le profil à la connexion, une écriture par enregistrement. Copie dans le stockage local (`btp:dashboard:{uid}`), utilisée si l'écriture est refusée ou impossible ; la version la plus récente gagne.
+- **Préférences** : champ `dashboardPrefs` de `users/{uid}`, lu avec le profil à la connexion, une écriture par enregistrement. Copie dans le stockage local (`btp:dashboard:{uid}`), utilisée si l'écriture est refusée ou impossible ; la version la plus récente gagne. Les préférences de la version 1 sont reprises à la lecture (`upgradePreferences`), sans écriture ; l'ancien widget `rdvToday` y est fusionné dans « Réclamations » (`reclamationsOpen`).
 - **Déploiement** : `firebase deploy --project batirplus --only firestore:rules` avant le client web. Sans cette règle, les préférences restent sur l'appareil.

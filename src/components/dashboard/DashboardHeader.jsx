@@ -1,4 +1,6 @@
-import { CalendarRange, Eye, EyeOff, Key, MapPin, Pencil, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpDown, CalendarRange, Eye, EyeOff, Key, MapPin, Pencil, SlidersHorizontal } from 'lucide-react';
+
+const ACTION = 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50';
 
 function ProjectDetails({ t, project, locale, onEdit }) {
   const formatDate = value => (value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -25,9 +27,11 @@ function ProjectDetails({ t, project, locale, onEdit }) {
   );
 }
 
+// `onReorder` : absent s'il n'y a rien à réorganiser ; `reordering` : les réglages laissent la place au mode en cours.
 // `projectCode` : fourni seulement aux gestionnaires du chantier ; masqué par défaut.
 export default function DashboardHeader({
-  t, locale, firstName, roleLabel, project, projectName, projectCode = '', codeVisible, onToggleCode, onEditProject, onCustomize,
+  t, locale, firstName, roleLabel, project, projectName, projectCode = '', codeVisible, onToggleCode, onEditProject, onCustomize, onReorder,
+  reordering = false,
 }) {
   return (
     <header className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
@@ -60,14 +64,16 @@ export default function DashboardHeader({
             </button>
           </div>
         )}
-        <button
-          type="button"
-          onClick={onCustomize}
-          aria-haspopup="dialog"
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
-        >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {t('dashboard.customize.button')}
-        </button>
+        {!reordering && onReorder && (
+          <button type="button" id="dashboard-reorder-button" onClick={onReorder} className={ACTION}>
+            <ArrowUpDown className="h-4 w-4" aria-hidden="true" /> {t('dashboard.customize.reorder')}
+          </button>
+        )}
+        {!reordering && (
+          <button type="button" onClick={onCustomize} aria-haspopup="dialog" className={ACTION}>
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {t('dashboard.customize.button')}
+          </button>
+        )}
       </div>
     </header>
   );

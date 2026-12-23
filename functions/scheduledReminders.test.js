@@ -90,7 +90,7 @@ test("never broadens unscoped all-recipient plans", () => {
 test("sends a claim appointment to each concerned team with location, time and object", () => {
   const [candidate] = reclamationReminders(reclamation, "claim", now, 0);
   assert.deepEqual(candidate.notifications.map(item => item.teamId), ["team-a", "team-b"]);
-  assert.match(candidate.notifications[0].message, /^Bâtiment B · Logement 12.*08:00 — Fuite$/);
+  assert.match(candidate.notifications[0].message, /^Zone B · Lieu 12.*08:00 — Fuite$/);
   assert.ok(candidate.notifications.every(item => item.targetUserId === "all" && item.scopeType === "team"));
   const [personal] = reclamationReminders({ ...reclamation, teamId: null, targetTeamIds: [] }, "claim", now, 0);
   assert.equal(personal.notifications[0].targetUserUid, "author");

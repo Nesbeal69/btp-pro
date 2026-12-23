@@ -20,10 +20,13 @@ import DashboardCustomizeSheet from './components/dashboard/DashboardCustomizeSh
 import DashboardHeader from './components/dashboard/DashboardHeader';
 import DashboardPlanning from './components/dashboard/DashboardPlanning';
 import DashboardWidgets from './components/dashboard/DashboardWidgets';
+import ReclamationsPage from './components/reclamations/ReclamationsPage';
+import RequestsPage from './components/requests/RequestsPage';
+import { placeName } from './utils/reclamationText';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
-import { buildFieldTeam, buildWeekHours } from './utils/dashboardData';
+import { buildFieldTeam, buildReclamationAppointments, buildWeekHours } from './utils/dashboardData';
 import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
-import { buildTodayDashboard, dashboardProfile } from './utils/dashboardToday';
+import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
@@ -195,7 +198,7 @@ import {
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planSelectedIds, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
-import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
+import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
 import {
   buildSecurityTalkQueryScopes,
   canPublishSecurityTalkToProject,
@@ -223,10 +226,7 @@ import {
   FolderOpen,
   Archive,
   AlertTriangle,
-  CheckCircle2,
-  History,
   Home,
-  Edit3,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
@@ -246,7 +246,7 @@ import {
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
 const SHOW_LANDING_PAGE = true;
-const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
+
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
@@ -688,6 +688,9 @@ function AppContent() {
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showDashboardCustomize, setShowDashboardCustomize] = useState(false);
+  const [dashboardReordering, setDashboardReordering] = useState(false);
+  // Quitter l'accueil abandonne la réorganisation en cours.
+  if (dashboardReordering && activeTab !== 'dashboard') setDashboardReordering(false);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
@@ -715,13 +718,12 @@ function AppContent() {
   const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
   const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
   const [dispatchDraft, setDispatchDraft] = useState({});
-  const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
+  const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
   const [reclamationSearch, setReclamationSearch] = useState('');
   const [reclamationView, setReclamationView] = useState('cards');
   const [rdvCalendarOffset, setRdvCalendarOffset] = useState(0);
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
   
-  const [selectedReclamationHistory, setSelectedReclamationHistory] = useState(null);
   const [resolvingReclamation, setResolvingReclamation] = useState(null);
   const [resolutionText, setResolutionText] = useState('');
   
@@ -1632,24 +1634,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return match ? match.join(' ') : phoneStr;
   };
 
-  const translateRequestStatus = (status) => {
-    switch (status) {
-      case 'En attente': return t('requests.pending');
-      case 'Validé / Commandé':
-      case 'Reçu au dépôt': return t('requests.validated');
-      case 'Refusé': return t('requests.rejected');
-      default: return status || t('requests.pending');
-    }
-  };
-
-  const translateUrgency = (urgency) => {
-    switch (urgency) {
-      case 'Critique': return t('requests.critical');
-      case 'Urgent': return t('requests.urgent');
-      default: return t('requests.normal');
-    }
-  };
-
   const translatePlanSlot = (slotType) => {
     switch (slotType) {
       case 'Matin': return t('planning.morning');
@@ -1657,12 +1641,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       case 'Journée complète': return t('planning.fullDay');
       default: return slotType;
     }
-  };
-
-  const translateReclamationStatus = (status) => {
-    if (status === 'À faire') return t('complaints.inProgress');
-    if (status === 'Fait') return t('complaints.resolved');
-    return status;
   };
 
   const formatDateFr = (dateString) => {
@@ -3593,34 +3571,37 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return Boolean(isTeamLead && activeTeamId && pointageWorkerTeamId(worker) === activeTeamId);
   };
 
+  const saveReviewedPointage = async (worker, date, buildPatch, existing) => {
+    const reviewerUid = String(authUserUid || '').trim();
+    const patch = buildPatch(reviewerUid, new Date().toISOString());
+    if (!patch) throw new Error('empty-patch');
+    if (existing?.firestoreId) {
+      await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
+      return;
+    }
+    const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
+    await setDoc(pointageDocRef(worker.userId, date), {
+      userId: worker.userId,
+      userName: worker.name,
+      projectCode: myProjectCode,
+      date,
+      userUid: worker.uid || null,
+      teamId,
+      scopeType: teamId ? 'team' : 'project',
+      createdByUid: reviewerUid,
+      submittedAt: null,
+      ...patch,
+    });
+  };
+
   const writeReviewedPointage = async (worker, date, buildPatch, existing, successKey) => {
     if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
     if (!reviewerCanHandle(worker)) {
       showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
       return false;
     }
-    const reviewerUid = String(authUserUid || '').trim();
-    const now = new Date().toISOString();
-    const patch = buildPatch(reviewerUid, now);
-    if (!patch) return reportPointageError(new Error('empty-patch'));
     try {
-      if (existing?.firestoreId) {
-        await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
-      } else {
-        const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
-        await setDoc(pointageDocRef(worker.userId, date), {
-          userId: worker.userId,
-          userName: worker.name,
-          projectCode: myProjectCode,
-          date,
-          userUid: worker.uid || null,
-          teamId,
-          scopeType: teamId ? 'team' : 'project',
-          createdByUid: reviewerUid,
-          submittedAt: null,
-          ...patch,
-        });
-      }
+      await saveReviewedPointage(worker, date, buildPatch, existing);
       showFeedbackToast(t(successKey), 'success');
       return true;
     } catch (error) {
@@ -3628,30 +3609,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  // Validation groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
+  // Action groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
   // ce qui dépasserait la limite de lectures d'un lot unique).
-  const handlePointageValidateMany = async items => {
+  const writePointageBatch = async (items, buildPatch, successKey, partialKey) => {
+    if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
     const allowed = items.filter(({ worker }) => reviewerCanHandle(worker));
     if (!allowed.length) {
       showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
       return false;
     }
-    const reviewerUid = String(authUserUid || '').trim();
-    const now = new Date().toISOString();
-    const results = await Promise.allSettled(allowed.map(({ record, worker }) => updateDoc(
-      doc(db, 'pointages', record.firestoreId),
-      withReviewerScope(buildValidation(record, reviewerUid, now), record, worker)
-    )));
+    const results = await Promise.allSettled(allowed.map(item =>
+      saveReviewedPointage(item.worker, item.date, (uid, now) => buildPatch(item, uid, now), item.record)));
     const failed = results.filter(result => result.status === 'rejected');
     if (failed.length) {
-      console.error('Erreur validation groupée du pointage :', failed.map(result => result.reason));
-      showFeedbackToast(t('attendance.toast.partialValidation', {
-        done: results.length - failed.length,
-        total: results.length,
-      }), 'error');
+      console.error('Erreur pointage groupé :', failed.map(result => result.reason));
+      showFeedbackToast(t(partialKey, { done: results.length - failed.length, total: results.length }), 'error');
       return false;
     }
-    showFeedbackToast(t('attendance.toast.validatedMany', { count: results.length }), 'success');
+    showFeedbackToast(t(successKey, { count: results.length }), 'success');
     return true;
   };
 
@@ -3682,67 +3657,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     rejectChange: (record, worker, reason) => writeReviewedPointage(
       worker, record.date, (uid, now) => buildRejectChange(record, reason, uid, now), record, 'attendance.toast.changeRefused'
     ),
-    validateMany: handlePointageValidateMany,
+    validateMany: items => writePointageBatch(
+      items, ({ record }, uid, now) => buildValidation(record, uid, now), 'attendance.toast.validatedMany', 'attendance.toast.partialValidation'
+    ),
+    // Journées sans saisie seulement (oublis, congés, absences) : jamais de `record` à remplacer.
+    correctMany: items => writePointageBatch(
+      items.map(({ worker, date, value }) => ({ worker, date, value })), ({ value }, uid, now) => buildCorrection(value, uid, now), 'attendance.toast.savedMany', 'attendance.toast.partialSave'
+    ),
   };
-
-  const filteredGroupedReclamations = useMemo(() => {
-    const showArchived = reclamationView === 'archives';
-    const sourceReclamations = showArchived ? projectArchivedReclamations : projectActiveReclamations;
-    const grouped = {};
-    sourceReclamations.forEach(rec => {
-      const key = `${rec.building || 'Sans Bât'}_${rec.apartment || 'Sans Apt'}`;
-      if (!grouped[key]) {
-        grouped[key] = {
-          key,
-          building: rec.building || '',
-          apartment: rec.apartment || 'Inconnu',
-          floor: rec.floor || '',
-          clientName: rec.clientName || '',
-          items: []
-        };
-      }
-      grouped[key].items.push(rec);
-    });
-
-    return Object.values(grouped).map(group => {
-      group.items.sort((a, b) => {
-        if (showArchived) return new Date(b.archivedAt || b.createdAt || 0) - new Date(a.archivedAt || a.createdAt || 0);
-        const aDone = a.status === 'Fait';
-        const bDone = b.status === 'Fait';
-        if (aDone !== bDone) return aDone ? 1 : -1;
-        if (!aDone) {
-          const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
-          const urgencyDifference = (urgencyRank[a.urgency] ?? 2) - (urgencyRank[b.urgency] ?? 2);
-          if (urgencyDifference) return urgencyDifference;
-        }
-        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-      });
-
-      const unresolvedItems = group.items.filter(item => item.status !== 'Fait');
-      const resolvedItems = group.items.filter(item => item.status === 'Fait');
-      group.displayItems = showArchived ? group.items : [...unresolvedItems, ...resolvedItems.slice(0, 2)];
-      group.pendingCount = unresolvedItems.length;
-      group.highestPriorityItem = unresolvedItems[0] || group.items[0];
-      return group;
-    }).filter(group => {
-      const query = reclamationSearch.toLowerCase().trim();
-      const matchesSearch = (
-        group.apartment.toLowerCase().includes(query) ||
-        group.building.toLowerCase().includes(query) ||
-        group.clientName.toLowerCase().includes(query) ||
-        group.items.some(i => i.observation?.toLowerCase().includes(query))
-      );
-
-      let matchesStatus = true;
-      if (!showArchived && reclamationStatusFilter === 'À faire') {
-        matchesStatus = group.items.some(i => i.status !== 'Fait');
-      } else if (!showArchived && reclamationStatusFilter === 'Fait') {
-        matchesStatus = group.items.every(i => i.status === 'Fait');
-      }
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [projectActiveReclamations, projectArchivedReclamations, reclamationSearch, reclamationStatusFilter, reclamationView]);
 
   const today = getTodayDateString();
   const todayPlanTasks = useMemo(() => {
@@ -3791,26 +3713,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     );
   }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
 
-  const reclamationRdvSummary = useMemo(() => {
-    const activeAppointments = projectActiveReclamations.filter(rec =>
-      rec.hasRdv && rec.rdvDate && rec.status !== 'Fait'
-    );
-    const upcomingAppointments = activeAppointments
-      .filter(rec => rec.rdvDate >= today)
-      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
-
-    return {
-      overdueCount: activeAppointments.filter(rec => rec.rdvDate < today).length,
-      nextAppointment: upcomingAppointments[0] || null
-    };
-  }, [projectActiveReclamations, today]);
-  const nextAppointment = reclamationRdvSummary.nextAppointment;
-  const nextAppointmentHint = nextAppointment
-    ? `${t('dashboard.nextAppointment')} : ${[
-      new Date(`${nextAppointment.rdvDate}T12:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' }),
-      nextAppointment.rdvTime,
-    ].filter(Boolean).join(' ')}`
-    : '';
+  const dashboardAppointments = useMemo(
+    () => buildReclamationAppointments(projectActiveReclamations, { today }),
+    [projectActiveReclamations, today]
+  );
   const reclamationAppointments = useMemo(() => {
     const query = reclamationSearch.toLowerCase().trim();
     return projectActiveReclamations
@@ -3846,7 +3752,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return {
       reclamationsOpen: openReclamations.length,
       rdvToday: openReclamations.filter(item => item.hasRdv && item.rdvDate === today).length,
-      rdvOverdue: reclamationRdvSummary.overdueCount,
+      rdvOverdue: dashboardAppointments.overdue,
       reclamationsUrgent: openReclamations.filter(urgent).length,
       requestsPending: pendingRequests.length,
       requestsUrgent: pendingRequests.filter(urgent).length,
@@ -3878,11 +3784,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   );
   const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
     uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
+    fieldFirst: dashboardTodayProfile === 'terrain',
   });
   const dashboardDefaultPreset = defaultPresetFor({ roleKey: activeRoleKey, terrainRole: activeTerrainRole, isAdmin });
   const dashboardLayout = dashboardPreferences || presetLayout(dashboardDefaultPreset);
   // Sans pointage à saisir ni à valider (bureau, coordination), les heures n'ont rien à montrer.
   const canShowDashboardModule = module => hasAccess(module) && (module !== 'pointage' || pointageMode !== 'none');
+  // Noms dans le tiroir : les mêmes que sur les cartes de ce compte.
+  const dashboardWidgetLabels = {
+    ...(dashboardTodayProfile === 'terrain' ? { today: t('dashboard.today.myTitle') } : {}),
+    ...(pointageMode !== 'team' ? { hoursWeek: t('dashboard.widgets.hoursMine') } : {}),
+  };
+  const dashboardVisibleIds = visibleWidgets(dashboardLayout, canShowDashboardModule);
+  const canReorderDashboard = dashboardVisibleIds.length > 1;
+  const dashboardReorderActive = dashboardReordering && canReorderDashboard;
+  const closeDashboardReorder = () => {
+    setDashboardReordering(false);
+    requestAnimationFrame(() => document.getElementById('dashboard-reorder-button')?.focus({ preventScroll: true }));
+  };
   const handleSaveDashboardLayout = async layout => {
     setShowDashboardCustomize(false);
     const result = await saveDashboardLayout(layout);
@@ -3897,16 +3816,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     membershipsPending: t('dashboard.today.placesLeft', { count: essentielPlacesLeft }),
   };
   // Cible d'une ligne ou d'un indicateur → onglet avec le bon filtre (mêmes réglages que les cartes existantes).
+  const openReclamationAgenda = date => {
+    setReclamationView('agenda');
+    setSelectedRdvDate(date);
+    setRdvCalendarOffset(getMonthOffset(today, date));
+    setShowNotifPanel(false);
+    setActiveTab('reclamations');
+  };
+  const openDashboardAppointment = appointment => {
+    setReclamationSearch(''); // Une recherche en cours masquerait le RDV choisi.
+    openReclamationAgenda(appointment.date);
+  };
   const openDashboardTarget = target => {
     if (target === 'rdvOverdue' || target === 'rdvToday') {
-      const date = target === 'rdvOverdue' && overdueAppointments.length
+      openReclamationAgenda(target === 'rdvOverdue' && overdueAppointments.length
         ? overdueAppointments[overdueAppointments.length - 1].rdvDate
-        : today;
-      setReclamationView('agenda');
-      setSelectedRdvDate(date);
-      setRdvCalendarOffset(getMonthOffset(today, date));
-      setShowNotifPanel(false);
-      setActiveTab('reclamations');
+        : today);
       return;
     }
     if (target === 'requests') {
@@ -3924,7 +3849,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     [today, rdvCalendarOffset, dateLocale]
   );
   const agendaSelectedDate = selectedRdvDate || today;
-  const appointmentsForSelectedDay = reclamationAppointments.filter(appointment => appointment.rdvDate === agendaSelectedDate);
 
   const handleCreateReclamation = async (e) => {
   e.preventDefault();
@@ -4414,8 +4338,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const isRequestReceived = (request) => Boolean(request.receivedDate) || request.status === 'Reçu au dépôt';
-
   const handleMarkRequestReceived = async (request) => {
     if (!isAdmin || markingRequestReceivedId || !request.firestoreId || request.status !== 'Validé / Commandé' || isRequestReceived(request)) return;
     if (!request.requesterUid && (request.requesterId === undefined || request.requesterId === null)) {
@@ -4452,39 +4374,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const filteredRequests = useMemo(() => {
+  // Demandes que le rôle peut voir ; filtres, tri et compteurs sont dans la page Matériel.
+  const visibleRequests = useMemo(() => {
     if (!currentUser) return [];
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
-    let list = isAdmin || isTeamLead
-      ? projectRequests
-      : projectRequests.filter(request => isOwnRequest(request, owner));
-
-    if (requestStatusFilter === 'received') {
-      list = list.filter(r => Boolean(r.receivedDate) || r.status === 'Reçu au dépôt');
-    } else if (requestStatusFilter !== 'all') {
-      list = list.filter(r => r.status === requestStatusFilter);
-    }
-
-    if (isAdmin && requestWorkerFilter !== 'all') {
-      const worker = approvedUsers.find(user => user.firestoreId === requestWorkerFilter);
-      const workerOwner = { uid: requestWorkerFilter, legacyId: legacyRequesterId(worker) };
-      list = list.filter(r => isOwnRequest(r, workerOwner));
-    }
-
-    if (requestSearch.trim()) {
-      const query = requestSearch.toLowerCase().trim();
-      list = list.filter(r => [
-        r.items,
-        r.requester || r.userName,
-        r.description,
-        r.attachmentName,
-        r.urgency,
-        r.status
-      ].some(value => String(value || '').toLowerCase().includes(query)));
-    }
-
-    return [...list].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [projectRequests, currentUser, authUserUid, approvedUsers, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
+    return isAdmin || isTeamLead ? projectRequests : projectRequests.filter(request => isOwnRequest(request, owner));
+  }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead]);
 
   const filteredWorkers = useMemo(() => {
     const teamNames = new Map(activeProjectTeams.map(team => [team.firestoreId, team.name]));
@@ -5948,7 +5843,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
   const showSidebar = headerNavItems.length > 1;
-  // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
   const renderDashboardPlanning = () => {
     const task = todayPlanTasks[0];
     return (
@@ -5963,6 +5857,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       />
     );
   };
+  // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
   const openDashboardActivity = async (notification) => {
     await markNotificationsAsRead([notification]);
     if (headerNavItems.some(item => item.tab === notification.tabName)) navigateToTab(notification.tabName);
@@ -6287,6 +6182,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           layout={dashboardLayout}
           defaultPreset={dashboardDefaultPreset}
           canAccess={canShowDashboardModule}
+          labels={dashboardWidgetLabels}
           onSave={handleSaveDashboardLayout}
           onClose={() => setShowDashboardCustomize(false)}
         />
@@ -6943,22 +6839,41 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               onToggleCode={() => setShowProjectCode(previous => !previous)}
               onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
               onCustomize={() => setShowDashboardCustomize(true)}
+              onReorder={canReorderDashboard ? () => setDashboardReordering(true) : null}
+              reordering={dashboardReorderActive}
             />
-
-            {/* Compagnon : planning du jour et actions d'abord. Gestion : indicateurs d'abord. */}
-            {dashboardTodayProfile === 'terrain' && (
-              <>
-                {hasAccess('planning') && renderDashboardPlanning()}
-                <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
-              </>
-            )}
 
             <DashboardWidgets
               t={t}
               locale={dateLocale}
-              ids={visibleWidgets(dashboardLayout, canShowDashboardModule)}
+              ids={dashboardVisibleIds}
+              reorder={dashboardReorderActive ? {
+                layout: dashboardLayout,
+                canAccess: canShowDashboardModule,
+                labels: dashboardWidgetLabels,
+                onSave: layout => { closeDashboardReorder(); handleSaveDashboardLayout(layout); },
+                onClose: closeDashboardReorder,
+              } : null}
+              panels={{
+                planning: renderDashboardPlanning(),
+                today: hasTodayContent(dashboardTodayView)
+                  ? <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+                  : null,
+                activity: projectNotifications.length
+                  ? (
+                    <DashboardActivity
+                      t={t}
+                      items={projectNotifications}
+                      locale={dateLocale}
+                      isRead={notification => isNotificationRead(notification, authUserUid)}
+                      onOpen={openDashboardActivity}
+                    />
+                  )
+                  : null,
+              }}
               counts={dashboardCounts}
-              hints={dashboardTodayProfile === 'terrain' ? { rdvToday: nextAppointmentHint } : {}}
+              appointments={dashboardAppointments}
+              onOpenAppointment={openDashboardAppointment}
               hours={dashboardHours}
               hoursPersonal={pointageMode !== 'team'}
               team={dashboardTeam}
@@ -6966,23 +6881,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               onNavigate={openDashboardTarget}
               onCustomize={() => setShowDashboardCustomize(true)}
             />
-
-            <div className={`grid min-w-0 items-start gap-4 empty:hidden md:gap-5 ${dashboardTodayProfile !== 'terrain' && projectNotifications.length ? 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
-              {dashboardTodayProfile !== 'terrain' && (
-                <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
-              )}
-              <DashboardActivity
-                t={t}
-                items={projectNotifications}
-                locale={dateLocale}
-                isRead={notification => isNotificationRead(notification, authUserUid)}
-                onOpen={openDashboardActivity}
-              />
-            </div>
-
-            {dashboardTodayProfile !== 'terrain' && hasAccess('planning') && (
-              <div className="md:hidden">{renderDashboardPlanning()}</div>
-            )}
           </div>
         )}
 
@@ -7022,338 +6920,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'requests' && hasAccess('requests') && currentScope('requests') === ACTIVE_SCOPE && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-amber-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-amber-600/20 border border-amber-400/30 rounded-2xl">
-                  <ClipboardList className="w-7 h-7 text-amber-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('requests.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    {isAdmin ? t('requests.adminDescription') : t('requests.userDescription')}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button onClick={() => setShowAddRequestModal(true)} className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-amber-500/20 transition-all">
-                  <Plus className="w-4 h-4" /> {t('requests.newRequest')}
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-wrap items-center gap-3 dark:bg-white dark:border-slate-200">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  value={requestSearch}
-                  onChange={e => setRequestSearch(e.target.value)}
-                  placeholder={t('requests.searchPlaceholder')}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none font-medium"
-                />
-              </div>
-
-              <select
-                value={requestStatusFilter}
-                onChange={e => setRequestStatusFilter(e.target.value)}
-                className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-              >
-                <option value="all">🔍 {t('requests.allStatuses')}</option>
-                <option value="En attente">⏳ {t('requests.pending')}</option>
-                <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                <option value="received">📦 {t('requests.received')}</option>
-                <option value="Refusé">❌ {t('requests.rejected')}</option>
-              </select>
-
-              {isAdmin && (
-                <select
-                  value={requestWorkerFilter}
-                  onChange={e => setRequestWorkerFilter(e.target.value)}
-                  className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-                >
-                  <option value="all">👷‍♂️ {t('common.allWorkers')}</option>
-                  {approvedUsers.map(u => (
-                    <option key={u.firestoreId} value={u.firestoreId}>👷‍♂️ {u.firstName} {u.name}</option>
-                  ))}
-                </select>
-              )}
-
-              <span className="text-xs font-semibold text-slate-500">
-                {t('common.request', { count: filteredRequests.length })}
-              </span>
-              {(requestSearch || requestStatusFilter !== 'all' || (isAdmin && requestWorkerFilter !== 'all')) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRequestSearch('');
-                    setRequestStatusFilter('all');
-                    setRequestWorkerFilter('all');
-                  }}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
-                >
-                  {t('requests.clearFilters')}
-                </button>
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCopiedSms(false);
-                    setShowSmsModal(true);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition"
-                >
-                  {t('requests.waitingSms')}
-                </button>
-              )}
-            </div>
-
-            <div className="hidden md:block bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-500 border-b border-slate-200 uppercase tracking-wider text-[10px] font-black">
-                      <th className="p-4">{t('common.date')}</th>
-                      <th className="p-4">{t('requests.requester')}</th>
-                      <th className="p-4">{t('requests.material')}</th>
-                      <th className="p-4 text-center">{t('requests.quantity')}</th>
-                      <th className="p-4 text-center">{t('requests.urgency')}</th>
-                      <th className="p-4">{t('requests.statusAction')}</th>
-                      {isAdmin && <th className="p-4 text-right">{t('requests.actions')}</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
-                    {filteredRequests.map(req => {
-                      const requesterName = req.requester || req.userName || "Compagnon";
-                      const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
-                      const received = isRequestReceived(req);
-                      return (
-                        <tr key={req.firestoreId} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="p-4 text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : '-'}
-                          </td>
-                          <td className="p-4 font-bold text-slate-900 flex items-center gap-1.5 pt-5">
-                            👷‍♂️ {requesterName}
-                          </td>
-                          <td className="p-4">
-                            <strong className="text-slate-900 font-black uppercase block">{req.items}</strong>
-                            {req.description && <span className="text-slate-500 text-[11px] block mt-0.5">{req.description}</span>}
-                            {req.attachmentData && (
-                              <a
-                                href={req.attachmentData}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-cyan-700 hover:text-cyan-900 text-[11px] font-bold inline-block mt-1"
-                              >
-                                📎 {req.attachmentName || t('requests.attachment')}
-                              </a>
-                            )}
-                          </td>
-                          <td className="p-4 text-center">
-                            <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 font-mono font-bold rounded-lg">
-                              {req.quantity}
-                            </span>
-                          </td>
-                          <td className="p-4 text-center">
-                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                              req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
-                              req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                              'bg-slate-100 text-slate-600'
-                            }`}>
-                              {translateUrgency(req.urgency)}
-                            </span>
-                          </td>
-                          <td className="p-4">
-                            {isAdmin ? (
-                              <div className="space-y-1">
-                                <select
-                                  value={status}
-                                  onChange={(e) => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                                  className={`px-3 py-1.5 rounded-xl font-bold text-xs outline-none border cursor-pointer ${
-                                    status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                    status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                                    'bg-amber-50 text-amber-800 border-amber-300'
-                                  }`}
-                                >
-                                  <option value="En attente">⏳ {t('requests.pending')}</option>
-                                  <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                                  <option value="Refusé">❌ {t('requests.rejected')}</option>
-                                </select>
-                                {received && (
-                                  <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${
-                                status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                                status === 'Refusé' ? 'bg-red-100 text-red-800' :
-                                'bg-amber-100 text-amber-800'
-                              }`}>
-                                  {translateRequestStatus(status)}
-                                </span>
-                                {received && (
-                                  <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          {isAdmin && (
-                            <td className="p-4 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                {status === 'Validé / Commandé' && !received && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(markingRequestReceivedId)}
-                                    onClick={() => handleMarkRequestReceived(req)}
-                                    className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-[10px] font-bold whitespace-nowrap"
-                                  >
-                                    {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteRequest(req.firestoreId)}
-                                  className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors font-bold"
-                                  title={t('requests.deleteRequest')}
-                                >
-                                  🗑️
-                                </button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {filteredRequests.length === 0 && (
-                <div className="py-16 text-center space-y-3">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('requests.emptyDescription')}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="md:hidden bg-white border border-slate-200/80 rounded-3xl shadow-sm dark:bg-white dark:border-slate-200">
-              <div className="p-3 space-y-3">
-                {filteredRequests.map(req => {
-                  const requesterName = req.requester || req.userName || 'Compagnon';
-                  const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
-                  const received = isRequestReceived(req);
-                  return (
-                    <article key={req.firestoreId} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-[11px] text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : t('common.unknownDate')}
-                          </p>
-                          <p className="text-xs text-slate-800 font-bold mt-1">👷‍♂️ {requesterName}</p>
-                        </div>
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                          req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
-                          req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                          'bg-slate-100 text-slate-600'
-                        }`}>
-                          {translateUrgency(req.urgency)}
-                        </span>
-                      </div>
-
-                      <div>
-                        <p className="text-sm text-slate-900 font-black uppercase">{req.items}</p>
-                        <p className="text-xs text-amber-800 font-bold mt-1">{t('requests.quantity')}: {req.quantity}</p>
-                        {req.description && <p className="text-xs text-slate-600 mt-2 whitespace-pre-wrap">{req.description}</p>}
-                        {req.attachmentData && (
-                          <a
-                            href={req.attachmentData}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-cyan-700 hover:text-cyan-900 text-xs font-bold inline-block mt-2"
-                          >
-                            📎 {req.attachmentName || t('requests.attachment')}
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        {isAdmin ? (
-                          <select
-                            value={status}
-                            onChange={e => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                            className={`min-w-0 px-3 py-2 rounded-xl font-bold text-xs outline-none border ${
-                              status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                              status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                              'bg-amber-50 text-amber-800 border-amber-300'
-                            }`}
-                          >
-                            <option value="En attente">⏳ {t('requests.pending')}</option>
-                            <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                            <option value="Refusé">❌ {t('requests.rejected')}</option>
-                          </select>
-                        ) : (
-                          <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                            status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                            status === 'Refusé' ? 'bg-red-100 text-red-800' :
-                            'bg-amber-100 text-amber-800'
-                          }`}>
-                            {translateRequestStatus(status)}
-                          </span>
-                        )}
-                      </div>
-                      {received && (
-                        <p className="text-[11px] text-blue-700 font-bold">
-                          📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                        </p>
-                      )}
-                      {isAdmin && (
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {status === 'Validé / Commandé' && !received && (
-                            <button
-                              type="button"
-                              disabled={Boolean(markingRequestReceivedId)}
-                              onClick={() => handleMarkRequestReceived(req)}
-                              className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-xs font-bold"
-                            >
-                              {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRequest(req.firestoreId)}
-                            className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
-                            title={t('requests.deleteRequest')}
-                          >
-                            🗑️ {t('common.delete')}
-                          </button>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-
-              {filteredRequests.length === 0 && (
-                <div className="md:hidden py-12 text-center space-y-2">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
-                  <p className="text-xs text-slate-400">{t('requests.emptyMobileDescription')}</p>
-                </div>
-              )}
-            </div>
-          </div>
+          <RequestsPage
+            t={t}
+            locale={dateLocale}
+            requests={visibleRequests}
+            workers={isAdmin ? approvedUsers : null}
+            status={requestStatusFilter}
+            onStatus={setRequestStatusFilter}
+            worker={requestWorkerFilter}
+            onWorker={setRequestWorkerFilter}
+            query={requestSearch}
+            onQuery={setRequestSearch}
+            onAdd={() => setShowAddRequestModal(true)}
+            onSms={isAdmin ? () => { setCopiedSms(false); setShowSmsModal(true); } : null}
+            actions={{
+              canManage: Boolean(isAdmin),
+              receivingId: markingRequestReceivedId,
+              onStatus: handleUpdateRequestStatus,
+              onReceive: handleMarkRequestReceived,
+              onDelete: handleDeleteRequest,
+            }}
+          />
         )}
 
         {activeTab === 'reclamations' && hasAccess('reclamations') && scopeChoiceLists.reclamations.length > 0 && (
@@ -7372,471 +6959,44 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'reclamations' && hasAccess('reclamations') && currentScope('reclamations') === ACTIVE_SCOPE && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-red-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-red-600/20 border border-red-400/30 rounded-2xl">
-                  <AlertTriangle className="w-7 h-7 text-red-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('complaints.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('complaints.description')}</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-48">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={reclamationSearch}
-                    onChange={e => setReclamationSearch(e.target.value)}
-                    placeholder={t('complaints.searchPlaceholder')}
-                    className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none"
-                  />
-                </div>
-
-                {reclamationView === 'cards' && (
-                  <select
-                    value={reclamationStatusFilter}
-                    onChange={e => setReclamationStatusFilter(e.target.value)}
-                    className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
-                  >
-                    <option value="all" className="bg-slate-900">🔍 {t('complaints.allStatuses')}</option>
-                    <option value="À faire" className="bg-slate-900">⚠️ {t('complaints.inProgress')}</option>
-                    <option value="Fait" className="bg-slate-900">✅ {t('complaints.resolved')}</option>
-                  </select>
-                )}
-
-                <div className="flex items-center gap-1 p-1 bg-black/30 border border-white/10 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('cards')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    {t('complaints.reports')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('agenda')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'agenda' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    📅 {t('complaints.agenda')} ({reclamationAppointments.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('archives')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'archives' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    <Archive className="w-3.5 h-3.5 inline mr-1" />
-                    {t('complaints.archives')} ({projectArchivedReclamations.length})
-                  </button>
-                </div>
-
-                 {(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations) && (
-                  <button 
-                    onClick={() => setShowAddReclamationModal(true)} 
-                    className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
-                  >
-                    <Plus className="w-4 h-4" /> {t('complaints.add')}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {reclamationView === 'agenda' && (
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-5">
-                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm dark:bg-white dark:border-slate-200">
-                  <div className="flex items-center justify-between gap-3 mb-5">
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{t('complaints.appointments')}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">{t('complaints.activeAppointments', { count: reclamationAppointments.length })}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRdvCalendarOffset(offset => offset - 1)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label={t('complaints.previousMonth')}
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span className="min-w-32 text-center text-xs font-black text-slate-800 capitalize">
-                        {reclamationCalendarMonth.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRdvCalendarOffset(offset => offset + 1)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label={t('complaints.nextMonth')}
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1.5 mb-2">
-                    {CALENDAR_WEEKDAY_DATES.map(date => {
-                      const weekday = date.toLocaleDateString(dateLocale, { weekday: 'short' });
-                      return (
-                        <span key={weekday} className="text-center text-[10px] font-bold text-slate-400 py-1">{weekday}</span>
-                      );
-                    })}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {reclamationCalendarMonth.cells.map((cell, index) => {
-                      if (!cell) return <div key={`empty-${index}`} />;
-                      const count = appointmentCountsByDate[cell.dateString] || 0;
-                      const isSelected = agendaSelectedDate === cell.dateString;
-                      const isToday = today === cell.dateString;
-                      const hasOverdue = cell.dateString < today && count > 0;
-                      return (
-                        <button
-                          key={cell.dateString}
-                          type="button"
-                          onClick={() => setSelectedRdvDate(cell.dateString)}
-                          title={count ? t('complaints.appointmentCount', { count }) : t('complaints.noAppointments')}
-                          className={`min-h-14 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                            isSelected ? 'bg-red-600 border-red-600 text-white' :
-                            isToday ? 'bg-red-50 border-red-300 text-red-800' :
-                            'bg-white border-slate-100 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="text-xs font-bold">{cell.day}</span>
-                          {count > 0 && (
-                            <span className={`text-[9px] font-black ${isSelected ? 'text-red-100' : hasOverdue ? 'text-rose-600' : 'text-blue-600'}`}>
-                              {t('complaints.appointmentAbbreviation', { count })}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-500">
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />{t('complaints.upcoming')}</span>
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5" />{t('complaints.overdue')}</span>
-                  </div>
-                </section>
-
-                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-4 dark:bg-white dark:border-slate-200">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{formatDateFr(agendaSelectedDate)}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        {t('complaints.appointmentsToday', { count: appointmentsForSelectedDay.length })}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedRdvDate(today);
-                          setRdvCalendarOffset(0);
-                        }}
-                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold"
-                      >
-                        {t('common.today')}
-                      </button>
-                      {overdueAppointments.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const latestOverdueDate = overdueAppointments[overdueAppointments.length - 1].rdvDate;
-                            setSelectedRdvDate(latestOverdueDate);
-                            setRdvCalendarOffset(getMonthOffset(today, latestOverdueDate));
-                          }}
-                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-[10px] font-bold"
-                        >
-                          {t('complaints.viewDelays', { count: overdueAppointments.length })}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {appointmentsForSelectedDay.length > 0 ? (
-                    <div className="space-y-3">
-                      {appointmentsForSelectedDay.map(appointment => {
-                        const urgencyClass = appointment.urgency === 'Critique'
-                          ? 'border-red-500'
-                          : appointment.urgency === 'Urgent'
-                            ? 'border-amber-500'
-                            : 'border-blue-400';
-                        const isOverdue = appointment.rdvDate < today;
-                        return (
-                          <article key={appointment.firestoreId} className={`p-4 bg-slate-50 border border-slate-200 border-l-4 ${urgencyClass} rounded-2xl space-y-3`}>
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <p className="text-xs font-black text-slate-900">
-                                  {appointment.rdvTime || 'Heure à préciser'}
-                                  {' · '}
-                                  {appointment.building ? `Bâtiment ${appointment.building}, ` : ''}
-                                  Logement {appointment.apartment}
-                                </p>
-                                <p className="text-[11px] text-slate-500 mt-1">
-                                  {appointment.clientName ? `${appointment.clientName} · ` : ''}
-                                  Étage {appointment.floor || 'non précisé'}
-                                </p>
-                              </div>
-                              <div className="flex flex-col items-end gap-1 shrink-0">
-                                <span className={`px-2 py-1 rounded-lg text-[9px] font-black ${
-                                  appointment.urgency === 'Critique' ? 'bg-red-100 text-red-800' :
-                                  appointment.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                                  'bg-slate-200 text-slate-700'
-                                }`}>
-                                  {appointment.urgency || 'Normal'}
-                                </span>
-                                {isOverdue && (
-                                  <span className="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[9px] font-black">
-                                    {t('complaints.overdue')}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <p className="text-xs text-slate-700 whitespace-pre-wrap">{appointment.observation}</p>
-                            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
-                              {canUpdateReclamationStatus(appointment) && (
-                                <button
-                                  type="button"
-                                  onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
-                                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-bold"
-                                >
-                                  Mettre à jour
-                                </button>
-                              )}
-                              {canUpdateReclamation(appointment) && (
-                                <button
-                                  type="button"
-                                  onClick={() => openReclamationEditor(appointment)}
-                                  className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-bold"
-                                >
-                                  {t('complaints.editAppointment')}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReclamationHistory([appointment])}
-                                className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-xl text-[10px] font-bold"
-                              >
-                                Historique ({(appointment.passages || []).length})
-                              </button>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="py-12 text-center bg-slate-50 border border-slate-200 rounded-2xl">
-                      <CalendarIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-slate-700">{t('complaints.noAppointmentsToday')}</p>
-                      <p className="text-[11px] text-slate-500 mt-1">Choisissez une date avec un indicateur dans le calendrier.</p>
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {(reclamationView === 'cards' || reclamationView === 'archives') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[...filteredGroupedReclamations]
-                .sort((a, b) => {
-                  const aPending = a.pendingCount > 0;
-                  const bPending = b.pendingCount > 0;
-                  if (aPending !== bPending) return aPending ? -1 : 1;
-                  const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
-                  const aRank = urgencyRank[a.highestPriorityItem?.urgency] ?? 2;
-                  const bRank = urgencyRank[b.highestPriorityItem?.urgency] ?? 2;
-                  if (aRank !== bRank) return aRank - bRank;
-                  return new Date(b.highestPriorityItem?.createdAt || 0) - new Date(a.highestPriorityItem?.createdAt || 0);
-                })
-                .map(group => {
-                  const pendingItemsCount = group.items ? group.items.filter(i => i.status !== 'Fait').length : (group.pendingCount || 0);
-                  const hasPending = pendingItemsCount > 0;
-                  return (
-                    <div key={group.key} className="bg-white border border-slate-200/80 hover:border-red-500/50 p-4 sm:p-5 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
-                      <div>
-                        <div className="flex justify-between items-start gap-3 pb-3 border-b border-slate-100">
-                          <div>
-                            {group.building ? (
-                              <span className="inline-block px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-black uppercase tracking-wider">
-                                🏢 Bâtiment {group.building}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                                Bâtiment non précisé
-                              </span>
-                            )}
-                            <h3 className="text-lg font-black text-slate-900 flex items-center gap-1.5 mt-1">
-                              <Home className="w-4 h-4 text-blue-600" /> Logement {group.apartment}
-                            </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Étage : <strong>{group.floor || 'Non précisé'}</strong> {group.clientName && `| Occupant : ${group.clientName}`}</p>
-                          </div>
-
-                          <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full text-right shrink-0 ${reclamationView === 'archives' ? 'bg-slate-100 text-slate-700 border border-slate-200' : hasPending ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700'}`}>
-                           {reclamationView === 'archives' ? `${group.items.length} archivé(s)` : hasPending ? `${pendingItemsCount} en cours` : 'Tout résolu'}
-                          </span>
-                        </div>
-
-                        <div className="mt-3 space-y-3">
-                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                            {reclamationView === 'archives' ? t('complaints.archivedClaims') : group.displayItems.filter(i => i.status !== 'Fait').length ? t('dashboard.activeComplaints') : t('complaints.recentResolved')}
-                          </span>
-                          
-                          {group.displayItems.map((sig, sIdx) => {
-                            const urgencyColor = 
-                              sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border-red-200' :
-                              sig.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800 border-amber-200' :
-                              'bg-slate-100 text-slate-600 border-slate-200';
-
-                            return (
-                              <div key={sig.firestoreId || sIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-2.5 relative">
-                                <div className="flex justify-between items-start gap-2">
-                                  <div className="space-y-1 flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${urgencyColor}`}>
-                                        Urgence : {sig.urgency || 'Normal'}
-                                      </span>
-                                    </div>
-                                    {getReclamationTargetTeamLabels(sig).length > 0 && (
-                                      <div className="flex flex-wrap gap-1">
-                                        {getReclamationTargetTeamLabels(sig).map(teamName => (
-                                          <span key={teamName} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[9px] font-bold text-indigo-700">
-                                            {teamName}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {reclamationView === 'cards' && sig.status !== 'Fait' && sig.hasRdv && sig.rdvDate && (() => {
-                                      const isOverdue = sig.rdvDate < today;
-                                      const isRdvToday = sig.rdvDate === today;
-                                      const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString(dateLocale, {
-                                        day: '2-digit',
-                                        month: 'short',
-                                        year: 'numeric'
-                                      });
-                                      return (
-                                        <div className={`inline-flex flex-wrap items-center gap-x-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
-                                          isOverdue ? 'bg-red-100 text-red-800 border-red-200' : 'bg-blue-50 text-blue-800 border-blue-200'
-                                        }`}>
-                                          <span>{isOverdue ? `${t('complaints.overdue')}:` : isRdvToday ? `${t('common.today')}:` : `${t('complaints.upcoming')}:`}</span>
-                                          <span>{isRdvToday ? t('common.today') : formattedRdvDate}</span>
-                                          {sig.rdvTime && <span className="font-mono">à {sig.rdvTime}</span>}
-                                        </div>
-                                      );
-                                    })()}
-                                    <p className="text-xs text-slate-800 font-semibold leading-relaxed">
-                                      "{sig.observation}"
-                                    </p>
-                                  </div>
-
-                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                    sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
-                                  }`}>
-                                    {translateReclamationStatus(sig.status || 'À faire')}
-                                  </span>
-                                </div>
-
-                                <div className="flex flex-wrap justify-between items-center text-[11px] text-slate-500 pt-2 border-t border-slate-200/60 gap-2">
-                                  <span>{t('complaints.createdBy')}: <strong>{sig.createdBy}</strong> ({new Date(sig.createdAt).toLocaleDateString(dateLocale)})</span>
-                                  
-                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                    {reclamationView === 'cards' ? (
-                                      <>
-                                        {canUpdateReclamationStatus(sig) && (
-                                          <button
-                                            onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
-                                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
-                                            title="Mettre à jour le statut ou noter le passage"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
-                                          </button>
-                                        )}
-
-                                        {canUpdateReclamation(sig) && (
-                                          <button
-                                            onClick={() => openReclamationEditor(sig)}
-                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
-                                            title="Modifier le contenu du signalement"
-                                          >
-                                            <Edit3 className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-
-                                        <button
-                                          onClick={() => setSelectedReclamationHistory([sig])}
-                                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold"
-                                          title="Voir l'historique des passages de ce signalement"
-                                        >
-                                          <History className="w-3.5 h-3.5" />
-                                          <span>({(sig.passages || []).length})</span>
-                                        </button>
-                                        {isAdmin && (
-                                          <button
-                                            onClick={() => handleArchiveReclamation(sig)}
-                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
-                                            title="Archiver cette réclamation"
-                                          >
-                                            <Archive className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <>
-                                        <button
-                                          onClick={() => setSelectedReclamationHistory([sig])}
-                                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
-                                          title="Consulter l'historique"
-                                        >
-                                          <History className="w-3.5 h-3.5" /> Historique
-                                        </button>
-                                        {isAdmin && (
-                                          <button
-                                            onClick={() => handleRestoreReclamation(sig)}
-                                            className="px-2.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Restaurer
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                        <button
-                          onClick={() => setSelectedReclamationHistory(group.items)}
-                          className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
-                        >
-                          <History className="w-4 h-4" /> Voir tous les signalements ({group.items.length})
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-
-              {filteredGroupedReclamations.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-red-50 text-red-600 rounded-2xl mx-auto flex items-center justify-center">
-                    {reclamationView === 'archives' ? <Archive className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">
-                    {reclamationView === 'archives' ? t('complaints.noArchived') : t('complaints.noFound')}
-                  </h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                    {reclamationView === 'archives'
-                      ? t('complaints.noArchivedDescription')
-                      : t('complaints.noFoundDescription')}
-                  </p>
-                </div>
-              )}
-            </div>
-            )}
-          </div>
+          <ReclamationsPage
+            t={t}
+            locale={dateLocale}
+            today={today}
+            active={projectActiveReclamations}
+            archived={projectArchivedReclamations}
+            view={reclamationView}
+            onView={setReclamationView}
+            query={reclamationSearch}
+            onQuery={setReclamationSearch}
+            status={reclamationStatusFilter}
+            onStatus={setReclamationStatusFilter}
+            canAdd={Boolean(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations)}
+            onAdd={() => setShowAddReclamationModal(true)}
+            actions={{
+              canUpdate: canUpdateReclamationStatus,
+              onUpdate: item => { setResolvingReclamation(item); setResolutionText(''); },
+              canEdit: canUpdateReclamation,
+              onEdit: openReclamationEditor,
+              canArchive: Boolean(isAdmin),
+              onArchive: handleArchiveReclamation,
+              canRestore: Boolean(isAdmin),
+              onRestore: handleRestoreReclamation,
+            }}
+            teamLabels={getReclamationTargetTeamLabels}
+            agenda={{
+              month: reclamationCalendarMonth,
+              counts: appointmentCountsByDate,
+              appointments: reclamationAppointments,
+              overdue: overdueAppointments,
+              selectedDate: agendaSelectedDate,
+              dateLabel: new Date(`${agendaSelectedDate}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+              onSelect: setSelectedRdvDate,
+              onMonth: step => setRdvCalendarOffset(offset => offset + step),
+              onGoTo: date => { setSelectedRdvDate(date); setRdvCalendarOffset(getMonthOffset(today, date)); },
+            }}
+            dialogOpen={Boolean(resolvingReclamation || editingSignalement)}
+          />
         )}
 
         {activeTab === 'planning' && hasAccess('planning') && (
@@ -9012,7 +8172,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le signalement</h3>
-                <p className="text-xs text-slate-500">Logement {editingSignalement.apartment}</p>
+                <p className="text-xs text-slate-500">{placeName(editingSignalement)}</p>
               </div>
               <button type="button" onClick={() => setEditingSignalement(null)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
             </div>
@@ -9120,10 +8280,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             />
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Bâtiment / Résidence</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Zone / Secteur</label>
               <input
                 type="text"
-                placeholder="ex: Bâtiment A"
+                placeholder="ex : A, Hall nord"
                 value={newReclamation.building}
                 onChange={e => setNewReclamation({ ...newReclamation, building: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
@@ -9131,11 +8291,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">N° Appartement / Logement *</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Lieu *</label>
               <input
                 type="text"
                 required
-                placeholder="ex: A-102"
+                placeholder="ex : 102, Bureau 3, Parking"
                 value={newReclamation.apartment}
                 onChange={e => setNewReclamation({ ...newReclamation, apartment: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
@@ -9806,7 +8966,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Précisions / Références</label>
                 <textarea
-                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour le bâtiment B..."
+                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour la zone B..."
                   value={newRequestData.description}
                   onChange={e => setNewRequestData({ ...newRequestData, description: e.target.value })}
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-24 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all resize-none"
@@ -9829,70 +8989,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {selectedReclamationHistory && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[80vh] overflow-y-auto shadow-2xl dark:bg-white">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">
-                Historique des interventions et statuts
-              </h3>
-              <button 
-                onClick={() => setSelectedReclamationHistory(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {(Array.isArray(selectedReclamationHistory) 
-                ? selectedReclamationHistory 
-                : [selectedReclamationHistory]
-              ).map((sig, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-3">
-                  <div className="flex justify-between items-center font-semibold pb-2 border-b border-slate-200/60">
-                    <span className="text-slate-900 font-bold text-sm">Signalement : "{sig.observation}"</span>
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                      sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {sig.status || 'En cours'}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 pt-1">
-                    <p className="font-bold text-[11px] text-slate-500 uppercase tracking-wider">
-                      Journal des interventions :
-                    </p>
-                    
-                    {(sig.passages || []).map((pass, pIdx) => (
-                      <div key={pIdx} className="pl-3 border-l-2 border-blue-600 text-xs space-y-1 bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs">
-                        <div className="flex justify-between items-center font-bold text-slate-800">
-                          <span className="text-blue-700">{pass.status}</span>
-                          <span className="text-[10px] text-slate-400">
-                            {pass.date ? new Date(pass.date).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : ''}
-                          </span>
-                        </div>
-                        <p className="text-slate-700 font-medium">{pass.details}</p>
-                        {pass.author && (
-                          <p className="text-[10px] text-slate-400 italic">Par : {pass.author}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setSelectedReclamationHistory(null)}
-              className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors"
-            >
-              Fermer
-            </button>
           </div>
         </div>
       )}
@@ -10225,7 +9321,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <div>
                     <input 
                       type="text" 
-                      placeholder="Titre de la tâche (ex: Bat. 15 LGT 361 - Pose des nourrices)" 
+                      placeholder="Titre de la tâche (ex : Zone 15, lieu 361 - Pose des nourrices)" 
                       value={tItem.title} 
                       onChange={e => {
                         const updated = [...newPlanData.tasksList];
