@@ -16,6 +16,7 @@
     "emulators:seed": "node scripts/seedEmulator.cjs"
   },
   "dependencies": {
+    "@fontsource-variable/mulish": "^5.3.1",
     "firebase": "^13.2.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.70.0",

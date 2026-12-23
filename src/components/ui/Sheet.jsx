@@ -11,6 +11,11 @@ const PLACEMENTS = {
     overlay: 'items-end justify-center md:items-center md:p-6',
     panel: 'max-h-[92vh] w-full rounded-t-3xl md:max-h-[85vh] md:max-w-lg md:rounded-3xl',
   },
+  // Grande fenêtre centrée (listes à gérer) ; sur mobile, panneau en bas d'écran. Le contenu défile dedans.
+  large: {
+    overlay: 'items-end justify-center md:items-center md:p-6',
+    panel: 'max-h-[92dvh] w-full rounded-t-3xl md:max-h-[88dvh] md:max-w-4xl md:rounded-3xl',
+  },
   // Fenêtre centrée plus large et plus haute sur PC (formulaires) : moins de défilement.
   wide: {
     overlay: 'items-end justify-center md:items-center md:p-6',

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { latestPreferences, toStoredPreferences } from '../utils/dashboardLayout';
+import { latestPreferences, toStoredPreferences, upgradePreferences } from '../utils/dashboardLayout';
 
 const storageKey = uid => `btp:dashboard:${uid}`;
 
@@ -23,12 +23,15 @@ function writeLocal(uid, preferences) {
 // Préférences d'affichage de l'accueil, par compte.
 // `remote` : champ dashboardPrefs du profil déjà lu à la connexion (aucune lecture Firestore ajoutée).
 // `saveRemote(preferences)` : une écriture par enregistrement ; en cas d'échec, le stockage local prend le relais.
-export function useDashboardPreferences({ uid, remote, saveRemote }) {
+// `fieldFirst` : accueil d'un compagnon (reprise de ses anciennes préférences).
+export function useDashboardPreferences({ uid, remote, saveRemote, fieldFirst = false }) {
   const [saved, setSaved] = useState({ uid: '', preferences: null });
   const local = useMemo(() => (uid ? readLocal(uid) : null), [uid]);
   const preferences = useMemo(
-    () => (uid ? latestPreferences(remote, local, saved.uid === uid ? saved.preferences : null) : null),
-    [uid, remote, local, saved],
+    () => (uid
+      ? latestPreferences(...[remote, local, saved.uid === uid ? saved.preferences : null].map(item => upgradePreferences(item, { fieldFirst })))
+      : null),
+    [uid, remote, local, saved, fieldFirst],
   );
   const previousUpdate = preferences?.updatedAt || 0;
 

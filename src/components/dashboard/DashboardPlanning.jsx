@@ -1,14 +1,16 @@
 import { ArrowUpRight, Download, FileText } from 'lucide-react';
 import { planRecipientName } from '../../utils/planningAssignments';
+import WidgetMark from './WidgetMark';
+import { panelClass } from './widgetStyle';
 
 // Première tâche du jour et ses documents. `task` vient de todayPlanTasks (App.jsx) ; slotLabel est déjà traduit.
 export default function DashboardPlanning({ t, dateLabel, task, taskCount, slotLabel, onOpenFile, onOpenPlanning }) {
   const files = Array.isArray(task?.plan?.files) ? task.plan.files.filter(file => file?.data) : [];
   return (
-    <section aria-labelledby="dashboard-planning-title" className="rounded-2xl border border-slate-200 bg-white p-4 md:rounded-3xl md:p-6">
+    <section aria-labelledby="dashboard-planning-title" className={panelClass('planning')}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="dashboard-planning-title" className="text-base font-black text-slate-950 md:text-lg">{t('dashboard.todayPlanning')}</h2>
-        <span className="shrink-0 text-xs text-slate-500">{dateLabel}</span>
+        <h2 id="dashboard-planning-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg"><WidgetMark id="planning" /> {t('dashboard.todayPlanning')}</h2>
+        <span className="shrink-0 text-xs text-slate-600">{dateLabel}</span>
       </div>
       {task ? (
         <div className="mt-3 rounded-2xl bg-slate-50 p-3.5">

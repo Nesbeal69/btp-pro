@@ -52,7 +52,7 @@ export const HELP_LABEL_KEYS = Object.freeze({
   enterDay: 'attendance.enterDay',
   requestChange: 'attendance.requestChange',
   validate: 'attendance.validate',
-  validateSelection: 'attendance.validateSelection',
+  markAway: 'attendance.markAway',
   scheduleButton: 'workSchedule.button',
   restMode: 'notifications.restMode',
   activateDevice: 'notifications.activateDevice',

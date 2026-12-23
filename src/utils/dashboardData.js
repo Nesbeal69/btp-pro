@@ -27,6 +27,24 @@ export function buildWeekHours(records, { today, workerKeys = null, schedule = n
   return { days, total: hours.reduce((sum, value) => sum + value, 0) };
 }
 
+// Prochains RDV des réclamations en cours, aujourd'hui compris, du plus proche au plus lointain.
+// reclamations : liste déjà chargée et limitée au périmètre du rôle.
+export function buildReclamationAppointments(reclamations, { today, limit = 3 }) {
+  const dated = (reclamations || []).filter(item => item.hasRdv && item.rdvDate && item.status !== 'Fait');
+  const upcoming = dated
+    .filter(item => item.rdvDate >= today)
+    .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
+  return {
+    items: upcoming.slice(0, limit).map(item => ({
+      id: item.firestoreId, date: item.rdvDate, isToday: item.rdvDate === today, time: item.rdvTime || '',
+      building: String(item.building || '').trim(), apartment: String(item.apartment || '').trim(),
+      summary: String(item.observation || '').trim().replace(/\s+/g, ' '),
+    })),
+    more: Math.max(0, upcoming.length - limit),
+    overdue: dated.length - upcoming.length,
+  };
+}
+
 const ROLE_ORDER = ['admin', 'chef_equipe', 'compagnon', 'compagnon_interimaire'];
 
 // Équipe terrain : rôles de terrain du chantier (teamId : seulement cette équipe), responsables d'abord.

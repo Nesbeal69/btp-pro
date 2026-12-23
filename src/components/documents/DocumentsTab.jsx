@@ -132,7 +132,7 @@ export function DocumentsView({
             <FolderPlus className="h-4 w-4" aria-hidden="true" />
             {t('documents.newFolder')}
           </button>
-          <button type="button" className={primaryButton} disabled={!canAdd} onClick={onPickFiles} data-upload>
+          <button type="button" className="app-cta inline-flex min-h-10 items-center gap-1.5 px-4 py-2 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50" disabled={!canAdd} onClick={onPickFiles} data-upload>
             <Upload className="h-4 w-4" aria-hidden="true" />
             {t('documents.upload')}
           </button>

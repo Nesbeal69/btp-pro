@@ -20,10 +20,13 @@ import DashboardCustomizeSheet from './components/dashboard/DashboardCustomizeSh
 import DashboardHeader from './components/dashboard/DashboardHeader';
 import DashboardPlanning from './components/dashboard/DashboardPlanning';
 import DashboardWidgets from './components/dashboard/DashboardWidgets';
+import ReclamationsPage from './components/reclamations/ReclamationsPage';
+import RequestsPage from './components/requests/RequestsPage';
+import { placeName } from './utils/reclamationText';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
-import { buildFieldTeam, buildWeekHours } from './utils/dashboardData';
+import { buildFieldTeam, buildReclamationAppointments, buildWeekHours } from './utils/dashboardData';
 import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
-import { buildTodayDashboard, dashboardProfile } from './utils/dashboardToday';
+import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
@@ -195,7 +198,7 @@ import {
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planSelectedIds, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
-import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
+import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
 import {
   buildSecurityTalkQueryScopes,
   canPublishSecurityTalkToProject,
@@ -223,10 +226,7 @@ import {
   FolderOpen,
   Archive,
   AlertTriangle,
-  CheckCircle2,
-  History,
   Home,
-  Edit3,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
@@ -246,7 +246,7 @@ import {
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
 const SHOW_LANDING_PAGE = true;
-const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
+
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
@@ -688,6 +688,9 @@ function AppContent() {
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showDashboardCustomize, setShowDashboardCustomize] = useState(false);
+  const [dashboardReordering, setDashboardReordering] = useState(false);
+  // Quitter l'accueil abandonne la réorganisation en cours.
+  if (dashboardReordering && activeTab !== 'dashboard') setDashboardReordering(false);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
@@ -715,13 +718,12 @@ function AppContent() {
   const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
   const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
   const [dispatchDraft, setDispatchDraft] = useState({});
-  const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
+  const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
   const [reclamationSearch, setReclamationSearch] = useState('');
   const [reclamationView, setReclamationView] = useState('cards');
   const [rdvCalendarOffset, setRdvCalendarOffset] = useState(0);
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
   
-  const [selectedReclamationHistory, setSelectedReclamationHistory] = useState(null);
   const [resolvingReclamation, setResolvingReclamation] = useState(null);
   const [resolutionText, setResolutionText] = useState('');
   
@@ -1632,24 +1634,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return match ? match.join(' ') : phoneStr;
   };
 
-  const translateRequestStatus = (status) => {
-    switch (status) {
-      case 'En attente': return t('requests.pending');
-      case 'Validé / Commandé':
-      case 'Reçu au dépôt': return t('requests.validated');
-      case 'Refusé': return t('requests.rejected');
-      default: return status || t('requests.pending');
-    }
-  };
-
-  const translateUrgency = (urgency) => {
-    switch (urgency) {
-      case 'Critique': return t('requests.critical');
-      case 'Urgent': return t('requests.urgent');
-      default: return t('requests.normal');
-    }
-  };
-
   const translatePlanSlot = (slotType) => {
     switch (slotType) {
       case 'Matin': return t('planning.morning');
@@ -1657,12 +1641,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       case 'Journée complète': return t('planning.fullDay');
       default: return slotType;
     }
-  };
-
-  const translateReclamationStatus = (status) => {
-    if (status === 'À faire') return t('complaints.inProgress');
-    if (status === 'Fait') return t('complaints.resolved');
-    return status;
   };
 
   const formatDateFr = (dateString) => {
@@ -3593,34 +3571,37 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return Boolean(isTeamLead && activeTeamId && pointageWorkerTeamId(worker) === activeTeamId);
   };
 
+  const saveReviewedPointage = async (worker, date, buildPatch, existing) => {
+    const reviewerUid = String(authUserUid || '').trim();
+    const patch = buildPatch(reviewerUid, new Date().toISOString());
+    if (!patch) throw new Error('empty-patch');
+    if (existing?.firestoreId) {
+      await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
+      return;
+    }
+    const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
+    await setDoc(pointageDocRef(worker.userId, date), {
+      userId: worker.userId,
+      userName: worker.name,
+      projectCode: myProjectCode,
+      date,
+      userUid: worker.uid || null,
+      teamId,
+      scopeType: teamId ? 'team' : 'project',
+      createdByUid: reviewerUid,
+      submittedAt: null,
+      ...patch,
+    });
+  };
+
   const writeReviewedPointage = async (worker, date, buildPatch, existing, successKey) => {
     if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
     if (!reviewerCanHandle(worker)) {
       showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
       return false;
     }
-    const reviewerUid = String(authUserUid || '').trim();
-    const now = new Date().toISOString();
-    const patch = buildPatch(reviewerUid, now);
-    if (!patch) return reportPointageError(new Error('empty-patch'));
     try {
-      if (existing?.firestoreId) {
-        await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
-      } else {
-        const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
-        await setDoc(pointageDocRef(worker.userId, date), {
-          userId: worker.userId,
-          userName: worker.name,
-          projectCode: myProjectCode,
-          date,
-          userUid: worker.uid || null,
-          teamId,
-          scopeType: teamId ? 'team' : 'project',
-          createdByUid: reviewerUid,
-          submittedAt: null,
-          ...patch,
-        });
-      }
+      await saveReviewedPointage(worker, date, buildPatch, existing);
       showFeedbackToast(t(successKey), 'success');
       return true;
     } catch (error) {
@@ -3628,30 +3609,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  // Validation groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
+  // Action groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
   // ce qui dépasserait la limite de lectures d'un lot unique).
-  const handlePointageValidateMany = async items => {
+  const writePointageBatch = async (items, buildPatch, successKey, partialKey) => {
+    if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
     const allowed = items.filter(({ worker }) => reviewerCanHandle(worker));
     if (!allowed.length) {
       showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
       return false;
     }
-    const reviewerUid = String(authUserUid || '').trim();
-    const now = new Date().toISOString();
-    const results = await Promise.allSettled(allowed.map(({ record, worker }) => updateDoc(
-      doc(db, 'pointages', record.firestoreId),
-      withReviewerScope(buildValidation(record, reviewerUid, now), record, worker)
-    )));
+    const results = await Promise.allSettled(allowed.map(item =>
+      saveReviewedPointage(item.worker, item.date, (uid, now) => buildPatch(item, uid, now), item.record)));
     const failed = results.filter(result => result.status === 'rejected');
     if (failed.length) {
-      console.error('Erreur validation groupée du pointage :', failed.map(result => result.reason));
-      showFeedbackToast(t('attendance.toast.partialValidation', {
-        done: results.length - failed.length,
-        total: results.length,
-      }), 'error');
+      console.error('Erreur pointage groupé :', failed.map(result => result.reason));
+      showFeedbackToast(t(partialKey, { done: results.length - failed.length, total: results.length }), 'error');
       return false;
     }
-    showFeedbackToast(t('attendance.toast.validatedMany', { count: results.length }), 'success');
+    showFeedbackToast(t(successKey, { count: results.length }), 'success');
     return true;
   };
 
@@ -3682,67 +3657,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     rejectChange: (record, worker, reason) => writeReviewedPointage(
       worker, record.date, (uid, now) => buildRejectChange(record, reason, uid, now), record, 'attendance.toast.changeRefused'
     ),
-    validateMany: handlePointageValidateMany,
+    validateMany: items => writePointageBatch(
+      items, ({ record }, uid, now) => buildValidation(record, uid, now), 'attendance.toast.validatedMany', 'attendance.toast.partialValidation'
+    ),
+    // Journées sans saisie seulement (oublis, congés, absences) : jamais de `record` à remplacer.
+    correctMany: items => writePointageBatch(
+      items.map(({ worker, date, value }) => ({ worker, date, value })), ({ value }, uid, now) => buildCorrection(value, uid, now), 'attendance.toast.savedMany', 'attendance.toast.partialSave'
+    ),
   };
-
-  const filteredGroupedReclamations = useMemo(() => {
-    const showArchived = reclamationView === 'archives';
-    const sourceReclamations = showArchived ? projectArchivedReclamations : projectActiveReclamations;
-    const grouped = {};
-    sourceReclamations.forEach(rec => {
-      const key = `${rec.building || 'Sans Bât'}_${rec.apartment || 'Sans Apt'}`;
-      if (!grouped[key]) {
-        grouped[key] = {
-          key,
-          building: rec.building || '',
-          apartment: rec.apartment || 'Inconnu',
-          floor: rec.floor || '',
-          clientName: rec.clientName || '',
-          items: []
-        };
-      }
-      grouped[key].items.push(rec);
-    });
-
-    return Object.values(grouped).map(group => {
-      group.items.sort((a, b) => {
-        if (showArchived) return new Date(b.archivedAt || b.createdAt || 0) - new Date(a.archivedAt || a.createdAt || 0);
-        const aDone = a.status === 'Fait';
-        const bDone = b.status === 'Fait';
-        if (aDone !== bDone) return aDone ? 1 : -1;
-        if (!aDone) {
-          const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
-          const urgencyDifference = (urgencyRank[a.urgency] ?? 2) - (urgencyRank[b.urgency] ?? 2);
-          if (urgencyDifference) return urgencyDifference;
-        }
-        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-      });
-
-      const unresolvedItems = group.items.filter(item => item.status !== 'Fait');
-      const resolvedItems = group.items.filter(item => item.status === 'Fait');
-      group.displayItems = showArchived ? group.items : [...unresolvedItems, ...resolvedItems.slice(0, 2)];
-      group.pendingCount = unresolvedItems.length;
-      group.highestPriorityItem = unresolvedItems[0] || group.items[0];
-      return group;
-    }).filter(group => {
-      const query = reclamationSearch.toLowerCase().trim();
-      const matchesSearch = (
-        group.apartment.toLowerCase().includes(query) ||
-        group.building.toLowerCase().includes(query) ||
-        group.clientName.toLowerCase().includes(query) ||
-        group.items.some(i => i.observation?.toLowerCase().includes(query))
-      );
-
-      let matchesStatus = true;
-      if (!showArchived && reclamationStatusFilter === 'À faire') {
-        matchesStatus = group.items.some(i => i.status !== 'Fait');
-      } else if (!showArchived && reclamationStatusFilter === 'Fait') {
-        matchesStatus = group.items.every(i => i.status === 'Fait');
-      }
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [projectActiveReclamations, projectArchivedReclamations, reclamationSearch, reclamationStatusFilter, reclamationView]);
 
   const today = getTodayDateString();
   const todayPlanTasks = useMemo(() => {
@@ -3791,26 +3713,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     );
   }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
 
-  const reclamationRdvSummary = useMemo(() => {
-    const activeAppointments = projectActiveReclamations.filter(rec =>
-      rec.hasRdv && rec.rdvDate && rec.status !== 'Fait'
-    );
-    const upcomingAppointments = activeAppointments
-      .filter(rec => rec.rdvDate >= today)
-      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
-
-    return {
-      overdueCount: activeAppointments.filter(rec => rec.rdvDate < today).length,
-      nextAppointment: upcomingAppointments[0] || null
-    };
-  }, [projectActiveReclamations, today]);
-  const nextAppointment = reclamationRdvSummary.nextAppointment;
-  const nextAppointmentHint = nextAppointment
-    ? `${t('dashboard.nextAppointment')} : ${[
-      new Date(`${nextAppointment.rdvDate}T12:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' }),
-      nextAppointment.rdvTime,
-    ].filter(Boolean).join(' ')}`
-    : '';
+  const dashboardAppointments = useMemo(
+    () => buildReclamationAppointments(projectActiveReclamations, { today }),
+    [projectActiveReclamations, today]
+  );
   const reclamationAppointments = useMemo(() => {
     const query = reclamationSearch.toLowerCase().trim();
     return projectActiveReclamations
@@ -3846,7 +3752,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return {
       reclamationsOpen: openReclamations.length,
       rdvToday: openReclamations.filter(item => item.hasRdv && item.rdvDate === today).length,
-      rdvOverdue: reclamationRdvSummary.overdueCount,
+      rdvOverdue: dashboardAppointments.overdue,
       reclamationsUrgent: openReclamations.filter(urgent).length,
       requestsPending: pendingRequests.length,
       requestsUrgent: pendingRequests.filter(urgent).length,
@@ -3878,11 +3784,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   );
   const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
     uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
+    fieldFirst: dashboardTodayProfile === 'terrain',
   });
   const dashboardDefaultPreset = defaultPresetFor({ roleKey: activeRoleKey, terrainRole: activeTerrainRole, isAdmin });
   const dashboardLayout = dashboardPreferences || presetLayout(dashboardDefaultPreset);
   // Sans pointage à saisir ni à valider (bureau, coordination), les heures n'ont rien à montrer.
   const canShowDashboardModule = module => hasAccess(module) && (module !== 'pointage' || pointageMode !== 'none');
+  // Noms dans le tiroir : les mêmes que sur les cartes de ce compte.
+  const dashboardWidgetLabels = {
+    ...(dashboardTodayProfile === 'terrain' ? { today: t('dashboard.today.myTitle') } : {}),
+    ...(pointageMode !== 'team' ? { hoursWeek: t('dashboard.widgets.hoursMine') } : {}),
+  };
+  const dashboardVisibleIds = visibleWidgets(dashboardLayout, canShowDashboardModule);
+  const canReorderDashboard = dashboardVisibleIds.length > 1;
+  const dashboardReorderActive = dashboardReordering && canReorderDashboard;
+  const closeDashboardReorder = () => {
+    setDashboardReordering(false);
+    requestAnimationFrame(() => document.getElementById('dashboard-reorder-button')?.focus({ preventScroll: true }));
+  };
   const handleSaveDashboardLayout = async layout => {
     setShowDashboardCustomize(false);
     const result = await saveDashboardLayout(layout);
@@ -3897,16 +3816,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     membershipsPending: t('dashboard.today.placesLeft', { count: essentielPlacesLeft }),
   };
   // Cible d'une ligne ou d'un indicateur → onglet avec le bon filtre (mêmes réglages que les cartes existantes).
+  const openReclamationAgenda = date => {
+    setReclamationView('agenda');
+    setSelectedRdvDate(date);
+    setRdvCalendarOffset(getMonthOffset(today, date));
+    setShowNotifPanel(false);
+    setActiveTab('reclamations');
+  };
+  const openDashboardAppointment = appointment => {
+    setReclamationSearch(''); // Une recherche en cours masquerait le RDV choisi.
+    openReclamationAgenda(appointment.date);
+  };
   const openDashboardTarget = target => {
     if (target === 'rdvOverdue' || target === 'rdvToday') {
-      const date = target === 'rdvOverdue' && overdueAppointments.length
+      openReclamationAgenda(target === 'rdvOverdue' && overdueAppointments.length
         ? overdueAppointments[overdueAppointments.length - 1].rdvDate
-        : today;
-      setReclamationView('agenda');
-      setSelectedRdvDate(date);
-      setRdvCalendarOffset(getMonthOffset(today, date));
-      setShowNotifPanel(false);
-      setActiveTab('reclamations');
+        : today);
       return;
     }
     if (target === 'requests') {
@@ -3924,7 +3849,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     [today, rdvCalendarOffset, dateLocale]
   );
   const agendaSelectedDate = selectedRdvDate || today;
-  const appointmentsForSelectedDay = reclamationAppointments.filter(appointment => appointment.rdvDate === agendaSelectedDate);
 
   const handleCreateReclamation = async (e) => {
   e.preventDefault();
@@ -4414,8 +4338,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const isRequestReceived = (request) => Boolean(request.receivedDate) || request.status === 'Reçu au dépôt';
-
   const handleMarkRequestReceived = async (request) => {
     if (!isAdmin || markingRequestReceivedId || !request.firestoreId || request.status !== 'Validé / Commandé' || isRequestReceived(request)) return;
     if (!request.requesterUid && (request.requesterId === undefined || request.requesterId === null)) {
@@ -4452,39 +4374,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const filteredRequests = useMemo(() => {
+  // Demandes que le rôle peut voir ; filtres, tri et compteurs sont dans la page Matériel.
+  const visibleRequests = useMemo(() => {
     if (!currentUser) return [];
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
-    let list = isAdmin || isTeamLead
-      ? projectRequests
-      : projectRequests.filter(request => isOwnRequest(request, owner));
-
-    if (requestStatusFilter === 'received') {
-      list = list.filter(r => Boolean(r.receivedDate) || r.status === 'Reçu au dépôt');
-    } else if (requestStatusFilter !== 'all') {
-      list = list.filter(r => r.status === requestStatusFilter);
-    }
-
-    if (isAdmin && requestWorkerFilter !== 'all') {
-      const worker = approvedUsers.find(user => user.firestoreId === requestWorkerFilter);
-      const workerOwner = { uid: requestWorkerFilter, legacyId: legacyRequesterId(worker) };
-      list = list.filter(r => isOwnRequest(r, workerOwner));
-    }
-
-    if (requestSearch.trim()) {
-      const query = requestSearch.toLowerCase().trim();
-      list = list.filter(r => [
-        r.items,
-        r.requester || r.userName,
-        r.description,
-        r.attachmentName,
-        r.urgency,
-        r.status
-      ].some(value => String(value || '').toLowerCase().includes(query)));
-    }
-
-    return [...list].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [projectRequests, currentUser, authUserUid, approvedUsers, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
+    return isAdmin || isTeamLead ? projectRequests : projectRequests.filter(request => isOwnRequest(request, owner));
+  }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead]);
 
   const filteredWorkers = useMemo(() => {
     const teamNames = new Map(activeProjectTeams.map(team => [team.firestoreId, team.name]));
@@ -5948,7 +5843,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
   const showSidebar = headerNavItems.length > 1;
-  // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
   const renderDashboardPlanning = () => {
     const task = todayPlanTasks[0];
     return (
@@ -5963,6 +5857,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       />
     );
   };
+  // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
   const openDashboardActivity = async (notification) => {
     await markNotificationsAsRead([notification]);
     if (headerNavItems.some(item => item.tab === notification.tabName)) navigateToTab(notification.tabName);
@@ -6042,8 +5937,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     );
   }
 
+  const headerUser = {
+    initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
+    photoURL: currentUser?.photoURL || '',
+    fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
+    // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
+    roleLabel: activeRoleLabel,
+  };
+
   return (
-    <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
+    <div className="app-theme app-shell font-sans text-slate-800">
+      {showSidebar && (
+        <AppSidebar
+          t={t}
+          items={headerNavItems}
+          activeTab={activeTab}
+          onNavigate={navigateToTab}
+          user={headerUser}
+          onOpenProfile={() => handleOpenUserModal(currentUser)}
+        />
+      )}
+      <div className="app-page">
       <AppHeader
         t={t}
         navItems={headerNavItems}
@@ -6180,13 +6094,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
           ),
         }}
-        user={{
-          initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
-          photoURL: currentUser?.photoURL || '',
-          fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
-          // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
-          roleLabel: activeRoleLabel,
-        }}
+        user={headerUser}
         help={{ onOpen: () => setShowHelp(true) }}
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
@@ -6287,6 +6195,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           layout={dashboardLayout}
           defaultPreset={dashboardDefaultPreset}
           canAccess={canShowDashboardModule}
+          labels={dashboardWidgetLabels}
           onSave={handleSaveDashboardLayout}
           onClose={() => setShowDashboardCustomize(false)}
         />
@@ -6306,8 +6215,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       <div className="flex min-w-0 flex-1">
-      {showSidebar && <AppSidebar t={t} items={headerNavItems} activeTab={activeTab} onNavigate={navigateToTab} />}
-      <main className={`min-w-0 flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+      <main className={`min-w-0 flex-1 w-full md:p-6 lg:px-8 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         {activeProjectArchived && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
@@ -6336,13 +6244,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
         {activeTab === 'chat' && hasProjectAccess && (
           <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
-              <div className="rounded-xl bg-blue-500/20 p-2 text-blue-300">
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-5 py-4 text-slate-950">
+              <div className="rounded-xl bg-blue-50 p-2 text-blue-700">
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
                 <h1 className="text-base font-black">{t('chat.title')}</h1>
-                <p className="text-xs text-slate-300">{t('chat.description')}</p>
+                <p className="text-xs text-slate-600">{t('chat.description')}</p>
               </div>
             </div>
             <div className="grid min-h-[420px] md:grid-cols-[260px_minmax(0,1fr)]">
@@ -6505,27 +6413,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'security' && hasAccess('security') && (
-          <section className="space-y-5">
-            <header className="flex flex-col gap-3 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="rounded-2xl bg-amber-100 p-3 text-amber-700">
-                  <Shield className="h-6 w-6" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h1 className="text-lg font-black text-slate-900">{t('security.title')}</h1>
-                  <p className="mt-1 text-xs text-slate-600">{t('security.description')}</p>
-                </div>
+          <section className="space-y-4 md:space-y-5">
+            <header className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('security.title')}</h1>
+                <p className="text-sm text-slate-600">{t('security.description')}</p>
               </div>
-              <span className="w-fit rounded-full border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold text-amber-800">
+              <span className="w-fit rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
                 {activeChantierObj?.name || myProjectCode}
               </span>
             </header>
 
             <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-              <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+              <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
                 <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-sm font-black text-slate-900">{t('security.filters')}</h2>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('security.filters')}>
+                  <div className="flex w-full gap-0.5 rounded-xl bg-slate-200 p-1 sm:w-auto" role="group" aria-label={t('security.filters')}>
                     {[
                       ['all', t('security.filterAll')],
                       ['everyone', t('security.filterProject')],
@@ -6536,10 +6439,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         type="button"
                         aria-pressed={securityTalkFilter === filter}
                         onClick={() => setSecurityTalkFilter(filter)}
-                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        className={`inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-bold transition md:min-h-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                           securityTalkFilter === filter
-                            ? 'border-amber-600 bg-amber-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            ? 'bg-white text-blue-800 shadow-xs'
+                            : 'text-slate-700 hover:text-slate-950'
                         }`}
                       >
                         {label}
@@ -6557,7 +6460,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       id="security-talk-team-filter"
                       value={securityTalkTeamFilter}
                       onChange={event => setSecurityTalkTeamFilter(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                     >
                       <option value="all">{t('security.anyTeam')}</option>
                       {securityTalkTeamOptions.map(team => (
@@ -6576,9 +6479,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
 
                 {securityTalksLoading ? (
-                  <p className="py-10 text-center text-sm text-slate-500">{t('security.loading')}</p>
+                  <p className="py-12 text-center text-sm text-slate-600">{t('security.loading')}</p>
                 ) : visibleSecurityTalks.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-slate-500">{t('security.empty')}</p>
+                  <p className="py-12 text-center text-sm text-slate-600">{t('security.empty')}</p>
                 ) : (
                   <div className="mt-4 space-y-3">
                     {visibleSecurityTalks.map(talk => {
@@ -6597,7 +6500,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           : attendee?.name || attendee?.uid)
                         .filter(Boolean);
                       return (
-                        <article key={talk.firestoreId} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                        <article key={talk.firestoreId} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <h3 className="break-words text-sm font-black text-slate-900">{talk.title}</h3>
@@ -6689,13 +6592,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       setSecuritySignatureHasInk(false);
                                       setSecuritySignatureError('');
                                     }}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-3.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs"
                                   >
                                     <PenLine className="h-4 w-4" aria-hidden="true" />
                                     {t('security.sign')}
                                   </button>
                                 ) : (
-                                  <div className="space-y-2 rounded-xl border border-amber-200 bg-white p-3">
+                                  <div className="space-y-2 rounded-xl border border-slate-300 bg-white p-3">
                                     <p className="text-xs font-semibold text-slate-700">
                                       {t('security.signatureInstructions')}
                                     </p>
@@ -6802,7 +6705,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
               </section>
 
-              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
                 <h2 className="text-sm font-black text-slate-900">{t('security.createTitle')}</h2>
                 <div>
                   <label htmlFor="security-talk-title" className="mb-1 block text-xs font-semibold text-slate-700">
@@ -6814,7 +6717,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     maxLength={160}
                     value={securityTalkForm.title}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, title: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
                   />
                 </div>
                 <div>
@@ -6827,7 +6730,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     required
                     value={securityTalkForm.meetingDate}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, meetingDate: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
                   />
                 </div>
                 <div>
@@ -6841,7 +6744,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     rows={4}
                     value={securityTalkForm.summary}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, summary: event.target.value }))}
-                    className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full resize-y px-3 py-2.5"
                   />
                 </div>
                 <div>
@@ -6857,7 +6760,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       teamId: event.target.value === 'team' ? securityTalkTeamOptions[0]?.firestoreId || '' : '',
                       attendeeUids: [],
                     }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                   >
                     {canPublishSecurityToProject && <option value="all">{t('security.allProject')}</option>}
                     <option value="team" disabled={securityTalkTeamOptions.length === 0}>{t('security.team')}</option>
@@ -6880,7 +6783,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         teamId: event.target.value,
                         attendeeUids: [],
                       }))}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                     >
                       <option value="">{t('security.selectTeam')}</option>
                       {securityTalkTeamOptions.map(team => (
@@ -6906,7 +6809,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             ? [...new Set([...form.attendeeUids, member.uid])]
                             : form.attendeeUids.filter(uid => uid !== member.uid),
                         }))}
-                        className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                        className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                       />
                       <span>{member.name}</span>
                     </label>
@@ -6920,7 +6823,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="submit"
                   disabled={securityTalkSaving}
-                  className="w-full rounded-xl bg-amber-600 px-4 py-3 text-xs font-black text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {securityTalkSaving ? t('common.saving') : t('security.save')}
                 </button>
@@ -6943,22 +6846,41 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               onToggleCode={() => setShowProjectCode(previous => !previous)}
               onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
               onCustomize={() => setShowDashboardCustomize(true)}
+              onReorder={canReorderDashboard ? () => setDashboardReordering(true) : null}
+              reordering={dashboardReorderActive}
             />
-
-            {/* Compagnon : planning du jour et actions d'abord. Gestion : indicateurs d'abord. */}
-            {dashboardTodayProfile === 'terrain' && (
-              <>
-                {hasAccess('planning') && renderDashboardPlanning()}
-                <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
-              </>
-            )}
 
             <DashboardWidgets
               t={t}
               locale={dateLocale}
-              ids={visibleWidgets(dashboardLayout, canShowDashboardModule)}
+              ids={dashboardVisibleIds}
+              reorder={dashboardReorderActive ? {
+                layout: dashboardLayout,
+                canAccess: canShowDashboardModule,
+                labels: dashboardWidgetLabels,
+                onSave: layout => { closeDashboardReorder(); handleSaveDashboardLayout(layout); },
+                onClose: closeDashboardReorder,
+              } : null}
+              panels={{
+                planning: renderDashboardPlanning(),
+                today: hasTodayContent(dashboardTodayView)
+                  ? <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+                  : null,
+                activity: projectNotifications.length
+                  ? (
+                    <DashboardActivity
+                      t={t}
+                      items={projectNotifications}
+                      locale={dateLocale}
+                      isRead={notification => isNotificationRead(notification, authUserUid)}
+                      onOpen={openDashboardActivity}
+                    />
+                  )
+                  : null,
+              }}
               counts={dashboardCounts}
-              hints={dashboardTodayProfile === 'terrain' ? { rdvToday: nextAppointmentHint } : {}}
+              appointments={dashboardAppointments}
+              onOpenAppointment={openDashboardAppointment}
               hours={dashboardHours}
               hoursPersonal={pointageMode !== 'team'}
               team={dashboardTeam}
@@ -6966,23 +6888,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               onNavigate={openDashboardTarget}
               onCustomize={() => setShowDashboardCustomize(true)}
             />
-
-            <div className={`grid min-w-0 items-start gap-4 empty:hidden md:gap-5 ${dashboardTodayProfile !== 'terrain' && projectNotifications.length ? 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
-              {dashboardTodayProfile !== 'terrain' && (
-                <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
-              )}
-              <DashboardActivity
-                t={t}
-                items={projectNotifications}
-                locale={dateLocale}
-                isRead={notification => isNotificationRead(notification, authUserUid)}
-                onOpen={openDashboardActivity}
-              />
-            </div>
-
-            {dashboardTodayProfile !== 'terrain' && hasAccess('planning') && (
-              <div className="md:hidden">{renderDashboardPlanning()}</div>
-            )}
           </div>
         )}
 
@@ -7022,338 +6927,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'requests' && hasAccess('requests') && currentScope('requests') === ACTIVE_SCOPE && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-amber-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-amber-600/20 border border-amber-400/30 rounded-2xl">
-                  <ClipboardList className="w-7 h-7 text-amber-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('requests.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    {isAdmin ? t('requests.adminDescription') : t('requests.userDescription')}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button onClick={() => setShowAddRequestModal(true)} className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-amber-500/20 transition-all">
-                  <Plus className="w-4 h-4" /> {t('requests.newRequest')}
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-wrap items-center gap-3 dark:bg-white dark:border-slate-200">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  value={requestSearch}
-                  onChange={e => setRequestSearch(e.target.value)}
-                  placeholder={t('requests.searchPlaceholder')}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none font-medium"
-                />
-              </div>
-
-              <select
-                value={requestStatusFilter}
-                onChange={e => setRequestStatusFilter(e.target.value)}
-                className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-              >
-                <option value="all">🔍 {t('requests.allStatuses')}</option>
-                <option value="En attente">⏳ {t('requests.pending')}</option>
-                <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                <option value="received">📦 {t('requests.received')}</option>
-                <option value="Refusé">❌ {t('requests.rejected')}</option>
-              </select>
-
-              {isAdmin && (
-                <select
-                  value={requestWorkerFilter}
-                  onChange={e => setRequestWorkerFilter(e.target.value)}
-                  className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-                >
-                  <option value="all">👷‍♂️ {t('common.allWorkers')}</option>
-                  {approvedUsers.map(u => (
-                    <option key={u.firestoreId} value={u.firestoreId}>👷‍♂️ {u.firstName} {u.name}</option>
-                  ))}
-                </select>
-              )}
-
-              <span className="text-xs font-semibold text-slate-500">
-                {t('common.request', { count: filteredRequests.length })}
-              </span>
-              {(requestSearch || requestStatusFilter !== 'all' || (isAdmin && requestWorkerFilter !== 'all')) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRequestSearch('');
-                    setRequestStatusFilter('all');
-                    setRequestWorkerFilter('all');
-                  }}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
-                >
-                  {t('requests.clearFilters')}
-                </button>
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCopiedSms(false);
-                    setShowSmsModal(true);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition"
-                >
-                  {t('requests.waitingSms')}
-                </button>
-              )}
-            </div>
-
-            <div className="hidden md:block bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-500 border-b border-slate-200 uppercase tracking-wider text-[10px] font-black">
-                      <th className="p-4">{t('common.date')}</th>
-                      <th className="p-4">{t('requests.requester')}</th>
-                      <th className="p-4">{t('requests.material')}</th>
-                      <th className="p-4 text-center">{t('requests.quantity')}</th>
-                      <th className="p-4 text-center">{t('requests.urgency')}</th>
-                      <th className="p-4">{t('requests.statusAction')}</th>
-                      {isAdmin && <th className="p-4 text-right">{t('requests.actions')}</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
-                    {filteredRequests.map(req => {
-                      const requesterName = req.requester || req.userName || "Compagnon";
-                      const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
-                      const received = isRequestReceived(req);
-                      return (
-                        <tr key={req.firestoreId} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="p-4 text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : '-'}
-                          </td>
-                          <td className="p-4 font-bold text-slate-900 flex items-center gap-1.5 pt-5">
-                            👷‍♂️ {requesterName}
-                          </td>
-                          <td className="p-4">
-                            <strong className="text-slate-900 font-black uppercase block">{req.items}</strong>
-                            {req.description && <span className="text-slate-500 text-[11px] block mt-0.5">{req.description}</span>}
-                            {req.attachmentData && (
-                              <a
-                                href={req.attachmentData}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-cyan-700 hover:text-cyan-900 text-[11px] font-bold inline-block mt-1"
-                              >
-                                📎 {req.attachmentName || t('requests.attachment')}
-                              </a>
-                            )}
-                          </td>
-                          <td className="p-4 text-center">
-                            <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 font-mono font-bold rounded-lg">
-                              {req.quantity}
-                            </span>
-                          </td>
-                          <td className="p-4 text-center">
-                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                              req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
-                              req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                              'bg-slate-100 text-slate-600'
-                            }`}>
-                              {translateUrgency(req.urgency)}
-                            </span>
-                          </td>
-                          <td className="p-4">
-                            {isAdmin ? (
-                              <div className="space-y-1">
-                                <select
-                                  value={status}
-                                  onChange={(e) => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                                  className={`px-3 py-1.5 rounded-xl font-bold text-xs outline-none border cursor-pointer ${
-                                    status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                    status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                                    'bg-amber-50 text-amber-800 border-amber-300'
-                                  }`}
-                                >
-                                  <option value="En attente">⏳ {t('requests.pending')}</option>
-                                  <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                                  <option value="Refusé">❌ {t('requests.rejected')}</option>
-                                </select>
-                                {received && (
-                                  <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${
-                                status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                                status === 'Refusé' ? 'bg-red-100 text-red-800' :
-                                'bg-amber-100 text-amber-800'
-                              }`}>
-                                  {translateRequestStatus(status)}
-                                </span>
-                                {received && (
-                                  <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          {isAdmin && (
-                            <td className="p-4 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                {status === 'Validé / Commandé' && !received && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(markingRequestReceivedId)}
-                                    onClick={() => handleMarkRequestReceived(req)}
-                                    className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-[10px] font-bold whitespace-nowrap"
-                                  >
-                                    {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteRequest(req.firestoreId)}
-                                  className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors font-bold"
-                                  title={t('requests.deleteRequest')}
-                                >
-                                  🗑️
-                                </button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {filteredRequests.length === 0 && (
-                <div className="py-16 text-center space-y-3">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('requests.emptyDescription')}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="md:hidden bg-white border border-slate-200/80 rounded-3xl shadow-sm dark:bg-white dark:border-slate-200">
-              <div className="p-3 space-y-3">
-                {filteredRequests.map(req => {
-                  const requesterName = req.requester || req.userName || 'Compagnon';
-                  const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
-                  const received = isRequestReceived(req);
-                  return (
-                    <article key={req.firestoreId} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-[11px] text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : t('common.unknownDate')}
-                          </p>
-                          <p className="text-xs text-slate-800 font-bold mt-1">👷‍♂️ {requesterName}</p>
-                        </div>
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                          req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
-                          req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                          'bg-slate-100 text-slate-600'
-                        }`}>
-                          {translateUrgency(req.urgency)}
-                        </span>
-                      </div>
-
-                      <div>
-                        <p className="text-sm text-slate-900 font-black uppercase">{req.items}</p>
-                        <p className="text-xs text-amber-800 font-bold mt-1">{t('requests.quantity')}: {req.quantity}</p>
-                        {req.description && <p className="text-xs text-slate-600 mt-2 whitespace-pre-wrap">{req.description}</p>}
-                        {req.attachmentData && (
-                          <a
-                            href={req.attachmentData}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-cyan-700 hover:text-cyan-900 text-xs font-bold inline-block mt-2"
-                          >
-                            📎 {req.attachmentName || t('requests.attachment')}
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        {isAdmin ? (
-                          <select
-                            value={status}
-                            onChange={e => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                            className={`min-w-0 px-3 py-2 rounded-xl font-bold text-xs outline-none border ${
-                              status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                              status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                              'bg-amber-50 text-amber-800 border-amber-300'
-                            }`}
-                          >
-                            <option value="En attente">⏳ {t('requests.pending')}</option>
-                            <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                            <option value="Refusé">❌ {t('requests.rejected')}</option>
-                          </select>
-                        ) : (
-                          <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                            status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                            status === 'Refusé' ? 'bg-red-100 text-red-800' :
-                            'bg-amber-100 text-amber-800'
-                          }`}>
-                            {translateRequestStatus(status)}
-                          </span>
-                        )}
-                      </div>
-                      {received && (
-                        <p className="text-[11px] text-blue-700 font-bold">
-                          📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                        </p>
-                      )}
-                      {isAdmin && (
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {status === 'Validé / Commandé' && !received && (
-                            <button
-                              type="button"
-                              disabled={Boolean(markingRequestReceivedId)}
-                              onClick={() => handleMarkRequestReceived(req)}
-                              className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-xs font-bold"
-                            >
-                              {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRequest(req.firestoreId)}
-                            className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
-                            title={t('requests.deleteRequest')}
-                          >
-                            🗑️ {t('common.delete')}
-                          </button>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-
-              {filteredRequests.length === 0 && (
-                <div className="md:hidden py-12 text-center space-y-2">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
-                  <p className="text-xs text-slate-400">{t('requests.emptyMobileDescription')}</p>
-                </div>
-              )}
-            </div>
-          </div>
+          <RequestsPage
+            t={t}
+            locale={dateLocale}
+            requests={visibleRequests}
+            workers={isAdmin ? approvedUsers : null}
+            status={requestStatusFilter}
+            onStatus={setRequestStatusFilter}
+            worker={requestWorkerFilter}
+            onWorker={setRequestWorkerFilter}
+            query={requestSearch}
+            onQuery={setRequestSearch}
+            onAdd={() => setShowAddRequestModal(true)}
+            onSms={isAdmin ? () => { setCopiedSms(false); setShowSmsModal(true); } : null}
+            actions={{
+              canManage: Boolean(isAdmin),
+              receivingId: markingRequestReceivedId,
+              onStatus: handleUpdateRequestStatus,
+              onReceive: handleMarkRequestReceived,
+              onDelete: handleDeleteRequest,
+            }}
+          />
         )}
 
         {activeTab === 'reclamations' && hasAccess('reclamations') && scopeChoiceLists.reclamations.length > 0 && (
@@ -7372,602 +6966,177 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'reclamations' && hasAccess('reclamations') && currentScope('reclamations') === ACTIVE_SCOPE && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-red-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-red-600/20 border border-red-400/30 rounded-2xl">
-                  <AlertTriangle className="w-7 h-7 text-red-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('complaints.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('complaints.description')}</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-48">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={reclamationSearch}
-                    onChange={e => setReclamationSearch(e.target.value)}
-                    placeholder={t('complaints.searchPlaceholder')}
-                    className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none"
-                  />
-                </div>
-
-                {reclamationView === 'cards' && (
-                  <select
-                    value={reclamationStatusFilter}
-                    onChange={e => setReclamationStatusFilter(e.target.value)}
-                    className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
-                  >
-                    <option value="all" className="bg-slate-900">🔍 {t('complaints.allStatuses')}</option>
-                    <option value="À faire" className="bg-slate-900">⚠️ {t('complaints.inProgress')}</option>
-                    <option value="Fait" className="bg-slate-900">✅ {t('complaints.resolved')}</option>
-                  </select>
-                )}
-
-                <div className="flex items-center gap-1 p-1 bg-black/30 border border-white/10 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('cards')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    {t('complaints.reports')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('agenda')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'agenda' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    📅 {t('complaints.agenda')} ({reclamationAppointments.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('archives')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'archives' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    <Archive className="w-3.5 h-3.5 inline mr-1" />
-                    {t('complaints.archives')} ({projectArchivedReclamations.length})
-                  </button>
-                </div>
-
-                 {(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations) && (
-                  <button 
-                    onClick={() => setShowAddReclamationModal(true)} 
-                    className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
-                  >
-                    <Plus className="w-4 h-4" /> {t('complaints.add')}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {reclamationView === 'agenda' && (
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-5">
-                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm dark:bg-white dark:border-slate-200">
-                  <div className="flex items-center justify-between gap-3 mb-5">
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{t('complaints.appointments')}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">{t('complaints.activeAppointments', { count: reclamationAppointments.length })}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRdvCalendarOffset(offset => offset - 1)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label={t('complaints.previousMonth')}
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span className="min-w-32 text-center text-xs font-black text-slate-800 capitalize">
-                        {reclamationCalendarMonth.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRdvCalendarOffset(offset => offset + 1)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label={t('complaints.nextMonth')}
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1.5 mb-2">
-                    {CALENDAR_WEEKDAY_DATES.map(date => {
-                      const weekday = date.toLocaleDateString(dateLocale, { weekday: 'short' });
-                      return (
-                        <span key={weekday} className="text-center text-[10px] font-bold text-slate-400 py-1">{weekday}</span>
-                      );
-                    })}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {reclamationCalendarMonth.cells.map((cell, index) => {
-                      if (!cell) return <div key={`empty-${index}`} />;
-                      const count = appointmentCountsByDate[cell.dateString] || 0;
-                      const isSelected = agendaSelectedDate === cell.dateString;
-                      const isToday = today === cell.dateString;
-                      const hasOverdue = cell.dateString < today && count > 0;
-                      return (
-                        <button
-                          key={cell.dateString}
-                          type="button"
-                          onClick={() => setSelectedRdvDate(cell.dateString)}
-                          title={count ? t('complaints.appointmentCount', { count }) : t('complaints.noAppointments')}
-                          className={`min-h-14 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                            isSelected ? 'bg-red-600 border-red-600 text-white' :
-                            isToday ? 'bg-red-50 border-red-300 text-red-800' :
-                            'bg-white border-slate-100 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="text-xs font-bold">{cell.day}</span>
-                          {count > 0 && (
-                            <span className={`text-[9px] font-black ${isSelected ? 'text-red-100' : hasOverdue ? 'text-rose-600' : 'text-blue-600'}`}>
-                              {t('complaints.appointmentAbbreviation', { count })}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-500">
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />{t('complaints.upcoming')}</span>
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5" />{t('complaints.overdue')}</span>
-                  </div>
-                </section>
-
-                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-4 dark:bg-white dark:border-slate-200">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{formatDateFr(agendaSelectedDate)}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        {t('complaints.appointmentsToday', { count: appointmentsForSelectedDay.length })}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedRdvDate(today);
-                          setRdvCalendarOffset(0);
-                        }}
-                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold"
-                      >
-                        {t('common.today')}
-                      </button>
-                      {overdueAppointments.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const latestOverdueDate = overdueAppointments[overdueAppointments.length - 1].rdvDate;
-                            setSelectedRdvDate(latestOverdueDate);
-                            setRdvCalendarOffset(getMonthOffset(today, latestOverdueDate));
-                          }}
-                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-[10px] font-bold"
-                        >
-                          {t('complaints.viewDelays', { count: overdueAppointments.length })}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {appointmentsForSelectedDay.length > 0 ? (
-                    <div className="space-y-3">
-                      {appointmentsForSelectedDay.map(appointment => {
-                        const urgencyClass = appointment.urgency === 'Critique'
-                          ? 'border-red-500'
-                          : appointment.urgency === 'Urgent'
-                            ? 'border-amber-500'
-                            : 'border-blue-400';
-                        const isOverdue = appointment.rdvDate < today;
-                        return (
-                          <article key={appointment.firestoreId} className={`p-4 bg-slate-50 border border-slate-200 border-l-4 ${urgencyClass} rounded-2xl space-y-3`}>
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <p className="text-xs font-black text-slate-900">
-                                  {appointment.rdvTime || 'Heure à préciser'}
-                                  {' · '}
-                                  {appointment.building ? `Bâtiment ${appointment.building}, ` : ''}
-                                  Logement {appointment.apartment}
-                                </p>
-                                <p className="text-[11px] text-slate-500 mt-1">
-                                  {appointment.clientName ? `${appointment.clientName} · ` : ''}
-                                  Étage {appointment.floor || 'non précisé'}
-                                </p>
-                              </div>
-                              <div className="flex flex-col items-end gap-1 shrink-0">
-                                <span className={`px-2 py-1 rounded-lg text-[9px] font-black ${
-                                  appointment.urgency === 'Critique' ? 'bg-red-100 text-red-800' :
-                                  appointment.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                                  'bg-slate-200 text-slate-700'
-                                }`}>
-                                  {appointment.urgency || 'Normal'}
-                                </span>
-                                {isOverdue && (
-                                  <span className="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[9px] font-black">
-                                    {t('complaints.overdue')}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <p className="text-xs text-slate-700 whitespace-pre-wrap">{appointment.observation}</p>
-                            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
-                              {canUpdateReclamationStatus(appointment) && (
-                                <button
-                                  type="button"
-                                  onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
-                                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-bold"
-                                >
-                                  Mettre à jour
-                                </button>
-                              )}
-                              {canUpdateReclamation(appointment) && (
-                                <button
-                                  type="button"
-                                  onClick={() => openReclamationEditor(appointment)}
-                                  className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-bold"
-                                >
-                                  {t('complaints.editAppointment')}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReclamationHistory([appointment])}
-                                className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-xl text-[10px] font-bold"
-                              >
-                                Historique ({(appointment.passages || []).length})
-                              </button>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="py-12 text-center bg-slate-50 border border-slate-200 rounded-2xl">
-                      <CalendarIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-slate-700">{t('complaints.noAppointmentsToday')}</p>
-                      <p className="text-[11px] text-slate-500 mt-1">Choisissez une date avec un indicateur dans le calendrier.</p>
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {(reclamationView === 'cards' || reclamationView === 'archives') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[...filteredGroupedReclamations]
-                .sort((a, b) => {
-                  const aPending = a.pendingCount > 0;
-                  const bPending = b.pendingCount > 0;
-                  if (aPending !== bPending) return aPending ? -1 : 1;
-                  const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
-                  const aRank = urgencyRank[a.highestPriorityItem?.urgency] ?? 2;
-                  const bRank = urgencyRank[b.highestPriorityItem?.urgency] ?? 2;
-                  if (aRank !== bRank) return aRank - bRank;
-                  return new Date(b.highestPriorityItem?.createdAt || 0) - new Date(a.highestPriorityItem?.createdAt || 0);
-                })
-                .map(group => {
-                  const pendingItemsCount = group.items ? group.items.filter(i => i.status !== 'Fait').length : (group.pendingCount || 0);
-                  const hasPending = pendingItemsCount > 0;
-                  return (
-                    <div key={group.key} className="bg-white border border-slate-200/80 hover:border-red-500/50 p-4 sm:p-5 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
-                      <div>
-                        <div className="flex justify-between items-start gap-3 pb-3 border-b border-slate-100">
-                          <div>
-                            {group.building ? (
-                              <span className="inline-block px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-black uppercase tracking-wider">
-                                🏢 Bâtiment {group.building}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                                Bâtiment non précisé
-                              </span>
-                            )}
-                            <h3 className="text-lg font-black text-slate-900 flex items-center gap-1.5 mt-1">
-                              <Home className="w-4 h-4 text-blue-600" /> Logement {group.apartment}
-                            </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Étage : <strong>{group.floor || 'Non précisé'}</strong> {group.clientName && `| Occupant : ${group.clientName}`}</p>
-                          </div>
-
-                          <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full text-right shrink-0 ${reclamationView === 'archives' ? 'bg-slate-100 text-slate-700 border border-slate-200' : hasPending ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700'}`}>
-                           {reclamationView === 'archives' ? `${group.items.length} archivé(s)` : hasPending ? `${pendingItemsCount} en cours` : 'Tout résolu'}
-                          </span>
-                        </div>
-
-                        <div className="mt-3 space-y-3">
-                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                            {reclamationView === 'archives' ? t('complaints.archivedClaims') : group.displayItems.filter(i => i.status !== 'Fait').length ? t('dashboard.activeComplaints') : t('complaints.recentResolved')}
-                          </span>
-                          
-                          {group.displayItems.map((sig, sIdx) => {
-                            const urgencyColor = 
-                              sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border-red-200' :
-                              sig.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800 border-amber-200' :
-                              'bg-slate-100 text-slate-600 border-slate-200';
-
-                            return (
-                              <div key={sig.firestoreId || sIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-2.5 relative">
-                                <div className="flex justify-between items-start gap-2">
-                                  <div className="space-y-1 flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${urgencyColor}`}>
-                                        Urgence : {sig.urgency || 'Normal'}
-                                      </span>
-                                    </div>
-                                    {getReclamationTargetTeamLabels(sig).length > 0 && (
-                                      <div className="flex flex-wrap gap-1">
-                                        {getReclamationTargetTeamLabels(sig).map(teamName => (
-                                          <span key={teamName} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[9px] font-bold text-indigo-700">
-                                            {teamName}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {reclamationView === 'cards' && sig.status !== 'Fait' && sig.hasRdv && sig.rdvDate && (() => {
-                                      const isOverdue = sig.rdvDate < today;
-                                      const isRdvToday = sig.rdvDate === today;
-                                      const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString(dateLocale, {
-                                        day: '2-digit',
-                                        month: 'short',
-                                        year: 'numeric'
-                                      });
-                                      return (
-                                        <div className={`inline-flex flex-wrap items-center gap-x-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
-                                          isOverdue ? 'bg-red-100 text-red-800 border-red-200' : 'bg-blue-50 text-blue-800 border-blue-200'
-                                        }`}>
-                                          <span>{isOverdue ? `${t('complaints.overdue')}:` : isRdvToday ? `${t('common.today')}:` : `${t('complaints.upcoming')}:`}</span>
-                                          <span>{isRdvToday ? t('common.today') : formattedRdvDate}</span>
-                                          {sig.rdvTime && <span className="font-mono">à {sig.rdvTime}</span>}
-                                        </div>
-                                      );
-                                    })()}
-                                    <p className="text-xs text-slate-800 font-semibold leading-relaxed">
-                                      "{sig.observation}"
-                                    </p>
-                                  </div>
-
-                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                    sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
-                                  }`}>
-                                    {translateReclamationStatus(sig.status || 'À faire')}
-                                  </span>
-                                </div>
-
-                                <div className="flex flex-wrap justify-between items-center text-[11px] text-slate-500 pt-2 border-t border-slate-200/60 gap-2">
-                                  <span>{t('complaints.createdBy')}: <strong>{sig.createdBy}</strong> ({new Date(sig.createdAt).toLocaleDateString(dateLocale)})</span>
-                                  
-                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                    {reclamationView === 'cards' ? (
-                                      <>
-                                        {canUpdateReclamationStatus(sig) && (
-                                          <button
-                                            onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
-                                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
-                                            title="Mettre à jour le statut ou noter le passage"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
-                                          </button>
-                                        )}
-
-                                        {canUpdateReclamation(sig) && (
-                                          <button
-                                            onClick={() => openReclamationEditor(sig)}
-                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
-                                            title="Modifier le contenu du signalement"
-                                          >
-                                            <Edit3 className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-
-                                        <button
-                                          onClick={() => setSelectedReclamationHistory([sig])}
-                                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold"
-                                          title="Voir l'historique des passages de ce signalement"
-                                        >
-                                          <History className="w-3.5 h-3.5" />
-                                          <span>({(sig.passages || []).length})</span>
-                                        </button>
-                                        {isAdmin && (
-                                          <button
-                                            onClick={() => handleArchiveReclamation(sig)}
-                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
-                                            title="Archiver cette réclamation"
-                                          >
-                                            <Archive className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <>
-                                        <button
-                                          onClick={() => setSelectedReclamationHistory([sig])}
-                                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
-                                          title="Consulter l'historique"
-                                        >
-                                          <History className="w-3.5 h-3.5" /> Historique
-                                        </button>
-                                        {isAdmin && (
-                                          <button
-                                            onClick={() => handleRestoreReclamation(sig)}
-                                            className="px-2.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Restaurer
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                        <button
-                          onClick={() => setSelectedReclamationHistory(group.items)}
-                          className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
-                        >
-                          <History className="w-4 h-4" /> Voir tous les signalements ({group.items.length})
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-
-              {filteredGroupedReclamations.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-red-50 text-red-600 rounded-2xl mx-auto flex items-center justify-center">
-                    {reclamationView === 'archives' ? <Archive className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">
-                    {reclamationView === 'archives' ? t('complaints.noArchived') : t('complaints.noFound')}
-                  </h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                    {reclamationView === 'archives'
-                      ? t('complaints.noArchivedDescription')
-                      : t('complaints.noFoundDescription')}
-                  </p>
-                </div>
-              )}
-            </div>
-            )}
-          </div>
+          <ReclamationsPage
+            t={t}
+            locale={dateLocale}
+            today={today}
+            active={projectActiveReclamations}
+            archived={projectArchivedReclamations}
+            view={reclamationView}
+            onView={setReclamationView}
+            query={reclamationSearch}
+            onQuery={setReclamationSearch}
+            status={reclamationStatusFilter}
+            onStatus={setReclamationStatusFilter}
+            canAdd={Boolean(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations)}
+            onAdd={() => setShowAddReclamationModal(true)}
+            actions={{
+              canUpdate: canUpdateReclamationStatus,
+              onUpdate: item => { setResolvingReclamation(item); setResolutionText(''); },
+              canEdit: canUpdateReclamation,
+              onEdit: openReclamationEditor,
+              canArchive: Boolean(isAdmin),
+              onArchive: handleArchiveReclamation,
+              canRestore: Boolean(isAdmin),
+              onRestore: handleRestoreReclamation,
+            }}
+            teamLabels={getReclamationTargetTeamLabels}
+            agenda={{
+              month: reclamationCalendarMonth,
+              counts: appointmentCountsByDate,
+              appointments: reclamationAppointments,
+              overdue: overdueAppointments,
+              selectedDate: agendaSelectedDate,
+              dateLabel: new Date(`${agendaSelectedDate}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+              onSelect: setSelectedRdvDate,
+              onMonth: step => setRdvCalendarOffset(offset => offset + step),
+              onGoTo: date => { setSelectedRdvDate(date); setRdvCalendarOffset(getMonthOffset(today, date)); },
+            }}
+            dialogOpen={Boolean(resolvingReclamation || editingSignalement)}
+          />
         )}
 
         {activeTab === 'planning' && hasAccess('planning') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-cyan-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-cyan-600/20 border border-cyan-400/30 rounded-2xl">
-                  <CalendarIcon className="w-7 h-7 text-cyan-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('planning.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('planning.description')}</p>
-                </div>
+          <div className="space-y-4 md:space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('planning.title')}</h2>
+                <p className="text-sm text-slate-600">{t('planning.description')}</p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <select 
-                  value={selectedWorkerFilter} 
-                  onChange={e => setSelectedWorkerFilter(e.target.value)}
-                  className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                >
-                  <option value="all" className="bg-slate-900">👥 {t('planning.allPlanning')}</option>
-                  {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
-                    <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
-                      👷‍♂️ {u.firstName} {u.name}
-                    </option>
-                  ))}
-                </select>
-
-                {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
-                  <select
-                    value={planningTeamFilter}
-                    onChange={e => setPlanningTeamFilter(e.target.value)}
-                    aria-label={t('planning.teamFilter')}
-                    className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                  >
-                    <option value="all" className="bg-slate-900">{t('planning.allTeams')}</option>
-                    {activeProjectTeams.map(team => (
-                      <option key={team.firestoreId} value={team.firestoreId} className="bg-slate-900">
-                        {team.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {(isAdmin || (isTeamLead && activeTeamId)) && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
-                    <Plus className="w-4 h-4" /> {t('planning.assignDay')}
-                  </button>
-                )}
-              </div>
+              {(isAdmin || (isTeamLead && activeTeamId)) && (
+                <button type="button" onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="app-cta inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:w-auto">
+                  <Plus className="h-4 w-4" aria-hidden="true" /> {t('planning.assignDay')}
+                </button>
+              )}
             </div>
 
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 dark:bg-white dark:border-slate-200">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full items-center justify-between gap-1 rounded-xl border border-slate-300 bg-white sm:w-auto">
                 <button
+                  type="button"
                   onClick={() => {
                     const previousWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, -1);
                     setSelectedYear(previousWeek.year);
                     setSelectedWeek(previousWeek.week);
                     setSelectedDayOfWeek(null);
                   }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
+                  aria-label={t('common.previousWeek')}
+                  title={t('common.previousWeek')}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <ChevronLeft className="w-4 h-4" /> {t('common.previousWeek')}
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
-
-                <div className="px-4 py-2 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-2xl text-xs font-black uppercase tracking-wider">
-                  📅 {t('common.week')} {selectedWeek} ({selectedYear})
+                <div className="px-2 text-center tabular-nums" aria-live="polite">
+                  <p className="text-sm font-bold leading-tight text-slate-950">{t('common.week')} {selectedWeek} · {selectedYear}</p>
+                  <p className="text-[11px] leading-tight text-slate-600">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort}</p>
                 </div>
-
                 <button
+                  type="button"
                   onClick={() => {
                     const nextWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, 1);
                     setSelectedYear(nextWeek.year);
                     setSelectedWeek(nextWeek.week);
                     setSelectedDayOfWeek(null);
                   }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
+                  aria-label={t('common.nextWeek')}
+                  title={t('common.nextWeek')}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  {t('common.nextWeek')} <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3">
-              <div className={`flex flex-wrap items-center gap-1.5 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
-                <button
-                  onClick={() => setSelectedDayOfWeek(null)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    selectedDayOfWeek === null ? 'bg-cyan-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {t('planning.weekView')}
-                </button>
+              <select
+                value={selectedWorkerFilter}
+                onChange={e => setSelectedWorkerFilter(e.target.value)}
+                aria-label={t('planning.allPlanning')}
+                className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:flex-none md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              >
+                <option value="all">{t('planning.allPlanning')}</option>
+                {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
+                  <option key={u.firestoreId} value={u.userIdNum || u.id}>
+                    {u.firstName} {u.name}
+                  </option>
+                ))}
+              </select>
 
-                {currentWeekDays.map(day => {
-                  const isToday = day.dateStr === getTodayDateString();
-                  const isSelected = selectedDayOfWeek === day.dayIndex;
-                  return (
-                    <button
-                      key={day.dayIndex}
-                      onClick={() => setSelectedDayOfWeek(day.dayIndex)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex flex-col items-center ${
-                        isSelected 
-                          ? 'bg-slate-900 text-white shadow-md' 
-                          : isToday 
-                            ? 'bg-cyan-100 text-cyan-900 border border-cyan-300' 
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>{day.name.substring(0, 3)}</span>
-                      <span className="text-[9px] opacity-85">{day.formattedShort}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
+                <select
+                  value={planningTeamFilter}
+                  onChange={e => setPlanningTeamFilter(e.target.value)}
+                  aria-label={t('planning.teamFilter')}
+                  className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:flex-none md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                >
+                  <option value="all">{t('planning.allTeams')}</option>
+                  {activeProjectTeams.map(team => (
+                    <option key={team.firestoreId} value={team.firestoreId}>
+                      {team.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
-              <div className="hidden rounded-xl bg-slate-100 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
+              <div className="ml-auto hidden gap-0.5 rounded-xl bg-slate-200 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
                 {['list', 'grid'].map(view => (
                   <button
                     key={view}
                     type="button"
                     aria-pressed={planningView === view}
                     onClick={() => setPlanningView(view)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${planningView === view ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    className={`inline-flex min-h-8 items-center justify-center rounded-lg px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${planningView === view ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-700 hover:text-slate-950'}`}
                   >
                     {t(`planning.matrix.views.${view}`)}
                   </button>
                 ))}
               </div>
-              </div>
+            </div>
+
+            <div className={`grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+              <button
+                type="button"
+                aria-pressed={selectedDayOfWeek === null}
+                onClick={() => setSelectedDayOfWeek(null)}
+                className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                  selectedDayOfWeek === null ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                }`}
+              >
+                {t('planning.weekView')}
+              </button>
+
+              {currentWeekDays.map(day => {
+                const isToday = day.dateStr === getTodayDateString();
+                const isSelected = selectedDayOfWeek === day.dayIndex;
+                return (
+                  <button
+                    key={day.dayIndex}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? 'date' : undefined}
+                    onClick={() => setSelectedDayOfWeek(day.dayIndex)}
+                    className={`flex min-h-11 flex-col items-center justify-center leading-tight tabular-nums rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                      isSelected
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : isToday
+                          ? 'border-blue-300 bg-white text-blue-800'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                    }`}
+                  >
+                    <span>{day.name.substring(0, 3)}</span>
+                    <span className="text-[10px] font-medium">{day.formattedShort}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {planningMatrix && (
@@ -8015,19 +7184,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             )}
 
-            <div className={`space-y-4 max-w-4xl mx-auto ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+            <div className={`space-y-4 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
               {(() => {
                 const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
                   .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
 
                 if (mergedPlans.length === 0) {
                   return (
-                    <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                      <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-2xl mx-auto flex items-center justify-center">
-                        <FolderOpen className="w-6 h-6" />
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-800">{t('planning.noTask')}</h4>
-                      <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
+                    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
+                      <p className="text-sm font-bold text-slate-900">{t('planning.noTask')}</p>
+                      <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
                     </div>
                   );
                 }
@@ -8057,28 +7223,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'workers' && hasAccess('workers') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-emerald-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-emerald-600/20 border border-emerald-400/30 rounded-2xl">
-                  <Users className="w-7 h-7 text-emerald-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('workers.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('workers.description')}</p>
-                </div>
-              </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
-              </div>
+          <div className="space-y-4 md:space-y-5">
+            <div className="min-w-0">
+              <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('workers.title')}</h2>
+              <p className="text-sm text-slate-600">{t('workers.description')}</p>
             </div>
 
             {isAdmin && (
-              <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm md:p-6">
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Équipes du chantier</h3>
-                  <p className="mt-1 text-xs text-slate-500">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
+                  <p className="mt-1 text-xs text-slate-600">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -8089,7 +7244,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       resetProjectTeamDraft();
                       setShowCreateProjectTeamModal(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
                   >
                     Créer une équipe
                     {!checkBillingLimit({
@@ -8106,7 +7261,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <button
                       type="button"
                       onClick={() => setArchiveDialog({ kind: 'project', archived: true })}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs"
                     >
                       <Archive className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.archive.action')}
                     </button>
@@ -8154,7 +7309,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 setRenamingProjectTeamId(team.firestoreId);
                                 setRenamingProjectTeamName(team.name);
                               }}
-                              className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-emerald-700"
+                              className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-blue-700"
                             >
                               Renommer
                             </button>
@@ -8176,43 +7331,46 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </section>
             )}
 
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <p className="text-xs font-semibold text-slate-600" aria-live="polite">
-                {t('workers.activeMembers', { count: projectRoster.length })}
-                <span className="mx-2 text-slate-300">•</span>
-                {t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}
-                <span className="mx-2 text-slate-300">•</span>
-                {t('workers.results', { count: filteredWorkers.length })}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {projectSpecialties.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                    <span>{t('scope.specialtyFilter')}</span>
-                    <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-w-40 max-w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                      <option value="all">{t('scope.allSpecialties')}</option>
-                      {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
-                    </select>
-                  </label>
-                )}
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                  <span>{t('workers.filterRole')}</span>
-                  <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                    <option value="all">{t('workers.allRoles')}</option>
-                    {workerRoles.map(role => (
-                      <option key={role} value={role}>
-                        {getAssignedWorkerRoleLabel({
-                          projectMembership: role === 'admin'
-                            ? { chantierRole: 'admin' }
-                            : { terrainRole: role },
-                        })}
-                      </option>
-                    ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-0 flex-[1_1_14rem]">
+                <span className="sr-only">{t('workers.searchPlaceholder')}</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+                <input type="search" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full pl-9 pr-3 placeholder:text-slate-500" />
+              </label>
+              {projectSpecialties.length > 0 && (
+                <label className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 text-xs font-semibold text-slate-600 sm:flex-none">
+                  <span>{t('scope.specialtyFilter')}</span>
+                  <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 min-w-0 flex-1 px-3 font-semibold sm:min-w-40">
+                    <option value="all">{t('scope.allSpecialties')}</option>
+                    {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
                   </select>
                 </label>
-              </div>
+              )}
+              <label className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 text-xs font-semibold text-slate-600 sm:flex-none">
+                <span>{t('workers.filterRole')}</span>
+                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 min-w-0 flex-1 px-3 font-semibold sm:min-w-40">
+                  <option value="all">{t('workers.allRoles')}</option>
+                  {workerRoles.map(role => (
+                    <option key={role} value={role}>
+                      {getAssignedWorkerRoleLabel({
+                        projectMembership: role === 'admin'
+                          ? { chantierRole: 'admin' }
+                          : { terrainRole: role },
+                      })}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
+            <p className="text-sm tabular-nums text-slate-600" aria-live="polite">
+              {t('workers.activeMembers', { count: projectRoster.length })}
+              <span className="mx-2 text-slate-300">•</span>
+              {t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}
+              <span className="mx-2 text-slate-300">•</span>
+              {t('workers.results', { count: filteredWorkers.length })}
+            </p>
 
-            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
                 const membership = memberships.find(record => record.firestoreId === user.membershipId);
@@ -8234,22 +7392,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 // Intérimaire / externe : étiquette avec la fin de mission (anciens membres : salariés, rien affiché).
                 const mission = membership ? missionBadge(membership) : null;
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl shadow-sm hover:shadow-xl transition-all flex flex-col dark:bg-white dark:border-slate-200">
-                    <div className="space-y-4">
+                  <div key={user.firestoreId} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-300 md:p-5">
+                    <div className="flex flex-col gap-4">
                       <div className="flex items-start gap-3">
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
+                          <h3 className="text-base font-bold leading-tight text-slate-950">{user.firstName} {user.name}</h3>
                           <div className="mt-2 flex flex-wrap gap-2">
-                            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
                               {getAssignedWorkerRoleLabel(user)}
                             </span>
                             {userIsFieldRole && (
-                              <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                                 {assignedTeam?.name || 'Sans équipe'}
                               </span>
                             )}
                             {mission && (
-                              <span className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold ${
+                              <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
                                 mission.overdue ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'
                               }`}>
                                 {t(`access.type.${mission.type}`)}{mission.endAt ? ` · ${t(mission.overdue ? 'access.overdue' : 'access.until', { date: mission.endAt })}` : ''}
@@ -8259,7 +7417,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               <button
                                 type="button"
                                 onClick={() => setMissionFor(membership)}
-                                className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-50"
+                                className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-50"
                               >
                                 {t('access.manageMission')}
                               </button>
@@ -8275,7 +7433,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             ...current,
                             [workerCardKey]: !current[workerCardKey],
                           }))}
-                          className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+                          className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                         >
                           <ChevronDown className={`h-4 w-4 transition-transform ${isWorkerCardExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
                         </button>
@@ -8284,24 +7442,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       {canSeePhone && user.phone ? (
                         <a 
                           href={`tel:${user.phone.replace(/\s+/g, '')}`}
-                          className="flex items-center gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-3 text-xs text-slate-700 transition-colors hover:bg-emerald-100/80"
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50"
                           title={t('workers.phoneDirect')}
                         >
-                          <span className="rounded-xl bg-emerald-600 p-2 text-white shadow-sm">
+                          <span className="rounded-full bg-emerald-50 p-2 text-emerald-700">
                             <Phone className="h-4 w-4" aria-hidden="true" />
                           </span>
                           <span>
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-600">
                               {t('workers.phoneDirect')}
                             </span>
-                            <span className="font-mono text-sm font-bold text-slate-900">
+                            <span className="text-sm font-bold tabular-nums text-slate-900">
                               {formatPhoneFr(user.phone)}
                             </span>
                           </span>
                         </a>
                       ) : (
-                        <span className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-slate-500">
-                          <span className="rounded-xl bg-amber-500 p-2 text-white">
+                        <span className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600">
+                          <span className="rounded-full bg-white p-2 text-slate-500">
                             <Phone className="h-4 w-4" aria-hidden="true" />
                           </span>
                           <span>{canSeePhone ? 'Téléphone non renseigné' : t('workers.hiddenNumber')}</span>
@@ -8315,7 +7473,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       >
                           {canManageTeamAssignment && (
                             <>
-                              <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 sm:grid-cols-2">
+                              <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
                                 {userIsFieldRole ? (
                                 <label className="block min-w-0">
                                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
@@ -8375,7 +7533,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 </label>
                               </div>
 
-                              <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+                              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                                 <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
                                   <input
                                     type="checkbox"
@@ -8462,15 +7620,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             </button>
                           )}
 
-                          <div className="text-[11px] font-medium text-slate-400">
+                          <div className="text-[11px] font-medium text-slate-600">
                             {t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}
                           </div>
 
                           {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
                             <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
-                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 rounded-xl bg-slate-100 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200">{t('common.edit')}</button>
+                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
                               {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
-                                <button onClick={() => handleDeleteUser(user)} className="rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition-colors hover:bg-red-100" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
+                                <button onClick={() => handleDeleteUser(user)} className="min-h-11 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
                               )}
                             </div>
                           )}
@@ -8481,12 +7639,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               })}
 
               {filteredWorkers.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <Users className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('workers.noWorkers')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('workers.noWorkersDescription')}</p>
+                <div className="col-span-full rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
+                  <p className="text-sm font-bold text-slate-900">{t('workers.noWorkers')}</p>
+                  <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('workers.noWorkersDescription')}</p>
                 </div>
               )}
             </div>
@@ -8671,13 +7826,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
         {activeTab === 'accounts' && isAdmin && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-purple-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-purple-900/40 flex items-center gap-4">
-              <div className="p-4 bg-purple-600/20 border border-purple-400/30 rounded-2xl">
-                <UserCheck className="w-7 h-7 text-purple-400" />
+            <div className="bg-white p-4 md:p-6 rounded-3xl border border-slate-200 flex items-center gap-4">
+              <div className="p-3 bg-purple-50 rounded-full">
+                <UserCheck className="w-6 h-6 text-purple-700" />
               </div>
               <div>
-                <h2 className="text-xl font-black tracking-wide">{t('accounts.title')}</h2>
-                <p className="text-xs text-slate-300 mt-0.5">{t('accounts.description')} <strong className="font-mono text-white">{myProjectCode}</strong></p>
+                <h2 className="text-xl font-black tracking-tight text-slate-950">{t('accounts.title')}</h2>
+                <p className="text-xs text-slate-600 mt-0.5">{t('accounts.description')} <strong className="font-mono text-slate-950">{myProjectCode}</strong></p>
               </div>
             </div>
 
@@ -8729,6 +7884,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       </div>
 
       <PrivacyFooter />
+      </div>
 
       {showCreateProjectTeamModal && isAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
@@ -9012,7 +8168,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le signalement</h3>
-                <p className="text-xs text-slate-500">Logement {editingSignalement.apartment}</p>
+                <p className="text-xs text-slate-500">{placeName(editingSignalement)}</p>
               </div>
               <button type="button" onClick={() => setEditingSignalement(null)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
             </div>
@@ -9120,10 +8276,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             />
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Bâtiment / Résidence</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Zone / Secteur</label>
               <input
                 type="text"
-                placeholder="ex: Bâtiment A"
+                placeholder="ex : A, Hall nord"
                 value={newReclamation.building}
                 onChange={e => setNewReclamation({ ...newReclamation, building: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
@@ -9131,11 +8287,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">N° Appartement / Logement *</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Lieu *</label>
               <input
                 type="text"
                 required
-                placeholder="ex: A-102"
+                placeholder="ex : 102, Bureau 3, Parking"
                 value={newReclamation.apartment}
                 onChange={e => setNewReclamation({ ...newReclamation, apartment: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
@@ -9806,7 +8962,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Précisions / Références</label>
                 <textarea
-                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour le bâtiment B..."
+                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour la zone B..."
                   value={newRequestData.description}
                   onChange={e => setNewRequestData({ ...newRequestData, description: e.target.value })}
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-24 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all resize-none"
@@ -9829,70 +8985,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {selectedReclamationHistory && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[80vh] overflow-y-auto shadow-2xl dark:bg-white">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">
-                Historique des interventions et statuts
-              </h3>
-              <button 
-                onClick={() => setSelectedReclamationHistory(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {(Array.isArray(selectedReclamationHistory) 
-                ? selectedReclamationHistory 
-                : [selectedReclamationHistory]
-              ).map((sig, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-3">
-                  <div className="flex justify-between items-center font-semibold pb-2 border-b border-slate-200/60">
-                    <span className="text-slate-900 font-bold text-sm">Signalement : "{sig.observation}"</span>
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                      sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {sig.status || 'En cours'}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 pt-1">
-                    <p className="font-bold text-[11px] text-slate-500 uppercase tracking-wider">
-                      Journal des interventions :
-                    </p>
-                    
-                    {(sig.passages || []).map((pass, pIdx) => (
-                      <div key={pIdx} className="pl-3 border-l-2 border-blue-600 text-xs space-y-1 bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs">
-                        <div className="flex justify-between items-center font-bold text-slate-800">
-                          <span className="text-blue-700">{pass.status}</span>
-                          <span className="text-[10px] text-slate-400">
-                            {pass.date ? new Date(pass.date).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : ''}
-                          </span>
-                        </div>
-                        <p className="text-slate-700 font-medium">{pass.details}</p>
-                        {pass.author && (
-                          <p className="text-[10px] text-slate-400 italic">Par : {pass.author}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setSelectedReclamationHistory(null)}
-              className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors"
-            >
-              Fermer
-            </button>
           </div>
         </div>
       )}
@@ -10225,7 +9317,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <div>
                     <input 
                       type="text" 
-                      placeholder="Titre de la tâche (ex: Bat. 15 LGT 361 - Pose des nourrices)" 
+                      placeholder="Titre de la tâche (ex : Zone 15, lieu 361 - Pose des nourrices)" 
                       value={tItem.title} 
                       onChange={e => {
                         const updated = [...newPlanData.tasksList];

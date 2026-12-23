@@ -49,7 +49,7 @@ export default function PlanningMemberSheet({
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5">
               <div className="min-w-0">
                 <h3 className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                  <CalendarDays className="h-3.5 w-3.5 text-cyan-600" aria-hidden="true" />
+                  <CalendarDays className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
                   {t('attendance.weekLabel', { week: week.week, year: week.year })}
                 </h3>
                 <p className="text-[11px] text-slate-500">
@@ -59,7 +59,7 @@ export default function PlanningMemberSheet({
               <button
                 type="button"
                 onClick={() => onShowWeek(week)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-cyan-700 transition hover:bg-cyan-50"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-blue-700 transition hover:bg-blue-50"
               >
                 <List className="h-3.5 w-3.5" aria-hidden="true" /> {t('planning.matrix.memberSheet.showList')}
               </button>
@@ -85,7 +85,7 @@ export default function PlanningMemberSheet({
                           </span>
                         )}
                       </span>
-                      <span className="flex shrink-0 items-center gap-0.5 text-[10px] font-bold text-cyan-700">
+                      <span className="flex shrink-0 items-center gap-0.5 text-[10px] font-bold text-blue-700">
                         {t(canEdit ? 'planning.matrix.memberSheet.editOrView' : 'planning.matrix.memberSheet.view')}
                         <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                       </span>

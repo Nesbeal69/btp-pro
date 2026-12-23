@@ -29,6 +29,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { presetLayout, toStoredPreferences } from '../src/utils/dashboardLayout.js';
 import { securityAuthorName } from '../src/utils/securityTalks.js';
 
 const projectId = 'demo-btp-pro-team-rules-test';
@@ -909,6 +910,8 @@ test('dashboard preferences: only the account itself writes a bounded, well-form
   const workerDb = testEnv.authenticatedContext('worker-a').firestore();
   const ref = doc(workerDb, 'users', 'worker-a');
   await assertSucceeds(updateDoc(ref, { dashboardPrefs: prefs }));
+  // Valeur réellement écrite par l'accueil V2 (tous les widgets).
+  await assertSucceeds(updateDoc(ref, { dashboardPrefs: toStoredPreferences(presetLayout('terrain'), 1766448000002) }));
   for (const invalid of [
     'admin', { ...prefs, order: 'hoursWeek' }, { ...prefs, extra: true }, { ...prefs, order: Array(31).fill('x') },
     { ...prefs, updatedAt: 'now' }, { order: [] },
@@ -3078,6 +3081,21 @@ test('pointage: a worker without team submits a user-scoped day and an admin fil
     userId: 302, userUid: 'worker-b', teamId: 'team-b', createdByUid: 'admin-a',
     state: 'validated', isValidated: false,
   })));
+});
+
+test('pointage: a lead or an admin records a missed day or an upcoming leave, only inside their scope', async () => {
+  const review = uid => ({ createdByUid: uid, submittedAt: null, state: 'validated', isValidated: true, reviewedByUid: uid, reviewedAt: '2026-12-17T12:00:00.000Z' });
+  const leave = { status: 'Congés', hours: 0, startTime: '', endTime: '' };
+  const teamB = { userId: 302, userUid: 'worker-b', teamId: 'team-b' };
+  const save = (uid, date, extra) => {
+    const data = workerPointage(utcDate(date), { ...review(uid), ...extra });
+    return setDoc(doc(testEnv.authenticatedContext(uid).firestore(), 'pointages', `${projectCode}_${data.userId}_${data.date}`), data);
+  };
+  await assertSucceeds(save('lead-a', -1));
+  await assertSucceeds(save('lead-a', 2, leave));
+  await assertFails(save('lead-a', 2, { ...leave, ...teamB }));
+  await assertSucceeds(save('admin-a', 2, { ...leave, ...teamB }));
+  await assertFails(save('worker-a', 3, leave));
 });
 
 test('notifications: created by Cloud Functions only, personal documents read by their recipient, read state per user', async () => {

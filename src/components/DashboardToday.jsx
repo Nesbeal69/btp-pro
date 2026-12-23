@@ -2,6 +2,9 @@ import { useState } from 'react';
 import {
   AlertTriangle, ChevronDown, ArrowUpRight, CheckCircle2, ClipboardList, Clock, Shield, UserCheck, Users, Wrench,
 } from 'lucide-react';
+import { hasTodayContent } from '../utils/dashboardToday';
+import WidgetMark from './dashboard/WidgetMark';
+import { panelClass } from './dashboard/widgetStyle';
 
 // Accueil : « À traiter aujourd'hui » (ou « Mes actions » pour un compagnon).
 // `view` vient de buildTodayDashboard (src/utils/dashboardToday.js) : rien n'est lu ici.
@@ -36,16 +39,15 @@ const SHORTCUT_LABELS = Object.freeze({
 
 export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
   const [expanded, setExpanded] = useState(false);
-  if (!view) return null;
+  if (!hasTodayContent(view)) return null;
   const terrain = view.profile === 'terrain';
-  // Compagnon sans action : rien n'est ajouté (l'accueil mobile reste épuré).
-  if (terrain && view.actions.length === 0) return null;
   const hiddenCount = view.calm ? 0 : Math.max(0, view.actions.length - DESKTOP_VISIBLE_ACTIONS);
 
   return (
-    <section aria-labelledby="dashboard-today-title" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 md:rounded-3xl md:p-6">
+    <section aria-labelledby="dashboard-today-title" className={panelClass('today')}>
       <div className="flex items-center justify-between gap-3">
-        <h2 id="dashboard-today-title" className="text-base font-black text-slate-950 md:text-lg">
+        <h2 id="dashboard-today-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg">
+          <WidgetMark id="today" />
           {t(terrain ? 'dashboard.today.myTitle' : 'dashboard.today.title')}
         </h2>
         {hiddenCount > 0 && (
