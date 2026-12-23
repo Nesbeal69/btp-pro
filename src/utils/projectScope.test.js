@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  hasFullProjectAdminRights,
   companyChantiers,
   isCompanyChantier,
   PROJECT_TEAM_COLLECTION,
@@ -514,4 +515,16 @@ test('company chantiers: attached, paid by the company or created by its owner (
   assert.equal(isCompanyChantier({ billingCompanyId: 'co-1' }, { companyId: '' }), false);
   assert.equal(isCompanyChantier({ createdByUid: '' }, { companyId: 'co-1', ownerUid: '' }), false);
   assert.deepEqual(companyChantiers(null, company), []);
+});
+
+test('full admin rights exclude site direction and assigned conductors', () => {
+  const user = { uid: 'u', status: 'approved' };
+  const member = extra => ({ userUid: 'u', projectCode: 'SITE', status: 'approved', chantierRole: 'member', ...extra });
+  const project = { code: 'SITE', createdByUid: 'boss' };
+  const company = { ...project, mode: 'company', companyId: 'co', conductorIds: ['u'] };
+  assert.equal(hasFullProjectAdminRights(project, user, member({ chantierRole: 'admin' })), true);
+  assert.equal(hasFullProjectAdminRights(project, user, member({ terrainRole: 'direction_chantier' })), false);
+  assert.equal(hasFullProjectAdminRights({ ...project, createdByUid: 'u' }, user, member()), true);
+  assert.equal(hasFullProjectAdminRights(company, { ...user, companyId: 'co', companyRole: 'company_admin' }, member()), true);
+  assert.equal(hasFullProjectAdminRights(company, { ...user, companyId: 'co', companyRole: 'conducteur_travaux' }, member()), false);
 });

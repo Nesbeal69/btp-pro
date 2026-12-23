@@ -26,6 +26,12 @@ const ALL_TERRAIN_ROLES = Object.freeze([
 ]);
 const ESSENTIEL_TERRAIN_ROLES = Object.freeze(["chef_equipe", "compagnon", "compagnon_interimaire", "intervenant"]);
 
+// Rôles de pilotage : administrent le chantier. Seul un administrateur (chantier ou entreprise) les
+// attribue, les retire ou révoque la personne.
+const PILOT_TERRAIN_ROLES = Object.freeze(["direction_chantier"]);
+// Rôles sans équipe.
+const NON_FIELD_TERRAIN_ROLES = Object.freeze(["direction_chantier", "bureau_coordination"]);
+
 // Chantiers antérieurs aux formules (sans billingPlan) : Pro pour eux-mêmes seulement. Ils restent isolés :
 // ils ne donnent pas Pro au compte (donc aux nouveaux chantiers) et ne comptent pas dans son quota.
 const LEGACY_PLAN_ID = PLAN_IDS.PRO;
@@ -108,6 +114,8 @@ module.exports = {
   PLAN_LIMITS,
   ALL_TERRAIN_ROLES,
   ESSENTIEL_TERRAIN_ROLES,
+  PILOT_TERRAIN_ROLES,
+  NON_FIELD_TERRAIN_ROLES,
   LEGACY_PLAN_ID,
   LIMIT_REASONS,
   PAID_SUBSCRIPTION_STATUSES,

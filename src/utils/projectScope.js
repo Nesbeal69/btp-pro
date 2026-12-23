@@ -24,6 +24,9 @@ export const NON_FIELD_TERRAIN_ROLES = Object.freeze([
   'direction_chantier',
 ]);
 
+// Rôles de pilotage : attribués, retirés et révoqués par un administrateur seulement.
+export const PILOT_TERRAIN_ROLES = Object.freeze(['direction_chantier']);
+
 export const isFieldWorkerRole = role => !NON_FIELD_TERRAIN_ROLES.includes(normalizeTerrainRole(role));
 
 export const TAB_PERMISSION_FIELDS = Object.freeze({
@@ -538,6 +541,19 @@ export function normalizeProjectMembership(membership = {}, user = {}) {
     ...(terrainRole ? { terrainRole } : {}),
     ...(specialty ? { specialty: specialty.toLowerCase() } : {}),
   };
+}
+
+/**
+ * Administrateur au sens strict (chantier, entreprise ou créateur d'un chantier individuel), sans la
+ * direction de chantier. Copie d'affichage : les règles Firestore et les Cloud Functions appliquent ce contrôle.
+ */
+export function hasFullProjectAdminRights(project, user, membership = {}) {
+  if (!canManageProjectScope(project, user, membership)) return false;
+  if (normalizeRoleToken(membership?.chantierRole) === 'admin') return true;
+  const scope = normalizeProjectScope(project);
+  return scope.mode === PROJECT_MODES.COMPANY
+    ? getCompanyRole(user) === 'company_admin' && cleanId(user.companyId) === scope.companyId
+    : scope.ownerId === (cleanId(user.uid) || cleanId(user.firestoreId));
 }
 
 export function canManageProjectScope(project, user, membership = {}) {

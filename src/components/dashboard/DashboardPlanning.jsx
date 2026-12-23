@@ -1,5 +1,5 @@
 import { ArrowUpRight, Download, FileText } from 'lucide-react';
-import { planRecipientName } from '../../utils/planningAssignments';
+import { isTeamWidePlan, planRecipientName } from '../../utils/planningAssignments';
 import WidgetMark from './WidgetMark';
 import { panelClass } from './widgetStyle';
 
@@ -14,7 +14,12 @@ export default function DashboardPlanning({ t, dateLabel, task, taskCount, slotL
       </div>
       {task ? (
         <div className="mt-3 rounded-2xl bg-slate-50 p-3.5">
-          <p className="text-xs font-semibold tabular-nums text-blue-800">{slotLabel}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold tabular-nums text-blue-800">{slotLabel}</p>
+            {isTeamWidePlan(task.plan) && (
+              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900">{t('planning.team')}</span>
+            )}
+          </div>
           <h3 className="mt-1 text-sm font-black text-slate-950">{task.title || t('planning.untitled')}</h3>
           {task.description && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-600">{task.description}</p>}
           <p className="mt-2 text-xs text-slate-600">{t('planning.for')} <strong className="text-slate-900">{planRecipientName(task.plan) || t('planning.team')}</strong></p>
