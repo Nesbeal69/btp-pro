@@ -36,7 +36,7 @@ export default function DashboardHeader({
   return (
     <header className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
       <div className="min-w-0 space-y-1">
-        <h1 className="break-words text-2xl font-medium tracking-tight text-slate-950 md:text-3xl">{t('dashboard.hello', { name: firstName })}</h1>
+        <h1 className="break-words text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('dashboard.hello', { name: firstName })}</h1>
         <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-slate-600">
           <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate-700">
             <MapPin className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />

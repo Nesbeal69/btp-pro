@@ -40,10 +40,13 @@ function useDismiss(open, setOpen, ref) {
   }, [open, setOpen, ref]);
 }
 
+// Bouton icône de la barre du haut : translucide sur la barre sombre (< 1024px), touche blanche ensuite.
+const ICON_BUTTON = 'flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:app-key lg:text-slate-700 lg:hover:text-blue-700 lg:focus-visible:outline-blue-600';
+
 function Badge({ count, className = '' }) {
   if (!count) return null;
   return (
-    <span className={`flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-black leading-none text-white ${className}`}>
+    <span className={`flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold leading-none text-white ${className}`}>
       {count > 99 ? '99+' : count}
     </span>
   );
@@ -61,27 +64,27 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
   };
 
   return (
-    <div ref={ref} className="relative min-w-0">
+    <div ref={ref} className="relative min-w-0 flex-1 sm:flex-none">
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
         title={`${project.name} · ${t('common.active')}`}
-        className="flex min-w-0 max-w-[9.5rem] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-xs transition hover:bg-slate-50 sm:max-w-[12rem] lg:max-w-[8.5rem] xl:max-w-[12rem]"
+        className="flex w-full min-w-0 max-w-[9.5rem] items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 h-10 text-[13px] font-bold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 sm:max-w-[14rem] lg:app-key lg:text-slate-950 lg:hover:text-blue-700 xl:max-w-[18rem]"
       >
-        <ProjectIcon className={`h-3.5 w-3.5 shrink-0 ${project.canCreate ? 'text-amber-500' : 'text-slate-500'}`} aria-hidden="true" />
-        <span className="min-w-0 truncate">{project.name}</span>
-        <span className={`h-2 w-2 shrink-0 rounded-full ${project.archived ? 'bg-slate-400' : 'bg-emerald-500'}`} aria-hidden="true" />
+        <ProjectIcon className={`hidden h-3.5 w-3.5 sm:block shrink-0 ${project.canCreate ? 'text-amber-500' : 'text-(--app-rail-muted) lg:text-slate-500'}`} aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
+        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ring-2 ${project.archived ? 'bg-slate-400 ring-slate-400/25' : 'bg-orange-500 ring-orange-500/25'}`} aria-hidden="true" />
         <span className="sr-only">{project.archived ? t('billing.archive.badge') : t('common.active')}</span>
-        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-(--app-rail-muted) transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
 
       {open && (
         <div role="menu" className="absolute left-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
           {project.list.length > 0 && (
             <div className="mb-1">
-              <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{t('dashboard.myProjects')}</p>
+              <p className="px-2.5 py-1 text-xs font-bold text-slate-600">{t('dashboard.myProjects')}</p>
               {project.list.map(item => (
                 <button
                   key={item.code}
@@ -95,7 +98,7 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
                     <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{t('billing.archive.badge')}</span>
                   )}
                   {item.isCurrent && !item.archived && (
-                    <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">{t('common.active')}</span>
+                    <span className="shrink-0 rounded-full bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-800">{t('common.active')}</span>
                   )}
                 </button>
               ))}
@@ -128,7 +131,7 @@ function PlanBadge({ t, plan }) {
   if (plan.id === 'pro') {
     const label = t('billing.badgeTitle', { plan: t('billing.plans.pro.name') });
     return (
-      <span title={label} aria-label={label} className={`${base} border-slate-200 text-slate-500`}>
+      <span title={label} aria-label={label} className={`${base} border-white/25 text-(--app-rail-ink) lg:border-slate-300 lg:text-slate-600`}>
         PRO
       </span>
     );
@@ -141,7 +144,7 @@ function PlanBadge({ t, plan }) {
       aria-haspopup="dialog"
       title={t('billing.upgradeHint')}
       aria-label={t('billing.upgradeHint')}
-      className={`${base} border-dashed border-slate-300 text-slate-400 transition-colors hover:border-slate-400 hover:text-slate-600`}
+      className={`${base} border-dashed border-white/40 text-(--app-rail-ink) transition-colors hover:text-white lg:border-slate-400 lg:text-slate-600 lg:hover:text-slate-900`}
     >
       {t('billing.plans.essentiel.name')}
     </button>
@@ -178,7 +181,7 @@ function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling,
         aria-haspopup="menu"
         aria-label={t('nav.accountMenu')}
         title={user.fullName}
-        className="flex items-center gap-1 rounded-full p-0.5 pr-1.5 transition hover:bg-slate-100"
+        className="flex items-center gap-1 rounded-xl p-0.5 pr-1.5 transition hover:bg-white"
       >
         <UserAvatar user={user} />
         <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
@@ -193,7 +196,7 @@ function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling,
               <p className="truncate text-[11px] font-semibold text-blue-600">{user.roleLabel}</p>
               {project && (
                 <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500" aria-hidden="true" />
                   <span className="truncate">{project.name} · {t('common.active')}</span>
                 </p>
               )}
@@ -294,7 +297,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
         aria-label={open ? t('common.close') : t('nav.menu')}
         aria-expanded={open}
         aria-controls="mobile-module-menu"
-        className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${open ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+        className={`flex h-10 w-10 items-center justify-center rounded-xl transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${open ? 'bg-white text-slate-950' : 'app-cta'}`}
       >
         {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
       </button>
@@ -303,7 +306,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
         <div
           id="mobile-module-menu"
           role="menu"
-          className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+          className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-5rem)] w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
         >
           {items.map(({ tab, label, Icon, badge }) => {
             const isActive = activeTab === tab;
@@ -314,12 +317,11 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
                 role="menuitem"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => { setOpen(false); onNavigate(tab); }}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                className={`flex w-full items-center gap-3 rounded-xl min-h-11 px-3 py-2 text-left text-sm font-bold transition-colors ${isActive ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
               >
-                <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
+                <Icon className={`h-5 w-5 ${isActive ? 'text-white' : 'text-slate-500'}`} aria-hidden="true" />
                 <span className="flex-1">{label}</span>
                 <Badge count={badge} />
-                {isActive && <span className="text-[9px] font-black uppercase tracking-wide text-emerald-300">{t('common.active')}</span>}
               </button>
             );
           })}
@@ -328,20 +330,20 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
           </div>
           <div className="space-y-1 border-t border-slate-100 p-1 pt-2">
             <RestModeToggle t={t} restMode={restMode} />
-            <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100">
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-3 rounded-xl min-h-11 px-3 py-2 text-left text-sm font-bold text-slate-700 transition-colors hover:bg-slate-100">
               <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('nav.profile')}
             </button>
             {onOpenCompany && (
-              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenCompany(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100">
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenCompany(); }} className="flex w-full items-center gap-3 rounded-xl min-h-11 px-3 py-2 text-left text-sm font-bold text-slate-700 transition-colors hover:bg-slate-100">
                 <Building2 className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('companyView.menu')}
               </button>
             )}
             {onOpenBilling && (
-              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenBilling(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100">
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenBilling(); }} className="flex w-full items-center gap-3 rounded-xl min-h-11 px-3 py-2 text-left text-sm font-bold text-slate-700 transition-colors hover:bg-slate-100">
                 <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('billing.subscription.menu')}
               </button>
             )}
-            <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-red-600 transition-colors hover:bg-red-50">
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout(); }} className="flex w-full items-center gap-3 rounded-xl min-h-11 px-3 py-2 text-left text-sm font-bold text-red-600 transition-colors hover:bg-red-50">
               <LogOut className="h-4 w-4" aria-hidden="true" /> {t('common.logout')}
             </button>
           </div>
@@ -382,12 +384,12 @@ export default function AppHeader({
   const tabClass = (item, extra = '') => `relative flex items-center gap-1 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition-all xl:px-4 2xl:px-3 ${extra} ${activeTab === item.tab ? `bg-white shadow-sm ${item.activeClass}` : 'text-slate-600 hover:text-slate-900'}`;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-(--app-surface) lg:border-transparent">
+    <header className="sticky top-0 z-30 app-rail shadow-[0_4px_12px_rgb(11_17_32/0.3)] lg:bg-(--app-surface)/90 lg:bg-none lg:text-slate-800 lg:shadow-none lg:backdrop-blur-md">
       <div className="flex h-16 items-center gap-2 px-3 sm:px-4 lg:gap-3 lg:px-8 xl:gap-4">
         {/* Logo + chantier actif */}
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-none">
           <button type="button" onClick={() => onNavigate('dashboard')} className={`flex shrink-0 items-center gap-2 ${sidebar ? 'lg:hidden' : ''}`} aria-label={t('nav.home')}>
-            <img src="/logo-off.png" alt="" className="h-9 w-9 object-contain" />
+            <img src="/logo-off.png" alt="" className="h-10 w-10 rounded-xl bg-white object-contain p-0.5" />
             <span className="hidden whitespace-nowrap text-base font-black tracking-tight text-slate-900 xl:inline">
               BÂTIR+ <span className="font-light text-blue-600">PRO</span>
             </span>
@@ -425,7 +427,7 @@ export default function AppHeader({
               onClick={phoneRequests.onOpen}
               title={phoneRequests.label}
               aria-label={phoneRequests.label}
-              className="flex h-9 items-center gap-1 rounded-xl bg-amber-500 px-2.5 text-xs font-bold text-slate-950 shadow-md transition hover:bg-amber-400"
+              className="flex h-10 items-center gap-1 rounded-xl bg-amber-400 px-2.5 text-xs font-bold text-slate-950 shadow-md transition hover:bg-amber-400"
             >
               <Phone className="h-4 w-4" aria-hidden="true" /> {phoneRequests.count}
             </button>
@@ -438,7 +440,7 @@ export default function AppHeader({
               aria-label={chat.ariaLabel}
               title={chat.ariaLabel}
               aria-current={activeTab === 'chat' ? 'page' : undefined}
-              className={`flex h-9 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-bold transition-colors xl:px-3 ${activeTab === 'chat' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-200'}`}
+              className={`min-w-10 gap-1.5 px-2.5 text-[13px] font-bold xl:px-3 ${activeTab === 'chat' ? 'app-cta flex h-10 items-center justify-center' : ICON_BUTTON}`}
             >
               <span className="relative flex h-4 w-4 items-center justify-center">
                 <MessageCircle className="h-4 w-4" aria-hidden="true" />
@@ -455,9 +457,9 @@ export default function AppHeader({
               aria-haspopup="dialog"
               title={t('help.button')}
               aria-label={t('help.button')}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-slate-700 transition-colors hover:bg-slate-200"
+              className={`w-10 ${ICON_BUTTON}`}
             >
-              <CircleHelp className="h-4 w-4" aria-hidden="true" />
+              <CircleHelp className="h-5 w-5" aria-hidden="true" />
             </button>
           )}
 
@@ -469,11 +471,11 @@ export default function AppHeader({
               aria-controls="notification-popover"
               title={t('nav.notifications')}
               aria-label={t('nav.notifications')}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-700 transition-colors hover:bg-slate-200"
+              className={`relative w-10 ${ICON_BUTTON}`}
             >
-              <Bell className="h-4 w-4" aria-hidden="true" />
+              <Bell className="h-5 w-5" aria-hidden="true" />
               {notifications.unread > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 w-5 animate-bounce items-center justify-center rounded-full bg-red-600 text-[10px] font-black text-white shadow-md">
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 text-[10px] font-black text-white shadow-md">
                   {notifications.unread > 99 ? '99+' : notifications.unread}
                 </span>
               )}

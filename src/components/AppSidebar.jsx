@@ -14,7 +14,7 @@ const GROUPS = Object.freeze([
 function SidebarBadge({ count }) {
   if (!count) return null;
   return (
-    <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-100 px-1.5 text-[11px] font-bold leading-none text-blue-800">
+    <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-extrabold leading-none text-slate-950">
       {count > 99 ? '99+' : count}
     </span>
   );
@@ -22,11 +22,11 @@ function SidebarBadge({ count }) {
 
 export default function AppSidebar({ t, items, activeTab, onNavigate, user = null, onOpenProfile }) {
   return (
-    <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-slate-200 bg-linear-to-b from-white to-slate-50 px-4 py-4 lg:flex xl:w-60 [@media(max-height:800px)]:py-2.5 [@media(max-height:610px)]:overflow-y-auto">
+    <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col px-3 py-4 app-rail lg:flex xl:w-60 [@media(max-height:800px)]:py-2.5 [@media(max-height:610px)]:overflow-y-auto">
       <button type="button" onClick={() => onNavigate('dashboard')} aria-label={t('nav.home')} className="mb-5 flex shrink-0 [@media(max-height:800px)]:mb-2.5 items-center gap-2.5 rounded-xl px-1 text-left">
-        <img src="/logo-off.png" alt="" className="h-9 w-9 object-contain" />
-        <span className="whitespace-nowrap text-base font-black tracking-tight text-slate-900">
-          BÂTIR+ <span className="font-light text-blue-600">PRO</span>
+        <img src="/logo-off.png" alt="" className="h-10 w-10 rounded-xl bg-white object-contain p-0.5 shadow-[inset_0_-2px_0_rgb(18_26_44/0.12),0_2px_6px_rgb(0_0_0/0.4)]" />
+        <span className="whitespace-nowrap text-lg font-black tracking-tight text-white">
+          BÂTIR+ <span className="font-light text-blue-300">PRO</span>
         </span>
       </button>
       <nav aria-label={t('nav.sidebar')} className="space-y-5 pb-5 [@media(max-height:800px)]:space-y-3 [@media(max-height:800px)]:pb-2">
@@ -36,7 +36,7 @@ export default function AppSidebar({ t, items, activeTab, onNavigate, user = nul
           return (
             <div key={group.id}>
               {group.labelKey && (
-                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t(group.labelKey)}</p>
+                <p className="mb-1.5 px-3 text-xs font-bold text-(--app-rail-muted)">{t(group.labelKey)}</p>
               )}
               <ul className="space-y-0.5">
                 {groupItems.map(({ tab, label, Icon, badge }) => {
@@ -47,11 +47,11 @@ export default function AppSidebar({ t, items, activeTab, onNavigate, user = nul
                         type="button"
                         onClick={() => onNavigate(tab)}
                         aria-current={active ? 'page' : undefined}
-                        className={`flex w-full items-center gap-2.5 rounded-full px-3 py-2 [@media(max-height:800px)]:py-1.5 [@media(max-height:640px)]:py-1 text-left text-sm transition ${
-                          active ? 'bg-white font-semibold text-slate-950 shadow-[0_1px_2px_rgb(30_42_94/0.1),0_4px_12px_rgb(30_42_94/0.08)]' : 'font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 [@media(max-height:800px)]:py-1.5 [@media(max-height:640px)]:py-1 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                          active ? 'app-cta font-extrabold' : 'font-semibold text-(--app-rail-ink) hover:bg-white/10 hover:text-white'
                         }`}
                       >
-                        {Icon && <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} aria-hidden="true" />}
+                        {Icon && <Icon className={`h-[1.125rem] w-[1.125rem] shrink-0 ${active ? 'text-white' : 'text-(--app-rail-muted)'}`} aria-hidden="true" />}
                         <span className="truncate">{label}</span>
                         <SidebarBadge count={badge} />
                       </button>
@@ -64,11 +64,11 @@ export default function AppSidebar({ t, items, activeTab, onNavigate, user = nul
         })}
       </nav>
       {user && (
-        <button type="button" onClick={onOpenProfile} title={t('nav.profile')} className="mt-auto flex w-full shrink-0 items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-slate-100">
+        <button type="button" onClick={onOpenProfile} title={t('nav.profile')} className="mt-auto flex w-full shrink-0 items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2 text-left transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
           <UserAvatar user={user} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-slate-950">{user.fullName}</span>
-            <span className="block truncate text-xs text-slate-600">{user.roleLabel}</span>
+            <span className="block truncate text-sm font-bold text-white">{user.fullName}</span>
+            <span className="block truncate text-xs text-(--app-rail-muted)">{user.roleLabel}</span>
           </span>
         </button>
       )}
