@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  isTeamWidePlan,
+  plansForDay,
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
   nextPlanDate, planDuplicateDraft, teamLeadAssignment,
 } from './planningAssignments.js';
@@ -95,4 +97,22 @@ test('dupliquer : diffusion conservée, ancienne feuille sans liste de tâches',
   assert.equal(draft.droppedRecipients, 0);
   assert.equal(draft.date, '');
   assert.deepEqual(draft.tasksList, [{ slotType: 'Journée complète', timeLabel: '08:00', title: 'Réunion', description: 'Base vie' }]);
+});
+
+test('accueil : mêmes tâches que Planning, équipe comprise, avec étiquette d\'équipe', () => {
+  const base = { projectCode: 'SITE', date: '2026-12-23' };
+  const plans = [
+    { ...base, firestoreId: 'mine', scopeType: 'user', targetUserId: 7, targetUserIds: [7] },
+    { ...base, firestoreId: 'team', scopeType: 'team', teamId: 'a', targetUserId: 'all', targetUserIds: ['all'] },
+    { ...base, firestoreId: 'mate', scopeType: 'team', teamId: 'a', targetUserId: 8, targetUserIds: [8] },
+    { ...base, firestoreId: 'other-team', scopeType: 'team', teamId: 'b', targetUserId: 'all', targetUserIds: ['all'] },
+    { ...base, firestoreId: 'site', scopeType: 'project', isGlobalAdminBroadcast: true, targetUserId: 'all', targetUserIds: ['all'] },
+    { ...base, firestoreId: 'tomorrow', date: '2026-12-24', scopeType: 'team', teamId: 'a', targetUserId: 'all' },
+  ];
+  const ids = options => plansForDay(plans, { date: '2026-12-23', projectCode: 'SITE', userId: '7', ...options }).map(plan => plan.firestoreId);
+  assert.deepEqual(ids({ teamId: 'a' }), ['mine', 'team', 'site']);
+  assert.deepEqual(ids({ teamId: null }), ['mine', 'site']);
+  assert.deepEqual(ids({ teamId: 'a', isTeamLead: true }), ['mine', 'team', 'mate', 'site']);
+  assert.equal(ids({ canViewAll: true }).length, 5);
+  assert.deepEqual(plans.filter(isTeamWidePlan).map(plan => plan.firestoreId), ['team', 'other-team', 'tomorrow']);
 });

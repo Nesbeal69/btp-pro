@@ -49,6 +49,8 @@ exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
 exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
+exports.revokeMember = adminCallable(projectAdmin.revokeMember);
+exports.updateMemberPermissions = adminCallable(projectAdmin.updateMemberPermissions);
 exports.approveMember = adminCallable(projectAdmin.approveMember);
 // Sas d'entrée par code chantier : intérim / mission, politique d'entrée.
 exports.assignInterim = adminCallable(projectAdmin.assignInterim);

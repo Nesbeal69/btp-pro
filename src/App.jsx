@@ -57,7 +57,9 @@ import {
   getReadableProjectMemberships,
   getTerrainRole,
   normalizeTerrainRole,
+  hasFullProjectAdminRights,
   isFieldWorkerRole,
+  PILOT_TERRAIN_ROLES,
   isUnassignedLegacyReclamation,
   hasProjectTabPermission,
   normalizeProjectMembership,
@@ -149,11 +151,11 @@ import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
 import CompanyProjectPage from './components/CompanyProjectPage';
-import AccessDecisionSheet, { AccessDecisionFields, MissionSheet } from './components/AccessDecisionSheet';
+import AccessDecisionSheet, { AccessDecisionFields, AccessRoleOption, MissionSheet } from './components/AccessDecisionSheet';
 import ScopedOverview, { ProjectField, ScopeBar } from './components/ScopedOverview';
 import { useScopedDocuments } from './hooks/useScopedDocuments';
 import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scopeProjects, validScope } from './utils/dataScope';
-import { EMPTY_DECISION, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
+import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
 import {
@@ -191,11 +193,11 @@ import { applyCategoryToTask } from './utils/planCategories';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
-import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
+import { APPROVAL_ROLES, approvalAccessPreset, approvalRoleOptions, approvalTerrainRole, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planSelectedIds, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planSelectedIds, plansForDay, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
@@ -1055,6 +1057,9 @@ const myApprovedChantiers = useMemo(() => {
   );
   const canManageActiveProject = canManageProjectScope(activeChantierObj, currentUser, activeMembership);
   const isAdmin = Boolean(activeMembershipIsCanonical && hasProjectAccess && canManageActiveProject);
+  // Rôles de pilotage et administrateurs : affichage seulement, le serveur et les règles le vérifient.
+  const canAssignPilotRoles = isAdmin && hasFullProjectAdminRights(activeChantierObj, currentUser, activeMembership);
+  const isProtectedMember = member => member?.chantierRole === 'admin' || PILOT_TERRAIN_ROLES.includes(member?.terrainRole);
   const rehabEnabled = Boolean(currentUser && authUserUid && currentUser.firestoreId === authUserUid && hasProjectAccess)
     && isRehabEnabled({ uid: authUserUid });
   useEffect(() => {
@@ -3672,21 +3677,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const userId = String(currentUser.userIdNum || currentUser.id || '');
     if (!userId && !isAdmin) return [];
 
-    const todayPlans = projectPlans.filter(plan => {
-        if (plan.date !== today) return false;
-        const isTeamPlanForLead = isTeamLead
-          && plan.scopeType === 'team'
-          && String(plan.teamId || '') === activeTeamId;
-        const isGlobalAdminBroadcast = plan.scopeType === 'project'
-          && plan.isGlobalAdminBroadcast === true
-          && plan.teamId == null;
-        if (isAdmin || canViewAllPlanning || isTeamPlanForLead || isGlobalAdminBroadcast) return true;
-        const targets = [
-          ...(plan.targetUserId == null ? [] : [plan.targetUserId]),
-          ...(Array.isArray(plan.targetUserIds) ? plan.targetUserIds : []),
-        ];
-        return targets.some(targetId => targetId !== 'all' && String(targetId) === userId);
-      });
+    // Même périmètre que l'onglet Planning : tâches d'équipe comprises, sans lecture supplémentaire.
+    const todayPlans = plansForDay(projectPlans, {
+      date: today,
+      canViewAll: isAdmin || canViewAllPlanning,
+      projectCode: myProjectCode,
+      userId,
+      teamId: activeTeamId,
+      isTeamLead,
+    });
     return groupPlanningAssignments(todayPlans)
       .flatMap(plan => {
         const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
@@ -3699,7 +3698,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           }];
         return tasks.map(task => ({ ...task, plan }));
       });
-  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today, workSchedule]);
+  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, myProjectCode, today, workSchedule]);
 
   const pendingRequests = useMemo(() => {
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
@@ -4408,8 +4407,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const standardRoles = [...APPROVAL_ROLES.map(role => role.value), 'Employé', 'Intérimaire', 'Apprenti'];
     const currentRole = userToEdit.role || 'Employé';
     const isStandard = standardRoles.includes(currentRole);
+    const access = {
+      canViewPlanning: userToEdit.canViewPlanning ?? true,
+      canViewRequests: userToEdit.canViewRequests ?? true,
+      canViewReclamations: userToEdit.canViewReclamations ?? true,
+      canViewWorkers: userToEdit.canViewWorkers ?? true,
+      canViewTools: userToEdit.canViewTools ?? true,
+      canViewPointage: userToEdit.canViewPointage ?? true,
+      canAddReclamation: userToEdit.canAddReclamation ?? false,
+    };
 
     setUserModalData({ 
+      initialAccess: { role: currentRole, ...access },
       firestoreId: userToEdit.firestoreId, 
       name: userToEdit.name || '', 
       firstName: userToEdit.firstName || '',
@@ -4420,13 +4429,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       password: userToEdit.password || '', 
       photoURL: userToEdit.photoURL || '',
       restModeEnabled: userToEdit.restModeEnabled ?? true,
-      canViewPlanning: userToEdit.canViewPlanning ?? true,
-      canViewRequests: userToEdit.canViewRequests ?? true,
-      canViewReclamations: userToEdit.canViewReclamations ?? true,
-      canViewWorkers: userToEdit.canViewWorkers ?? true,
-      canViewTools: userToEdit.canViewTools ?? true,
-      canViewPointage: userToEdit.canViewPointage ?? true,
-      canAddReclamation: userToEdit.canAddReclamation ?? false,
+      ...access,
       notifTabs: userToEdit.notifTabs || {
         planning: true,
         requests: true,
@@ -4460,18 +4463,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         notifTabs: userModalData.notifTabs
       };
 
-      if (canEditMemberPermissions) {
-        updatePayload.role = finalRole;
-        updatePayload.canViewPlanning = userModalData.canViewPlanning;
-        updatePayload.canViewRequests = userModalData.canViewRequests;
-        updatePayload.canViewReclamations = userModalData.canViewReclamations;
-        updatePayload.canViewWorkers = userModalData.canViewWorkers;
-        updatePayload.canViewTools = userModalData.canViewTools;
-        updatePayload.canViewPointage = userModalData.canViewPointage;
-        updatePayload.canAddReclamation = userModalData.canAddReclamation;
+      const profileUid = String(userModalData.firestoreId).trim();
+      // Rôle affiché et droits : Cloud Function, appelée seulement s'ils ont changé.
+      const initialAccess = userModalData.initialAccess || {};
+      const nextAccess = Object.fromEntries(Object.keys(initialAccess)
+        .map(key => [key, key === 'role' ? finalRole : userModalData[key] === true]));
+      if (canEditMemberPermissions && Object.keys(nextAccess).some(key => nextAccess[key] !== initialAccess[key])) {
+        await callProjectAdmin('updateMemberPermissions', { projectCode: myProjectCode, userUid: profileUid, ...nextAccess });
       }
 
-      const profileUid = String(userModalData.firestoreId).trim();
       const profileBatch = writeBatch(db);
       profileBatch.update(doc(db, "users", profileUid), updatePayload);
       profileBatch.set(doc(db, "userPrivateContacts", profileUid), {
@@ -4496,7 +4496,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         setCurrentUser(prev => ({ ...prev, ...updatePayload }));
       }
       setShowUserModal(false);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      showFeedbackToast(t(accessErrorKey(e, 'access.actionFailed')), 'error');
+    }
   };
   
 
@@ -4519,22 +4522,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       danger: true,
     }))) return;
 
-    const removalEvent = {
-      removedAt: new Date().toISOString(),
-      removedBy: currentUid,
-      removedByName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
-    };
-    const results = await Promise.allSettled(targets.map(membership =>
-      updateDoc(doc(db, "chantier_members", membership.firestoreId), {
-        status: 'revoked',
-        ...removalEvent,
-        removedHistory: [...(Array.isArray(membership.removedHistory) ? membership.removedHistory : []), removalEvent]
-      })
-    ));
-    const failure = results.find(result => result.status === 'rejected');
-    if (failure) {
-      console.error("Erreur révocation de l'accès au chantier :", failure.reason);
-      showFeedbackToast(t('accounts.removeMembershipFailed'), 'error');
+    try {
+      await callProjectAdmin('revokeMember', { projectCode: myProjectCode, userUid: targetUid });
+    } catch (error) {
+      console.error("Erreur révocation de l'accès au chantier :", error);
+      showFeedbackToast(t(accessErrorKey(error, 'accounts.removeMembershipFailed')), 'error');
       return;
     }
     showFeedbackToast(t('accounts.memberRemoved', { name: memberName }), 'success');
@@ -4683,7 +4675,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }
     } catch (error) {
       console.error("Erreur affectation équipe / rôle :", error);
-      if (!handleBillingError(error)) showFeedbackToast(t('accounts.teamAssignmentFailed'), 'error');
+      if (!handleBillingError(error)) showFeedbackToast(t(accessErrorKey(error, 'accounts.teamAssignmentFailed')), 'error');
     }
   };
 
@@ -4804,7 +4796,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t(decision.type === 'permanent' ? 'access.approvedEmployee' : 'access.approvedMission'), 'success');
     } catch (e) {
       console.error("Erreur approbation de la demande d'accès :", e);
-      if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t(accessErrorKey(e, 'accounts.approveFailed')), 'error');
     } finally {
       setAccessBusy(false);
     }
@@ -4812,7 +4804,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const billingAllowsDecision = decision => (decision.type === 'permanent'
     ? billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))
-    : billingAllows(BILLING_ACTIONS.ADD_MISSION, countActiveMissions(memberships, myProjectCode)));
+    : billingAllows(BILLING_ACTIONS.ADD_MISSION, countActiveMissions(memberships, myProjectCode)))
+    && (decision.terrainRole !== 'chef_equipe'
+      || billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, myProjectCode)));
+  const accessRoleOptions = approvalRoleOptions({
+    canAssignPilotRoles,
+    isRoleAllowed: role => isTerrainRoleAllowed(activeBillingPlanId, role),
+    hasTeams: activeProjectTeams.length > 0,
+  });
 
   // Intérimaire / externe : ajout ou transfert vers un autre chantier administré, clôture, passage salarié.
   const runMissionAction = async (name, payload, successKey) => {
@@ -4954,7 +4953,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setMembershipToApprove(null);
     } catch (e) {
       console.error("Erreur approbation :", e);
-      if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t(accessErrorKey(e, 'accounts.approveFailed')), 'error');
     }
   };
 
@@ -6141,6 +6140,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             projectCode: accessDecisionFor.projectCode,
             requestedAt: String(accessDecisionFor.requestedAt || '').slice(0, 10),
           }}
+          roles={accessRoleOptions}
+          teams={activeProjectTeams}
           projects={accessTargetProjects}
           missionQuota={missionQuota}
           busy={accessBusy}
@@ -7506,6 +7507,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Rôle terrain</span>
                                   <select
                                     value={user.terrainRole || 'compagnon'}
+                                    disabled={isProtectedMember(user) && !canAssignPilotRoles}
                                     onChange={event => {
                                       if (event.target.value === '__create_team__') {
                                         resetProjectTeamDraft();
@@ -7522,7 +7524,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                     <option value="compagnon_interimaire">{t('scope.roles.interimCompanion')}</option>
                                     <option value="chef_equipe" disabled={!user.teamId}>Chef d'équipe</option>
                                     {!user.teamId && <option value="__create_team__">Créer une équipe et nommer chef</option>}
-                                    {['direction_chantier', 'bureau_coordination'].map(role => (
+                                    {['direction_chantier', 'bureau_coordination']
+                                      .filter(role => canAssignPilotRoles || role === user.terrainRole || !PILOT_TERRAIN_ROLES.includes(role))
+                                      .map(role => (
                                       <option key={role} value={role}>
                                         {t(role === 'direction_chantier' ? 'scope.roles.siteDirection' : 'scope.roles.officeCoordination')}
                                         {isTerrainRoleAllowed(activeBillingPlanId, role) ? '' : ` · ${t('billing.proOnly')}`}
@@ -7627,7 +7631,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
                             <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
                               <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
-                              {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
+                              {isAdmin && (canAssignPilotRoles || !isProtectedMember(user))
+                                && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
                                 <button onClick={() => handleDeleteUser(user)} className="min-h-11 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
                               )}
                             </div>
@@ -8743,12 +8748,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   const role = e.target.value;
                   setSelectedRoleToAssign(role);
                   setApprovePermissions(current => ({ ...current, ...approvalAccessPreset(role) }));
+                  setApproveDecision(current => ({ ...current, terrainRole: approvalTerrainRole(role) }));
                 }}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
               >
-                {APPROVAL_ROLES.map(role => (
-                  <option key={role.value} value={role.value}>{t(role.label)}</option>
-                ))}
+                {accessRoleOptions.map(role => <AccessRoleOption key={role.value} t={t} role={role} value={role.value} />)}
               </select>
               <p className="text-xs text-slate-600">{t('accounts.approvalRoleHint')}</p>
               <p className="mt-1 text-xs text-slate-600">{t('accounts.approvalPresetHint')}</p>
@@ -8759,6 +8763,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 t={t}
                 value={approveDecision}
                 onChange={setApproveDecision}
+                teams={activeProjectTeams}
                 projects={accessTargetProjects}
                 missionQuota={missionQuota}
                 showErrors={approveDecisionSubmitted}

@@ -123,6 +123,27 @@ service cloud.firestore {
         );
     }
 
+    // Administrateur au sens strict : adhésion « admin », administrateur de l'entreprise ou créateur d'un
+    // chantier individuel. La direction de chantier (rôle de pilotage) administre le chantier sans en faire
+    // partie : elle ne nomme, ne modifie ni ne retire un rôle de pilotage.
+    function isProjectFullAdmin(projectCode) {
+      let project = get(chantierPath(projectCode)).data;
+      let profile = get(userPath(request.auth.uid)).data;
+      return hasProjectAccess(projectCode)
+        && (
+          get(membershipPath(request.auth.uid, projectCode)).data.get('chantierRole', '') == 'admin'
+          || (project != null && (
+            isCompanyProject(project)
+              ? (
+                project.get('companyId', null) is string
+                && profile.get('companyId', null) == project.companyId
+                && profile.get('companyRole', '') == 'company_admin'
+              )
+              : (project.get('ownerId', '') == request.auth.uid || project.get('createdByUid', '') == request.auth.uid)
+          ))
+        );
+    }
+
     function currentProjectTeamId(projectCode) {
       return get(membershipPath(request.auth.uid, projectCode)).data.get('teamId', null);
     }
@@ -478,18 +499,6 @@ service cloud.firestore {
           && data.get('canAddRequest', null) is bool;
       }
 
-      function validChangedModulePermissions(oldData, newData) {
-        let changed = newData.diff(oldData).affectedKeys();
-        return (!changed.hasAny(['canViewPlanning']) || newData.canViewPlanning is bool)
-          && (!changed.hasAny(['canViewRequests']) || newData.canViewRequests is bool)
-          && (!changed.hasAny(['canViewReclamations']) || newData.canViewReclamations is bool)
-          && (!changed.hasAny(['canViewWorkers']) || newData.canViewWorkers is bool)
-          && (!changed.hasAny(['canViewTools']) || newData.canViewTools is bool)
-          && (!changed.hasAny(['canViewPointage']) || newData.canViewPointage is bool)
-          && (!changed.hasAny(['canAddReclamation']) || newData.canAddReclamation is bool)
-          && (!changed.hasAny(['canAddRequest']) || newData.canAddRequest is bool);
-      }
-
       function canReadMissingMemberProfileInScope(uid, projectCode) {
         let scope = profileReadScope(projectCode);
         let membership = profileTargetMembership(uid, projectCode);
@@ -636,16 +645,15 @@ service cloud.firestore {
           && validProfileRole(request.resource.data.role)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
-            'restModeEnabled', 'notifTabs', 'role', 'canViewPlanning',
-            'canViewRequests', 'canViewReclamations', 'canViewWorkers',
-            'canViewTools', 'canViewPointage', 'canAddReclamation'
+            'restModeEnabled', 'notifTabs'
           ])
+          // Rôle et droits (valables sur tous les chantiers du compte) : uniquement par la Cloud Function
+          // updateMemberPermissions, qui protège les administrateurs et les membres d'une autre entreprise.
           && canManageProfile(uid, resource.data)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
             || request.resource.data.sharePhone is bool)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
             || validNotificationPreferences(request.resource.data.notifTabs))
-          && validChangedModulePermissions(resource.data, request.resource.data)
         )
         || (
           resource.data.projectCode is string
@@ -863,6 +871,17 @@ service cloud.firestore {
           );
       }
 
+      // Administrateur, rôle de pilotage, créateur du chantier ou administrateur d'une entreprise : le retrait
+      // passe par la Cloud Function revokeMember (propriétaire, créateur et dernier administrateur protégés).
+      function isProtectedMembership(data) {
+        let project = get(chantierPath(data.projectCode)).data;
+        let profile = get(userPath(data.userUid)).data;
+        return data.get('chantierRole', '') == 'admin'
+          || data.get('terrainRole', '') == 'direction_chantier'
+          || (project != null && project.get('createdByUid', '') == data.userUid)
+          || (profile != null && profile.get('companyRole', '') == 'company_admin');
+      }
+
       allow get: if signedIn() && (
         resource.data.userUid == request.auth.uid
         || (
@@ -937,6 +956,7 @@ service cloud.firestore {
             // Validation d'une demande (passage à « approved ») : uniquement par la Cloud Function
             // approveMember, qui compte les places de la formule (Essentiel : 5 membres).
             && (request.resource.data.status != 'approved' || resource.data.status == 'approved')
+            && (resource.data.status != 'approved' || !isProtectedMembership(resource.data))
             && request.resource.data.get('chantierRole', null) == resource.data.get('chantierRole', null)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'chantierRole', 'approvedAt', 'approvedBy',
@@ -988,6 +1008,15 @@ service cloud.firestore {
               || request.resource.data.get('terrainRole', null) in [
                 'compagnon', 'compagnon_interimaire', 'intervenant'
               ]
+            )
+            // Rôle de pilotage : le donner ou le retirer est réservé aux administrateurs.
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['terrainRole'])
+              || (
+                request.resource.data.get('terrainRole', null) != 'direction_chantier'
+                && resource.data.get('terrainRole', null) != 'direction_chantier'
+              )
+              || isProjectFullAdmin(resource.data.projectCode)
             )
             && (
               !request.resource.data.keys().hasAny(['canManageEquipment'])

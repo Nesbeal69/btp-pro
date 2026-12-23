@@ -1455,6 +1455,51 @@ test('direction is a project administrator only for approved memberships', async
   await assertFails(getDoc(doc(db, 'equipment', 'tool-site-2')));
 });
 
+// ---------- Phase 0 RBAC : non-régression F1 à F3 ----------
+
+const seedPilot = () => testEnv.withSecurityRulesDisabled(async context => {
+  const db = context.firestore();
+  await updateDoc(doc(db, 'chantier_members', `worker-a_${projectCode}`), { terrainRole: 'direction_chantier' });
+});
+const memberDoc = (uid, target) => doc(testEnv.authenticatedContext(uid).firestore(), 'chantier_members', `${target}_${projectCode}`);
+const revocation = by => ({ status: 'revoked', removedAt: '2026-12-23T10:00:00.000Z', removedBy: by });
+
+test('F1: admins and pilot roles are never revoked from the browser; ordinary members still are', async () => {
+  await seedPilot();
+  await assertFails(updateDoc(memberDoc('worker-a', 'admin-a'), revocation('worker-a')));
+  await assertFails(updateDoc(memberDoc('worker-a', 'admin-a'), { status: 'rejected' }));
+  await assertFails(updateDoc(memberDoc('admin-a', 'admin-a'), revocation('admin-a')));
+  await assertFails(updateDoc(memberDoc('admin-a', 'worker-a'), revocation('admin-a')));
+  // Créateur du chantier, même avec une adhésion de simple membre.
+  await testEnv.withSecurityRulesDisabled(context =>
+    setDoc(doc(context.firestore(), 'chantiers', projectCode), { createdByUid: 'worker-c' }, { merge: true }));
+  await assertFails(updateDoc(memberDoc('admin-a', 'worker-c'), revocation('admin-a')));
+  await assertSucceeds(updateDoc(memberDoc('admin-a', 'worker-b'), revocation('admin-a')));
+});
+
+test('F2: only admins give or take away a pilot role', async () => {
+  await seedPilot();
+  await assertFails(updateDoc(memberDoc('worker-a', 'worker-b'), { terrainRole: 'direction_chantier' }));
+  await assertSucceeds(updateDoc(memberDoc('worker-a', 'worker-b'), { terrainRole: 'intervenant' }));
+  await assertSucceeds(updateDoc(memberDoc('admin-a', 'worker-b'), { terrainRole: 'direction_chantier' }));
+  await assertFails(updateDoc(memberDoc('worker-a', 'worker-b'), { terrainRole: 'compagnon' }));
+  // Contournement par la branche « statut inchangé + rôle remis à zéro ».
+  await assertFails(updateDoc(memberDoc('worker-a', 'worker-b'), { terrainRole: 'compagnon', teamId: null, userName: 'X' }));
+  await assertSucceeds(updateDoc(memberDoc('admin-a', 'worker-b'), { terrainRole: 'compagnon' }));
+});
+
+test('F3: account-wide rights are closed to every browser write, other profile fields stay editable', async () => {
+  await seedPilot();
+  for (const uid of ['worker-a', 'admin-a']) {
+    const db = testEnv.authenticatedContext(uid).firestore();
+    for (const target of ['admin-a', 'worker-b'].filter(item => item !== uid)) {
+      await assertFails(updateDoc(doc(db, 'users', target), { canViewPlanning: false }));
+      await assertFails(updateDoc(doc(db, 'users', target), { canAddReclamation: true }));
+      await assertFails(updateDoc(doc(db, 'users', target), { role: 'Intervenant' }));
+    }
+  }
+});
+
 test('only project admins set a valid chantier work schedule, and nothing else on the chantier', async () => {
   const day = (start, end) => ({ start, end });
   const schedule = {
@@ -2938,7 +2983,9 @@ test('account approval: browser batches can no longer approve a request (approve
 
   const bossDb = testEnv.authenticatedContext('boss').firestore();
   await assertFails(updateDoc(doc(bossDb, 'users', 'role-office'), { role: ' ADMIN ' }));
-  await assertSucceeds(updateDoc(doc(bossDb, 'users', 'role-office'), { role: 'Bureau' }));
+  // Rôle affiché et droits : uniquement par la Cloud Function updateMemberPermissions.
+  await assertFails(updateDoc(doc(bossDb, 'users', 'role-office'), { role: 'Bureau' }));
+  await assertSucceeds(updateDoc(doc(bossDb, 'users', 'role-office'), { firstName: 'Corrigé' }));
   await assertFails(updateDoc(doc(bossDb, 'users', 'role-office'), { canAddRequest: true }));
   const memberDb = testEnv.authenticatedContext('plain-member').firestore();
   await assertFails(updateDoc(doc(memberDb, 'users', 'role-office'), { role: 'Bureau / Coordination' }));
