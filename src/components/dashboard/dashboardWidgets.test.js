@@ -85,8 +85,9 @@ test('accueil : indicateurs sur fond pastel de leur module, disque blanc, chiffr
     assert.match(kpi(id), /tabular-nums/, id);
     assert.ok(kpi(id).indexOf(`dashboard.widgets.${id}`) < kpi(id).indexOf('tabular-nums'), id);
   }
-  assert.equal((html.match(/data-widget-mark="(hoursWeek|fieldTeam)" class="[^"]*bg-emerald-600/g) || []).length, 2);
-  assert.equal((html.match(/from-emerald-50 to-white/g) || []).length, 2);
+  assert.match(html, /data-widget-mark="hoursWeek" class="[^"]*bg-indigo-500/);
+  assert.match(html, /data-widget-mark="fieldTeam" class="[^"]*bg-emerald-600/);
+  for (const id of ['dashboard-hours-title', 'dashboard-team-title']) assert.match(html, new RegExp(`aria-labelledby="${id}" class="[^"]*bg-white`), id);
 });
 
 const appointment = (id, extra = {}) => ({ id, date: '2026-12-24', isToday: false, time: '09:30', building: 'B', apartment: '12', summary: `résumé ${id}`, ...extra });

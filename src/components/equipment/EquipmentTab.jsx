@@ -314,7 +314,7 @@ export default function EquipmentTab({
           <button
             type="button"
             onClick={() => setSheet({ type: 'create', unitIds: [] })}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-500"
+            className="inline-flex min-h-10 items-center justify-center app-cta gap-2 px-4 py-2 text-sm font-bold"
           >
             <Plus className="h-4 w-4" aria-hidden="true" /> {t('tools.addTool')}
           </button>

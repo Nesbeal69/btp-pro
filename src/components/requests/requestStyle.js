@@ -17,5 +17,7 @@ export const STATUS_STYLES = Object.freeze({
 export const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
 const BUTTON = `inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-sm font-bold transition disabled:opacity-60 md:min-h-9 md:text-xs ${FOCUS}`;
 export const PRIMARY = `${BUTTON} bg-amber-700 text-white hover:bg-amber-800`;
+// Action principale de la page (« Nouvelle demande »).
+export const CTA = `app-cta inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap px-4 text-sm font-bold transition ${FOCUS}`;
 export const SECONDARY = `${BUTTON} border border-slate-300 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50`;
 export const DANGER = `${BUTTON} border border-red-200 bg-white text-red-700 hover:bg-red-50`;

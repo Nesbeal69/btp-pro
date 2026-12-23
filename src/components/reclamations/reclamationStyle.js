@@ -16,4 +16,6 @@ export const URGENCY_STYLES = Object.freeze({
 
 const BUTTON = 'inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs';
 export const PRIMARY = `${BUTTON} bg-blue-700 text-white hover:bg-blue-800`;
+// Action principale de la page (« Nouvelle réclamation »).
+export const CTA = 'app-cta inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
 export const SECONDARY = `${BUTTON} border border-slate-300 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50`;

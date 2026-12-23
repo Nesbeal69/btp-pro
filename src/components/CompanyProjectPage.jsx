@@ -202,16 +202,16 @@ export default function CompanyProjectPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4 rounded-3xl border border-indigo-900/40 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 text-white shadow-lg md:p-8">
-        <div className="rounded-2xl border border-indigo-400/30 bg-indigo-600/20 p-4">
-          <Building2 className="h-7 w-7 text-indigo-300" aria-hidden="true" />
+      <div className="flex items-center gap-4 rounded-3xl border border-slate-200 bg-white p-4 md:p-6">
+        <div className="rounded-full bg-indigo-50 p-3">
+          <Building2 className="h-6 w-6 text-indigo-700" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-black tracking-wide">{t('companySite.title')}</h2>
-          <p className="mt-0.5 text-xs text-slate-300">{t('companySite.subtitle')}</p>
+          <h2 className="text-xl font-black tracking-tight text-slate-950">{t('companySite.title')}</h2>
+          <p className="mt-0.5 text-xs text-slate-600">{t('companySite.subtitle')}</p>
         </div>
         {planName && (
-          <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-black">{t('companySite.plan.badge', { plan: planName })}</span>
+          <span className="shrink-0 rounded-full border border-slate-300 bg-slate-50 text-slate-700 px-3 py-1 text-xs font-black">{t('companySite.plan.badge', { plan: planName })}</span>
         )}
       </div>
 

@@ -24,7 +24,7 @@ export default function WorkScheduleSettings({ t, locale, schedule, isCustom, on
         type="button"
         onClick={() => setDraft(workScheduleDraft(schedule))}
         aria-haspopup="dialog"
-        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+        className="inline-flex items-center gap-1.5 min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold md:min-h-9 md:text-xs text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
       >
         <CalendarClock className="h-4 w-4 text-emerald-600" aria-hidden="true" />
         {t('workSchedule.button')}

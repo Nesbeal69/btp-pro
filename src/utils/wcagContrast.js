@@ -2,10 +2,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// Couleurs réelles de Tailwind (oklch) → luminance relative WCAG.
+// Palette de l'application (.app-theme de src/index.css, en hexadécimal), sinon couleurs de Tailwind (oklch).
+const appTheme = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+const hexLuminance = hex => [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+  const value = parseInt(hex.slice(index * 2, index * 2 + 2), 16) / 255;
+  return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+}, 0);
 const theme = readFileSync(new URL('../../node_modules/tailwindcss/theme.css', import.meta.url), 'utf8');
 export function luminance(name) {
   if (name === 'white') return 1;
+  const own = new RegExp(`--(?:color-)?${name}: #([0-9a-f]{6});`).exec(appTheme);
+  if (own) return hexLuminance(own[1]);
   const match = new RegExp(`--color-${name}: oklch\\(([\\d.]+)% ([\\d.]+) ([\\d.]+)\\)`).exec(theme);
   assert.ok(match, `couleur inconnue : ${name}`);
   const [lightness, chroma, hue] = [match[1] / 100, Number(match[2]), (match[3] * Math.PI) / 180];

@@ -5937,8 +5937,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     );
   }
 
+  const headerUser = {
+    initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
+    photoURL: currentUser?.photoURL || '',
+    fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
+    // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
+    roleLabel: activeRoleLabel,
+  };
+
   return (
-    <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
+    <div className="app-theme app-shell font-sans text-slate-800">
+      {showSidebar && (
+        <AppSidebar
+          t={t}
+          items={headerNavItems}
+          activeTab={activeTab}
+          onNavigate={navigateToTab}
+          user={headerUser}
+          onOpenProfile={() => handleOpenUserModal(currentUser)}
+        />
+      )}
+      <div className="app-page">
       <AppHeader
         t={t}
         navItems={headerNavItems}
@@ -6075,13 +6094,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
           ),
         }}
-        user={{
-          initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
-          photoURL: currentUser?.photoURL || '',
-          fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
-          // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
-          roleLabel: activeRoleLabel,
-        }}
+        user={headerUser}
         help={{ onOpen: () => setShowHelp(true) }}
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
@@ -6202,8 +6215,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       <div className="flex min-w-0 flex-1">
-      {showSidebar && <AppSidebar t={t} items={headerNavItems} activeTab={activeTab} onNavigate={navigateToTab} />}
-      <main className={`min-w-0 flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+      <main className={`min-w-0 flex-1 w-full md:p-6 lg:px-8 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
         {activeProjectArchived && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
@@ -6232,13 +6244,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
         {activeTab === 'chat' && hasProjectAccess && (
           <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
-              <div className="rounded-xl bg-blue-500/20 p-2 text-blue-300">
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-5 py-4 text-slate-950">
+              <div className="rounded-xl bg-blue-50 p-2 text-blue-700">
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
                 <h1 className="text-base font-black">{t('chat.title')}</h1>
-                <p className="text-xs text-slate-300">{t('chat.description')}</p>
+                <p className="text-xs text-slate-600">{t('chat.description')}</p>
               </div>
             </div>
             <div className="grid min-h-[420px] md:grid-cols-[260px_minmax(0,1fr)]">
@@ -6401,27 +6413,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'security' && hasAccess('security') && (
-          <section className="space-y-5">
-            <header className="flex flex-col gap-3 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="rounded-2xl bg-amber-100 p-3 text-amber-700">
-                  <Shield className="h-6 w-6" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h1 className="text-lg font-black text-slate-900">{t('security.title')}</h1>
-                  <p className="mt-1 text-xs text-slate-600">{t('security.description')}</p>
-                </div>
+          <section className="space-y-4 md:space-y-5">
+            <header className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('security.title')}</h1>
+                <p className="text-sm text-slate-600">{t('security.description')}</p>
               </div>
-              <span className="w-fit rounded-full border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold text-amber-800">
+              <span className="w-fit rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
                 {activeChantierObj?.name || myProjectCode}
               </span>
             </header>
 
             <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-              <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+              <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
                 <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-sm font-black text-slate-900">{t('security.filters')}</h2>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('security.filters')}>
+                  <div className="flex w-full gap-0.5 rounded-xl bg-slate-200 p-1 sm:w-auto" role="group" aria-label={t('security.filters')}>
                     {[
                       ['all', t('security.filterAll')],
                       ['everyone', t('security.filterProject')],
@@ -6432,10 +6439,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         type="button"
                         aria-pressed={securityTalkFilter === filter}
                         onClick={() => setSecurityTalkFilter(filter)}
-                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        className={`inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-bold transition md:min-h-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                           securityTalkFilter === filter
-                            ? 'border-amber-600 bg-amber-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            ? 'bg-white text-blue-800 shadow-xs'
+                            : 'text-slate-700 hover:text-slate-950'
                         }`}
                       >
                         {label}
@@ -6453,7 +6460,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       id="security-talk-team-filter"
                       value={securityTalkTeamFilter}
                       onChange={event => setSecurityTalkTeamFilter(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                     >
                       <option value="all">{t('security.anyTeam')}</option>
                       {securityTalkTeamOptions.map(team => (
@@ -6472,9 +6479,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
 
                 {securityTalksLoading ? (
-                  <p className="py-10 text-center text-sm text-slate-500">{t('security.loading')}</p>
+                  <p className="py-12 text-center text-sm text-slate-600">{t('security.loading')}</p>
                 ) : visibleSecurityTalks.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-slate-500">{t('security.empty')}</p>
+                  <p className="py-12 text-center text-sm text-slate-600">{t('security.empty')}</p>
                 ) : (
                   <div className="mt-4 space-y-3">
                     {visibleSecurityTalks.map(talk => {
@@ -6493,7 +6500,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           : attendee?.name || attendee?.uid)
                         .filter(Boolean);
                       return (
-                        <article key={talk.firestoreId} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                        <article key={talk.firestoreId} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <h3 className="break-words text-sm font-black text-slate-900">{talk.title}</h3>
@@ -6585,13 +6592,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       setSecuritySignatureHasInk(false);
                                       setSecuritySignatureError('');
                                     }}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-3.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs"
                                   >
                                     <PenLine className="h-4 w-4" aria-hidden="true" />
                                     {t('security.sign')}
                                   </button>
                                 ) : (
-                                  <div className="space-y-2 rounded-xl border border-amber-200 bg-white p-3">
+                                  <div className="space-y-2 rounded-xl border border-slate-300 bg-white p-3">
                                     <p className="text-xs font-semibold text-slate-700">
                                       {t('security.signatureInstructions')}
                                     </p>
@@ -6698,7 +6705,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
               </section>
 
-              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
                 <h2 className="text-sm font-black text-slate-900">{t('security.createTitle')}</h2>
                 <div>
                   <label htmlFor="security-talk-title" className="mb-1 block text-xs font-semibold text-slate-700">
@@ -6710,7 +6717,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     maxLength={160}
                     value={securityTalkForm.title}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, title: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
                   />
                 </div>
                 <div>
@@ -6723,7 +6730,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     required
                     value={securityTalkForm.meetingDate}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, meetingDate: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
                   />
                 </div>
                 <div>
@@ -6737,7 +6744,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     rows={4}
                     value={securityTalkForm.summary}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, summary: event.target.value }))}
-                    className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full resize-y px-3 py-2.5"
                   />
                 </div>
                 <div>
@@ -6753,7 +6760,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       teamId: event.target.value === 'team' ? securityTalkTeamOptions[0]?.firestoreId || '' : '',
                       attendeeUids: [],
                     }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                   >
                     {canPublishSecurityToProject && <option value="all">{t('security.allProject')}</option>}
                     <option value="team" disabled={securityTalkTeamOptions.length === 0}>{t('security.team')}</option>
@@ -6776,7 +6783,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         teamId: event.target.value,
                         attendeeUids: [],
                       }))}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                     >
                       <option value="">{t('security.selectTeam')}</option>
                       {securityTalkTeamOptions.map(team => (
@@ -6802,7 +6809,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             ? [...new Set([...form.attendeeUids, member.uid])]
                             : form.attendeeUids.filter(uid => uid !== member.uid),
                         }))}
-                        className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                        className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                       />
                       <span>{member.name}</span>
                     </label>
@@ -6816,7 +6823,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="submit"
                   disabled={securityTalkSaving}
-                  className="w-full rounded-xl bg-amber-600 px-4 py-3 text-xs font-black text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {securityTalkSaving ? t('common.saving') : t('security.save')}
                 </button>
@@ -7000,134 +7007,136 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'planning' && hasAccess('planning') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-cyan-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-cyan-600/20 border border-cyan-400/30 rounded-2xl">
-                  <CalendarIcon className="w-7 h-7 text-cyan-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('planning.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('planning.description')}</p>
-                </div>
+          <div className="space-y-4 md:space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('planning.title')}</h2>
+                <p className="text-sm text-slate-600">{t('planning.description')}</p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <select 
-                  value={selectedWorkerFilter} 
-                  onChange={e => setSelectedWorkerFilter(e.target.value)}
-                  className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                >
-                  <option value="all" className="bg-slate-900">👥 {t('planning.allPlanning')}</option>
-                  {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
-                    <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
-                      👷‍♂️ {u.firstName} {u.name}
-                    </option>
-                  ))}
-                </select>
-
-                {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
-                  <select
-                    value={planningTeamFilter}
-                    onChange={e => setPlanningTeamFilter(e.target.value)}
-                    aria-label={t('planning.teamFilter')}
-                    className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                  >
-                    <option value="all" className="bg-slate-900">{t('planning.allTeams')}</option>
-                    {activeProjectTeams.map(team => (
-                      <option key={team.firestoreId} value={team.firestoreId} className="bg-slate-900">
-                        {team.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {(isAdmin || (isTeamLead && activeTeamId)) && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
-                    <Plus className="w-4 h-4" /> {t('planning.assignDay')}
-                  </button>
-                )}
-              </div>
+              {(isAdmin || (isTeamLead && activeTeamId)) && (
+                <button type="button" onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="app-cta inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:w-auto">
+                  <Plus className="h-4 w-4" aria-hidden="true" /> {t('planning.assignDay')}
+                </button>
+              )}
             </div>
 
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 dark:bg-white dark:border-slate-200">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full items-center justify-between gap-1 rounded-xl border border-slate-300 bg-white sm:w-auto">
                 <button
+                  type="button"
                   onClick={() => {
                     const previousWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, -1);
                     setSelectedYear(previousWeek.year);
                     setSelectedWeek(previousWeek.week);
                     setSelectedDayOfWeek(null);
                   }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
+                  aria-label={t('common.previousWeek')}
+                  title={t('common.previousWeek')}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <ChevronLeft className="w-4 h-4" /> {t('common.previousWeek')}
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
-
-                <div className="px-4 py-2 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-2xl text-xs font-black uppercase tracking-wider">
-                  📅 {t('common.week')} {selectedWeek} ({selectedYear})
+                <div className="px-2 text-center tabular-nums" aria-live="polite">
+                  <p className="text-sm font-bold leading-tight text-slate-950">{t('common.week')} {selectedWeek} · {selectedYear}</p>
+                  <p className="text-[11px] leading-tight text-slate-600">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort}</p>
                 </div>
-
                 <button
+                  type="button"
                   onClick={() => {
                     const nextWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, 1);
                     setSelectedYear(nextWeek.year);
                     setSelectedWeek(nextWeek.week);
                     setSelectedDayOfWeek(null);
                   }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
+                  aria-label={t('common.nextWeek')}
+                  title={t('common.nextWeek')}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  {t('common.nextWeek')} <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3">
-              <div className={`flex flex-wrap items-center gap-1.5 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
-                <button
-                  onClick={() => setSelectedDayOfWeek(null)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    selectedDayOfWeek === null ? 'bg-cyan-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {t('planning.weekView')}
-                </button>
+              <select
+                value={selectedWorkerFilter}
+                onChange={e => setSelectedWorkerFilter(e.target.value)}
+                aria-label={t('planning.allPlanning')}
+                className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:flex-none md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              >
+                <option value="all">{t('planning.allPlanning')}</option>
+                {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
+                  <option key={u.firestoreId} value={u.userIdNum || u.id}>
+                    {u.firstName} {u.name}
+                  </option>
+                ))}
+              </select>
 
-                {currentWeekDays.map(day => {
-                  const isToday = day.dateStr === getTodayDateString();
-                  const isSelected = selectedDayOfWeek === day.dayIndex;
-                  return (
-                    <button
-                      key={day.dayIndex}
-                      onClick={() => setSelectedDayOfWeek(day.dayIndex)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex flex-col items-center ${
-                        isSelected 
-                          ? 'bg-slate-900 text-white shadow-md' 
-                          : isToday 
-                            ? 'bg-cyan-100 text-cyan-900 border border-cyan-300' 
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>{day.name.substring(0, 3)}</span>
-                      <span className="text-[9px] opacity-85">{day.formattedShort}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
+                <select
+                  value={planningTeamFilter}
+                  onChange={e => setPlanningTeamFilter(e.target.value)}
+                  aria-label={t('planning.teamFilter')}
+                  className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:flex-none md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                >
+                  <option value="all">{t('planning.allTeams')}</option>
+                  {activeProjectTeams.map(team => (
+                    <option key={team.firestoreId} value={team.firestoreId}>
+                      {team.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
-              <div className="hidden rounded-xl bg-slate-100 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
+              <div className="ml-auto hidden gap-0.5 rounded-xl bg-slate-200 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
                 {['list', 'grid'].map(view => (
                   <button
                     key={view}
                     type="button"
                     aria-pressed={planningView === view}
                     onClick={() => setPlanningView(view)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${planningView === view ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    className={`inline-flex min-h-8 items-center justify-center rounded-lg px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${planningView === view ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-700 hover:text-slate-950'}`}
                   >
                     {t(`planning.matrix.views.${view}`)}
                   </button>
                 ))}
               </div>
-              </div>
+            </div>
+
+            <div className={`grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+              <button
+                type="button"
+                aria-pressed={selectedDayOfWeek === null}
+                onClick={() => setSelectedDayOfWeek(null)}
+                className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                  selectedDayOfWeek === null ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                }`}
+              >
+                {t('planning.weekView')}
+              </button>
+
+              {currentWeekDays.map(day => {
+                const isToday = day.dateStr === getTodayDateString();
+                const isSelected = selectedDayOfWeek === day.dayIndex;
+                return (
+                  <button
+                    key={day.dayIndex}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? 'date' : undefined}
+                    onClick={() => setSelectedDayOfWeek(day.dayIndex)}
+                    className={`flex min-h-11 flex-col items-center justify-center leading-tight tabular-nums rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                      isSelected
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : isToday
+                          ? 'border-blue-300 bg-white text-blue-800'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                    }`}
+                  >
+                    <span>{day.name.substring(0, 3)}</span>
+                    <span className="text-[10px] font-medium">{day.formattedShort}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {planningMatrix && (
@@ -7175,19 +7184,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             )}
 
-            <div className={`space-y-4 max-w-4xl mx-auto ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+            <div className={`space-y-4 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
               {(() => {
                 const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
                   .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
 
                 if (mergedPlans.length === 0) {
                   return (
-                    <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                      <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-2xl mx-auto flex items-center justify-center">
-                        <FolderOpen className="w-6 h-6" />
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-800">{t('planning.noTask')}</h4>
-                      <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
+                    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
+                      <p className="text-sm font-bold text-slate-900">{t('planning.noTask')}</p>
+                      <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
                     </div>
                   );
                 }
@@ -7217,28 +7223,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'workers' && hasAccess('workers') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-emerald-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-emerald-600/20 border border-emerald-400/30 rounded-2xl">
-                  <Users className="w-7 h-7 text-emerald-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('workers.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('workers.description')}</p>
-                </div>
-              </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
-              </div>
+          <div className="space-y-4 md:space-y-5">
+            <div className="min-w-0">
+              <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('workers.title')}</h2>
+              <p className="text-sm text-slate-600">{t('workers.description')}</p>
             </div>
 
             {isAdmin && (
-              <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm md:p-6">
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Équipes du chantier</h3>
-                  <p className="mt-1 text-xs text-slate-500">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
+                  <p className="mt-1 text-xs text-slate-600">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -7249,7 +7244,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       resetProjectTeamDraft();
                       setShowCreateProjectTeamModal(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
                   >
                     Créer une équipe
                     {!checkBillingLimit({
@@ -7266,7 +7261,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <button
                       type="button"
                       onClick={() => setArchiveDialog({ kind: 'project', archived: true })}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs"
                     >
                       <Archive className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.archive.action')}
                     </button>
@@ -7314,7 +7309,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 setRenamingProjectTeamId(team.firestoreId);
                                 setRenamingProjectTeamName(team.name);
                               }}
-                              className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-emerald-700"
+                              className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-blue-700"
                             >
                               Renommer
                             </button>
@@ -7336,43 +7331,46 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </section>
             )}
 
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <p className="text-xs font-semibold text-slate-600" aria-live="polite">
-                {t('workers.activeMembers', { count: projectRoster.length })}
-                <span className="mx-2 text-slate-300">•</span>
-                {t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}
-                <span className="mx-2 text-slate-300">•</span>
-                {t('workers.results', { count: filteredWorkers.length })}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {projectSpecialties.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                    <span>{t('scope.specialtyFilter')}</span>
-                    <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-w-40 max-w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                      <option value="all">{t('scope.allSpecialties')}</option>
-                      {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
-                    </select>
-                  </label>
-                )}
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                  <span>{t('workers.filterRole')}</span>
-                  <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                    <option value="all">{t('workers.allRoles')}</option>
-                    {workerRoles.map(role => (
-                      <option key={role} value={role}>
-                        {getAssignedWorkerRoleLabel({
-                          projectMembership: role === 'admin'
-                            ? { chantierRole: 'admin' }
-                            : { terrainRole: role },
-                        })}
-                      </option>
-                    ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-0 flex-[1_1_14rem]">
+                <span className="sr-only">{t('workers.searchPlaceholder')}</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+                <input type="search" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full pl-9 pr-3 placeholder:text-slate-500" />
+              </label>
+              {projectSpecialties.length > 0 && (
+                <label className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 text-xs font-semibold text-slate-600 sm:flex-none">
+                  <span>{t('scope.specialtyFilter')}</span>
+                  <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 min-w-0 flex-1 px-3 font-semibold sm:min-w-40">
+                    <option value="all">{t('scope.allSpecialties')}</option>
+                    {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
                   </select>
                 </label>
-              </div>
+              )}
+              <label className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 text-xs font-semibold text-slate-600 sm:flex-none">
+                <span>{t('workers.filterRole')}</span>
+                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 min-w-0 flex-1 px-3 font-semibold sm:min-w-40">
+                  <option value="all">{t('workers.allRoles')}</option>
+                  {workerRoles.map(role => (
+                    <option key={role} value={role}>
+                      {getAssignedWorkerRoleLabel({
+                        projectMembership: role === 'admin'
+                          ? { chantierRole: 'admin' }
+                          : { terrainRole: role },
+                      })}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
+            <p className="text-sm tabular-nums text-slate-600" aria-live="polite">
+              {t('workers.activeMembers', { count: projectRoster.length })}
+              <span className="mx-2 text-slate-300">•</span>
+              {t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}
+              <span className="mx-2 text-slate-300">•</span>
+              {t('workers.results', { count: filteredWorkers.length })}
+            </p>
 
-            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 md:gap-5 lg:grid-cols-3">
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
                 const membership = memberships.find(record => record.firestoreId === user.membershipId);
@@ -7394,22 +7392,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 // Intérimaire / externe : étiquette avec la fin de mission (anciens membres : salariés, rien affiché).
                 const mission = membership ? missionBadge(membership) : null;
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl shadow-sm hover:shadow-xl transition-all flex flex-col dark:bg-white dark:border-slate-200">
-                    <div className="space-y-4">
+                  <div key={user.firestoreId} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-300 md:p-5">
+                    <div className="flex flex-col gap-4">
                       <div className="flex items-start gap-3">
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
+                          <h3 className="text-base font-bold leading-tight text-slate-950">{user.firstName} {user.name}</h3>
                           <div className="mt-2 flex flex-wrap gap-2">
-                            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
                               {getAssignedWorkerRoleLabel(user)}
                             </span>
                             {userIsFieldRole && (
-                              <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                                 {assignedTeam?.name || 'Sans équipe'}
                               </span>
                             )}
                             {mission && (
-                              <span className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold ${
+                              <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
                                 mission.overdue ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'
                               }`}>
                                 {t(`access.type.${mission.type}`)}{mission.endAt ? ` · ${t(mission.overdue ? 'access.overdue' : 'access.until', { date: mission.endAt })}` : ''}
@@ -7419,7 +7417,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               <button
                                 type="button"
                                 onClick={() => setMissionFor(membership)}
-                                className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-50"
+                                className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-50"
                               >
                                 {t('access.manageMission')}
                               </button>
@@ -7435,7 +7433,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             ...current,
                             [workerCardKey]: !current[workerCardKey],
                           }))}
-                          className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+                          className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                         >
                           <ChevronDown className={`h-4 w-4 transition-transform ${isWorkerCardExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
                         </button>
@@ -7444,24 +7442,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       {canSeePhone && user.phone ? (
                         <a 
                           href={`tel:${user.phone.replace(/\s+/g, '')}`}
-                          className="flex items-center gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-3 text-xs text-slate-700 transition-colors hover:bg-emerald-100/80"
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50"
                           title={t('workers.phoneDirect')}
                         >
-                          <span className="rounded-xl bg-emerald-600 p-2 text-white shadow-sm">
+                          <span className="rounded-full bg-emerald-50 p-2 text-emerald-700">
                             <Phone className="h-4 w-4" aria-hidden="true" />
                           </span>
                           <span>
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-600">
                               {t('workers.phoneDirect')}
                             </span>
-                            <span className="font-mono text-sm font-bold text-slate-900">
+                            <span className="text-sm font-bold tabular-nums text-slate-900">
                               {formatPhoneFr(user.phone)}
                             </span>
                           </span>
                         </a>
                       ) : (
-                        <span className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-slate-500">
-                          <span className="rounded-xl bg-amber-500 p-2 text-white">
+                        <span className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600">
+                          <span className="rounded-full bg-white p-2 text-slate-500">
                             <Phone className="h-4 w-4" aria-hidden="true" />
                           </span>
                           <span>{canSeePhone ? 'Téléphone non renseigné' : t('workers.hiddenNumber')}</span>
@@ -7475,7 +7473,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       >
                           {canManageTeamAssignment && (
                             <>
-                              <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 sm:grid-cols-2">
+                              <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
                                 {userIsFieldRole ? (
                                 <label className="block min-w-0">
                                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
@@ -7535,7 +7533,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 </label>
                               </div>
 
-                              <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+                              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
                                 <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
                                   <input
                                     type="checkbox"
@@ -7622,15 +7620,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             </button>
                           )}
 
-                          <div className="text-[11px] font-medium text-slate-400">
+                          <div className="text-[11px] font-medium text-slate-600">
                             {t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}
                           </div>
 
                           {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
                             <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
-                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 rounded-xl bg-slate-100 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200">{t('common.edit')}</button>
+                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
                               {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
-                                <button onClick={() => handleDeleteUser(user)} className="rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition-colors hover:bg-red-100" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
+                                <button onClick={() => handleDeleteUser(user)} className="min-h-11 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
                               )}
                             </div>
                           )}
@@ -7641,12 +7639,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               })}
 
               {filteredWorkers.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <Users className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('workers.noWorkers')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('workers.noWorkersDescription')}</p>
+                <div className="col-span-full rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
+                  <p className="text-sm font-bold text-slate-900">{t('workers.noWorkers')}</p>
+                  <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('workers.noWorkersDescription')}</p>
                 </div>
               )}
             </div>
@@ -7831,13 +7826,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
         {activeTab === 'accounts' && isAdmin && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-purple-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-purple-900/40 flex items-center gap-4">
-              <div className="p-4 bg-purple-600/20 border border-purple-400/30 rounded-2xl">
-                <UserCheck className="w-7 h-7 text-purple-400" />
+            <div className="bg-white p-4 md:p-6 rounded-3xl border border-slate-200 flex items-center gap-4">
+              <div className="p-3 bg-purple-50 rounded-full">
+                <UserCheck className="w-6 h-6 text-purple-700" />
               </div>
               <div>
-                <h2 className="text-xl font-black tracking-wide">{t('accounts.title')}</h2>
-                <p className="text-xs text-slate-300 mt-0.5">{t('accounts.description')} <strong className="font-mono text-white">{myProjectCode}</strong></p>
+                <h2 className="text-xl font-black tracking-tight text-slate-950">{t('accounts.title')}</h2>
+                <p className="text-xs text-slate-600 mt-0.5">{t('accounts.description')} <strong className="font-mono text-slate-950">{myProjectCode}</strong></p>
               </div>
             </div>
 
@@ -7889,6 +7884,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       </div>
 
       <PrivacyFooter />
+      </div>
 
       {showCreateProjectTeamModal && isAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">

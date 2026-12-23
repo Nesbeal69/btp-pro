@@ -3,7 +3,7 @@ import { MessageSquare, Plus, Search } from 'lucide-react';
 import { filterRequests, legacyRequesterId, requestCounts } from '../../utils/materialRequests';
 import RequestDetailSheet from './RequestDetailSheet';
 import RequestTable from './RequestTable';
-import { FOCUS, KPI_STYLES, PRIMARY, SECONDARY, STATUS_STYLES } from './requestStyle';
+import { FOCUS, CTA, KPI_STYLES, SECONDARY, STATUS_STYLES } from './requestStyle';
 
 const FIELD = `min-h-11 min-w-0 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 ${FOCUS}`;
 
@@ -27,7 +27,7 @@ export default function RequestsPage({ t, locale, requests, workers = null, stat
         </div>
         <div className="flex w-full flex-wrap gap-2 *:flex-1 sm:w-auto sm:*:flex-none">
           {onSms && <button type="button" onClick={onSms} className={`${SECONDARY} md:min-h-11 md:text-sm`}><MessageSquare className="h-4 w-4" aria-hidden="true" /> {t('requests.waitingSms')}</button>}
-          <button type="button" onClick={onAdd} className={`${PRIMARY} md:min-h-11 md:text-sm`}><Plus className="h-4 w-4" aria-hidden="true" /> {t('requests.newRequest')}</button>
+          <button type="button" onClick={onAdd} className={CTA}><Plus className="h-4 w-4" aria-hidden="true" /> {t('requests.newRequest')}</button>
         </div>
       </div>
 

@@ -64,18 +64,18 @@ function HoursCard({ t, locale, data, personal, onOpen }) {
             <li key={day.date} title={`${formatDayLabel(day.date, locale)} : ${label(day.hours)}`} className="flex min-w-0 flex-1 flex-col text-center">
               <span className="sr-only">{`${formatDayLabel(day.date, locale)} : ${label(day.hours)}`}</span>
               <span aria-hidden="true" className="flex h-44 flex-col justify-end border-b border-slate-200 px-1 sm:px-2 md:h-60 md:px-3">
-                <span className={`mb-1.5 whitespace-nowrap text-[11px] font-bold tabular-nums sm:text-sm ${day.isToday ? 'text-emerald-800' : 'text-slate-700'}`}>
+                <span className={`mb-1.5 whitespace-nowrap text-[11px] font-bold tabular-nums sm:text-sm ${day.isToday && day.hours > 0 ? 'self-center rounded-full bg-blue-600 px-1.5 text-white sm:px-2.5' : 'text-slate-700'}`}>
                   {day.hours > 0 ? label(day.hours) : '–'}
                 </span>
                 {day.hours > 0 && (
                   <span
-                    className={`mx-auto w-full max-w-20 rounded-t-lg ${day.isToday ? 'bg-emerald-600' : 'bg-emerald-200'}`}
+                    className={`mx-auto w-full max-w-20 rounded-t-lg ${day.isToday ? 'bg-linear-to-b from-indigo-300 to-indigo-100' : 'bg-slate-200'}`}
                     // 82 % : place gardée pour la valeur au-dessus de la barre la plus haute.
                     style={{ height: `${Math.max(2, (day.hours / max) * 82)}%` }}
                   />
                 )}
               </span>
-              <span aria-hidden="true" className={`mt-2 truncate text-xs sm:text-sm ${day.isToday ? 'font-bold text-emerald-800' : 'text-slate-600'}`}>
+              <span aria-hidden="true" className={`mt-2 truncate text-xs sm:text-sm ${day.isToday ? 'font-bold text-blue-800' : 'text-slate-600'}`}>
                 {formatShortDay(day.date, locale).weekday}
               </span>
             </li>

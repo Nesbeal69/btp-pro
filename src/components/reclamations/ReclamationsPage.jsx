@@ -6,7 +6,7 @@ import { ReclamationCard } from './ReclamationCard';
 import ReclamationDetailSheet from './ReclamationDetailSheet';
 import { UrgencyBadge } from './ReclamationParts';
 import ReclamationTable from './ReclamationTable';
-import { KPI_STYLES, PRIMARY } from './reclamationStyle';
+import { CTA, KPI_STYLES } from './reclamationStyle';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
 const FIELD = `min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 ${FOCUS}`;
@@ -74,7 +74,7 @@ export default function ReclamationsPage({
           <p className="text-sm text-slate-600">{t('complaints.description')}</p>
         </div>
         {canAdd && (
-          <button type="button" onClick={onAdd} className={`${PRIMARY} w-full sm:w-auto md:min-h-11 md:text-sm`}>
+          <button type="button" onClick={onAdd} className={`${CTA} w-full sm:w-auto`}>
             <Plus className="h-4 w-4" aria-hidden="true" /> {t('complaints.add')}
           </button>
         )}
