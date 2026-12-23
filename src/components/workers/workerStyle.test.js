@@ -26,6 +26,9 @@ test('WCAG AA : barre latérale, touches et étiquettes du thème', () => {
   for (const key of ['app-key-top', 'app-key']) readable('white', key);
   readable('slate-950', 'amber-400');
   readable('orange-800', 'orange-100');
+  readable('slate-950', 'orange-500'); // urgences de l'accueil
+  readable('amber-900', 'amber-100');
+  readable('white', 'indigo-600');
   readable('slate-600', 'app-surface');
   readable('emerald-800', 'white');
 });

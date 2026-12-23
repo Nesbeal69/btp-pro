@@ -6851,6 +6851,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               onCustomize={() => setShowDashboardCustomize(true)}
               onReorder={canReorderDashboard ? () => setDashboardReordering(true) : null}
               reordering={dashboardReorderActive}
+              archived={activeProjectArchived}
             />
 
             <DashboardWidgets
@@ -6887,6 +6888,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               hours={dashboardHours}
               hoursPersonal={pointageMode !== 'team'}
               team={dashboardTeam}
+              teamTones={workerTeamTones}
               roleLabels={{ ...roleLabels, admin: t('dashboard.widgets.adminRole') }}
               onNavigate={openDashboardTarget}
               onCustomize={() => setShowDashboardCustomize(true)}

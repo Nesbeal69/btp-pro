@@ -60,6 +60,7 @@ export function buildFieldTeam(roster, { teamId = null, locale = 'fr-FR' } = {})
         name: `${first} ${last}`.trim() || '—',
         initials: `${first.charAt(0)}${last.charAt(0)}`.toLocaleUpperCase(locale) || '—',
         role: member.chantierRole === 'admin' ? 'admin' : member.terrainRole || '',
+        teamId: member.teamId || null,
       };
     })
     .sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name, locale));

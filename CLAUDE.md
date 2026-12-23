@@ -5,6 +5,7 @@ Projet BÂTIR+ PRO (btp-pro) :
   - plein écran sans cadre, un seul défilement (celui de la page) ; barre latérale ardoise sombre collée au bord (`app-rail`), reprise par la barre du haut sous 1024 px ; fond `#e8edf6`, cartes blanches en relief (`--app-relief`), élévation au survol avec `app-lift` ;
   - action principale : touche cobalt `app-cta` ; action secondaire : touche blanche `app-key` (épaisseur, enfoncement à l’appui) ;
   - sens des couleurs : cobalt = action et sélection, orange / ambre = alertes et chantier actif, vert = validé et appel, rouge = blocage ou suppression ;
+  - accueil : bandeau ardoise `app-rail`, rubalise `app-tape` seulement si le chantier est actif, orange vif = urgent ;
   - modules sur l’accueil : orange = matériel, bleu = réclamations, violet = heures pointées, vert = équipe terrain ;
   - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l’équipe toujours écrit ;
   - police Mulish hébergée avec l’application, titres en `font-black` ; textes en contraste AA (testé) ; cibles tactiles d’au moins 40 px sur mobile.
