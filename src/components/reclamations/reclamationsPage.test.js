@@ -12,10 +12,14 @@ let Detail;
 let styles;
 let STAT_TONES;
 let groupByUnit;
+let Update;
+let origin;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: Page } = await server.ssrLoadModule('/src/components/reclamations/ReclamationsPage.jsx'));
   ({ default: Detail } = await server.ssrLoadModule('/src/components/reclamations/ReclamationDetailSheet.jsx'));
+  ({ default: Update } = await server.ssrLoadModule('/src/components/reclamations/ReclamationUpdateSheet.jsx'));
+  origin = await server.ssrLoadModule('/src/utils/reclamationQuitus.js');
   styles = await server.ssrLoadModule('/src/components/reclamations/reclamationStyle.js');
   ({ STAT_TONES } = await server.ssrLoadModule('/src/components/ui/StatStrip.jsx'));
   ({ groupByUnit } = await server.ssrLoadModule('/src/utils/reclamations.js'));
@@ -32,8 +36,8 @@ const active = [
 ];
 const all = () => true;
 const none = () => false;
-const rights = { canUpdate: all, onUpdate: noop, canEdit: all, onEdit: noop, canArchive: true, onArchive: noop, canRestore: true, onRestore: noop, onOpen: noop };
-const readOnly = { ...rights, canUpdate: none, canEdit: none, canArchive: false, canRestore: false };
+const rights = { canUpdate: all, onUpdate: noop, canEdit: all, onEdit: noop, canArchive: true, onArchive: noop, canRestore: true, onRestore: noop, onOpen: noop, quitusAction: item => (item.quitusId ? 'open' : 'create'), onQuitus: noop };
+const readOnly = { ...rights, canUpdate: none, canEdit: none, canArchive: false, canRestore: false, quitusAction: () => 'none' };
 const agenda = { month: { label: 'décembre 2026', cells: [null, { day: 23, dateString: today }, { day: 20, dateString: '2026-12-20' }] }, counts: { [today]: 1, '2026-12-20': 1 }, appointments: [active[2], active[0]], overdue: [active[2]], selectedDate: today, dateLabel: 'Mercredi 23', onSelect: noop, onMonth: noop, onGoTo: noop };
 const render = (props = {}, display) => {
   globalThis.window = { localStorage: { getItem: () => (display ? JSON.stringify(display) : null), setItem: () => { throw new Error('aucune écriture au rendu'); } } };
@@ -108,6 +112,47 @@ test('vocabulaire : ni logement ni bâtiment dans les textes de la page, de l’
   }
 });
 
+test('quitus lié : badge partout, bouton dans la fiche selon les droits, photo téléchargée dans la fiche seulement', () => {
+  const passages = [{ date: '2026-12-21T10:00:00.000Z', status: 'Fait', details: 'ok', photoPath: 'reclamations/C/a/p.jpg' }];
+  const detail = (item, actions = rights, archived = false) => renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, entry: groupByUnit([item], { today })[0], archived, actions, teamLabels: () => [], onClose: noop }));
+  const linked = rec('a', '1', { quitusId: 'q', quitusStatus: 'signed', passages });
+  for (const layout of ['list', 'cards']) {
+    const html = render({ active: [linked] }, { layout });
+    assert.ok(html.includes('complaints.quitus.signed') && !html.includes('animate-spin'), layout);
+  }
+  const open = detail(linked);
+  assert.ok(open.includes('complaints.quitus.open') && open.includes('complaints.quitus.signed') && open.includes('animate-spin'));
+  assert.ok(detail(rec('b', '2')).includes('complaints.quitus.create'));
+  assert.ok(detail(rec('b', '2', { quitusId: 'q', quitusStatus: 'draft' })).includes('complaints.quitus.draft'));
+  assert.ok(!detail(rec('b', '2'), readOnly).includes('data-complaint-quitus'));
+  const seen = detail(linked, readOnly);
+  assert.ok(seen.includes('complaints.quitus.signed') && !seen.includes('complaints.quitus.open'));
+});
+
+test('mise à jour en « Fait » : enregistrer reste toujours possible, signer d’abord est proposé si le quitus attend', () => {
+  const sheet = (item, draft = {}, quitusAction = 'create') => renderToStaticMarkup(React.createElement(Update, { t, item, draft: { id: item.firestoreId, status: 'Fait', details: '', photo: null, ...draft }, quitusAction, onChange: noop, onSave: noop, onQuitus: noop, onCancel: noop, onClose: noop }));
+  const none = sheet(rec('a', '1'));
+  assert.ok(none.includes('complaints.closeWithQuitus') && none.includes('complaints.saveUpdate') && none.includes('type="file"'));
+  const waiting = sheet(rec('a', '1', { quitusId: 'q', quitusStatus: 'draft' }), {}, 'open');
+  for (const key of ['closeAnyway', 'signFirst', 'quitusUnsigned<']) assert.ok(waiting.includes(`complaints.${key}`), key);
+  const signed = sheet(rec('a', '1', { quitusId: 'q', quitusStatus: 'signed' }), {}, 'open');
+  assert.ok(signed.includes('complaints.quitusReady') && signed.includes('complaints.saveUpdate') && !signed.includes('signFirst'));
+  for (const html of [sheet(rec('a', '1', { quitusId: 'q', quitusStatus: 'draft' }), { status: 'Occupant absent' }, 'open'), sheet(rec('a', '1'), {}, 'none')]) {
+    assert.ok(html.includes('complaints.saveUpdate') && !/closeWithQuitus|closeAnyway|signFirst/.test(html));
+  }
+});
+
+test('origine d’un quitus : référence, lieu et photo la plus récente, ou celle de la mise à jour en cours', () => {
+  const item = rec('abcd-1234-ef', '12', { projectCode: 'C', clientName: 'Mme L', floor: '3', observation: 'Bonjour, fuite sous évier. Dispo le matin.', quitusFolderId: 'f', passages: [{ status: 'x' }, { photoPath: 'recent' }, { photoPath: 'ancien' }] });
+  const made = origin.reclamationOrigin(item, { t: (key, { ref }) => `R ${ref}` });
+  assert.equal(made.title, 'R ABCD1234 · Fuite sous évier');
+  assert.deepEqual(made.place, { client: 'Mme L', building: 'B', floor: '3', apartment: '12' });
+  assert.deepEqual([made.photo, made.folderId, made.observation], [{ path: 'recent' }, 'f', item.observation]);
+  const blob = {};
+  assert.equal(origin.reclamationOrigin(item, { t, photoBlob: blob }).photo.blob, blob);
+  assert.equal(origin.reclamationOrigin(rec('x', '1'), { t }).photo, null);
+});
+
 test('agenda et états vides', () => {
   const html = render({ view: 'agenda' });
   assert.ok(html.includes('Texte fuite') && !html.includes('Texte froid')); // jour choisi seulement
@@ -123,7 +168,7 @@ test('WCAG AA : textes lisibles sur les indicateurs, les badges et les encarts R
     assert.ok(contrast(icon.replace('text-', ''), 'white') >= 4.5, icon);
     assert.ok(edge.startsWith('border-l-'), edge);
   }
-  for (const { badge } of Object.values(styles.URGENCY_STYLES)) {
+  for (const badge of [...Object.values(styles.URGENCY_STYLES).map(style => style.badge), ...Object.values(styles.QUITUS_STYLES)]) {
     const [, background, text] = /bg-(\S+) text-(\S+)/.exec(badge);
     assert.ok(contrast(text, background) >= 4.5, badge);
   }
@@ -135,5 +180,6 @@ test('WCAG AA : textes lisibles sur les indicateurs, les badges et les encarts R
 test('textes de la page présents dans les 4 langues', () => {
   const keys = Object.keys(translations.fr.complaints).sort();
   for (const lang of ['en', 'pt', 'ro']) assert.deepEqual(Object.keys(translations[lang].complaints).sort(), keys, lang);
+  for (const lang of ['en', 'pt', 'ro']) assert.deepEqual(Object.keys(translations[lang].complaints.quitus), Object.keys(translations.fr.complaints.quitus), lang);
   assert.ok(keys.includes('byUrgency'));
 });

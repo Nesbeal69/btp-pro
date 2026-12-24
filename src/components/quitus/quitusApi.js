@@ -1,22 +1,13 @@
 // Onglet Quitus : accès Firebase. Aucune lecture hors de l'onglet ouvert ; quitus lus par pages de PAGE_SIZE.
 // Photos dans Storage (quitus/{code}/{id}/…), lues avec getBlob : jamais d'URL publique.
 import {
-  collection, deleteDoc, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc,
+  collection, deleteDoc, deleteField, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc, writeBatch,
 } from 'firebase/firestore';
+import { loadStorage, readBlob, uploadOnce } from '../../utils/lazyStorage';
 import { blobToDataUrl } from './quitusImages';
 import { cleanAnswers, cleanForm, LIMITS, PAGE_SIZE, photoPath, photosOf } from './quitusModel';
 
-let storagePromise = null;
-function loadStorage() {
-  storagePromise ||= Promise.all([import('../../firebase'), import('firebase/storage')])
-    .then(([firebase, sdk]) => {
-      const storage = sdk.getStorage(firebase.app);
-      if (firebase.USE_EMULATORS) sdk.connectStorageEmulator(storage, firebase.EMULATOR_HOST, firebase.EMULATOR_PORTS.storage);
-      return { storage, sdk };
-    })
-    .catch(error => { storagePromise = null; throw error; });
-  return storagePromise;
-}
+export const readPhoto = readBlob;
 
 const formsRef = (db, code) => collection(db, 'chantiers', code, 'quitusForms');
 const quitusRef = (db, code) => collection(db, 'chantiers', code, 'quitus');
@@ -48,28 +39,47 @@ export async function readOlderQuitus(db, projectCode, cursor) {
   return { items: snapshot.docs.map(read), cursor: snapshot.docs.at(-1) || cursor, full: snapshot.size === PAGE_SIZE };
 }
 
+// Quitus lié à une réclamation, absent des pages déjà chargées (une lecture).
+export async function readQuitus(db, projectCode, id) {
+  const snapshot = await getDoc(doc(quitusRef(db, projectCode), id));
+  return snapshot.exists() ? read(snapshot) : null;
+}
+
+// --- Réclamation liée : trois champs légers, écrits avec le quitus. Les règles vérifient qu'ils disent vrai. ---
+const reclamationLink = (quitus, status) => ({ quitusId: quitus.id, quitusFolderId: quitus.formId, quitusStatus: status });
+async function commitLinked(db, quitus, write, changes) {
+  const batch = writeBatch(db);
+  write(batch);
+  if (quitus.reclamationId) batch.update(doc(db, 'reclamations', quitus.reclamationId), changes);
+  await batch.commit();
+}
+const refused = error => ['permission-denied', 'not-found'].includes(error?.code);
+// Statut resté en retard (signature faite depuis une ancienne version de l'application).
+export async function syncReclamation(db, quitus) {
+  await updateDoc(doc(db, 'reclamations', quitus.reclamationId), reclamationLink(quitus, quitus.status));
+}
+
+// Dossier proposé d'office depuis une réclamation : un seul par chantier (`form` null : aucun).
+export async function setReclamationFolder(db, { projectCode, forms, form, uid }) {
+  requireNetwork();
+  const batch = writeBatch(db);
+  const change = (id, forReclamations) => batch.update(doc(formsRef(db, projectCode), id), { forReclamations, updatedAt: serverTimestamp(), updatedBy: uid });
+  forms.filter(other => other.forReclamations === true && other.id !== form?.id).forEach(other => change(other.id, false));
+  if (form) change(form.id, true);
+  await batch.commit();
+}
+
 export async function saveForm(db, { projectCode, form, uid }) {
   requireNetwork();
   const stored = cleanForm(form);
-  await setDoc(doc(formsRef(db, projectCode), form.id), { ...stored, updatedAt: serverTimestamp(), updatedBy: uid });
+  await setDoc(doc(formsRef(db, projectCode), form.id), { ...stored, ...(form.forReclamations === true ? { forReclamations: true } : {}), updatedAt: serverTimestamp(), updatedBy: uid });
   // Après la fiche : c'est elle qui autorise l'envoi de ce logo (règles Storage).
-  if (stored.header?.logo && form.header.logoBlob) await uploadLogo(stored.header.logo, form.header.logoBlob);
+  if (stored.header?.logo && form.header.logoBlob) await uploadOnce(stored.header.logo, form.header.logoBlob);
   return { id: form.id, ...stored };
 }
 
 // Logos lus une seule fois par session : un chemin désigne toujours la même image.
 const logos = new Map();
-async function uploadLogo(path, blob) {
-  const { storage, sdk } = await loadStorage();
-  const target = sdk.ref(storage, path);
-  try {
-    await sdk.uploadBytes(target, blob, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
-  } catch (error) {
-    // Nouvel essai après une réponse perdue : l'image est peut-être déjà enregistrée.
-    await sdk.getMetadata(target).catch(() => { throw error; });
-  }
-}
-
 // Data URL du logo, ou null s'il n'existe pas (envoi interrompu). Une coupure réseau est signalée, pas ignorée.
 export async function readLogo(path) {
   if (!logos.has(path)) {
@@ -108,11 +118,12 @@ export async function saveQuitus(db, { projectCode, quitus, progress, uid, userN
     const waiting = new Set(pending.map(photo => photo.id));
     const stored = !waiting.size ? answers : Object.fromEntries(Object.entries(answers)
       .map(([key, answer]) => [key, Array.isArray(answer) ? answer.filter(photo => !waiting.has(photo.id)) : answer]));
-    await setDoc(target, {
+    await commitLinked(db, quitus, batch => batch.set(target, {
+      ...(quitus.reclamationId ? { reclamationId: quitus.reclamationId } : {}),
       ...base, answers: stored, sections: quitus.sections, formId: quitus.formId, formName: quitus.formName,
       status: 'draft', revision: 1, createdBy: uid, createdByName: userName.slice(0, 120),
       createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: uid,
-    });
+    }), reclamationLink(quitus, 'draft')).catch(error => { throw quitus.reclamationId && refused(error) ? coded('linked') : error; });
     progress.revision = 1;
     if (stored === answers && !signing) return;
   }
@@ -131,10 +142,15 @@ export async function saveQuitus(db, { projectCode, quitus, progress, uid, userN
     progress.revision += 1;
     await removePhotos(dropped);
   }
-  await updateDoc(target, {
+  const changes = {
     ...base, answers, revision: progress.revision + 1, updatedAt: serverTimestamp(), updatedBy: uid,
     ...(signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: serverTimestamp(), signedBy: uid, ...(signing.header ? { header: signing.header } : {}) } : {}),
-  });
+  };
+  if (signing && quitus.reclamationId) {
+    // Réclamation purgée ou chantier modifié entre-temps : la signature du client passe quand même.
+    await commitLinked(db, quitus, batch => batch.update(target, changes), reclamationLink(quitus, 'signed'))
+      .catch(error => { if (!refused(error)) throw error; return updateDoc(target, changes); });
+  } else await updateDoc(target, changes);
   progress.revision += 1;
   progress.photos = [...kept];
   if (dropped.length && !signing) await removePhotos(dropped);
@@ -150,10 +166,7 @@ async function removePhotos(paths) {
 export async function deleteQuitus(db, { projectCode, quitus }) {
   requireNetwork();
   await removePhotos(photosOf(quitus).map(photo => photo.path));
-  await deleteDoc(doc(quitusRef(db, projectCode), quitus.id));
-}
-
-export async function readPhoto(path) {
-  const { storage, sdk } = await loadStorage();
-  return sdk.getBlob(sdk.ref(storage, path));
+  // Le dossier choisi reste noté sur la réclamation : il sera reproposé.
+  await commitLinked(db, quitus, batch => batch.delete(doc(quitusRef(db, projectCode), quitus.id)), { quitusId: deleteField(), quitusStatus: deleteField() })
+    .catch(error => { if (!quitus.reclamationId || !refused(error)) throw error; return deleteDoc(doc(quitusRef(db, projectCode), quitus.id)); });
 }

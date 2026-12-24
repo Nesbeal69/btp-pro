@@ -241,10 +241,28 @@ export function redo(history) {
 
 // --- Quitus remplis -------------------------------------------------------------------------------------------
 
-export const createQuitus = form => ({
+// `origin` : réclamation d'où part le quitus, voir reclamationOrigin (utils/reclamationQuitus.js).
+export const createQuitus = (form, origin = null) => ({
   id: newId(), formId: form.id, formName: form.name, sections: form.sections, title: '',
   place: Object.fromEntries(PLACE_FIELDS.map(key => [key, ''])), answers: {}, status: 'draft', revision: 0,
+  ...(origin ? fromReclamation(form, origin) : {}),
 });
+// Tout reste modifiable : la description va dans le premier texte long du formulaire.
+function fromReclamation(form, origin) {
+  const description = allFields(form.sections).find(item => item.type === 'textarea');
+  return {
+    reclamationId: origin.id,
+    title: origin.title.slice(0, LIMITS.title),
+    place: Object.fromEntries(PLACE_FIELDS.map(key => [key, clean(origin.place[key]).slice(0, LIMITS.place)])),
+    answers: description && origin.observation ? { [description.id]: origin.observation.slice(0, 5000) } : {},
+  };
+}
+// Dossier noté sur la réclamation, sinon celui du chantier, sinon le seul existant ; null : à choisir.
+export function reclamationForm(forms, folderId) {
+  const active = activeForms(forms);
+  return active.find(form => form.id === folderId) || active.find(form => form.forReclamations === true) || (active.length === 1 ? active[0] : null);
+}
+export const photoField = quitus => allFields(quitus.sections).find(item => item.type === 'photo') || null;
 
 export function isAnswered(item, answer) {
   if (item.type === 'check') return answer === true;

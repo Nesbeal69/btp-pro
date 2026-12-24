@@ -228,7 +228,8 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       </li>
                       <li>
                         <strong>Activité de chantier :</strong> tâches et fichiers du planning, demandes de matériel et
-                        pièces jointes, réclamations (zone et lieu, observation, nom de l&apos;occupant, rendez-vous),
+                        pièces jointes, réclamations (zone et lieu, observation, nom de l&apos;occupant, rendez-vous, notes et photos de
+                        suivi),
                         heures et absences, signatures des causeries sécurité, messages du tchat, outillage affecté.
                       </li>
                       <li>

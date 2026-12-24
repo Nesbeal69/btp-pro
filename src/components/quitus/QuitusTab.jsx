@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArrowLeft, CheckCircle2, ChevronRight, ClipboardSignature, Columns3, Copy, Eye, FileText, Folder, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCircle2, CircleAlert, ChevronRight, ClipboardSignature, Columns3, Copy, Eye, FileText, Folder, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import ConfirmSheet from '../ConfirmSheet';
 import EmptyState from '../ui/EmptyState';
@@ -15,7 +15,7 @@ import QuitusFormEditor, { FormPreview } from './QuitusFormEditor';
 import { ColumnSheet, QuitusTable } from './QuitusTable';
 import {
   activeForms, allFields, applySaved, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
-  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed,
+  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, reclamationForm, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed,
 } from './quitusModel';
 
 const ICON_BUTTON = `app-icon ${FOCUS}`;
@@ -56,7 +56,7 @@ function FolderRow({ t, folder, total, canEdit, onOpen, onEdit, onCopy, onArchiv
 // Dossiers, dossier ouvert ou recherche dans tous les dossiers, sans accès réseau (testé en rendu serveur).
 export function QuitusView({
   t, locale, items, forms, loading, error, hasMore, loadingMore, onMore, context, folderId, onFolder, search, onSearch, status, onStatus,
-  columns = {}, onColumns, onNew, onOpen, onDelete, onNewForm, onEditForm, onCopyForm, onArchiveForm,
+  columns = {}, onColumns, onNew, onOpen, onDelete, onNewForm, onEditForm, onCopyForm, onArchiveForm, onReclamationForm,
 }) {
   const shown = useMemo(() => filterQuitus(items, { search, status }), [items, search, status]);
   const folders = useMemo(() => quitusFolders(items, forms, t), [items, forms, t]);
@@ -100,6 +100,7 @@ export function QuitusView({
           <button type="button" autoFocus onClick={() => onFolder('')} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.folders.all')}</button>
           <h3 className="min-w-0 flex-1 break-words text-base font-bold text-slate-950">{folder.name}{folder.state !== 'active' && <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{t(`quitus.folders.${folder.state}Tag`)}</span>}</h3>
           {canEdit && folder.state === 'active' && <button type="button" onClick={() => onEditForm(folder.form)} className={CANCEL_BUTTON}><Pencil className="h-4 w-4" aria-hidden="true" />{t('quitus.edit')}</button>}
+          {canEdit && folder.state === 'active' && <button type="button" aria-pressed={folder.form.forReclamations === true} title={t('quitus.forComplaintsHint')} onClick={() => onReclamationForm(folder.form)} className={`app-choice inline-flex min-h-11 items-center gap-1.5 px-3 text-[13px] font-semibold md:min-h-9 ${FOCUS} ${folder.form.forReclamations === true ? 'border-blue-600! bg-blue-50! text-blue-800' : 'text-slate-800'}`}><CircleAlert className="h-4 w-4" aria-hidden="true" />{t('quitus.forComplaints')}</button>}
           <button type="button" onClick={() => onColumns(folder)} className={CANCEL_BUTTON}><Columns3 className="h-4 w-4" aria-hidden="true" />{t('quitus.columns.action')}</button>
         </div>
       )}
@@ -209,7 +210,7 @@ let keptEditor = null;
 
 // Gestion (dossiers, formulaires, colonnes, suivi) : responsables, sur ordinateur. Sinon, parcours terrain.
 // La taille d'écran ne change que l'affichage : les règles Firestore contrôlent le droit, quel que soit l'appareil.
-export default function QuitusTab({ t, locale, api, db, projectCode, projectName, uid, userName, canManage, readOnly, columns, onSaveColumns, savedTemplates, onSaveTemplate, onNotify }) {
+export default function QuitusTab({ t, locale, api, db, projectCode, projectName, uid, userName, canManage, readOnly, columns, onSaveColumns, savedTemplates, onSaveTemplate, onNotify, origin = null, onExit }) {
   const [page, setPage] = useState({ items: new Map(), cursor: null, full: false, loading: true });
   const [loadedForms, setForms] = useState(null);
   const [error, setError] = useState('');
@@ -220,10 +221,11 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const [loadingMore, setLoadingMore] = useState(false);
   const [picking, setPicking] = useState(''); // 'folder' : nouveau quitus ; 'form' : nouveau dossier ; 'form-fill' : nouveau dossier, puis quitus
   const [open, setOpen] = useState(null);
-  const [editing, setEditing] = useState(() => (canManage && !readOnly && keptEditor?.projectCode === projectCode ? { form: keptEditor.form, thenFill: keptEditor.thenFill } : null));
+  const [editing, setEditing] = useState(() => (!origin && canManage && !readOnly && keptEditor?.projectCode === projectCode ? { form: keptEditor.form, thenFill: keptEditor.thenFill } : null));
   const [asking, setAsking] = useState(null); // { kind: 'delete' | 'archive' | 'template' | 'replace', item }
   const [choosing, setChoosing] = useState(null); // dossier dont on règle les colonnes
   const [busy, setBusy] = useState(false);
+  const [arriving, setArriving] = useState(Boolean(origin)); // ouverture demandée depuis une réclamation
   const paged = useRef(false); // pages suivantes chargées : le curseur n'est plus celui de la première page
   const managing = useMediaQuery('(min-width: 64rem)') && canManage;
   const context = { uid, canManage, readOnly };
@@ -298,8 +300,35 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const thenFill = editing?.thenFill === true;
   const keepDraft = useCallback(form => { keptEditor = form ? { projectCode, form, thenFill } : null; }, [projectCode, thenFill]);
   const show = action => { setPicking(''); action(); window.scrollTo(0, 0); };
-  const fill = form => show(() => { setFolderId(form.id); setOpen(createQuitus(form)); });
+  const fill = form => show(() => { setFolderId(form.id); setOpen(createQuitus(form, origin)); });
   const edit = (form, options = {}) => show(() => setEditing({ form, ...options }));
+
+  // Depuis une réclamation : son quitus s'ouvre directement, sinon un nouveau dans le dossier prévu, sinon on choisit.
+  const ready = !page.loading && loadedForms !== null;
+  useEffect(() => {
+    if (!arriving || !ready) return undefined;
+    let current = true;
+    const arrive = async () => {
+      if (error) throw new Error(error);
+      if (!origin.quitusId) {
+        const form = reclamationForm(loadedForms, origin.folderId);
+        if (form) setOpen(createQuitus(form, origin)); else setPicking('folder');
+        return;
+      }
+      const found = page.items.get(origin.quitusId) || await api.readQuitus(db, projectCode, origin.quitusId);
+      if (!current) return;
+      if (!found) throw new Error('Quitus introuvable');
+      setOpen(found);
+      if (found.status !== origin.quitusStatus && found.reclamationId === origin.id) api.syncReclamation(db, found).catch(failure => console.warn('Statut de la réclamation non mis à jour :', failure));
+    };
+    arrive().catch(failure => {
+      console.error('Quitus de la réclamation illisible :', failure);
+      if (current) { onNotify(t('quitus.errors.load'), 'error'); onExit(); }
+    }).finally(() => { if (current) setArriving(false); });
+    return () => { current = false; };
+    // Une seule arrivée : les données reçues ensuite ne rouvrent rien.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arriving, ready]);
 
   const askedName = asking && (asking.kind === 'delete' ? `${quitusTitle(asking.item)} (${shortId(asking.item.id)})` : asking.item.name);
   const [askTitle, askBody, askLabel] = {
@@ -320,7 +349,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     return (
       <>
       <QuitusFormEditor
-        key={editing.form.id} t={t} api={api} projectCode={projectCode} forms={forms} initial={editing.form} restored={keptEditor?.form === editing.form} onDraft={keepDraft} onClose={() => setEditing(null)} onSaveTemplate={saveTemplate}
+        key={editing.form.id} t={t} api={api} projectCode={projectCode} forms={forms} initial={editing.form} restored={keptEditor?.form === editing.form} onDraft={keepDraft} onClose={() => { setEditing(null); if (origin) onExit(); }} onSaveTemplate={saveTemplate}
         onSave={async form => {
           if (folderNameTaken(forms, form)) throw Object.assign(new Error('folderExists'), { quitusCode: 'folderExists' });
           const stored = await api.saveForm(db, { projectCode, form, uid });
@@ -338,8 +367,10 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     );
   }
   if (open) {
-    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} header={quitusHeader(open, forms)} headerKnown={formsReady} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
+    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} header={quitusHeader(open, forms)} headerKnown={formsReady} buildings={buildings} readOnly={readOnly} origin={origin} onClose={origin ? onExit : () => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
   }
+  if (arriving) return <p className="flex items-center gap-2 text-sm text-slate-600"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t('quitus.loading')}</p>;
+  const closePicking = () => { setPicking(''); if (origin) onExit(); };
   const shared = {
     t, locale, items, forms, loading: page.loading || !loadedForms, error, hasMore: page.full, loadingMore, onMore: more, context,
     onOpen: item => show(() => setOpen(item)), onDelete: item => setAsking({ kind: 'delete', item }),
@@ -352,10 +383,11 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
         onNew={form => (form ? fill(form) : setPicking('folder'))}
         onNewForm={() => setPicking('form')} onEditForm={form => edit(form)}
         onCopyForm={form => edit(duplicateForm(form, t('quitus.copyOf', { name: form.name })))}
+        onReclamationForm={form => run(() => api.setReclamationFolder(db, { projectCode, forms, form: form.forReclamations === true ? null : form, uid }), 'quitus.forComplaintsSaved')}
         onArchiveForm={(form, archived) => (archived ? setAsking({ kind: 'archive', item: form }) : archive(form, false))}
       />}
-      {managing && picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={() => setPicking('form-fill')} onClose={() => setPicking('')} />}
-      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} api={api} templates={templates} onUseOwn={item => edit(formFromOwnTemplate(item, forms), { thenFill: picking === 'form-fill' })} onDelete={item => { setPicking(''); setAsking({ kind: 'template', item }); }} onPick={form => edit(form, { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
+      {(managing || origin) && picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={managing ? () => setPicking('form-fill') : null} onClose={closePicking} />}
+      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} api={api} templates={templates} onUseOwn={item => edit(formFromOwnTemplate(item, forms), { thenFill: picking === 'form-fill' })} onDelete={item => { setPicking(''); setAsking({ kind: 'template', item }); }} onPick={form => edit(form, { thenFill: picking === 'form-fill' })} onClose={closePicking} />}
       {managing && choosing && (
         <ColumnSheet
           t={t} columns={folderColumns(choosing)} toggled={columns?.[choosing.id] || EMPTY} onClose={() => setChoosing(null)}

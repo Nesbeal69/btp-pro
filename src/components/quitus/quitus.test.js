@@ -374,3 +374,19 @@ test('PDF : signé et non signé, avec photo, signature et texte long', async ()
   assert.ok((await build(quitus)).getNumberOfPages() > 2);
   assert.ok((await build({ ...quitus, status: 'signed', signerName: 'Ștefan', signature: PNG, signedAt: new Date() })).output('arraybuffer').byteLength > 1000);
 });
+
+test('quitus depuis une réclamation : dossier prévu, contenu pré-rempli et modifiable', () => {
+  const form = (id, extra = {}) => ({ id, name: id, sections: [{ id: 's', title: 'S', fields: [{ id: 'n', type: 'text', label: 'N' }, { id: 'd', type: 'textarea', label: 'D' }, { id: 'p', type: 'photo', label: 'P' }] }], ...extra });
+  const [a, b, c] = [form('a'), form('b', { forReclamations: true }), form('c', { archived: true })];
+  assert.equal(model.reclamationForm([a, b, c], 'a').id, 'a');
+  assert.equal(model.reclamationForm([a, b, c], 'c').id, 'b', 'dossier archivé : celui du chantier');
+  assert.equal(model.reclamationForm([a, c], '').id, 'a', 'un seul dossier actif');
+  assert.equal(model.reclamationForm([a, form('d')], ''), null, 'à choisir');
+  const quitus = model.createQuitus(a, { id: 'r', title: 'T'.repeat(200), observation: 'Fuite', place: { client: ' Mme L ', building: 'B' } });
+  assert.equal(quitus.reclamationId, 'r');
+  assert.equal(quitus.title.length, model.LIMITS.title);
+  assert.deepEqual(quitus.place, { client: 'Mme L', building: 'B', floor: '', apartment: '' });
+  assert.deepEqual(quitus.answers, { d: 'Fuite' });
+  assert.equal(model.photoField(quitus).id, 'p');
+  assert.ok(!('reclamationId' in model.createQuitus(a)));
+});

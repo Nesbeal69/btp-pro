@@ -1,6 +1,6 @@
 import { History } from 'lucide-react';
 import { availabilityOf } from '../../utils/reclamationText';
-import { RdvCell, Place, Title, UrgencyBadge } from './ReclamationParts';
+import { RdvCell, Place, QuitusBadge, Title, UrgencyBadge } from './ReclamationParts';
 import { SECONDARY } from './reclamationStyle';
 
 const COLUMNS = '@4xl:grid-cols-[8.5rem_minmax(0,1fr)_6.75rem_8rem_5rem_7.5rem] @4xl:gap-x-4 @4xl:px-3';
@@ -27,6 +27,7 @@ function Row({ t, locale, entry, archived, actions }) {
         >
           <Title t={t} item={lead} />
         </button>
+        <div className="mt-0.5 flex empty:hidden"><QuitusBadge t={t} item={lead} /></div>
         {others > 0 && <p className="text-xs tabular-nums text-slate-600">{t('complaints.more', { count: others })}</p>}
       </div>
       <span className="min-w-0 @4xl:order-2">{!archived && <RdvCell t={t} locale={locale} rdv={entry.rdv} hasAvailability={entry.items.some(item => availabilityOf(item.observation))} />}</span>
