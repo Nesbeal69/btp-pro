@@ -199,7 +199,7 @@ import { APPROVAL_ROLES, approvalAccessPreset, approvalRoleOptions, approvalTerr
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planSelectedIds, plansForDay, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, plansForDay, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
@@ -220,6 +220,7 @@ import {
   UserCheck, 
   Plus, 
   X, 
+  Trash2,
   Clock, 
   Briefcase,
   Copy,
@@ -1638,6 +1639,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const cleaned = phoneStr.replace(/\s+/g, '');
     const match = cleaned.match(/.{1,2}/g);
     return match ? match.join(' ') : phoneStr;
+  };
+
+  // « Lundi 21 décembre 2026 », dans la langue de l'utilisateur.
+  const planningDateLabel = date => {
+    if (!date) return '';
+    const label = new Date(`${date}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return label.charAt(0).toLocaleUpperCase(dateLocale) + label.slice(1);
   };
 
   const translatePlanSlot = (slotType) => {
@@ -5278,6 +5286,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const handleDeletePlan = async (plan) => {
     if (!canManagePlan(plan, planManagementContext)) return;
+    if (!(await askConfirm({
+      title: t('confirmActions.deletePlanTitle'),
+      body: t('confirmActions.deletePlanBody', {
+        date: planningDateLabel(plan.date),
+        name: planRecipientName(plan) || t(plan.teamId ? 'planning.allTeam' : 'planning.allProject'),
+      }),
+      confirmLabel: t('confirmActions.deletePlanConfirm'),
+      danger: true,
+    }))) return;
     try {
       const ids = plan.sourcePlanIds || [plan.firestoreId];
       if (ids.length > 500) throw new Error('Trop de feuilles pour une suppression atomique.');
@@ -5801,7 +5818,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             plan={plan}
             stacked
             isToday={plan.date === today}
-            dateLabel={formatDateFr}
+            dateLabel={planningDateLabel}
             slotLabel={translatePlanSlot}
             fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
             canManage={canManagePlan(plan, planManagementContext)}
@@ -7026,7 +7043,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex w-full items-center justify-between gap-1 rounded-xl border border-slate-300 bg-white sm:w-auto">
+              <div className="app-rail flex w-full items-center justify-between gap-1 rounded-xl p-1 shadow-md sm:w-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -7037,13 +7054,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   }}
                   aria-label={t('common.previousWeek')}
                   title={t('common.previousWeek')}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className="app-key-dark flex h-11 w-11 shrink-0 items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 md:h-10 md:w-10"
                 >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                 </button>
                 <div className="px-2 text-center tabular-nums" aria-live="polite">
-                  <p className="text-sm font-bold leading-tight text-slate-950">{t('common.week')} {selectedWeek} · {selectedYear}</p>
-                  <p className="text-[11px] leading-tight text-slate-600">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort}</p>
+                  <p className="text-base font-black leading-tight text-white">{t('common.week')} {selectedWeek} · {selectedYear}</p>
+                  <p className="text-xs leading-tight text-(--app-rail-ink)">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort}</p>
                 </div>
                 <button
                   type="button"
@@ -7055,9 +7072,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   }}
                   aria-label={t('common.nextWeek')}
                   title={t('common.nextWeek')}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className="app-key-dark flex h-11 w-11 shrink-0 items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 md:h-10 md:w-10"
                 >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
 
@@ -7065,7 +7082,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 value={selectedWorkerFilter}
                 onChange={e => setSelectedWorkerFilter(e.target.value)}
                 aria-label={t('planning.allPlanning')}
-                className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:flex-none md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:w-44 sm:flex-none lg:w-auto md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               >
                 <option value="all">{t('planning.allPlanning')}</option>
                 {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
@@ -7080,7 +7097,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   value={planningTeamFilter}
                   onChange={e => setPlanningTeamFilter(e.target.value)}
                   aria-label={t('planning.teamFilter')}
-                  className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:flex-none md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:w-44 sm:flex-none lg:w-auto md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <option value="all">{t('planning.allTeams')}</option>
                   {activeProjectTeams.map(team => (
@@ -7099,7 +7116,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     type="button"
                     aria-pressed={planningView === view}
                     onClick={() => setPlanningView(view)}
-                    className={`inline-flex min-h-8 items-center justify-center rounded-lg px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${planningView === view ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-700 hover:text-slate-950'}`}
+                    className={`inline-flex min-h-9 items-center justify-center rounded-lg px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${planningView === view ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-700 hover:text-slate-950'}`}
                   >
                     {t(`planning.matrix.views.${view}`)}
                   </button>
@@ -7107,13 +7124,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
             </div>
 
-            <div className={`grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+            <div className={`grid grid-cols-4 gap-2 sm:flex sm:flex-wrap ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
               <button
                 type="button"
                 aria-pressed={selectedDayOfWeek === null}
                 onClick={() => setSelectedDayOfWeek(null)}
-                className={`min-h-11 rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                  selectedDayOfWeek === null ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                className={`min-h-12 px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                  selectedDayOfWeek === null ? 'app-cta' : 'app-key text-slate-800'
                 }`}
               >
                 {t('planning.weekView')}
@@ -7129,16 +7146,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     aria-pressed={isSelected}
                     aria-current={isToday ? 'date' : undefined}
                     onClick={() => setSelectedDayOfWeek(day.dayIndex)}
-                    className={`flex min-h-11 flex-col items-center justify-center leading-tight tabular-nums rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                    className={`flex min-h-12 flex-col items-center justify-center leading-tight tabular-nums px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                       isSelected
-                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        ? 'app-cta'
                         : isToday
-                          ? 'border-blue-300 bg-white text-blue-800'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                          ? 'app-key border-blue-600 text-blue-800'
+                          : 'app-key text-slate-800'
                     }`}
                   >
                     <span>{day.name.substring(0, 3)}</span>
-                    <span className="text-[10px] font-medium">{day.formattedShort}</span>
+                    <span className="text-xs font-semibold">{day.formattedShort}</span>
                   </button>
                 );
               })}
@@ -7168,6 +7185,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   onOpenMember={setPlanningMemberRow}
                   slotLabel={translatePlanSlot}
                   renderCellDetail={renderPlanningCellDetail}
+                  teamTones={workerTeamTones}
                 />
               </div>
             )}
@@ -7197,7 +7215,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 if (mergedPlans.length === 0) {
                   return (
                     <div className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
-                      <p className="text-sm font-bold text-slate-900">{t('planning.noTask')}</p>
+                      <p className="text-base font-black text-slate-950">{t('planning.noTask')}</p>
                       <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
                     </div>
                   );
@@ -7211,7 +7229,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       t={t}
                       plan={plan}
                       isToday={isToday}
-                      dateLabel={formatDateFr}
+                      dateLabel={planningDateLabel}
                       slotLabel={translatePlanSlot}
                       fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
                       canManage={canManagePlan(plan, planManagementContext)}
@@ -9090,10 +9108,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }],
               files: []
             });
-          }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Assigner une Feuille de Route / Tâches</h3>
-              <button type="button" onClick={() => setShowAddPlanModal(false)}>✕</button>
+          }} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-black text-slate-950">Assigner une Feuille de Route / Tâches</h3>
+              <button type="button" onClick={() => setShowAddPlanModal(false)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
             </div>
             {newPlanData.duplicatedFrom && (
               <p className="flex items-start gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
@@ -9103,23 +9121,23 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Date d'intervention *</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Date d'intervention *</label>
               <input 
                 type="date" 
                 value={newPlanData.date} 
                 onChange={e => setNewPlanData({ ...newPlanData, date: e.target.value, tasksList: retimePlanTasks(newPlanData.tasksList, workSchedule, newPlanData.date, e.target.value) })} 
                 required 
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
               />
             </div>
 
             {isAdmin && (
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-sm font-bold text-slate-800">
                 {t('planning.broadcastLabel')}
                 <select
                   value={newPlanData.teamId || ''}
                   onChange={e => setNewPlanData({ ...newPlanData, teamId: e.target.value, targetUserIds: ['all'] })}
-                  className="mt-1 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <option value="">{t('planning.allProject')}</option>
                   {activeProjectTeams.map(team => (
@@ -9130,27 +9148,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Assigner à (1 ou plusieurs compagnons) :</label>
               <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Compagnons sélectionnés">
-                <span className="text-xs font-semibold text-slate-600">
+                <span className="text-sm font-semibold text-slate-700">
                   {newPlanData.targetUserIds.includes('all') ? 'Toute la sélection' : `${newPlanData.targetUserIds.length} sélectionné(s)`}
                 </span>
                 {!newPlanData.targetUserIds.includes('all') && newPlanData.targetUserIds.map(id => {
                   const member = planningAssigneeCandidates.find(u => String(u.userIdNum || u.id) === String(id));
                   return (
-                    <span key={id} className="inline-flex items-center gap-1 rounded-full bg-cyan-100 px-2 py-1 text-xs font-semibold text-cyan-900">
+                    <span key={id} className="inline-flex items-center gap-1 rounded-lg bg-blue-100 py-0.5 pl-2.5 pr-0.5 text-sm font-semibold text-blue-900">
                       {member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}
-                      <button type="button" aria-label={`Retirer ${member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}`} onClick={() => setNewPlanData(prev => ({ ...prev, targetUserIds: prev.targetUserIds.filter(value => String(value) !== String(id)) }))}>×</button>
+                      <button type="button" aria-label={`Retirer ${member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}`} onClick={() => setNewPlanData(prev => ({ ...prev, targetUserIds: prev.targetUserIds.filter(value => String(value) !== String(id)) }))} className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-blue-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-4 w-4" aria-hidden="true" /></button>
                     </span>
                   );
                 })}
               </div>
               <div className="relative mb-2">
-                <input type="search" value={planningAssigneeSearch} onChange={e => setPlanningAssigneeSearch(e.target.value)} placeholder="Rechercher un compagnon" aria-label="Rechercher un compagnon" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-16 text-xs" />
-                {planningAssigneeSearch && <button type="button" onClick={() => setPlanningAssigneeSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-600">Effacer</button>}
+                <input type="search" value={planningAssigneeSearch} onChange={e => setPlanningAssigneeSearch(e.target.value)} placeholder="Rechercher un compagnon" aria-label="Rechercher un compagnon" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-3 pr-20 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" />
+                {planningAssigneeSearch && <button type="button" onClick={() => setPlanningAssigneeSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-2 text-sm font-bold text-blue-700">Effacer</button>}
               </div>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer pb-2 border-b border-slate-200">
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-slate-200 font-bold text-slate-950">
                   <input 
                     type="checkbox" 
                     checked={!newPlanData.targetUserIds || newPlanData.targetUserIds.includes('all')}
@@ -9161,16 +9179,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         setNewPlanData({...newPlanData, targetUserIds: []});
                       }
                     }}
-                    className="rounded text-cyan-600 w-4 h-4"
+                    className="h-5 w-5 shrink-0 accent-blue-600"
                   />
-                  <span>🌐 {t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
+                  <span>{t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
                 </label>
                 
                 {searchPlanningMembers(planningAssigneeCandidates, planningAssigneeSearch).map(u => {
                   const uid = Number(u.userIdNum || u.id);
                   const isChecked = newPlanData.targetUserIds?.some(id => String(id) === String(uid));
                   return (
-                    <label key={u.firestoreId} className="flex items-center gap-2 cursor-pointer text-slate-700 py-1">
+                    <label key={u.firestoreId} className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold text-slate-800">
                       <input 
                         type="checkbox"
                         checked={isChecked}
@@ -9184,9 +9202,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           }
                           setNewPlanData({...newPlanData, targetUserIds: current});
                         }}
-                        className="rounded text-cyan-600 w-4 h-4"
+                        className="h-5 w-5 shrink-0 accent-blue-600"
                       />
-                      <span>👷‍♂️ {u.firstName} {u.name} ({u.role})</span>
+                      <span>{u.firstName} {u.name} ({u.role})</span>
                     </label>
                   );
                 })}
@@ -9194,37 +9212,41 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="space-y-3 pt-2">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">Activités / Tâches de la journée</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-base font-black text-slate-950">Tâches de la journée</h4>
                 <button
                   type="button"
                   onClick={() => {
                     const updated = [...newPlanData.tasksList, { ...defaultPlanTask(newPlanData.date), title: '', description: '' }];
                     setNewPlanData({...newPlanData, tasksList: updated});
                   }}
-                  className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
+                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold text-blue-700 transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Ajouter une autre tâche
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une autre tâche
                 </button>
               </div>
 
               {newPlanData.tasksList.map((tItem, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 relative">
+                <div key={idx} className="space-y-3 rounded-2xl border border-slate-300 bg-slate-50 p-3 sm:p-4">
                   {newPlanData.tasksList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const updated = newPlanData.tasksList.filter((_, i) => i !== idx);
-                        setNewPlanData({...newPlanData, tasksList: updated});
-                      }}
-                      className="absolute right-3 top-3 w-6 h-6 bg-red-100 hover:bg-red-200 text-red-700 rounded-full flex items-center justify-center text-xs font-bold"
-                      title="Supprimer cette ligne"
-                    >
-                      ✕
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-black text-slate-950">Tâche {idx + 1}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = newPlanData.tasksList.filter((_, i) => i !== idx);
+                          setNewPlanData({...newPlanData, tasksList: updated});
+                        }}
+                        aria-label={`Supprimer la tâche ${idx + 1}`}
+                        className="app-key flex h-11 w-11 items-center justify-center text-red-700 transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        title="Supprimer cette ligne"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <PlanSlotSelect
                       t={t}
                       label="Créneau / Période"
@@ -9239,9 +9261,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     />
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Horaires affichés</label>
+                      <label className="mb-1 block text-sm font-bold text-slate-800">Horaires affichés</label>
                       <input
                         type="text"
+                        aria-label="Horaires affichés"
                         value={tItem.timeLabel}
                         onChange={e => {
                           const updated = [...newPlanData.tasksList];
@@ -9249,15 +9272,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           setNewPlanData({...newPlanData, tasksList: updated});
                         }}
                         placeholder="ex: 08h00 - 12h00"
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                        className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                       />
-                      <p className="mt-1 text-[10px] text-slate-500">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
+                      <p className="mt-1 text-xs text-slate-600">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
                     </div>
                   </div>
 
                   <div>
                     <input 
                       type="text" 
+                      aria-label="Titre de la tâche" 
                       placeholder="Titre de la tâche (ex : Zone 15, lieu 361 - Pose des nourrices)" 
                       value={tItem.title} 
                       onChange={e => {
@@ -9266,12 +9290,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         setNewPlanData({...newPlanData, tasksList: updated});
                       }} 
                       required 
-                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none" 
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
                   <div>
                     <textarea 
+                      aria-label="Consignes" 
                       placeholder="Consignes particulières pour cette tâche..." 
                       value={tItem.description} 
                       onChange={e => {
@@ -9279,7 +9304,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         updated[idx].description = e.target.value;
                         setNewPlanData({...newPlanData, tasksList: updated});
                       }} 
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
+                      className="h-20 w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-base text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
@@ -9300,19 +9325,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Documents PDF joints (plans, fiches techniques)</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Documents PDF joints (plans, fiches techniques)</label>
               <input 
                 type="file" 
                 accept=".pdf" 
                 multiple 
                 onChange={handleMultipleFilesChange} 
-                className="w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100" 
+                className="w-full text-sm text-slate-700 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200" 
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddPlanModal(false)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
-              <button type="submit" className="px-4 py-2 bg-cyan-600 text-white text-xs rounded-xl font-bold shadow-md shadow-cyan-600/20">Publier la feuille de route</button>
+            <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
+              <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-key min-h-11 px-4 text-sm font-bold text-slate-800 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Publier la feuille de route</button>
             </div>
           </form>
         </div>
@@ -9391,27 +9416,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               console.error("Erreur modification plan :", err);
               showFeedbackToast(t('planning.saveError'), 'error');
             }
-          }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Modifier la feuille de route</h3>
-              <button type="button" onClick={() => setEditingPlan(null)}>✕</button>
+          }} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-black text-slate-950">Modifier la feuille de route</h3>
+              <button type="button" onClick={() => setEditingPlan(null)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Date d'intervention *</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Date d'intervention *</label>
               <input 
                 type="date" 
                 value={editingPlan.date} 
                 onChange={e => setEditingPlan({ ...editingPlan, date: e.target.value, tasksList: retimePlanTasks(editingPlan.tasksList, workSchedule, editingPlan.date, e.target.value) })} 
                 required 
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer pb-2 border-b border-slate-200">
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Assigner à (1 ou plusieurs compagnons) :</label>
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-slate-200 font-bold text-slate-950">
                   <input
                     type="checkbox"
                     checked={editingPlan.targetUserIds?.includes('all')}
@@ -9419,16 +9444,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       ...editingPlan,
                       targetUserIds: e.target.checked ? ['all'] : []
                     })}
-                    className="rounded text-cyan-600 w-4 h-4"
+                    className="h-5 w-5 shrink-0 accent-blue-600"
                   />
-                  <span>🌐 Toute l'équipe</span>
+                  <span>Toute l'équipe</span>
                 </label>
 
                 {approvedProjectMembers.filter(u => !editingPlan.teamId || u.teamId === editingPlan.teamId).map(u => {
                   const uid = u.userIdNum || u.id;
                   const isChecked = editingPlan.targetUserIds?.some(id => String(id) === String(uid));
                   return (
-                    <label key={u.firestoreId} className="flex items-center gap-2 cursor-pointer text-slate-700 py-1">
+                    <label key={u.firestoreId} className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold text-slate-800">
                       <input
                         type="checkbox"
                         checked={isChecked}
@@ -9439,9 +9464,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             : current.filter(id => String(id) !== String(uid));
                           setEditingPlan({ ...editingPlan, targetUserIds: updated });
                         }}
-                        className="rounded text-cyan-600 w-4 h-4"
+                        className="h-5 w-5 shrink-0 accent-blue-600"
                       />
-                      <span>👷‍♂️ {u.firstName} {u.name} ({u.role})</span>
+                      <span>{u.firstName} {u.name} ({u.role})</span>
                     </label>
                   );
                 })}
@@ -9449,36 +9474,40 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="space-y-3 pt-2">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">Activités / Tâches</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-base font-black text-slate-950">Tâches de la journée</h4>
                 <button
                   type="button"
                   onClick={() => {
                     const updated = [...(editingPlan.tasksList || []), { reminderTaskId: doc(collection(db, 'plans')).id, ...defaultPlanTask(editingPlan.date), title: '', description: '' }];
                     setEditingPlan({...editingPlan, tasksList: updated});
                   }}
-                  className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
+                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold text-blue-700 transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Ajouter une tâche
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une tâche
                 </button>
               </div>
 
               {(editingPlan.tasksList || []).map((tItem, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 relative">
+                <div key={idx} className="space-y-3 rounded-2xl border border-slate-300 bg-slate-50 p-3 sm:p-4">
                   {editingPlan.tasksList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const updated = editingPlan.tasksList.filter((_, i) => i !== idx);
-                        setEditingPlan({...editingPlan, tasksList: updated});
-                      }}
-                      className="absolute right-3 top-3 w-6 h-6 bg-red-100 hover:bg-red-200 text-red-700 rounded-full flex items-center justify-center text-xs font-bold"
-                    >
-                      ✕
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-black text-slate-950">Tâche {idx + 1}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = editingPlan.tasksList.filter((_, i) => i !== idx);
+                          setEditingPlan({...editingPlan, tasksList: updated});
+                        }}
+                        aria-label={`Supprimer la tâche ${idx + 1}`}
+                        className="app-key flex h-11 w-11 items-center justify-center text-red-700 transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <PlanSlotSelect
                       t={t}
                       label="Créneau"
@@ -9493,24 +9522,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     />
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Horaires</label>
+                      <label className="mb-1 block text-sm font-bold text-slate-800">Horaires</label>
                       <input
                         type="text"
+                        aria-label="Horaires affichés"
                         value={tItem.timeLabel}
                         onChange={e => {
                           const updated = [...editingPlan.tasksList];
                           updated[idx].timeLabel = e.target.value;
                           setEditingPlan({...editingPlan, tasksList: updated});
                         }}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                        className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                       />
-                      <p className="mt-1 text-[10px] text-slate-500">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
+                      <p className="mt-1 text-xs text-slate-600">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
                     </div>
                   </div>
 
                   <div>
                     <input 
                       type="text" 
+                      aria-label="Titre de la tâche" 
                       placeholder="Titre de la tâche" 
                       value={tItem.title} 
                       onChange={e => {
@@ -9519,12 +9550,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         setEditingPlan({...editingPlan, tasksList: updated});
                       }} 
                       required 
-                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none" 
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
                   <div>
                     <textarea 
+                      aria-label="Consignes" 
                       placeholder="Consignes..." 
                       value={tItem.description || ''} 
                       onChange={e => {
@@ -9532,7 +9564,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         updated[idx].description = e.target.value;
                         setEditingPlan({...editingPlan, tasksList: updated});
                       }} 
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
+                      className="h-20 w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-base text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
@@ -9553,26 +9585,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">Documents PDF joints (plans, fiches techniques)</label>
+              <label className="block text-sm font-bold text-slate-800">Documents PDF joints (plans, fiches techniques)</label>
               <input
                 type="file"
                 accept=".pdf"
                 multiple
                 onChange={e => handleMultipleFilesChange(e, setEditingPlan)}
-                className="w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100"
+                className="w-full text-sm text-slate-700 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200"
               />
               {(editingPlan.files || []).length > 0 && (
                 <div className="space-y-1.5">
                   {editingPlan.files.map((file, idx) => (
                     <div key={`${file.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl">
-                      <span className="text-xs text-slate-700 font-semibold truncate">{file.name || 'Document.pdf'}</span>
+                      <span className="truncate text-sm font-semibold text-slate-800">{file.name || 'Document.pdf'}</span>
                       <button
                         type="button"
                         onClick={() => setEditingPlan({
                           ...editingPlan,
                           files: editingPlan.files.filter((_, fileIdx) => fileIdx !== idx)
                         })}
-                        className="text-[10px] text-red-600 hover:text-red-700 font-bold shrink-0"
+                        className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-bold text-red-700 hover:bg-red-50"
                         title="Retirer ce document"
                       >
                         Retirer
@@ -9583,9 +9615,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditingPlan(null)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
-              <button type="submit" className="px-4 py-2 bg-cyan-600 text-white text-xs rounded-xl font-bold shadow-md">Enregistrer les modifications</button>
+            <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
+              <button type="button" onClick={() => setEditingPlan(null)} className="app-key min-h-11 px-4 text-sm font-bold text-slate-800 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Enregistrer</button>
             </div>
           </form>
         </div>

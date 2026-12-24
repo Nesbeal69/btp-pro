@@ -8,6 +8,7 @@ Projet BÂTIR+ PRO (btp-pro) :
   - accueil : bandeau ardoise `app-rail`, rubalise `app-tape` seulement si le chantier est actif, orange vif = urgent ;
   - modules sur l’accueil : orange = matériel, bleu = réclamations, violet = heures pointées, vert = équipe terrain ;
   - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l’équipe toujours écrit ;
+  - Planning : horaire toujours en premier, créneau neutre ; la couleur d’une tâche vient seulement de sa catégorie, celle d’un avatar de son équipe ;
   - police Mulish hébergée avec l’application, titres en `font-black` ; textes en contraste AA (testé) ; cibles tactiles d’au moins 40 px sur mobile.
 - UI : chiffres tabulaires, responsive desktop/tablette/mobile (1 colonne sous mobile).
 - Workflow : travailler sur branche dédiée depuis main, garder les tests applicatifs et règles Firestore au vert, ne pas déployer/fusionner sans validation explicite.
