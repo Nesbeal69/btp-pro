@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-  ALL_TERRAIN_ROLES, ESSENTIEL_TERRAIN_ROLES, accountPlanId, countsTowardQuota, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
+  ALL_TERRAIN_ROLES, ESSENTIEL_TERRAIN_ROLES, accountLimit, companyPlanId, paymentGraceEnd, subscriptionPlanId, accountPlanId, countsTowardQuota, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
 } = require("./billingPlans");
 
 test("chantiers without billingPlan stay Pro, unknown values too", () => {
@@ -44,4 +44,28 @@ test("archived status is recognised", () => {
   assert.equal(isArchived({ status: "archived" }), true);
   assert.equal(isArchived({ status: "active" }), false);
   assert.equal(isArchived(null), false);
+});
+
+test("late payment keeps the paid plan until the end of the grace period only", () => {
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(paymentGraceEnd(0, "charge_automatically"), 15 * day);
+  assert.equal(paymentGraceEnd(0, "send_invoice"), 30 * day);
+  assert.equal(paymentGraceEnd(0, undefined), 15 * day);
+  assert.equal(subscriptionPlanId("pro", "past_due", { graceUntil: 10, now: 9 }), "pro");
+  assert.equal(subscriptionPlanId("pro", "past_due", { graceUntil: 10, now: 10 }), "essentiel");
+  assert.equal(subscriptionPlanId("pro", "past_due"), "essentiel");
+  for (const status of ["unpaid", "canceled", "incomplete"]) {
+    assert.equal(subscriptionPlanId("pro", status, { graceUntil: 10, now: 9 }), "essentiel", status);
+  }
+  const company = { plan: "pro", subscriptionStatus: "past_due", graceUntil: { toMillis: () => 10 } };
+  assert.equal(companyPlanId(company, 9), "pro");
+  assert.equal(companyPlanId(company, 11), "essentiel");
+});
+
+test("account limit: plan value, company cap on paid plans only", () => {
+  assert.equal(accountLimit("essentiel", null), 6);
+  assert.equal(accountLimit("essentiel", { accountLimit: 75 }), 6);
+  assert.equal(accountLimit("pro", null), null);
+  assert.equal(accountLimit("pro", { accountLimit: 30 }), 30);
+  for (const invalid of [0, -1, 2.5, "30", null]) assert.equal(accountLimit("pro", { accountLimit: invalid }), null);
 });

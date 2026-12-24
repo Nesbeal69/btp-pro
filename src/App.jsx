@@ -145,6 +145,9 @@ import {
   countTeamLeads,
   countApprovedMembers,
   countActiveMissions,
+  accountsNearLimit,
+  hasFullPlan,
+  suggestedPlanId,
   billingActionFromError,
   isArchivedProject,
   isTerrainRoleAllowed,
@@ -945,7 +948,7 @@ const isCreator = Boolean(
   const openBillingLimit = (messageKey, limit) => {
     const message = t(`billing.limitReached.${messageKey}`, { limit: limit ?? 1 });
     if (canManageBilling) {
-      openBillingPanel({ reason: message, highlight: BILLING_PLAN_IDS.PRO });
+      openBillingPanel({ reason: message, highlight: suggestedPlanId(messageKey, newChantierPlanId) });
     } else {
       showFeedbackToast(message, 'error');
     }
@@ -961,6 +964,12 @@ const isCreator = Boolean(
     if (!action) return false;
     openBillingLimit(action === BILLING_ACTIONS.CREATE_PROJECT ? projectMessageKey : action, error?.details?.limit);
     return true;
+  };
+
+  // Ajout réussi : prévient dès 80 % des comptes de la formule (chiffres renvoyés par le serveur, aucune lecture).
+  const withAccountsNotice = (message, result) => {
+    const near = accountsNearLimit(result?.accounts);
+    return near ? `${message} ${t('billing.accountsNear', near)}`.trim() : message;
   };
 
   const myMemberships = useMemo(() => {
@@ -4720,9 +4729,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       && !billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, projectCode))) return;
 
     try {
-      // En Essentiel, nommer un chef d'équipe passe par le serveur (quota) ; le reste est une écriture
+      // En Essentiel et Équipe, nommer un chef d'équipe passe par le serveur (quota) ; le reste est une écriture
       // directe que les règles Firestore limitent aux rôles de la formule.
-      if (becomesTeamLead && activeBillingPlanId === BILLING_PLAN_IDS.ESSENTIEL) {
+      if (becomesTeamLead && !hasFullPlan(activeBillingPlanId)) {
         await callProjectAdmin('updateMemberAssignment', {
           membershipId: membership.firestoreId,
           teamId: effectiveTeamId || null,
@@ -4852,9 +4861,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (!billingAllowsDecision(decision)) return;
     setAccessBusy(true);
     try {
-      await callProjectAdmin('approveMember', decisionPayload(membership.firestoreId, decision));
+      const result = await callProjectAdmin('approveMember', decisionPayload(membership.firestoreId, decision));
       setAccessDecisionFor(null);
-      showFeedbackToast(t(decision.type === 'permanent' ? 'access.approvedEmployee' : 'access.approvedMission'), 'success');
+      showFeedbackToast(withAccountsNotice(t(decision.type === 'permanent' ? 'access.approvedEmployee' : 'access.approvedMission'), result), 'success');
     } catch (e) {
       console.error("Erreur approbation de la demande d'accès :", e);
       if (!handleBillingError(e)) showFeedbackToast(t(accessErrorKey(e, 'accounts.approveFailed')), 'error');
@@ -4878,9 +4887,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const runMissionAction = async (name, payload, successKey) => {
     setAccessBusy(true);
     try {
-      await callProjectAdmin(name, payload);
+      const result = await callProjectAdmin(name, payload);
       setMissionFor(null);
-      showFeedbackToast(t(successKey), 'success');
+      showFeedbackToast(withAccountsNotice(t(successKey), result), 'success');
     } catch (e) {
       console.error(`Erreur ${name} :`, e);
       if (!handleBillingError(e)) showFeedbackToast(t('access.actionFailed'), 'error');
@@ -5008,7 +5017,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       }
 
-      await callProjectAdmin('approveMember', decisionPayload(membershipToApprove.firestoreId, approveDecision, profile));
+      const result = await callProjectAdmin('approveMember', decisionPayload(membershipToApprove.firestoreId, approveDecision, profile));
+      const notice = withAccountsNotice('', result);
+      if (notice) showFeedbackToast(notice, 'success');
       setShowApproveModal(false);
       setUserToApprove(null);
       setMembershipToApprove(null);
@@ -7907,7 +7918,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
               else setShowCreateChantierModal(true);
             }}
-            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO }) : null}
+            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, newChantierPlanId) }) : null}
             onNotify={showFeedbackToast}
           />
         )}

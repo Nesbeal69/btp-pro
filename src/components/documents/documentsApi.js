@@ -5,6 +5,7 @@ import {
   collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
 import { callProjectAdmin } from '../../utils/projectAdminApi';
+import { compressPhoto } from './compressPhoto';
 import { creationShare, documentQuerySpecs, mergeSnapshots, newItemData } from './documentsModel';
 
 let storagePromise = null;
@@ -64,7 +65,8 @@ export async function createFolder(db, payload) {
 }
 
 // Fiche « pending » d'abord (les règles Storage la vérifient), puis envoi, puis confirmation.
-export async function uploadDocument(db, { projectCode, file, parent, uid, userName, share, onProgress }) {
+export async function uploadDocument(db, { projectCode, file: original, parent, uid, userName, share, onProgress }) {
+  const file = await compressPhoto(original);
   const { id, data, itemRef } = await createItem(db, { projectCode, kind: 'file', name: file.name, parent, uid, userName, file, share });
   const { storage, sdk } = await loadStorage();
   await new Promise((resolve, reject) => {

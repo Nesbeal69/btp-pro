@@ -20,6 +20,7 @@ import {
   X
 } from 'lucide-react';
 import LanguageSelector from '../i18n/LanguageSelector';
+import { PAID_BILLING_PLAN_IDS } from '../utils/billingPlans';
 import { isProjectScoped } from '../utils/navigation';
 import HeaderSearch from './HeaderSearch';
 import UserAvatar from './UserAvatar';
@@ -129,15 +130,16 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
   );
 }
 
-// Mention discrète de la formule du chantier actif : « PRO » ; « Essentiel » seulement pour un
+// Mention discrète de la formule payée du chantier actif (« PRO ») ; « Essentiel » seulement pour un
 // administrateur, sous forme de bouton vers le passage en Pro.
 function PlanBadge({ t, plan }) {
   const base = 'hidden shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-semibold leading-none sm:inline-flex lg:max-xl:hidden';
-  if (plan.id === 'pro') {
-    const label = t('billing.badgeTitle', { plan: t('billing.plans.pro.name') });
+  if (PAID_BILLING_PLAN_IDS.includes(plan.id)) {
+    const name = t(`billing.plans.${plan.id}.name`);
+    const label = t('billing.badgeTitle', { plan: name });
     return (
-      <span title={label} aria-label={label} className={`${base} border-slate-300 text-slate-600`}>
-        PRO
+      <span title={label} aria-label={label} className={`${base} border-slate-300 uppercase text-slate-600`}>
+        {name}
       </span>
     );
   }

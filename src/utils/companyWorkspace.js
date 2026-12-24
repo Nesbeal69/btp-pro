@@ -132,6 +132,7 @@ const ERROR_KEYS = Object.freeze({
   'not-company-project': 'companyView.errors.notCompanyProject',
   'invalid-delegation': 'companyView.errors.invalid',
   'delegation-requires-pro': 'billing.limitReached.delegateAdmin',
+  'limit-accounts': 'billing.limitReached.addAccountShort',
 });
 
 // Refus « réservé à Pro » : le message propose le passage à Pro.

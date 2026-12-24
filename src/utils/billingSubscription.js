@@ -1,6 +1,8 @@
 // Affichage de l'abonnement Stripe de l'entreprise (companies/{companyId}). Les décisions sont prises
 // côté serveur (functions/stripeBilling.js) ; ces fonctions ne servent qu'à présenter l'état.
 
+import { paymentGraceEnd } from './billingPlans.js';
+
 // Mêmes listes que le serveur (vérifié par src/utils/billingSubscription.test.js).
 export const PAID_SUBSCRIPTION_STATUSES = Object.freeze(['active', 'trialing']);
 export const OPEN_SUBSCRIPTION_STATUSES = Object.freeze(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
@@ -9,11 +11,13 @@ export const BILLING_INTERVALS = Object.freeze(['month', 'year']);
 const clean = value => String(value ?? '').trim();
 
 // tone : couleur du badge ; open : abonnement en cours (changement via le portail client) ;
-// paid : formule payée appliquée ; failing : paiement à régulariser (limites Essentiel en attendant).
+// paid : formule payée appliquée ; failing : paiement à régulariser ; graceUntil : date jusqu'à laquelle la
+// formule payée reste appliquée malgré le retard (null : limites Essentiel en attendant).
 export function subscriptionView(company) {
   const status = clean(company?.subscriptionStatus);
   if (!status) return null;
-  const paid = PAID_SUBSCRIPTION_STATUSES.includes(status);
+  const graceUntil = paymentGraceEnd(company);
+  const paid = PAID_SUBSCRIPTION_STATUSES.includes(status) || Boolean(graceUntil);
   const failing = ['past_due', 'unpaid'].includes(status);
   const periodEnd = company?.currentPeriodEnd;
   const periodEndDate = typeof periodEnd?.toDate === 'function'
@@ -26,7 +30,8 @@ export function subscriptionView(company) {
     open: OPEN_SUBSCRIPTION_STATUSES.includes(status),
     paid,
     failing,
-    tone: paid ? 'success' : failing ? 'danger' : status === 'incomplete' ? 'warning' : 'neutral',
+    graceUntil,
+    tone: graceUntil ? 'warning' : paid ? 'success' : failing ? 'danger' : status === 'incomplete' ? 'warning' : 'neutral',
     cancelAtPeriodEnd: company?.cancelAtPeriodEnd === true,
     periodEnd: periodEndDate,
   };

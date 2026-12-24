@@ -9,7 +9,8 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { LIMIT_REASONS, PLAN_IDS, companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
+const { LIMIT_REASONS, PLAN_IDS, companyPlanId, countsTowardQuota, isArchived, isFullPlan, projectPlanId } = require("./billingPlans");
+const { checkAccounts } = require("./accountQuota");
 const { STORED_KEYS, identityChanges, identityLocked, parseCompanyProfile } = require("./companyProfile");
 const { ensureCompany } = require("./stripeBilling");
 
@@ -132,7 +133,7 @@ async function companyProjects(db, companyId, company, tx = null) {
   return [...byCode.values()];
 }
 
-// Délégation d'administrateurs réservée à Pro : même forme que les refus de limite (details.reason).
+// Délégation d'administrateurs réservée à Pro et Entreprise : même forme que les refus de limite (details.reason).
 function delegationError(plan) {
   return fail("failed-precondition", LIMIT_REASONS.DELEGATION, "La délégation d'administrateurs est incluse dans la formule Pro.", { plan });
 }
@@ -294,7 +295,7 @@ async function ensureCompanyAccess(db, auth, data = {}) {
     if (member?.status === "approved" && member.chantierRole === "admin") return { projectCode, created: false };
     // Ajouter un administrateur à un chantier Essentiel (1 administrateur) : réservé à Pro.
     const project = projects.find(item => item.code === projectCode);
-    if (projectPlanId(project) !== PLAN_IDS.PRO && clean(project.createdByUid) !== uid) throw delegationError(projectPlanId(project));
+    if (!isFullPlan(projectPlanId(project)) && clean(project.createdByUid) !== uid) throw delegationError(projectPlanId(project));
     const now = new Date().toISOString();
     if (member) {
       tx.update(memberRef, {
@@ -340,9 +341,9 @@ async function setChantierAdmins(db, auth, data = {}) {
     // Nommer : réservé à Pro (« Tous » : abonnement Pro de l'entreprise ; sinon chaque chantier visé en Pro).
     // Retirer reste toujours possible, par exemple après un retour en Essentiel.
     if (action === "grant") {
-      if (all && companyPlanId(company) !== PLAN_IDS.PRO) throw delegationError(companyPlanId(company) || PLAN_IDS.ESSENTIEL);
-      const essentiel = targets.find(project => projectPlanId(project) !== PLAN_IDS.PRO);
-      if (essentiel) throw delegationError(projectPlanId(essentiel));
+      if (all && !isFullPlan(companyPlanId(company))) throw delegationError(companyPlanId(company) || PLAN_IDS.ESSENTIEL);
+      const limited = targets.find(project => !isFullPlan(projectPlanId(project)));
+      if (limited) throw delegationError(projectPlanId(limited));
     }
 
     // Personnes connues de l'entreprise : membres approuvés d'un de ses chantiers ou déjà rattachées.
@@ -365,6 +366,15 @@ async function setChantierAdmins(db, auth, data = {}) {
       }
       if (all && action === "grant" && clean(person.data.companyId) && clean(person.data.companyId) !== companyId) {
         throw fail("failed-precondition", "other-company", "Cette personne administre déjà une autre entreprise.", { uid: person.uid });
+      }
+    }
+
+    // Un administrateur occupe un compte : nommer un intérimaire ou un externe ne contourne pas le plafond.
+    const counted = action === "grant" ? targets.find(countsTowardQuota) : null;
+    if (counted) {
+      const check = await checkAccounts(tx, db, { project: counted, projectCode: counted.code, uids: userUids });
+      if (check.exceeded) {
+        throw fail("failed-precondition", LIMIT_REASONS.ACCOUNTS, "Limite de la formule atteinte.", { plan: projectPlanId(counted), limit: check.limit });
       }
     }
 

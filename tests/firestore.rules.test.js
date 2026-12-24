@@ -3564,3 +3564,15 @@ test('outillage par personne : verrou d\'affectation côté navigateur, autres �
   await assertSucceeds(updateDoc(doc(admin, 'equipment', 'nodoc-held'), reassign));
   await assertSucceeds(updateDoc(doc(admin, 'equipment', 'legacy-held'), reassign));
 });
+
+test('Équipe keeps the Essentiel role and team limits; Entreprise opens them like Pro', async () => {
+  const setPlan = billingPlan => testEnv.withSecurityRulesDisabled(context => (
+    updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan })
+  ));
+  const member = doc(testEnv.authenticatedContext('admin-a').firestore(), 'chantier_members', `worker-a_${projectCode}`);
+  await setPlan('equipe');
+  await assertFails(updateDoc(member, { terrainRole: 'direction_chantier' }));
+  await assertFails(updateDoc(member, { terrainRole: 'chef_equipe' }));
+  await setPlan('entreprise');
+  await assertSucceeds(updateDoc(member, { terrainRole: 'direction_chantier' }));
+});
