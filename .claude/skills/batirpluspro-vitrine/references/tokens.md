@@ -93,7 +93,7 @@ Les variables sont celles générées par Tailwind. La valeur `oklch` est la vra
 | `sky-300` / blanc | 1,67 | **non** |
 | `emerald-700` / `emerald-50` | 5,09 | oui |
 
-Accueil, voile `bg-white/75` au-dessus d'un pixel noir (pire cas théorique) : `slate-950` 11,00 ; `slate-800` 7,99 ; `blue-800` 4,82 ; `blue-700` 3,72 (**non**).
+Accueil : dégradé `sky-100` / `slate-50` / `cyan-50`, texte en `slate-950`, `slate-800`, `blue-700` ou `blue-800`.
 
 ## Typographie
 
@@ -124,7 +124,7 @@ Graisses utilisées : 300 (« PRO » du logo), 500, 600, 700, 900. `tabular-nums
 |---|---|
 | Largeur de contenu | `max-w-7xl` (80rem), marges `px-4 sm:px-6 lg:px-8` |
 | Espacement de section | `py-20 lg:py-24` (80 / 96 px) |
-| En-tête | collant, `h-[72px]`, `bg-white/90 backdrop-blur-md` ; ancres en `scroll-mt-24` |
+| En-tête | languette blanche collante, `h-[72px]`, bords inclinés (`NavWing`), découpée dans l'accueil `rounded-t-3xl` ; pastille `slate-950` ; liens dès 1024 px, langue et connexion dès 1184 px (menu avant) ; ancres en `scroll-mt-24` |
 | Points de rupture utilisés | `sm` 40rem, `md` 48rem, `lg` 64rem, `xl` 80rem, `2xl` 96rem |
 | Boutons, pastilles d'icônes | `rounded-xl` (`--radius-xl` : 0.75rem) |
 | Cartes | `rounded-2xl` (`--radius-2xl` : 1rem) |
@@ -137,11 +137,9 @@ Graisses utilisées : 300 (« PRO » du logo), 500, 600, 700, 900. `tabular-nums
 
 | Nom | Définition |
 |---|---|
-| `.vitrine-float` | 8 px vertical, `6s ease-in-out infinite` |
-| `.vitrine-float-slow` | même mouvement, `8s ease-in-out -3s infinite` |
 | `[data-reveal]` | opacité `0.7s ease`, translation de 18 px en `0.7s cubic-bezier(0.2, 0.7, 0.2, 1)` ; actif seulement sous `.vitrine-reveal-ready` |
 
-`prefers-reduced-motion: reduce` désactive les trois. Les éléments d'une grille se décalent de 70 à 90 ms (`transitionDelay`).
+`prefers-reduced-motion: reduce` désactive cette apparition. Les éléments d'une grille se décalent de 70 à 90 ms (`transitionDelay`).
 
 ## Icônes et images
 
@@ -150,8 +148,9 @@ Icônes : `lucide-react` exclusivement, de 14 à 22 px.
 | Fichier (`public/`) | Dimensions | Poids | Emploi |
 |---|---|---|---|
 | `logo-off.png` | 2000 × 2000 | 1 400 Ko | En-tête (40 px) et pied de page (32 px) |
-| `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Fond de l'accueil, `blur-sm` + voile `bg-white/75` |
-| `mobile-preview.webp` | 900 × 1825 | 96 Ko | Téléphone, masqué sous 640 px |
-| `vitrine-dashboard.webp` | 1600 × 705 | 45 Ko | Capture du tableau de bord |
+| `hero-decor-chantier.webp` | 368 × 526 | 18 Ko | Décor de l'accueil (chantier et grue), estompé ; téléphone et cartes dans `HeroShowcase.jsx` |
+| `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Plus utilisé par la vitrine |
+| `mobile-preview.webp` | 900 × 1825 | 96 Ko | Plus utilisé par la vitrine |
+| `vitrine-dashboard.webp` | 1600 × 705 | 45 Ko | Plus utilisé par la vitrine |
 
 Le logo est bleu marine et bleu ciel, avec une maison, un immeuble et un casque. `logo.png` porte le nom « BÂTIR+ PRO » ; `logo-off.png` est la version sans texte. Ses teintes ne sont définies nulle part dans le code : ne pas en déduire de tokens.
