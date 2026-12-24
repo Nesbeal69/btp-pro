@@ -148,7 +148,7 @@ function PlanBadge({ t, plan }) {
       aria-haspopup="dialog"
       title={t('billing.upgradeHint')}
       aria-label={t('billing.upgradeHint')}
-      className={`${base} border-dashed border-slate-400 text-slate-600 transition-colors hover:text-slate-950`}
+      className={`${base} border-blue-600 text-blue-700 transition-colors hover:text-blue-900`}
     >
       {t('billing.plans.essentiel.name')}
     </button>
@@ -251,7 +251,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
         aria-label={open ? t('common.close') : t('nav.menu')}
         aria-expanded={open}
         aria-controls="mobile-module-menu"
-        className={`app-key flex h-11 w-11 items-center justify-center text-slate-900 md:h-9 md:w-9 ${FOCUS}`}
+        className={`app-key flex h-11 w-11 items-center justify-center md:h-9 md:w-9 ${FOCUS}`}
       >
         {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
       </button>

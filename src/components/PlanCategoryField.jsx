@@ -172,7 +172,7 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
                 <button type="button" onClick={create} className="app-cta min-h-11 px-4 text-sm font-bold">
                   {t('planning.categories.add')}
                 </button>
-                <button type="button" onClick={reset} className="min-h-11 rounded-lg px-3 text-sm font-bold text-slate-700 hover:bg-slate-100">
+                <button type="button" onClick={reset} className="app-key min-h-11 px-3 text-sm font-bold">
                   {t('common.cancel')}
                 </button>
               </div>

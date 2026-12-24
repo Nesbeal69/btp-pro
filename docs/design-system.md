@@ -13,7 +13,7 @@ Les valeurs sont dans `.app-theme` ([src/index.css](../src/index.css)). Les cont
 | Fond | `#f4f5f7` | Page |
 | Surface | `#ffffff` | Tableau, panneau, fenêtre |
 | Trait | `#dfe3e8` (`slate-200`) | Bordure de surface, séparateur |
-| Trait de contrôle | `#c5ccd5` (`slate-300`) | Champ, bouton secondaire |
+| Trait de contrôle | `#c5ccd5` (`slate-300`) | Champ, choix |
 | Texte | `#0e131b` / `#343d4b` / `#465060` | Principal / courant / secondaire |
 | Bleu de plan | `#1f4e8c` (`blue-600`) | Action principale, sélection, jour même |
 | Teinte de survol | `#f2f4f8` (`--app-tint`) | Bleu de plan à 6 % sur blanc |
@@ -41,7 +41,10 @@ Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de pla
 
 Le relief indique ce qui est cliquable. Il reste court et net : ni dégradé, ni effet 3D.
 
-- **Boutons secondaires et actions de ligne** (`app-key`, `app-icon`) : au survol et au focus clavier, contour de 1,5 px `#1f4e8c`, fond `--app-tint`, montée de 1 px. Le contour est un trait de 1 px complété par un demi-pixel d'ombre nette : la taille du bouton ne change pas.
+- **Boutons** (`app-key`) : bleu plein, texte et icônes blancs ; au survol, bleu plus foncé et montée de 1 px.
+- **Refuser, supprimer** (`app-danger`, `DANGER_BUTTON`) : rouge sur blanc, jamais bleu, pour éviter une suppression par erreur.
+- **Choix** (`app-choice`, `Segmented`) : blanc au repos, bleu quand il est actif.
+- **Actions de ligne** (`app-icon`) : icône bleue sans cadre ; au survol et au focus clavier, contour de 1,5 px `#1f4e8c`, fond `--app-tint`, montée de 1 px.
 - **Bouton principal** (`app-cta`) : bleu plein, sans contour ni déplacement.
 - **Blocs** (`app-panel`) : ombre `--app-panel-shadow`, `0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06)`. Les boutons gardent l'ombre courte `--app-shadow`.
 - **Blocs cliquables** (`app-panel-action`) : au survol et au focus clavier, contour bleu et reflet bleu sous la carte (`--app-panel-glow`) ; au survol, montée de 2 px. Un bloc non cliquable ne réagit pas.
@@ -58,13 +61,15 @@ Mulish, hébergée avec l'application, chiffres tabulaires. Graisses : 650 pour 
 | Classe | Repos | Survol | Appui | Désactivé |
 |---|---|---|---|---|
 | `app-cta` | `blue-600`, texte blanc | `blue-700` | `blue-800` | `slate-200`, texte `slate-500` |
-| `app-key` | blanc, trait `slate-300`, ombre courte | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | `slate-50`, texte `slate-500`, sans ombre |
-| `app-icon` | sans cadre, `slate-600` | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | |
+| `app-key` | `blue-600`, texte blanc, ombre courte | `blue-700`, montée de 1 px | `blue-800` | `slate-100`, texte `slate-500`, sans ombre |
+| `app-danger` | blanc, trait `red-300`, texte `red-700` | `red-50`, trait `red-600`, montée de 1 px | `red-100` | opacité 60 % |
+| `app-choice` | blanc, trait `slate-300`, ombre courte | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | `slate-50`, texte `slate-500`, sans ombre |
+| `app-icon` | sans cadre, `blue-600` | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | |
 | `app-panel-action` | trait `slate-200`, ombre de bloc | contour bleu, `slate-50`, reflet bleu, montée de 2 px | sans montée | |
 | `app-field` | blanc, trait `slate-300` | trait `slate-400` | | `slate-50` |
 | Navigation, segment | texte `slate-700` | `slate-50` | actif : fond gris, texte `slate-950` | |
 
-Focus clavier : anneau bleu de 2 px partout (`FOCUS`), en plus du relief sur `app-key` et `app-icon`.
+Focus clavier : anneau bleu de 2 px partout (`FOCUS`), en plus du relief sur `app-choice` et `app-icon`.
 
 ## 2. Composants partagés (`src/components/ui`)
 

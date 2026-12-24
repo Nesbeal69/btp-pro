@@ -132,7 +132,7 @@ export default function PlanningMatrix({
             options={[MATRIX_FILTERS.ALL, MATRIX_FILTERS.INCOMPLETE].map(id => ({ id, text: t(`planning.matrix.filters.${id}`) }))}
           />
           {!matrix.saturdayHasTasks && (
-            <label className="flex items-center app-key min-h-10 cursor-pointer gap-2 px-3 text-sm font-semibold text-slate-700">
+            <label className="flex items-center app-choice min-h-10 cursor-pointer gap-2 px-3 text-sm font-semibold text-slate-700">
               <input type="checkbox" checked={showSaturday} onChange={event => onToggleSaturday(event.target.checked)} className="h-4 w-4 rounded accent-blue-600" />
               {t('planning.matrix.showSaturday')}
             </label>

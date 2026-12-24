@@ -19,17 +19,17 @@ export default function DashboardHeader({
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         {projectCode && (
-          <div className="app-key relative flex min-h-11 min-w-0 items-center gap-2 pl-2.5 text-[13px] font-semibold has-focus-visible:border-blue-600 has-focus-visible:bg-(--app-tint) md:min-h-9">
-            <Key className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-            <span className={`text-slate-700 ${codeVisible ? 'max-sm:sr-only' : ''}`}>{t('dashboard.projectCode')}</span>
-            {codeVisible && <strong className="break-all font-mono text-slate-950">{projectCode}</strong>}
+          <div className="app-key relative flex min-h-11 min-w-0 items-center gap-2 pl-2.5 text-[13px] font-semibold has-focus-visible:bg-blue-700 md:min-h-9">
+            <Key className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className={codeVisible ? 'max-sm:sr-only' : ''}>{t('dashboard.projectCode')}</span>
+            {codeVisible && <strong className="break-all font-mono">{projectCode}</strong>}
             <button
               type="button"
               onClick={onToggleCode}
               title={t(codeVisible ? 'dashboard.hideCode' : 'dashboard.showCode')}
               aria-label={t(codeVisible ? 'dashboard.hideCode' : 'dashboard.showCode')}
               aria-expanded={codeVisible}
-              className={`ml-auto flex h-10 w-10 items-center justify-center rounded-md text-slate-600 transition-colors hover:text-slate-950 md:h-8 md:w-8 ${codeVisible ? '' : 'after:absolute after:inset-0'} ${FOCUS}`}
+              className={`ml-auto flex h-10 w-10 items-center justify-center rounded-md text-white transition-colors md:h-8 md:w-8 ${codeVisible ? '' : 'after:absolute after:inset-0'} ${FOCUS}`}
             >
               {codeVisible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
             </button>

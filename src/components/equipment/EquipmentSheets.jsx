@@ -25,7 +25,7 @@ export function SheetButton({ tone = 'primary', busy = false, disabled = false, 
   const tones = {
     primary: 'bg-blue-600 text-white hover:bg-blue-500',
     danger: 'bg-red-600 text-white hover:bg-red-500',
-    ghost: 'app-key text-slate-700',
+    ghost: 'app-key',
   };
   return (
     <button
@@ -114,7 +114,7 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
                 type="button"
                 onClick={() => setShowPhoto(value => !value)}
                 aria-expanded={showPhoto}
-                className="app-key inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                className="app-key inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold"
               >
                 {showPhoto ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Camera className="h-3.5 w-3.5" aria-hidden="true" />}
                 {showPhoto ? t('tools.unitPhoto.hide') : t('tools.unitPhoto.show')}
@@ -585,7 +585,7 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
               <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><ImagePlus className="h-5 w-5" aria-hidden="true" /></div>
             )}
             <div className="flex flex-col items-start gap-1">
-              <label htmlFor={ids.photo} className="app-key inline-flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700">
+              <label htmlFor={ids.photo} className="app-key inline-flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs font-bold">
                 {photoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />}
                 {photoBusy ? t('tools.form.compressing') : photo ? t('tools.form.photoChange') : t('tools.form.photoAdd')}
               </label>

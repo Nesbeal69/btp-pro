@@ -54,7 +54,7 @@ export default function CompanyAccounts({ t, accounts, loading = false, locale }
             role="tab"
             aria-selected={filter === value}
             onClick={() => setFilter(value)}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'}`}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'}`}
           >
             {t(`companyView.accounts.filters.${value}`)} · {counts[value]}
           </button>

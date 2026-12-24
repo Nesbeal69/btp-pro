@@ -10,7 +10,7 @@ export default function Segmented({ label, options, value, onChange, className =
           type="button"
           aria-pressed={value === id}
           onClick={() => onChange(id)}
-          className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap border-l border-slate-300 px-3 text-[13px] font-semibold transition-colors first:border-l-0 focus-visible:-outline-offset-2! ${FOCUS} ${value === id ? 'bg-slate-200 text-slate-950' : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-950'}`}
+          className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap border-l border-slate-300 px-3 text-[13px] font-semibold transition-colors first:border-l-0 focus-visible:-outline-offset-2! ${FOCUS} ${value === id ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-950'}`}
         >
           {Icon && <Icon className="h-4 w-4" aria-hidden="true" />} {text}
         </button>

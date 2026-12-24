@@ -124,7 +124,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
               type="button"
               aria-pressed={filter === key}
               onClick={() => changeFilter(setFilter, key)}
-              className={`${CHIP} ${filter === key ? 'border-slate-400 bg-slate-200 text-slate-950' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'}`}
+              className={`${CHIP} ${filter === key ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'}`}
             >
               {t(`attendance.filter.${key}`)} <span className="font-bold tabular-nums">{totals[key]}</span>
             </button>

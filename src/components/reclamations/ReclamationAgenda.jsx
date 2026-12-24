@@ -5,7 +5,7 @@ import { PRIMARY, SECONDARY, URGENCY_STYLES } from './reclamationStyle';
 
 const WEEKDAYS = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1)); // du lundi au dimanche
 const PANEL = 'min-w-0 app-panel p-4 md:p-5';
-const ICON_BUTTON = 'app-key flex h-11 w-11 items-center justify-center text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600 md:h-9 md:w-9';
+const ICON_BUTTON = 'app-key flex h-11 w-11 items-center justify-center focus-visible:outline-2 focus-visible:outline-blue-600 md:h-9 md:w-9';
 
 // `agenda` : { month, counts, appointments (triés), overdue (triés), selectedDate, dateLabel, onSelect, onMonth, onGoTo }.
 export default function ReclamationAgenda({ t, locale, today, agenda, actions }) {

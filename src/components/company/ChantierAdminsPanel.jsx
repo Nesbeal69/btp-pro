@@ -89,7 +89,7 @@ export default function ChantierAdminsPanel({
               role="radio"
               aria-checked={action === value}
               onClick={() => { setAction(value); setError(''); }}
-              className={`border-l border-slate-300 px-3.5 text-[13px] font-semibold transition-colors first:border-l-0 ${action === value ? 'bg-slate-200 text-slate-950' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'}`}
+              className={`border-l border-slate-300 px-3.5 text-[13px] font-semibold transition-colors first:border-l-0 ${action === value ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'}`}
             >
               {t(`companyView.admins.actions.${value}`)}
             </button>
@@ -102,7 +102,7 @@ export default function ChantierAdminsPanel({
             {t('companyView.admins.summary', { people: selectedUsers.length, chantiers: chantierCount })}
           </p>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} disabled={busy} className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 disabled:opacity-60">
+            <button type="button" onClick={onClose} disabled={busy} className="min-h-11 app-key px-4 py-2 text-sm font-semibold">
               {t('common.cancel')}
             </button>
             <button

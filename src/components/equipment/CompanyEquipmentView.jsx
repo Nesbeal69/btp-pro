@@ -40,12 +40,12 @@ export function CompanyToolRow({ t, locale, tool, uid, manager, toRecover = fals
       <span className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
         <ConditionBadge t={t} condition={toolCondition(tool)} />
         {manager && !onActiveLoan(tool) && (
-          <button type="button" onClick={() => onAction('assign', tool)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700">
+          <button type="button" onClick={() => onAction('assign', tool)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
             <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.company.actions.assign')}
           </button>
         )}
         {manager && holder && !onActiveLoan(tool) && (
-          <button type="button" onClick={() => onAction('restitution', tool)} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${toRecover ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100' : 'app-key text-slate-700'}`}>
+          <button type="button" onClick={() => onAction('restitution', tool)} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${toRecover ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100' : 'app-key'}`}>
             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.company.actions.restitution')}
           </button>
         )}

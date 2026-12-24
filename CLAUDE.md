@@ -3,11 +3,11 @@ Projet BÂTIR+ PRO (btp-pro) :
 - RBAC : l'affichage et les presets ne changent jamais les permissions réelles du rôle.
 - UI : thème « Régulation », défini par `.app-theme` dans `src/index.css` et décrit dans `docs/design-system.md` (application connectée seulement ; vitrine, connexion et onboarding gardent leurs couleurs) :
   - outil dense de régulation : fond `#f4f5f7`, surfaces blanches `app-panel` à trait de 1 px et ombre nette (`--app-panel-shadow`), sans dégradé ni effet 3D, rayons de 8 px au plus ; pas de cyan ;
-  - micro-relief : au survol et au focus clavier, `app-key` et `app-icon` prennent un contour bleu de 1,5 px, la teinte `--app-tint` et montent de 1 px ; `app-cta` reste bleu plein ; seul un bloc cliquable réagit au survol (`app-panel-action` : contour et reflet bleus, montée de 2 px) ;
+  - micro-relief : tous les boutons d'action (`app-key`, `app-cta`) sont bleu plein, texte blanc ; au survol et au focus clavier, `app-choice` et `app-icon` prennent un contour bleu de 1,5 px, la teinte `--app-tint` et montent de 1 px ; seul un bloc cliquable réagit au survol (`app-panel-action` : contour et reflet bleus, montée de 2 px) ;
   - accueil : chaque carte ouvre son onglet (`PanelTitle`), les boutons internes passent au-dessus ; Réclamations ne montre que le nombre de RDV, ceux du jour en orange ; « Réorganiser » est dans « Personnaliser » ;
   - page : `PageHeader`, `StatStrip`, barre de filtres, puis tableau pleine largeur ou liste (composants dans `src/components/ui`) ;
   - barre latérale blanche repliable en rail d'icônes, fil d'Ariane dans l'en-tête, un seul défilement (celui de la page) ;
-  - action principale `app-cta`, action secondaire `app-key`, action de ligne `app-icon`, champ `app-field` ;
+  - action principale `app-cta`, autre action `app-key`, refus ou suppression `app-danger` (rouge), choix `app-choice` (blanc, bleu si actif), action de ligne `app-icon`, champ `app-field` ;
   - sens des couleurs : bleu de plan = action et sélection, orange / ambre = alertes, vert = validé, rouge = retard, blocage ou suppression ; les modules n'ont pas de couleur ;
   - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l'équipe toujours écrit ;
   - Planning : tableau par défaut (accordéon sur mobile et tablette), horaire toujours en premier ; la couleur d'une tâche vient seulement de sa catégorie, celle d'un avatar de son équipe ;

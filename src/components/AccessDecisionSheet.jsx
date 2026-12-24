@@ -139,7 +139,7 @@ function FooterButton({ tone = 'primary', busy = false, disabled = false, onClic
   const tones = {
     primary: 'bg-blue-600 text-white hover:bg-blue-700',
     danger: 'bg-red-50 text-red-600 hover:bg-red-100',
-    ghost: 'text-slate-500 hover:bg-slate-200/60 hover:text-slate-800',
+    ghost: 'app-key',
   };
   return (
     <button

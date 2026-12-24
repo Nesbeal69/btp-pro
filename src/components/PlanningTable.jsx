@@ -1,6 +1,6 @@
 import { ChevronDown, Copy, FileText, Pencil, Trash2 } from 'lucide-react';
 import { taskColorStyle } from '../utils/planColors';
-import { FOCUS, SECONDARY_BUTTON } from './ui/focus';
+import { DANGER_BUTTON, FOCUS, SECONDARY_BUTTON } from './ui/focus';
 import { NO_TEAM_TONE } from './workers/workerStyle';
 
 function Lot({ task }) {
@@ -135,7 +135,7 @@ export default function PlanningTable({
                         {canManage(row) && (
                           <span className="flex justify-end">
                             {actions(row).map(({ id, Icon, label, run, danger }) => (
-                              <button key={id} type="button" onClick={run} title={label} aria-label={label} className={`app-icon transition-colors ${FOCUS} ${danger ? 'hover:text-red-700!' : ''}`}>
+                              <button key={id} type="button" onClick={run} title={label} aria-label={label} className={`app-icon transition-colors ${FOCUS} ${danger ? 'text-red-700!' : ''}`}>
                                 <Icon className="h-4 w-4" aria-hidden="true" />
                               </button>
                             ))}
@@ -197,7 +197,7 @@ export default function PlanningTable({
                   {canManage(row) && (
                     <div className="flex flex-wrap gap-2 *:flex-1">
                       {actions(row).map(({ id, Icon, text, label, run, danger }) => (
-                        <button key={id} type="button" onClick={run} title={label} className={`${SECONDARY_BUTTON} px-2.5! ${danger ? 'text-red-700!' : ''}`}>
+                        <button key={id} type="button" onClick={run} title={label} className={`${danger ? DANGER_BUTTON : SECONDARY_BUTTON} px-2.5!`}>
                           <Icon className="h-4 w-4" aria-hidden="true" /> {text}
                         </button>
                       ))}

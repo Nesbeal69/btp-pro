@@ -50,7 +50,7 @@ export default function WorkerCard({
               aria-label={`${t('workers.phoneDirect')} : ${fullName}, ${phoneLabel}`}
               className={`${SECONDARY_BUTTON} w-full tabular-nums md:min-h-8! md:w-auto`}
             >
-              <Phone className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+              <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="truncate">{phoneLabel}</span>
             </a>
           ) : (

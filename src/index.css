@@ -195,11 +195,11 @@
 .app-theme main :where(.shadow-xs, .shadow-sm, .shadow, .shadow-md, .shadow-lg) { --tw-shadow: var(--app-shadow); }
 
 /* Micro-relief des actions secondaires, des actions de ligne et des blocs cliquables. */
-.app-theme :is(.app-key, .app-icon, .app-panel-action) {
+.app-theme :is(.app-key, .app-choice, .app-danger, .app-icon, .app-panel-action) {
   transition: color 120ms, background-color 120ms, border-color 120ms, box-shadow 120ms, translate 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-theme :is(.app-key, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
+  .app-theme :is(.app-key, .app-choice, .app-danger, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
 }
 
 /* Sur téléphone, un bouton ou un choix fait au moins 40 px de haut, même si sa classe en prévoit 36. */
@@ -237,8 +237,36 @@
   &:active:not(:disabled) { background-color: var(--color-blue-100); translate: none; }
 }
 
-/* Action secondaire : surface blanche, trait net, relief au survol. */
+/* Bouton d'action : bleu plein, texte et icônes blancs, montée de 1 px au survol. */
 @utility app-key {
+  border: 1px solid var(--color-blue-600);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-blue-600);
+  color: #fff;
+  box-shadow: var(--app-shadow);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--color-blue-700); background-color: var(--color-blue-700); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-800); translate: none; }
+  &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); background-color: var(--color-slate-100); box-shadow: none; cursor: not-allowed; }
+}
+
+/* Suppression ou refus : même forme, en rouge, pour ne pas être confondu avec les actions bleues. */
+@utility app-danger {
+  border: 1px solid var(--color-red-300);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-red-700);
+  box-shadow: var(--app-shadow);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--color-red-600); background-color: var(--color-red-50); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-red-100); translate: none; }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+/* Choix à cocher ou à sélectionner : blanc au repos, pour que le choix actif, en bleu, se distingue. */
+@utility app-choice {
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-lg);
   background-color: #fff;
@@ -257,10 +285,10 @@
   height: var(--app-control-touch);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  color: var(--color-slate-600);
+  color: var(--color-blue-600);
   @media (min-width: 64rem) and (pointer: fine) { width: 2rem; height: 2rem; }
   @apply app-relief;
-  &:hover:not(:disabled) { color: var(--color-slate-950); }
+  &:hover:not(:disabled) { color: var(--color-blue-800); }
 }
 
 /* Champ, liste déroulante ou recherche d'une barre de filtres. */

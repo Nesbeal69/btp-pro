@@ -140,15 +140,15 @@ export default function PointageReportDialog({
             type="button"
             onClick={downloadXlsx}
             disabled={!report || empty || busy}
-            className="app-key inline-flex min-h-11 items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold text-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="app-key inline-flex min-h-11 items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" /> {t('attendance.report.excel')}
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" /> {t('attendance.report.excel')}
           </button>
           <button
             type="button"
             onClick={downloadPdf}
             disabled={!report || empty || busy}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 app-cta px-3 py-2.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             <FileText className="h-4 w-4" aria-hidden="true" /> {t('attendance.report.pdf')}
           </button>
