@@ -3638,7 +3638,7 @@ test('team plans sent to everyone stay inside their team; personal plans follow 
   await assertFails(teamQuery('team-b'));
 });
 
-test('external members lose access after their end date, without waiting for the nightly closure', async () => {
+test('interim and external members lose access after their end date, without waiting for the nightly closure', async () => {
   const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
   const seed = (assignment) => testEnv.withSecurityRulesDisabled(async context => {
     await updateDoc(doc(context.firestore(), 'chantier_members', `worker-a_${projectCode}`), {
@@ -3666,6 +3666,9 @@ test('external members lose access after their end date, without waiting for the
     { assignmentType: 'external', endAt: day(5) },
     { assignmentType: 'external', endAt: day(1) },
     { assignmentType: 'external', endAt: null },
+    { assignmentType: 'interim', endAt: day(1) },
+    // Intérimaire accepté d'office : pas de date de fin, accès conservé.
+    { assignmentType: 'interim', endAt: null },
     { assignmentType: 'permanent', endAt: null },
     {},
   ]) {
@@ -3673,11 +3676,17 @@ test('external members lose access after their end date, without waiting for the
     for (const read of reads) await assertSucceeds(read());
     await assertSucceeds(request());
   }
-  for (const endAt of [day(-2), '2001-01-31', 'illisible']) {
-    await seed({ assignmentType: 'external', endAt });
+  for (const [assignmentType, endAt] of [
+    ['external', day(-2)], ['external', '2001-01-31'], ['external', 'illisible'], ['interim', day(-2)], ['interim', 'illisible'],
+  ]) {
+    await seed({ assignmentType, endAt });
     for (const read of reads) await assertFails(read());
     await assertFails(request());
   }
+  // Ancienne mission devenue administrateur du chantier : jamais coupée, comme à la clôture nocturne.
+  await seed({ assignmentType: 'interim', endAt: day(-2), chantierRole: 'admin' });
+  for (const read of reads) await assertSucceeds(read());
+  await seed({ assignmentType: 'interim', endAt: day(-2), chantierRole: 'member' });
   // Sa propre adhésion reste lisible : l'application sait qu'il est membre et peut afficher la suite.
   await assertSucceeds(getDoc(doc(db, 'chantier_members', `worker-a_${projectCode}`)));
 });

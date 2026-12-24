@@ -1,12 +1,14 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la clôture nocturne. Le jour se
-    // termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la fin de la journée.
-    // Date illisible = accès refusé. Sans endAt, ou pour les autres types d'affectation : inchangé.
-    function externalAccessOpen(member) {
-      return member.get('assignmentType', '') != 'external'
+    // Intérimaire ou externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la
+    // clôture nocturne. Le jour se termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la
+    // fin de la journée. Date illisible = accès refusé. Sans endAt, salarié ou administrateur du chantier (épargné
+    // aussi par closeExpiredMissions) : inchangé.
+    function missionAccessOpen(member) {
+      return !(member.get('assignmentType', '') in ['interim', 'external'])
         || member.get('endAt', null) == null
+        || member.get('chantierRole', '') == 'admin'
         || request.time < timestamp.date(int(member.endAt.split('-')[0]), int(member.endAt.split('-')[1]),
           int(member.endAt.split('-')[2])) + duration.value(23, 'h');
     }
@@ -19,7 +21,7 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.status == 'approved'
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.userUid == request.auth.uid
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.projectCode == projectCode
-        && externalAccessOpen(firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data);
+        && missionAccessOpen(firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data);
     }
 
     // Documents du chantier : la fiche Firestore chantiers/{code}/documents/{id} porte le partage.
@@ -29,7 +31,7 @@ service firebase.storage {
       return membership.status == 'approved'
         && membership.userUid == request.auth.uid
         && membership.projectCode == projectCode
-        && externalAccessOpen(membership);
+        && missionAccessOpen(membership);
     }
 
     function chantierDocManager(projectCode) {
