@@ -201,7 +201,7 @@ export const photoPath = (projectCode, quitusId, photoId) => `quitus/${projectCo
 
 export function placeLabel(place = {}, t) {
   return ['building', 'floor', 'apartment'].filter(key => clean(place[key]))
-    .map(key => t(`quitus.placeShort.${key}`, { value: clean(place[key]) })).join(', ');
+    .map(key => t(`quitus.placeShort.${key}`, { value: shortPlace(key, place[key]) })).join(', ');
 }
 
 export const quitusTitle = quitus => clean(quitus.title) || quitus.formName;
@@ -215,7 +215,62 @@ export function filterQuitus(items, { search = '', status = 'all' } = {}) {
     if (status !== 'all' && item.status !== status) return false;
     const text = normalize([item.title, item.formName, item.signerName, item.createdByName, ...PLACE_FIELDS.map(key => item.place?.[key])].join(' '));
     return words.every(word => text.includes(word));
-  }).sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
+  }).sort(byNewest);
+}
+
+// --- Classement -----------------------------------------------------------------------------------------------
+
+// Du plus récemment créé au plus ancien, puis par identifiant : ordre stable. Compléter ou signer un quitus ne le
+// déplace pas (createdAt est figé par les règles Firestore).
+export const byNewest = (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+// « Bât A », « bâtiment a » et « A » désignent le même lieu : le mot générique est retiré (4 langues de l'application).
+const PLACE_WORDS = {
+  building: /^(?:b[âa]timents?|b[âa]t|building|bldg|edif[íi]cio|ed|cl[ăa]direa?|cl)(?!\p{L})[\s.:_-]*/iu,
+  apartment: /^(?:appartement|appart|appt|apt|app|ap|logement|logt|lgt|log|unit|flat|fra[çc][ãa]o|fr|apartament(?:ul)?)(?!\p{L})[\s.:_-]*/iu,
+};
+const NUMBER_SIGN = /^n[°ºo]\.?\s*(?=\d)/i;
+export function shortPlace(kind, value) {
+  const raw = clean(value).normalize('NFC');
+  const short = (PLACE_WORDS[kind] ? raw.replace(PLACE_WORDS[kind], '') : raw).replace(NUMBER_SIGN, '').trim() || raw;
+  return short.length <= 3 ? short.toUpperCase() : short;
+}
+// Clé de regroupement : sans mot générique, accents, casse ni ponctuation. '' = non renseigné.
+export const placeKey = (kind, value) => normalize(shortPlace(kind, value)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// `items` déjà triés par byNewest : chaque groupe prend la place de son quitus le plus récent.
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (groups.has(key)) groups.get(key).push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups].map(([key, entries]) => ({ key, items: entries }));
+}
+const buildingKey = item => placeKey('building', item.place?.building);
+const apartmentKey = item => placeKey('apartment', item.place?.apartment);
+const named = kind => group => ({ ...group, name: shortPlace(kind, group.items[0].place?.[kind]) });
+
+// Dossier (formulaire d'origine) > bâtiment > logement.
+export const quitusByDocument = items => groupBy([...items].sort(byNewest), item => item.formId || item.formName)
+  .map(folder => ({
+    ...folder,
+    buildings: groupBy(folder.items, buildingKey).map(named('building'))
+      .map(building => ({ ...building, units: groupBy(building.items, apartmentKey).map(named('apartment')) })),
+  }));
+
+// Tous les documents d'un même logement ensemble.
+export const quitusByUnit = items => groupBy([...items].sort(byNewest), item => JSON.stringify([buildingKey(item), apartmentKey(item)]));
+
+// Bâtiments déjà saisis, une seule écriture par bâtiment (la plus récente).
+export const knownBuildings = items => groupBy([...items].sort(byNewest), buildingKey).filter(group => group.key)
+  .map(named('building')).map(group => group.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+// Nom du dossier : modèle traduit, sinon nom actuel du formulaire, sinon nom gardé par le quitus le plus récent.
+export function documentName(item, forms, t) {
+  const template = TEMPLATE_IDS.find(id => templateFormId(id) === item.formId);
+  return template ? t(`quitus.templates.${template}`) : forms.find(form => form.id === item.formId)?.name || item.formName;
 }
 
 export const canDeleteQuitus = (item, { uid, canManage, readOnly }) => !readOnly && item.status === 'draft' && (canManage || item.createdBy === uid);

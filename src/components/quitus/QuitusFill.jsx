@@ -1,5 +1,5 @@
 // Remplir, faire signer ou consulter un quitus. Quitter l'écran enregistre le brouillon s'il a changé.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, Download, Loader2, PenLine, Save } from 'lucide-react';
 import ConfirmSheet from '../ConfirmSheet';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
@@ -15,7 +15,7 @@ export function StatusBadge({ t, status }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${signed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{t(`quitus.status.${signed ? 'signed' : 'draft'}`)}</span>;
 }
 
-export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, readOnly, onClose, onNotify }) {
+export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, buildings = [], readOnly, onClose, onNotify }) {
   const [quitus, setQuitus] = useState(initial);
   const [signerName, setSignerName] = useState(initial.place?.client || '');
   const [signerTouched, setSignerTouched] = useState(false);
@@ -24,6 +24,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const buildingsId = useId();
   const latest = useRef(initial);
   const dirty = useRef(false);
   const saving = useRef(null);
@@ -151,13 +152,14 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
             </label>
             {PLACE_FIELDS.map(key => (
               <label key={key} className={`text-sm font-semibold text-slate-800 ${key === 'client' ? 'col-span-3' : ''}`}>{t(`quitus.place.${key}`)}
-                <input className={`${INPUT} mt-1 font-normal`} maxLength={LIMITS.place} value={quitus.place?.[key] || ''} onChange={event => {
+                <input className={`${INPUT} mt-1 font-normal`} maxLength={LIMITS.place} list={key === 'building' ? buildingsId : undefined} value={quitus.place?.[key] || ''} onChange={event => {
                   const { value } = event.target;
                   change(current => ({ ...current, place: { ...current.place, [key]: value } }));
                   if (key === 'client' && !signerTouched) setSignerName(value);
                 }} />
               </label>
             ))}
+            <datalist id={buildingsId}>{buildings.map(name => <option key={name} value={name} />)}</datalist>
           </div>
         )}
       </div>

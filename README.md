@@ -237,6 +237,7 @@ Onglet `quitus` (`src/components/quitus/`), partagé entre les membres du chanti
 
 - **Formulaires** (`chantiers/{code}/quitusForms`) : créés et modifiés par les administrateurs du chantier. Les modèles prêts à l'emploi sont dans `quitusModel.js`, leurs textes dans `translations.js` (4 langues).
 - **Quitus** (`chantiers/{code}/quitus`) : tout membre approuvé crée, complète et fait signer un brouillon. Chaque quitus garde une copie des champs de son formulaire. Une fois signé, il ne peut plus être modifié ni supprimé (règles Firestore) ; le champ `revision` refuse un enregistrement parti d'une version dépassée.
+- **Classement** (`quitusModel.js`) : « Par document » (formulaire, bâtiment, logement) ou « Par logement ». À chaque niveau, le quitus créé le plus récemment d'abord (`createdAt`, puis identifiant) ; `createdAt` ne change jamais après la création. « A », « Bât A » et « bâtiment a » forment un seul groupe, sans modifier la valeur saisie. Le classement ne porte que sur les quitus déjà chargés (« 50+ » s'il en reste) ; rien n'est copié dans Documents.
 - **Photos** : Storage `quitus/{code}/{id}/`, JPEG de 1 600 px au plus, figées à la signature.
 - **Coûts** : aucune lecture hors de l'onglet ouvert ; 50 quitus par page, les plus anciens à la demande.
 - La signature au doigt n'est pas une signature électronique certifiée.

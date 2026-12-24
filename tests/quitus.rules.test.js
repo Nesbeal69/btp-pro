@@ -80,6 +80,7 @@ test('création : brouillon à son nom uniquement', async () => {
 test('brouillon : tout membre le complète, sans changer sa structure ni partir d’une version dépassée', async () => {
   await assertFails(updateDoc(doc(as('w2'), base, 'd1'), edit('w2', { sections: [] })));
   await assertFails(updateDoc(doc(as('w2'), base, 'd1'), edit('w2', { createdBy: 'w2' })));
+  await assertFails(updateDoc(doc(as('w2'), base, 'd1'), edit('w2', { createdAt: serverTimestamp() })));
   await assertFails(updateDoc(doc(as('w2'), base, 'd1'), edit('w2', { signature: png })));
   await assertSucceeds(updateDoc(doc(as('w2'), base, 'd1'), edit('w2')));
   await assertFails(updateDoc(doc(as('w1'), base, 'd1'), edit('w1')));

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ClipboardSignature, Copy, FileText, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, ClipboardSignature, Copy, FileText, Folder, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import ConfirmSheet from '../ConfirmSheet';
 import EmptyState from '../ui/EmptyState';
-import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
+import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import PageHeader from '../ui/PageHeader';
 import SearchField from '../ui/SearchField';
 import Segmented from '../ui/Segmented';
@@ -11,24 +11,26 @@ import StatStrip from '../ui/StatStrip';
 import QuitusFill, { errorKey, StatusBadge } from './QuitusFill';
 import QuitusFormEditor from './QuitusFormEditor';
 import {
-  allFields, canDeleteQuitus, createForm, createQuitus, duplicateForm, filterQuitus, formFromTemplate, newId, placeLabel,
-  quitusTitle, TEMPLATE_IDS, toMillis,
+  allFields, canDeleteQuitus, createForm, createQuitus, documentName, duplicateForm, filterQuitus, formFromTemplate, knownBuildings, newId,
+  placeLabel, quitusByDocument, quitusByUnit, quitusTitle, shortPlace, TEMPLATE_IDS, toMillis,
 } from './quitusModel';
 
 const ICON_BUTTON = `app-icon ${FOCUS}`;
 
-function QuitusRow({ t, locale, item, context, onOpen, onDelete }) {
-  const place = [item.place?.client, placeLabel(item.place, t)].filter(Boolean).join(' · ');
-  const date = toMillis(item.status === 'signed' ? item.signedAt : item.updatedAt);
+// `documentLabel` : nom du document, affiché quand la ligne n'est pas déjà dans son dossier.
+function QuitusRow({ t, locale, item, documentLabel = '', context, onOpen, onDelete }) {
+  const title = item.title?.trim() || documentLabel || item.formName;
+  const place = [title !== documentLabel && documentLabel, item.place?.client, placeLabel({ floor: item.place?.floor }, t)].filter(Boolean).join(' · ');
+  const date = toMillis(item.createdAt);
   return (
     <li className="flex items-center gap-2 px-3 py-2.5 transition-colors hover:bg-slate-50 md:px-4" data-quitus-row={item.id}>
       <button type="button" onClick={() => onOpen(item)} className={`flex min-h-11 min-w-0 flex-1 flex-col gap-1 rounded-lg text-left sm:flex-row sm:items-center sm:gap-4 ${FOCUS}`}>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-slate-950">{quitusTitle(item)}</span>
-          <span className="block truncate text-[13px] text-slate-600">{place || t('quitus.noPlace')}</span>
+          <span className="block truncate text-sm font-semibold text-slate-950">{title}</span>
+          {place && <span className="block truncate text-[13px] text-slate-600">{place}</span>}
         </span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] tabular-nums text-slate-600 sm:justify-end">
-          <span>{item.status === 'signed' ? item.signerName : item.createdByName}{date > 0 && `, ${new Date(date).toLocaleDateString(locale)}`}</span>
+          <span>{[item.status === 'signed' ? item.signerName : item.createdByName, date > 0 && t('quitus.createdOn', { date: new Date(date).toLocaleDateString(locale) })].filter(Boolean).join(', ')}</span>
           <StatusBadge t={t} status={item.status} />
         </span>
       </button>
@@ -39,13 +41,96 @@ function QuitusRow({ t, locale, item, context, onOpen, onDelete }) {
   );
 }
 
+const unitName = (t, name) => (name ? t('quitus.groups.apartment', { value: name }) : t('quitus.groups.noApartment'));
+
+// Contenu d'un dossier : bâtiments, puis logements.
+function FolderContent({ t, folder, row }) {
+  return folder.buildings.map(building => (
+    <section key={building.key} className="space-y-2" data-quitus-building={building.key}>
+      <h4 className="text-sm font-bold text-slate-800">{building.name ? t('quitus.groups.building', { value: building.name }) : t('quitus.groups.noBuilding')}</h4>
+      <div className="app-panel divide-y divide-slate-200">
+        {building.units.map(unit => (
+          <div key={unit.key} data-quitus-unit={unit.key}>
+            <h5 className="bg-slate-50 px-3 py-1.5 text-[13px] font-semibold text-slate-700 md:px-4">{unitName(t, unit.name)}</h5>
+            <ul className="divide-y divide-slate-200">{unit.items.map(item => row(item))}</ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  ));
+}
+
+// Quitus déjà filtrés, classés par document ou par logement. `total` ajoute « + » s'il reste des quitus à charger.
+function QuitusGroups({ t, items, forms, grouping, folderId, folderName, expanded, total, onFolder, row }) {
+  if (grouping === 'unit') {
+    return quitusByUnit(items).map(({ key, items: entries }) => {
+      const { place } = entries[0];
+      const heading = ['building', 'apartment'].map(kind => [kind, shortPlace(kind, place?.[kind])]).filter(([, value]) => value)
+        .map(([kind, value]) => t(`quitus.groups.${kind}`, { value })).join(' · ');
+      return (
+        <section key={key} className="space-y-2" data-quitus-unit={key}>
+          <h3 className="text-sm font-bold text-slate-800">{heading || t('quitus.noPlace')}</h3>
+          <ul className="app-panel divide-y divide-slate-200">{entries.map(item => row(item, documentName(item, forms, t)))}</ul>
+        </section>
+      );
+    });
+  }
+  const folders = quitusByDocument(items);
+  if (folderId) {
+    const folder = folders.find(entry => entry.key === folderId);
+    return (
+      <>
+        <button type="button" autoFocus onClick={() => onFolder('')} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.groups.allDocuments')}</button>
+        <h3 className="break-words text-base font-bold text-slate-950">{folderName}</h3>
+        {folder ? <FolderContent t={t} folder={folder} row={row} /> : <EmptyState title={t('quitus.noResults')} />}
+      </>
+    );
+  }
+  // Recherche ou filtre : les dossiers concernés s'ouvrent tous.
+  if (expanded) {
+    return folders.map(folder => (
+      <section key={folder.key} className="space-y-3" data-quitus-folder={folder.key}>
+        <h3 className="flex items-center gap-2 text-base font-bold text-slate-950"><Folder className="h-4 w-4 shrink-0 text-blue-600" aria-hidden="true" />{documentName(folder.items[0], forms, t)}</h3>
+        <FolderContent t={t} folder={folder} row={row} />
+      </section>
+    ));
+  }
+  return (
+    <ul className="app-panel divide-y divide-slate-200">
+      {folders.map(folder => {
+        const drafts = folder.items.filter(item => item.status !== 'signed').length;
+        const signed = folder.items.length - drafts;
+        return (
+          <li key={folder.key} data-quitus-folder={folder.key}>
+            <button type="button" onClick={() => onFolder(folder.key)} className={`flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:-outline-offset-2! md:px-4 ${FOCUS}`}>
+              <Folder className="h-5 w-5 shrink-0 text-blue-600" aria-hidden="true" />
+              <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+                <span className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-950">{documentName(folder.items[0], forms, t)}</span>
+                <span className="flex flex-wrap gap-1.5 text-xs font-semibold tabular-nums">
+                  {drafts > 0 && <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">{t('quitus.groups.drafts', { count: total(drafts) })}</span>}
+                  {signed > 0 && <span className="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">{t('quitus.groups.signed', { count: total(signed) })}</span>}
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // Liste des quitus et des formulaires, sans accès réseau (testée en rendu serveur).
 export function QuitusView({
-  t, locale, items, forms, loading, error, hasMore, loadingMore, onMore, context, view, onView, search, onSearch, status, onStatus,
+  t, locale, items, forms, loading, error, hasMore, loadingMore, onMore, context, view, onView, grouping, onGrouping, folderId, onFolder, search, onSearch, status, onStatus,
   onNew, onOpen, onDelete, onNewForm, onEditForm, onCopyForm, onDeleteForm,
 }) {
   const shown = useMemo(() => filterQuitus(items, { search, status }), [items, search, status]);
-  const count = wanted => `${items.filter(item => item.status === wanted).length}${hasMore ? '+' : ''}`;
+  const total = value => `${value}${hasMore ? '+' : ''}`;
+  const count = wanted => total(items.filter(item => item.status === wanted).length);
+  // Dossier vidé ou supprimé entre-temps : retour à la liste des dossiers.
+  const folder = grouping === 'document' && folderId ? items.find(item => (item.formId || item.formName) === folderId) : null;
+  const row = (item, documentLabel) => <QuitusRow key={item.id} t={t} locale={locale} item={item} documentLabel={documentLabel} context={context} onOpen={onOpen} onDelete={onDelete} />;
   const filter = wanted => () => { onView('quitus'); onStatus(status === wanted ? 'all' : wanted); };
   const canWrite = !context.readOnly;
   const canEditForms = context.canManage && canWrite;
@@ -74,6 +159,7 @@ export function QuitusView({
         <Segmented quiet label={t('quitus.viewLabel')} value={view} onChange={onView} options={[{ id: 'quitus', text: t('quitus.title') }, { id: 'forms', text: t('quitus.forms') }]} className="w-full sm:w-auto" />
         {view === 'quitus' && (
           <>
+            <Segmented quiet label={t('quitus.groups.label')} value={grouping} onChange={onGrouping} options={['document', 'unit'].map(id => ({ id, text: t(`quitus.groups.${id}`) }))} className="w-full sm:w-auto" />
             <SearchField value={search} onChange={onSearch} label={t('quitus.search')} />
             <Segmented quiet label={t('quitus.statusLabel')} value={status} onChange={onStatus} options={['all', 'draft', 'signed'].map(id => ({ id, text: t(`quitus.filter.${id}`) }))} className="w-full sm:w-auto" />
           </>
@@ -104,12 +190,14 @@ export function QuitusView({
         ) : <EmptyState title={t('quitus.noForms')} description={t(canEditForms ? 'quitus.noFormsManager' : 'quitus.noFormsMember')} action={canEditForms && <button type="button" onClick={onNewForm} className={SECONDARY_BUTTON}><Plus className="h-4 w-4" aria-hidden="true" />{t('quitus.newForm')}</button>} />
       ) : (
         <>
-          {shown.length
-            ? <ul className="app-panel divide-y divide-slate-200">{shown.map(item => <QuitusRow key={item.id} t={t} locale={locale} item={item} context={context} onOpen={onOpen} onDelete={onDelete} />)}</ul>
+          {status === 'draft' && items.length > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-quitus-scope>{t(hasMore ? 'quitus.draftScopeMore' : 'quitus.draftScope', { count: items.length })}</p>}
+          {items.length > 0 && status !== 'draft' && <p className="text-[13px] tabular-nums text-slate-600">{t('quitus.loadedCount', { count: total(items.length) })}</p>}
+          {shown.length || folder
+            ? <QuitusGroups t={t} items={shown} forms={forms} grouping={grouping} folderId={folder ? folderId : ''} folderName={folder ? documentName(folder, forms, t) : ''} expanded={Boolean(search.trim()) || status !== 'all'} total={total} onFolder={onFolder} row={row} />
             : !error && <EmptyState title={t(items.length ? 'quitus.noResults' : 'quitus.empty')} description={items.length ? '' : t('quitus.emptyHint')} />}
           {hasMore && (
             <div className="flex flex-col items-center gap-2">
-              {(search || status !== 'all') && <p className="text-[13px] text-slate-600">{t('quitus.partialSearch', { count: items.length })}</p>}
+              {(search || status === 'signed') && <p className="text-[13px] text-slate-600">{t('quitus.partialSearch', { count: items.length })}</p>}
               <button type="button" disabled={loadingMore} onClick={onMore} className={SECONDARY_BUTTON}>{loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{t('quitus.more')}</button>
             </div>
           )}
@@ -153,6 +241,8 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const [forms, setForms] = useState([]);
   const [error, setError] = useState('');
   const [view, setView] = useState('quitus');
+  const [grouping, setGrouping] = useState('document');
+  const [folderId, setFolderId] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [loadingMore, setLoadingMore] = useState(false);
@@ -186,6 +276,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   }, [api, db, projectCode]);
 
   const items = useMemo(() => [...page.items.values()], [page.items]);
+  const buildings = useMemo(() => knownBuildings(items), [items]);
   const more = async () => {
     setLoadingMore(true);
     try {
@@ -231,13 +322,14 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     );
   }
   if (open) {
-    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} readOnly={readOnly} onClose={() => setOpen(null)} onNotify={onNotify} />;
+    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onNotify={onNotify} />;
   }
   return (
     <>
       <QuitusView
         t={t} locale={locale} items={items} forms={forms} loading={page.loading} error={error} hasMore={page.full} loadingMore={loadingMore} onMore={more}
-        context={context} view={view} onView={setView} search={search} onSearch={setSearch} status={status} onStatus={setStatus}
+        context={context} view={view} onView={setView}
+        grouping={grouping} onGrouping={value => { setGrouping(value); setFolderId(''); }} folderId={folderId} onFolder={setFolderId} search={search} onSearch={setSearch} status={status} onStatus={setStatus}
         onNew={() => setPicking('quitus')} onOpen={item => show(() => setOpen(item))} onDelete={item => setDeleting({ kind: 'quitus', item })}
         onNewForm={() => setPicking('form')} onEditForm={form => show(() => setEditing(form))}
         onCopyForm={form => show(() => setEditing(duplicateForm(form, t('quitus.copyOf', { name: form.name }))))}

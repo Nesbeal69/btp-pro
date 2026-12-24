@@ -89,19 +89,84 @@ test('quitus : champs obligatoires, réponses nettoyées sans le fichier photo',
 });
 
 const items = [
-  { id: 'q1', title: 'Chauffe-eau', formName: 'Réception', status: 'draft', createdBy: 'w1', createdByName: 'Ali', place: { client: 'Mme Éclair', apartment: '12' }, updatedAt: 1000, sections: [] },
-  { id: 'q2', title: '', formName: 'Bon', status: 'signed', createdBy: 'w1', signerName: 'M. Roy', place: {}, updatedAt: 3000, signedAt: 3000, sections: [] },
+  { id: 'q1', title: 'Chauffe-eau', formName: 'Réception', status: 'draft', createdBy: 'w1', createdByName: 'Ali', place: { client: 'Mme Éclair', apartment: '12' }, createdAt: 1000, updatedAt: 9000, sections: [] },
+  { id: 'q2', title: '', formName: 'Bon', status: 'signed', createdBy: 'w1', signerName: 'M. Roy', place: {}, createdAt: 3000, updatedAt: 3000, signedAt: 3000, sections: [] },
 ];
 const render = (props = {}, context = {}) => renderToStaticMarkup(React.createElement(tab.QuitusView, {
   t, locale: 'fr', items, forms: [{ id: 'f1', name: 'Mon formulaire', sections: [] }], loading: false, error: '', hasMore: false, loadingMore: false,
-  context: { uid: 'w1', canManage: false, readOnly: false, ...context }, view: 'quitus', search: '', status: 'all',
-  onMore: noop, onView: noop, onSearch: noop, onStatus: noop, onNew: noop, onOpen: noop, onDelete: noop, onNewForm: noop, onEditForm: noop, onCopyForm: noop, onDeleteForm: noop, ...props,
+  context: { uid: 'w1', canManage: false, readOnly: false, ...context }, view: 'quitus', grouping: 'unit', folderId: '', search: '', status: 'all',
+  onMore: noop, onView: noop, onGrouping: noop, onFolder: noop, onSearch: noop, onStatus: noop, onNew: noop, onOpen: noop, onDelete: noop, onNewForm: noop, onEditForm: noop, onCopyForm: noop, onDeleteForm: noop, ...props,
 }));
 
 test('recherche sans accents, par statut, du plus récent au plus ancien', () => {
   assert.deepEqual(model.filterQuitus(items).map(item => item.id), ['q2', 'q1']);
   assert.deepEqual(model.filterQuitus(items, { search: 'eclair 12' }).map(item => item.id), ['q1']);
   assert.deepEqual(model.filterQuitus(items, { status: 'signed' }).map(item => item.id), ['q2']);
+});
+
+test('bâtiments et logements : mêmes lieux malgré l’écriture, lieux différents séparés', () => {
+  const key = value => model.placeKey('building', value);
+  for (const value of ['A', ' a ', 'Bât A', 'bat. a', 'BÂTIMENT A', 'bâtiment a', 'Ba\u0302t A', 'Building A', 'Edifício A', 'Clădirea A']) assert.equal(key(value), 'a', value);
+  for (const value of ['3', 'Bât 3', 'Bat3', 'Bât n° 3', 'N°3']) assert.equal(key(value), '3', value);
+  assert.notEqual(key('1-1'), key('11'));
+  assert.equal(key('Batignolles'), 'batignolles');
+  assert.equal(key('Bâtiment'), 'batiment');
+  assert.equal(key('  '), '');
+  assert.equal(key(undefined), '');
+  assert.equal(model.placeKey('apartment', 'Logt n° 12'), model.placeKey('apartment', '12'));
+  assert.equal(model.shortPlace('building', 'bâtiment a'), 'A');
+  assert.equal(model.shortPlace('building', 'Bât Les Lilas'), 'Les Lilas');
+});
+
+const filed = (id, createdAt, formId, building, apartment, extra = {}) => ({
+  id, createdAt, updatedAt: 0, formId, formName: formId, title: id, status: 'draft', createdByName: 'Ali', place: { building, apartment }, sections: [], ...extra,
+});
+const archive = [
+  filed('a1', 100, 'f1', 'A', '12'), filed('b1', 500, 'f1', 'B', '1'), filed('a2', 300, 'f1', 'Bât A', '14'),
+  filed('a3', 400, 'f1', 'bâtiment a', 'Logt 12'), filed('z1', 200, 'f2', 'A', '12', { status: 'signed', signerName: 'M. Roy' }), filed('z2', 600, 'f2', '', ''),
+];
+
+test('classement : le plus récemment créé d’abord à chaque niveau, l’identifiant départage', () => {
+  const folders = model.quitusByDocument(archive);
+  assert.deepEqual(folders.map(folder => folder.key), ['f2', 'f1']);
+  assert.deepEqual(folders[1].buildings.map(building => building.key), ['b', 'a']);
+  assert.deepEqual(folders[1].buildings[1].units.map(unit => [unit.name, unit.items.map(item => item.id)]), [['12', ['a3', 'a1']], ['14', ['a2']]]);
+  assert.deepEqual(model.quitusByUnit(archive).map(unit => unit.items.map(item => item.id)), [['z2'], ['b1'], ['a3', 'z1', 'a1'], ['a2']]);
+  const same = ['m', 'z', 'a'].map(id => filed(id, 100, 'f', 'A', '1'));
+  assert.deepEqual([...same].sort(model.byNewest).map(item => item.id), ['z', 'm', 'a']);
+  assert.deepEqual([...same].reverse().sort(model.byNewest).map(item => item.id), ['z', 'm', 'a']);
+  // Une retouche (updatedAt) ne déplace rien.
+  const touched = archive.map(item => (item.id === 'a1' ? { ...item, updatedAt: 99999, status: 'signed' } : item));
+  assert.deepEqual(model.quitusByUnit(touched).map(unit => unit.key), model.quitusByUnit(archive).map(unit => unit.key));
+  assert.deepEqual(model.knownBuildings(archive), ['A', 'B']);
+});
+
+test('vue par document : dossiers, dossier ouvert, recherche dans tous les dossiers', () => {
+  const show = props => render({ items: archive, grouping: 'document', ...props });
+  const folders = show();
+  assert.equal(folders.match(/data-quitus-folder/g).length, 2);
+  assert.doesNotMatch(folders, /data-quitus-row/);
+  const opened = show({ folderId: 'f1' });
+  assert.equal(opened.match(/data-quitus-row/g).length, 4);
+  assert.equal(opened.match(/data-quitus-building/g).length, 2);
+  assert.equal(show({ search: 'a1' }).match(/data-quitus-row/g).length, 1);
+  assert.equal(show({ status: 'draft' }).match(/data-quitus-row/g).length, 5);
+  assert.match(show({ folderId: 'supprimé' }), /data-quitus-folder/);
+  assert.match(show({ folderId: 'f1', search: 'introuvable' }), /quitus\.groups\.allDocuments.*quitus\.noResults/);
+});
+
+test('nom du dossier : modèle traduit, formulaire renommé, puis nom conservé', () => {
+  assert.equal(model.documentName({ formId: 'template-reception', formName: 'Recepție' }, [], lookup('fr')), translations.fr.quitus.templates.reception);
+  assert.equal(model.documentName({ formId: 'f1', formName: 'Ancien' }, [{ id: 'f1', name: 'Nouveau' }], t), 'Nouveau');
+  assert.equal(model.documentName({ formId: 'f1', formName: 'Ancien' }, [], t), 'Ancien');
+});
+
+test('périmètre chargé : « + » s’il reste des quitus, mention avec le filtre « À signer »', () => {
+  assert.match(render({ hasMore: true }), /quitus\.loadedCount:{&quot;count&quot;:&quot;2\+&quot;}/);
+  assert.match(render(), /quitus\.loadedCount:{&quot;count&quot;:&quot;2&quot;}/);
+  assert.match(render({ status: 'draft' }), /data-quitus-scope="true">quitus\.draftScope:/);
+  assert.match(render({ status: 'draft', hasMore: true }), /quitus\.draftScopeMore:/);
+  assert.doesNotMatch(render({ hasMore: true }), /data-quitus-scope/);
 });
 
 test('droits affichés : formulaires aux responsables, brouillon supprimable par son auteur, jamais un signé', () => {
