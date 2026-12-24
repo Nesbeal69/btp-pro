@@ -195,11 +195,11 @@
 .app-theme main :where(.shadow-xs, .shadow-sm, .shadow, .shadow-md, .shadow-lg) { --tw-shadow: var(--app-shadow); }
 
 /* Micro-relief des actions secondaires, des actions de ligne et des blocs cliquables. */
-.app-theme :is(.app-key, .app-choice, .app-danger, .app-icon, .app-panel-action) {
+.app-theme :is(.app-key, .app-cancel, .app-choice, .app-danger, .app-icon, .app-panel-action) {
   transition: color 120ms, background-color 120ms, border-color 120ms, box-shadow 120ms, translate 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-theme :is(.app-key, .app-choice, .app-danger, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
+  .app-theme :is(.app-key, .app-cancel, .app-choice, .app-danger, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
 }
 
 /* Sur téléphone, un bouton ou un choix fait au moins 40 px de haut, même si sa classe en prévoit 36. */
@@ -249,6 +249,19 @@
   }
   &:active:not(:disabled) { background-color: var(--color-blue-800); translate: none; }
   &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); background-color: var(--color-slate-100); box-shadow: none; cursor: not-allowed; }
+}
+
+/* Annuler ou fermer : blanc à contour bleu, pour laisser ressortir l'action principale. */
+@utility app-cancel {
+  border: 1px solid var(--color-blue-600);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-blue-600);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { background-color: var(--color-blue-50); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-100); translate: none; }
+  &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); cursor: not-allowed; }
 }
 
 /* Suppression ou refus : même forme, en rouge, pour ne pas être confondu avec les actions bleues. */

@@ -42,6 +42,7 @@ Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de pla
 Le relief indique ce qui est cliquable. Il reste court et net : ni dégradé, ni effet 3D.
 
 - **Boutons** (`app-key`) : bleu plein, texte et icônes blancs ; au survol, bleu plus foncé et montée de 1 px.
+- **Annuler, fermer** (`app-cancel`, `CANCEL_BUTTON`) : blanc, contour et texte bleus, pour que l'action principale ressorte.
 - **Refuser, supprimer** (`app-danger`, `DANGER_BUTTON`) : rouge sur blanc, jamais bleu, pour éviter une suppression par erreur.
 - **Choix** (`app-choice`, `Segmented`) : blanc au repos, bleu quand il est actif.
 - **Actions de ligne** (`app-icon`) : icône bleue sans cadre ; au survol et au focus clavier, contour de 1,5 px `#1f4e8c`, fond `--app-tint`, montée de 1 px.
@@ -62,6 +63,7 @@ Mulish, hébergée avec l'application, chiffres tabulaires. Graisses : 650 pour 
 |---|---|---|---|---|
 | `app-cta` | `blue-600`, texte blanc | `blue-700` | `blue-800` | `slate-200`, texte `slate-500` |
 | `app-key` | `blue-600`, texte blanc, ombre courte | `blue-700`, montée de 1 px | `blue-800` | `slate-100`, texte `slate-500`, sans ombre |
+| `app-cancel` | blanc, trait et texte `blue-600` | `blue-50`, montée de 1 px | `blue-100` | trait `slate-300`, texte `slate-500` |
 | `app-danger` | blanc, trait `red-300`, texte `red-700` | `red-50`, trait `red-600`, montée de 1 px | `red-100` | opacité 60 % |
 | `app-choice` | blanc, trait `slate-300`, ombre courte | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | `slate-50`, texte `slate-500`, sans ombre |
 | `app-icon` | sans cadre, `blue-600` | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | |

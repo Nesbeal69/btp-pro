@@ -254,7 +254,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
                 </button>
               ) : <span />}
               <div className="flex gap-2">
-                <ActionButton tone="neutral" onClick={closeSheet} disabled={busy}>{t('common.cancel')}</ActionButton>
+                <ActionButton tone="cancel" onClick={closeSheet} disabled={busy}>{t('common.cancel')}</ActionButton>
                 {sheet.mode === 'entry' && (
                   <ActionButton onClick={submitEntry} busy={busy}>
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />{busy ? t('common.saving') : t('attendance.send')}

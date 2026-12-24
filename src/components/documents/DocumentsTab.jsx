@@ -14,7 +14,7 @@ import {
 } from './documentsModel';
 
 const inputClass = `app-field w-full px-2.5 py-1.5 text-base md:text-[13px] ${FOCUS}`;
-const ghostButton = 'inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50';
+const ghostButton = 'inline-flex min-h-10 items-center gap-1.5 app-cancel px-3 py-2 text-sm font-semibold';
 const primaryButton = PRIMARY_BUTTON;
 const iconButton = 'inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800';
 const badgeClass = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold';

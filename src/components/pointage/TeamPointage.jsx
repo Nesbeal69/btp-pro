@@ -345,7 +345,7 @@ function SheetFooter({ t, sheet, busy, actions }) {
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <ActionButton tone="neutral" disabled={busy} onClick={actions.close}>{t('common.cancel')}</ActionButton>
+      <ActionButton tone="cancel" disabled={busy} onClick={actions.close}>{t('common.cancel')}</ActionButton>
       {buttons}
     </div>
   );

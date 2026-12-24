@@ -83,7 +83,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
             type="button"
             disabled={Boolean(busy)}
             onClick={onClose}
-            className="min-h-11 shrink-0 app-key px-3.5 py-2 text-sm font-semibold disabled:opacity-60"
+            className="min-h-11 shrink-0 app-cancel px-3.5 py-2 text-sm font-semibold disabled:opacity-60"
           >
             {t('common.close')}
           </button>

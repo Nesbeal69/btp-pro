@@ -140,6 +140,7 @@ function FooterButton({ tone = 'primary', busy = false, disabled = false, onClic
     primary: 'bg-blue-600 text-white hover:bg-blue-700',
     danger: 'bg-red-50 text-red-600 hover:bg-red-100',
     ghost: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button
@@ -174,7 +175,7 @@ export default function AccessDecisionSheet({ t, request, roles = null, teams = 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <FooterButton tone="danger" disabled={busy} onClick={onReject}>{t('access.reject')}</FooterButton>
           <div className="flex flex-wrap items-center gap-2">
-            <FooterButton tone="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</FooterButton>
+            <FooterButton tone="cancel" disabled={busy} onClick={onClose}>{t('common.cancel')}</FooterButton>
             <FooterButton busy={busy} onClick={confirm}>
               {busy ? t('common.saving') : t(decision.type === 'permanent' ? 'access.confirmEmployee' : 'access.confirmMission')}
             </FooterButton>

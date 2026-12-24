@@ -76,7 +76,7 @@ function AssignHolderSheet({ t, tool, people, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton busy={busy} disabled={!personUid} onClick={confirm}>{t('tools.company.assignSheet.confirm')}</SheetButton>
         </div>
       )}

@@ -63,7 +63,7 @@ function BulkSheet({ t, title, subtitle, saveLabel, disabled, save, onClose, onD
       closeLabel={t('common.close')}
       footer={(
         <div className="flex flex-wrap justify-end gap-2">
-          <ActionButton tone="neutral" disabled={busy} onClick={close}>{t('common.cancel')}</ActionButton>
+          <ActionButton tone="cancel" disabled={busy} onClick={close}>{t('common.cancel')}</ActionButton>
           <ActionButton tone="success" disabled={busy || disabled} onClick={submit}>
             <Check className="h-3.5 w-3.5" aria-hidden="true" />{busy ? t('common.saving') : saveLabel}
           </ActionButton>

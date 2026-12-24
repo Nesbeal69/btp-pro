@@ -7,7 +7,7 @@ Projet BÂTIR+ PRO (btp-pro) :
   - accueil : chaque carte ouvre son onglet (`PanelTitle`), les boutons internes passent au-dessus ; Réclamations ne montre que le nombre de RDV, ceux du jour en orange ; « Réorganiser » est dans « Personnaliser » ;
   - page : `PageHeader`, `StatStrip`, barre de filtres, puis tableau pleine largeur ou liste (composants dans `src/components/ui`) ;
   - barre latérale blanche repliable en rail d'icônes, fil d'Ariane dans l'en-tête, un seul défilement (celui de la page) ;
-  - action principale `app-cta`, autre action `app-key`, refus ou suppression `app-danger` (rouge), choix `app-choice` (blanc, bleu si actif), action de ligne `app-icon`, champ `app-field` ;
+  - action principale `app-cta`, autre action `app-key`, annuler ou fermer `app-cancel` (blanc, contour bleu), refus ou suppression `app-danger` (rouge), choix `app-choice` (blanc, bleu si actif), action de ligne `app-icon`, champ `app-field` ;
   - sens des couleurs : bleu de plan = action et sélection, orange / ambre = alertes, vert = validé, rouge = retard, blocage ou suppression ; les modules n'ont pas de couleur ;
   - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l'équipe toujours écrit ;
   - Planning : tableau par défaut (accordéon sur mobile et tablette), horaire toujours en premier ; la couleur d'une tâche vient seulement de sa catégorie, celle d'un avatar de son équipe ;

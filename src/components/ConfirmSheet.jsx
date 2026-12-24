@@ -17,7 +17,7 @@ export default function ConfirmSheet({ t, title, body, confirmLabel, danger = fa
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="min-h-11 app-key px-4 py-2 text-sm font-semibold"
+            className="min-h-11 app-cancel px-4 py-2 text-sm font-semibold"
           >
             {t('common.cancel')}
           </button>

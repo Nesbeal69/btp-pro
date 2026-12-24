@@ -102,7 +102,7 @@ export default function ChantierAdminsPanel({
             {t('companyView.admins.summary', { people: selectedUsers.length, chantiers: chantierCount })}
           </p>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} disabled={busy} className="min-h-11 app-key px-4 py-2 text-sm font-semibold">
+            <button type="button" onClick={onClose} disabled={busy} className="min-h-11 app-cancel px-4 py-2 text-sm font-semibold">
               {t('common.cancel')}
             </button>
             <button

@@ -195,7 +195,7 @@ import PageHeader from './components/ui/PageHeader';
 import SearchField from './components/ui/SearchField';
 import Segmented from './components/ui/Segmented';
 import StatStrip from './components/ui/StatStrip';
-import { DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
+import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
 import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
 import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
@@ -6700,7 +6700,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                           setSecuritySignatureHasInk(false);
                                           setSecuritySignatureError('');
                                         }}
-                                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="inline-flex items-center gap-1.5 app-key px-3 py-2 text-xs font-semibold"
                                       >
                                         <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
                                         {t('security.clearSignature')}
@@ -6712,7 +6712,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                           setSecuritySignatureHasInk(false);
                                           setSecuritySignatureError('');
                                         }}
-                                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="app-cancel px-3 py-2 text-xs font-semibold"
                                       >
                                         {t('common.cancel')}
                                       </button>
@@ -7985,7 +7985,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="button"
                 onClick={closeCreateProjectTeamModal}
                 disabled={isCreatingProjectTeam}
-                className="app-key px-4 py-2.5 text-xs font-semibold"
+                className="app-cancel px-4 py-2.5 text-xs font-semibold"
               >
                 Annuler
               </button>
@@ -8039,7 +8039,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               )}
 
               <div className="flex justify-end pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className={SECONDARY_BUTTON}>{t('common.close')}</button>
+                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className={CANCEL_BUTTON}>{t('common.close')}</button>
               </div>
             </div>
           </div>
@@ -8083,7 +8083,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setResolvingReclamation(null)} className={SECONDARY_BUTTON}>Annuler</button>
+                <button type="button" onClick={() => setResolvingReclamation(null)} className={CANCEL_BUTTON}>Annuler</button>
                 <button type="submit" className={PRIMARY_BUTTON}>Enregistrer l'intervention</button>
               </div>
             </div>
@@ -8177,7 +8177,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setEditingSignalement(null)} className={SECONDARY_BUTTON}>Annuler</button>
+                <button type="button" onClick={() => setEditingSignalement(null)} className={CANCEL_BUTTON}>Annuler</button>
                 <button type="submit" className={PRIMARY_BUTTON}>Enregistrer les modifications</button>
               </div>
             </div>
@@ -8346,7 +8346,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={SECONDARY_BUTTON}>Annuler</button>
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
               <button type="submit" className={PRIMARY_BUTTON}>Enregistrer</button>
             </div>
           </form>
@@ -8631,7 +8631,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button 
                   type="button" 
                   onClick={() => setShowUserModal(false)} 
-                  className={SECONDARY_BUTTON}
+                  className={CANCEL_BUTTON}
                 >
                   Annuler
                 </button>
@@ -8753,7 +8753,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={SECONDARY_BUTTON}>Annuler</button>
+              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={CANCEL_BUTTON}>Annuler</button>
               <button type="submit" className={PRIMARY_BUTTON}>Valider l'accès</button>
             </div>
           </form>
@@ -8884,7 +8884,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="button"
                   onClick={() => setShowAddRequestModal(false)}
-                  className={SECONDARY_BUTTON}
+                  className={CANCEL_BUTTON}
                 >
                   Annuler
                 </button>
@@ -9294,7 +9294,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
-              <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-key min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
               <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Publier la feuille de route</button>
             </div>
           </form>
@@ -9560,7 +9560,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
-              <button type="button" onClick={() => setEditingPlan(null)} className="app-key min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="button" onClick={() => setEditingPlan(null)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
               <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Enregistrer</button>
             </div>
           </form>
@@ -9646,7 +9646,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="button"
           onClick={() => setShowJoinChantierModal(false)}
-          className="app-key min-h-11 px-4 py-2 text-sm font-semibold"
+          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
         >
           {t('common.cancel')}
         </button>
@@ -9693,7 +9693,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="button"
           onClick={() => setShowCreatorUpgradeModal(false)}
-          className="app-key min-h-11 px-4 py-2 text-sm font-semibold"
+          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
         >
           {t('common.close')}
         </button>
@@ -9736,7 +9736,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             <button
               type="button"
               onClick={snoozePushPrompt}
-              className="app-key flex-1 px-3 py-2 text-xs font-bold"
+              className="app-cancel flex-1 px-3 py-2 text-xs font-bold"
             >
               {t('pushPrompt.later')}
             </button>

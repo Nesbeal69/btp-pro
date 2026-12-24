@@ -15,7 +15,7 @@ const STEP_ONE_FIELDS = new Set(['name', 'city', 'address', 'projectType', 'clie
 
 // Boutons du pied de fenêtre : discret, secondaire, principal.
 // Sans classe d'affichage : chaque usage ajoute `inline-flex` (ou `hidden sm:inline-flex`), sinon les deux se contredisent.
-const ghostButton = 'app-key min-h-11 items-center justify-center gap-1.5 px-3 text-sm font-semibold';
+const ghostButton = 'app-cancel min-h-11 items-center justify-center gap-1.5 px-3 text-sm font-semibold';
 const secondaryButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3.5 text-center text-sm font-semibold leading-tight transition-colors';
 const primaryButton = `app-cta inline-flex min-h-11 items-center justify-center gap-2 px-4 text-center text-sm font-semibold leading-tight transition-colors ${FOCUS}`;
 

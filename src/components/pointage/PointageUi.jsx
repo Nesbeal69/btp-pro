@@ -203,6 +203,7 @@ export function ActionButton({ tone = 'primary', busy = false, children, classNa
     success: 'app-cta',
     danger: 'bg-red-50 text-red-700 hover:bg-red-100',
     neutral: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button

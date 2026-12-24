@@ -26,6 +26,7 @@ export function SheetButton({ tone = 'primary', busy = false, disabled = false, 
     primary: 'bg-blue-600 text-white hover:bg-blue-500',
     danger: 'bg-red-600 text-white hover:bg-red-500',
     ghost: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button
@@ -253,7 +254,7 @@ export function AssignSheet({ t, units, targets, teams, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={!choice} onClick={confirm}>{t('tools.actions.confirmAssign')}</SheetButton>
         </Footer>
       )}
@@ -317,7 +318,7 @@ export function ConditionSheet({ t, unit, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={condition === unit.condition} onClick={confirm}>{t('tools.actions.confirm')}</SheetButton>
         </Footer>
       )}
@@ -419,7 +420,7 @@ export function ToolFormSheet({ t, mode, unit, tools, categories, brands, target
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={photoBusy} onClick={submit}>{t('tools.actions.save')}</SheetButton>
         </Footer>
       )}
@@ -527,7 +528,7 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={!anyEnabled || photoBusy} onClick={confirm}>{t('tools.bulk.apply', { count: units.length })}</SheetButton>
         </Footer>
       )}
@@ -642,7 +643,7 @@ export function ModelPhotoSheet({ t, group, onClose, onConfirm, onError }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={photoBusy || photo === (group.imageURL || '')} onClick={save}>{t('tools.actions.save')}</SheetButton>
         </Footer>
       )}
@@ -717,7 +718,7 @@ export function ConfirmSheet({ t, title, body, confirmLabel, tone = 'danger', on
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton tone={tone} busy={busy} onClick={confirm}>{confirmLabel}</SheetButton>
         </Footer>
       )}
@@ -749,7 +750,7 @@ export function LendSheet({ t, unit, targets, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton busy={busy} disabled={!target} onClick={confirm}>{t('tools.loan.sheet.confirm')}</SheetButton>
         </Footer>
       )}
