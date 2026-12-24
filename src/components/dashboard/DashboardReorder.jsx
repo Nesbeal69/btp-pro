@@ -11,13 +11,15 @@ const SPANS = {
   panel: { 2: 'sm:col-span-6 md:col-span-2', 3: 'sm:col-span-6 md:col-span-3', 4: 'sm:col-span-6 md:col-span-4', 6: 'sm:col-span-6' },
 };
 
+const sameLayout = (one, two) => one.preset === two.preset && one.order.join() === two.order.join() && one.hidden.join() === two.hidden.join();
 const trackCard = (rects, from, { x, y, dx, dy }) => ({ index: nearestCard(rects, { x, y }), dx, dy });
 
 // Mode « Réorganiser » : les cartes de l'accueil, raccourcies et inertes, se déplacent par leur poignée
 // (souris ou doigt) ou avec les flèches. Tout reste local jusqu'à « Enregistrer » : une seule écriture.
+// `initial` : mise en page en cours dans « Personnaliser », pas encore enregistrée ; `layout` : celle enregistrée.
 // `renderCard(id)` : carte de l'accueil, ou null si elle n'a rien à montrer pour le moment.
-export default function DashboardReorder({ t, layout, canAccess, labels = {}, renderCard, onSave, onClose }) {
-  const [draft, setDraft] = useState(layout);
+export default function DashboardReorder({ t, layout, initial = layout, canAccess, labels = {}, renderCard, onSave, onClose }) {
+  const [draft, setDraft] = useState(initial);
   const [announcement, setAnnouncement] = useState('');
   const titleRef = useRef(null);
   const listRef = useRef(null);
@@ -45,7 +47,7 @@ export default function DashboardReorder({ t, layout, canAccess, labels = {}, re
         {t('dashboard.customize.reorderTitle')}
       </h2>
       <p className="mt-0.5 text-sm text-slate-600">{t('dashboard.customize.reorderHint')}</p>
-      <ul ref={listRef} className={`mt-3 grid grid-cols-1 gap-3 sm:grid-cols-6 md:gap-5 ${drag ? 'select-none' : ''}`}>
+      <ul ref={listRef} className={`mt-3 grid grid-cols-1 gap-3 sm:grid-cols-6 md:gap-4 ${drag ? 'select-none' : ''}`}>
         {gridSpans(ids).map(({ id, size, span }, index) => {
           const lifted = drag?.id === id;
           const target = drag && !lifted && drag.index === index;
@@ -55,8 +57,8 @@ export default function DashboardReorder({ t, layout, canAccess, labels = {}, re
               key={id}
               data-widget={id}
               style={lifted ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
-              className={`flex min-w-0 flex-col rounded-2xl border bg-slate-50 p-1.5 md:rounded-3xl md:p-2 ${SPANS[size][span]} ${lifted
-                ? 'relative z-20 border-blue-400 shadow-xl'
+              className={`flex min-w-0 flex-col rounded-lg border bg-slate-50 p-1.5 ${SPANS[size][span]} ${lifted
+                ? 'relative z-20 border-blue-400 shadow-lg!'
                 : `transition-opacity duration-150 motion-reduce:transition-none ${drag && !target ? 'opacity-60' : ''} ${target ? 'border-blue-700 ring-2 ring-blue-700' : 'border-slate-300'}`}`}
             >
               <div className="flex items-center gap-0.5">
@@ -75,9 +77,8 @@ export default function DashboardReorder({ t, layout, canAccess, labels = {}, re
                 </span>
               </div>
               {card ? (
-                <div inert className="relative grid max-h-32 overflow-hidden rounded-2xl md:rounded-3xl">
+                <div inert className="relative grid max-h-32 overflow-hidden rounded-lg">
                   {card}
-                  {size === 'panel' && <span className="absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-slate-50 to-transparent" />}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-3">
@@ -93,8 +94,8 @@ export default function DashboardReorder({ t, layout, canAccess, labels = {}, re
         <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm font-bold text-slate-600 hover:bg-slate-100">
           {t('common.cancel')}
         </button>
-        {/* Ordre inchangé : rien à écrire. */}
-        <button type="button" onClick={() => (draft.order.join() === layout.order.join() ? onClose() : onSave(draft))} className="app-cta min-h-11 px-5 text-sm font-bold transition">
+        {/* Rien n'a changé : rien à écrire. */}
+        <button type="button" onClick={() => (sameLayout(draft, layout) ? onClose() : onSave(draft))} className="app-cta min-h-11 px-5 text-sm font-bold transition">
           {t('dashboard.customize.save')}
         </button>
       </div>

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import PageHeader from '../ui/PageHeader';
+import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import {
   Archive, ArchiveRestore, ArrowDownAZ, ArrowUpAZ, ChevronDown, ChevronRight, Download, Eye, EyeOff, File, FileImage, FileText,
   Folder, FolderOpen, FolderPlus, Loader2, Lock, Pencil, Search, Share2, Trash2, Upload, UserRound, Users,
@@ -11,10 +13,10 @@ import {
   visibleItems,
 } from './documentsModel';
 
-const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100';
+const inputClass = `app-field w-full px-2.5 py-1.5 text-base md:text-[13px] ${FOCUS}`;
 const ghostButton = 'inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50';
-const primaryButton = 'inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50';
-const iconButton = 'inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800';
+const primaryButton = PRIMARY_BUTTON;
+const iconButton = 'inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800';
 const badgeClass = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold';
 
 function ItemIcon({ item }) {
@@ -67,7 +69,7 @@ export function DocumentRow({ t, locale, item, context, detached, onOpen, onActi
               </span>
             )}
             {pending && <span className="font-semibold text-amber-600">{t('documents.uploadPending')}</span>}
-            {detached && <span className="font-semibold text-indigo-600">{t('documents.sharedWithMe')}</span>}
+            {detached && <span className="font-semibold text-blue-600">{t('documents.sharedWithMe')}</span>}
             {item.archived && <span className="font-semibold text-slate-600">{t('documents.archivedBadge')}</span>}
             <ShareBadge t={t} item={item} />
           </span>
@@ -122,32 +124,32 @@ export function DocumentsView({
 
   return (
     <section className="space-y-4" data-documents-tab>
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-black text-slate-900">{t('documents.title')}</h2>
-          <p className="text-sm text-slate-500">{t('documents.description')}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={ghostButton} disabled={!canAdd} onClick={onNewFolder} data-new-folder>
-            <FolderPlus className="h-4 w-4" aria-hidden="true" />
-            {t('documents.newFolder')}
-          </button>
-          <button type="button" className="app-cta inline-flex min-h-10 items-center gap-1.5 px-4 py-2 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50" disabled={!canAdd} onClick={onPickFiles} data-upload>
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            {t('documents.upload')}
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        title={t('documents.title')}
+        description={t('documents.description')}
+        actions={(
+          <>
+            <button type="button" className={SECONDARY_BUTTON} disabled={!canAdd} onClick={onNewFolder} data-new-folder>
+              <FolderPlus className="h-4 w-4" aria-hidden="true" />
+              {t('documents.newFolder')}
+            </button>
+            <button type="button" className={PRIMARY_BUTTON} disabled={!canAdd} onClick={onPickFiles} data-upload>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              {t('documents.upload')}
+            </button>
+          </>
+        )}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[12rem] flex-1">
           <span className="sr-only">{t('documents.search')}</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
           <input type="search" value={search} onChange={event => onSearch(event.target.value)} placeholder={t('documents.search')} className={`${inputClass} pl-9`} />
         </label>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <span>{t('documents.sortBy')}</span>
-          <select value={sortKey} onChange={event => onSortKey(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-2 py-2 text-sm">
+          <select value={sortKey} onChange={event => onSortKey(event.target.value)} className="app-field px-2 text-[13px]">
             {SORT_KEYS.map(key => <option key={key} value={key}>{t(`documents.sort.${key}`)}</option>)}
           </select>
         </label>
@@ -172,13 +174,13 @@ export function DocumentsView({
       )}
 
       <nav aria-label={t('documents.breadcrumb')} className="flex flex-wrap items-center gap-1 text-sm">
-        <button type="button" onClick={() => onFolder('')} className={`rounded-lg px-2 py-1 font-semibold ${folderId ? 'text-indigo-700 hover:bg-indigo-50' : 'text-slate-900'}`}>
+        <button type="button" onClick={() => onFolder('')} className={`min-h-10 rounded-lg px-2 py-1 font-semibold md:min-h-8 ${folderId ? 'text-blue-700 hover:bg-blue-50' : 'text-slate-900'}`}>
           {t('documents.root')}
         </button>
         {trail.map(folder => (
           <span key={folder.id} className="flex items-center gap-1">
-            <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-            <button type="button" onClick={() => onFolder(folder.id)} className={`rounded-lg px-2 py-1 font-semibold ${folder.id === folderId ? 'text-slate-900' : 'text-indigo-700 hover:bg-indigo-50'}`}>
+            <ChevronRight className="h-4 w-4 text-slate-500" aria-hidden="true" />
+            <button type="button" onClick={() => onFolder(folder.id)} className={`min-h-10 rounded-lg px-2 py-1 font-semibold md:min-h-8 ${folder.id === folderId ? 'text-slate-900' : 'text-blue-700 hover:bg-blue-50'}`}>
               {folder.name}
             </button>
           </span>
@@ -191,7 +193,7 @@ export function DocumentsView({
       {uploads.length > 0 && (
         <ul className="space-y-1" aria-live="polite">
           {uploads.map(upload => (
-            <li key={upload.key} className="flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-800">
+            <li key={upload.key} className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-800">
               {upload.error ? <span className="font-semibold text-red-700">{upload.name} — {upload.error}</span> : (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -205,7 +207,7 @@ export function DocumentsView({
       )}
 
       <div
-        className={`rounded-2xl border bg-white transition-colors ${dragging ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'}`}
+        className={`rounded-2xl border bg-white transition-colors ${dragging ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200'}`}
         onDragOver={event => { if (!canAdd) return; event.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={event => {
@@ -252,7 +254,7 @@ export function ShareFields({ t, value, onChange, members = [], ownerId = '', al
   const set = changes => onChange({ ...value, ...changes });
   const toggle = uid => set({ uids: value.uids.includes(uid) ? value.uids.filter(entry => entry !== uid) : [...value.uids, uid] });
   const radio = (name, option, current, apply, label, hint) => (
-    <label key={option} className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2 ${current === option ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200'}`}>
+    <label key={option} className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2 ${current === option ? 'border-blue-400 bg-blue-50' : 'border-slate-200'}`}>
       <input type="radio" name={name} value={option} checked={current === option} onChange={() => apply(option)} className="mt-1" />
       <span>
         <span className="block text-sm font-semibold text-slate-800">{label}</span>
@@ -336,7 +338,7 @@ export function NameSheet({ t, title, initial = '', busy, onSubmit, onClose }) {
 
 const ACCESS_SCOPES = Object.freeze(['chantier', 'selected', 'private']);
 const segmentGroup = 'grid gap-1 rounded-xl bg-slate-100 p-1';
-const segmentButton = active => `min-h-9 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500 sm:text-sm ${
+const segmentButton = active => `min-h-9 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-blue-500 sm:text-sm ${
   active ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'
 }`;
 
@@ -393,7 +395,7 @@ export function NewFolderSheet({
             type="button"
             onClick={submit}
             disabled={!valid || busy}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            className={PRIMARY_BUTTON}
             data-folder-submit
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <FolderPlus className="h-4 w-4" aria-hidden="true" />}
@@ -403,7 +405,7 @@ export function NewFolderSheet({
       )}
     >
       <div className="space-y-1.5">
-        <label htmlFor={`${panelId}-name`} className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.name')}</label>
+        <label htmlFor={`${panelId}-name`} className="text-xs font-bold text-slate-500">{t('documents.name')}</label>
         <input
           id={`${panelId}-name`}
           autoFocus
@@ -421,7 +423,7 @@ export function NewFolderSheet({
       </div>
 
       <div className="space-y-1.5">
-        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.folderSheet.access')}</p>
+        <p className="text-xs font-bold text-slate-500">{t('documents.folderSheet.access')}</p>
         <div role="radiogroup" aria-label={t('documents.folderSheet.access')} className={`${segmentGroup} grid-cols-3`} data-access-control>
           {ACCESS_SCOPES.map(scope => {
             const Icon = SHARE_ICONS[scope];
@@ -457,12 +459,12 @@ export function NewFolderSheet({
           data-advanced-toggle
         >
           {t('documents.folderSheet.advanced')}
-          <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${advanced ? 'rotate-180' : ''}`} aria-hidden="true" />
+          <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${advanced ? 'rotate-180' : ''}`} aria-hidden="true" />
         </button>
         {advanced && (
           <div id={`${panelId}-advanced`} className="space-y-3 border-t border-slate-100 px-3 py-3" data-advanced-panel>
             <div className="space-y-1.5">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.share.right')}</p>
+              <p className="text-xs font-bold text-slate-500">{t('documents.share.right')}</p>
               {inherited ? (
                 <p className="text-xs text-slate-500">{t('documents.folderSheet.inheritedRight')}</p>
               ) : activeScope === 'private' ? (
@@ -488,12 +490,12 @@ export function NewFolderSheet({
             {activeScope === 'selected' && !inherited && (
               <div className="space-y-1.5" data-member-picker>
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('documents.folderSheet.members')}</p>
-                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">{share.uids.length}</span>
+                  <p className="text-xs font-bold text-slate-500">{t('documents.folderSheet.members')}</p>
+                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700">{share.uids.length}</span>
                 </div>
                 <label className="relative block">
                   <span className="sr-only">{t('documents.folderSheet.searchMembers')}</span>
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
                   <input
                     type="search"
                     value={search}
@@ -508,7 +510,7 @@ export function NewFolderSheet({
                   {shown.map(member => (
                     <li key={member.uid}>
                       <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-50">
-                        <input type="checkbox" checked={share.uids.includes(member.uid)} onChange={() => toggleMember(member.uid)} className="accent-indigo-600" />
+                        <input type="checkbox" checked={share.uids.includes(member.uid)} onChange={() => toggleMember(member.uid)} className="accent-blue-600" />
                         <span className="truncate font-medium text-slate-800">{member.name}</span>
                       </label>
                     </li>

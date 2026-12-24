@@ -14,11 +14,11 @@ export const DASHBOARD_WIDGETS = Object.freeze([
   // Réclamations en cours et leurs prochains RDV. Remplace aussi l'ancien « RDV aujourd'hui » (mergeLegacyAppointments).
   { id: 'reclamationsOpen', module: 'reclamations', category: 'suivi', size: 'kpi', wide: true, target: 'reclamations' },
   { id: 'requestsPending', module: 'requests', category: 'suivi', size: 'kpi', target: 'requests' },
-  { id: 'hoursWeek', module: 'pointage', category: 'equipe', size: 'panel', wide: true, target: 'pointage' },
+  { id: 'hoursWeek', module: 'pointage', category: 'equipe', size: 'panel', target: 'pointage' },
   { id: 'fieldTeam', module: 'workers', category: 'equipe', size: 'panel', target: 'workers' },
   { id: 'today', module: 'dashboard', category: 'journee', size: 'panel', wide: true },
   { id: 'activity', module: 'dashboard', category: 'journee', size: 'panel' },
-  { id: 'planning', module: 'planning', category: 'journee', size: 'panel' },
+  { id: 'planning', module: 'planning', category: 'journee', size: 'panel', wide: true },
 ]);
 
 export const WIDGET_CATEGORIES = Object.freeze(['journee', 'suivi', 'equipe']);
@@ -30,8 +30,8 @@ export const dashboardWidget = id => WIDGETS_BY_ID.get(id);
 export const PRESET_IDS = Object.freeze(['chef_equipe', 'conducteur', 'admin']);
 const PRESETS = Object.freeze({
   chef_equipe: { order: ['hoursWeek', 'fieldTeam', 'reclamationsOpen', 'requestsPending', 'today', 'activity', 'planning'], hidden: [] },
-  conducteur: { order: ['reclamationsOpen', 'requestsPending', 'fieldTeam', 'hoursWeek', 'today', 'activity', 'planning'], hidden: [] },
-  admin: { order: ['reclamationsOpen', 'requestsPending', 'hoursWeek', 'fieldTeam', 'today', 'activity', 'planning'], hidden: [] },
+  conducteur: { order: ['reclamationsOpen', 'requestsPending', 'planning', 'fieldTeam', 'today', 'hoursWeek', 'activity'], hidden: [] },
+  admin: { order: ['reclamationsOpen', 'requestsPending', 'planning', 'fieldTeam', 'today', 'hoursWeek', 'activity'], hidden: [] },
   // Affichage par défaut des compagnons et intervenants : non proposé comme preset. Journée d'abord, accueil épuré.
   terrain: {
     order: ['planning', 'today', 'hoursWeek', 'requestsPending', 'reclamationsOpen', 'fieldTeam', 'activity'],

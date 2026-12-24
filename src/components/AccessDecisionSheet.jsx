@@ -10,7 +10,7 @@ import { isFieldWorkerRole } from '../utils/projectScope';
 
 const TYPES = ['permanent', 'interim', 'external'];
 const todayIso = () => new Date().toISOString().slice(0, 10);
-const inputClass = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-200';
+const inputClass = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200';
 
 // Champs de la décision (contrôlés) : rôle (si `roles`), équipe, type, date de fin d'une mission, autres
 // chantiers d'un salarié. Un chef d'équipe a toujours une équipe ; direction et bureau n'en ont pas.
@@ -59,7 +59,7 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, role
           <label
             key={type}
             className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors ${
-              value.type === type ? 'border-indigo-300 bg-indigo-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
+              value.type === type ? 'border-blue-300 bg-blue-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
             <input
@@ -68,7 +68,7 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, role
               value={type}
               checked={value.type === type}
               onChange={() => set({ type, ...(type === 'permanent' ? { endAt: '' } : { extraProjectCodes: [] }) })}
-              className="mt-0.5 h-4 w-4 text-indigo-600"
+              className="mt-0.5 h-4 w-4 text-blue-600"
             />
             <span>
               <span className="block text-sm font-semibold text-slate-900">{t(`access.type.${type}`)}</span>
@@ -87,10 +87,10 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, role
                 type="checkbox"
                 checked={value.extraProjectCodes.includes(project.code)}
                 onChange={() => toggleProject(project.code)}
-                className="h-4 w-4 rounded text-indigo-600"
+                className="h-4 w-4 rounded text-blue-600"
               />
               <span className="min-w-0 truncate">{project.name}</span>
-              <span className="font-mono text-[11px] text-slate-400">{project.code}</span>
+              <span className="font-mono text-[11px] text-slate-500">{project.code}</span>
             </label>
           ))}
           {value.terrainRole === 'chef_equipe' && value.extraProjectCodes.length > 0 && (
@@ -137,7 +137,7 @@ export function AccessRoleOption({ t, role, value }) {
 
 function FooterButton({ tone = 'primary', busy = false, disabled = false, onClick, children }) {
   const tones = {
-    primary: 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm shadow-indigo-600/20',
+    primary: 'bg-blue-600 text-white hover:bg-blue-700',
     danger: 'bg-red-50 text-red-600 hover:bg-red-100',
     ghost: 'text-slate-500 hover:bg-slate-200/60 hover:text-slate-800',
   };
@@ -245,7 +245,7 @@ export function MissionSheet({ t, member, projects = [], busy = false, onAssign,
             <legend className="mb-1 text-xs font-semibold text-slate-700">{t('access.modeLabel')}</legend>
             {['add', 'transfer'].map(option => (
               <label key={option} className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
-                <input type="radio" name="mission-mode" value={option} checked={mode === option} onChange={() => setMode(option)} className="mt-0.5 h-4 w-4 text-indigo-600" />
+                <input type="radio" name="mission-mode" value={option} checked={mode === option} onChange={() => setMode(option)} className="mt-0.5 h-4 w-4 text-blue-600" />
                 <span>
                   <span className="block font-semibold text-slate-900">{t(`access.mode.${option}`)}</span>
                   <span className="block text-xs text-slate-500">{t(`access.modeHint.${option}`)}</span>

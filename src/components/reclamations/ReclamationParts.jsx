@@ -45,7 +45,7 @@ export function RdvCell({ t, locale, rdv, hasAvailability }) {
 export function Place({ item: { building, apartment }, className = '' }) {
   return (
     <span className={`flex min-w-0 flex-wrap items-center gap-2 font-bold leading-tight tabular-nums text-slate-950 ${className}`}>
-      {building && <span className="max-w-full break-words rounded-md bg-blue-100 px-2 py-0.5 font-extrabold text-blue-900">{building}</span>}
+      {building && <span className="max-w-full break-words rounded-md border border-slate-300 bg-slate-50 px-1.5 font-semibold text-slate-800">{building}</span>}
       <span className="min-w-0 max-w-full break-words">{apartment || (building ? '' : '—')}</span>
     </span>
   );

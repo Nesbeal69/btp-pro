@@ -21,7 +21,7 @@ export default function PlanningPlanCard({
   return (
     <article className={`overflow-hidden rounded-2xl border bg-white ${isToday ? 'border-blue-500' : 'border-slate-200'}`}>
       <header className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b px-4 py-3 md:px-5 ${isToday ? 'border-blue-200 bg-blue-50' : 'border-slate-200 bg-slate-50'}`}>
-        <p className={`flex items-center gap-2 text-base font-black tabular-nums ${isToday ? 'text-blue-800' : 'text-slate-950'}`}>
+        <p className={`flex items-center gap-2 text-sm font-bold tabular-nums ${isToday ? 'text-blue-800' : 'text-slate-950'}`}>
           <CalendarIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> {isToday ? t('planning.matrix.today') : dateLabel(plan.date)}
         </p>
         <p className="flex min-w-0 items-start gap-1.5 text-sm text-slate-700">
@@ -30,14 +30,14 @@ export default function PlanningPlanCard({
         </p>
       </header>
 
-      <div className={`flex flex-col gap-4 p-4 md:p-5 ${stacked ? '' : 'md:flex-row md:items-start md:gap-6'}`}>
+      <div className={`flex flex-col gap-3 p-3 md:p-4 ${stacked ? '' : 'md:flex-row md:items-start md:gap-6'}`}>
         <ul className="w-full min-w-0 flex-1 space-y-2.5">
           {tasks.map((task, index) => {
             const color = taskColorStyle(task);
             return (
               <li key={index} className={`rounded-xl border p-3.5 ${color.block}`}>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                  <p className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1 text-sm font-extrabold tabular-nums text-white">
+                  <p className="inline-flex items-center gap-1.5 text-sm font-bold tabular-nums text-slate-950">
                     <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {task.timeLabel || slotLabel(task.slotType)}
                   </p>
                   {task.timeLabel && <p className="text-sm font-semibold text-slate-700">{slotLabel(task.slotType)}</p>}
@@ -48,7 +48,7 @@ export default function PlanningPlanCard({
                     </p>
                   )}
                 </div>
-                <h3 className="mt-2 text-base font-extrabold leading-snug text-slate-950">{task.title || t('planning.untitled')}</h3>
+                <h3 className="mt-1 text-sm font-semibold leading-snug text-slate-950">{task.title || t('planning.untitled')}</h3>
                 {task.description && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-700">{task.description}</p>}
               </li>
             );

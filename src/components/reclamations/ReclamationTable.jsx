@@ -3,7 +3,7 @@ import { availabilityOf } from '../../utils/reclamationText';
 import { RdvCell, Place, Title, UrgencyBadge } from './ReclamationParts';
 import { SECONDARY } from './reclamationStyle';
 
-const COLUMNS = '@4xl:grid-cols-[8.5rem_minmax(0,1fr)_6.75rem_8rem_5rem_7.5rem] @4xl:gap-x-4 @4xl:px-5';
+const COLUMNS = '@4xl:grid-cols-[8.5rem_minmax(0,1fr)_6.75rem_8rem_5rem_7.5rem] @4xl:gap-x-4 @4xl:px-3';
 
 function Row({ t, locale, entry, archived, actions }) {
   const { lead, others, passages } = entry;
@@ -14,16 +14,16 @@ function Row({ t, locale, entry, archived, actions }) {
     // Toute la ligne ouvre la fiche : le bouton du titre la recouvre, l'action reste au-dessus.
     <li
       data-entry={entry.key}
-      className={`group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:bg-slate-50 @4xl:min-h-16 @4xl:rounded-none @4xl:border-0 @4xl:border-t @4xl:border-slate-100 @4xl:py-2.5 ${COLUMNS}`}
+      className={`group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:bg-slate-50 @max-4xl:shadow-[0_1px_2px_rgba(15,23,42,0.06)] @max-4xl:hover:border-slate-400 @4xl:min-h-11 @4xl:rounded-none @4xl:border-0 @4xl:border-t @4xl:border-slate-100 @4xl:py-1.5 ${COLUMNS}`}
     >
-      <Place item={entry} className="text-[15px]" />
+      <Place item={entry} className="text-sm" />
       <span className="self-start justify-self-end @4xl:order-1 @4xl:self-center @4xl:justify-self-start"><UrgencyBadge t={t} item={lead} /></span>
       <div className="col-span-2 min-w-0 @4xl:col-span-1">
         <button
           type="button"
           onClick={() => actions.onOpen(entry.unit, lead.firestoreId)}
           title={lead.observation}
-          className="line-clamp-2 w-full break-words text-left text-sm font-semibold text-slate-950 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-blue-600 group-hover:text-blue-800 @4xl:block @4xl:truncate @4xl:after:rounded-none"
+          className="line-clamp-2 w-full break-words text-left text-sm font-semibold text-slate-950 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-blue-600 group-hover:text-blue-700 @4xl:block @4xl:truncate @4xl:after:rounded-none"
         >
           <Title t={t} item={lead} />
         </button>
@@ -36,7 +36,7 @@ function Row({ t, locale, entry, archived, actions }) {
           <span aria-hidden="true">{passages.length}</span><span className="sr-only">{t('complaints.history', { count: passages.length })}</span>
         </span>
       </span>
-      {action && <button type="button" onClick={action.run} className={`${SECONDARY} relative z-10 col-span-2 @md:justify-self-start @4xl:order-4 @4xl:col-span-1 @4xl:justify-self-end`}>{action.text}</button>}
+      {action && <button type="button" onClick={action.run} className={`${SECONDARY} @4xl:min-h-8! relative z-10 col-span-2 @md:justify-self-start @4xl:order-4 @4xl:col-span-1 @4xl:justify-self-end`}>{action.text}</button>}
     </li>
   );
 }
@@ -48,14 +48,14 @@ export default function ReclamationTable({ t, locale, sections, archived, action
   return (
     <div className="@container">
       <div className="@4xl:overflow-hidden @4xl:rounded-2xl @4xl:border @4xl:border-slate-200 @4xl:bg-white">
-        <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 @4xl:bg-blue-50 @4xl:px-5 @4xl:pt-2.5">{t('complaints.total', { count: total })}</p>
-        <div aria-hidden="true" className={`hidden bg-blue-50 pb-2.5 text-xs font-bold text-slate-700 @4xl:grid ${COLUMNS}`}>
+        <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 @4xl:bg-slate-100 @4xl:px-3 @4xl:py-2">{t('complaints.total', { count: total })}</p>
+        <div aria-hidden="true" className={`hidden border-t border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600 @4xl:grid ${COLUMNS}`}>
           {['columnPlace', 'columnTitle', 'columnUrgency', 'columnRdv', 'columnHistory'].map(key => <span key={key}>{t(`complaints.${key}`)}</span>)}
         </div>
         {sections.map(({ id, entries: rows }) => (
           <section key={id} aria-labelledby={id === 'all' ? undefined : `reclamations-${id}`}>
             {id !== 'all' && (
-              <h3 id={`reclamations-${id}`} className="flex items-center gap-2 py-2 text-xs font-bold tabular-nums text-slate-900 @4xl:border-t @4xl:border-slate-200 @4xl:bg-slate-50 @4xl:px-5">
+              <h3 id={`reclamations-${id}`} className="flex items-center gap-2 py-2 text-xs font-bold tabular-nums text-slate-900 @4xl:border-t @4xl:border-slate-200 @4xl:bg-slate-100 @4xl:px-3">
                 <UrgencyBadge t={t} id={id} /> {rows.length}
               </h3>
             )}

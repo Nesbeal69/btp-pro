@@ -11,6 +11,7 @@ export const translations = {
   fr: {
     language: { select: 'Choisir la langue' },
     nav: {
+      breadcrumb: "Emplacement", collapseSidebar: "Réduire le menu", expandSidebar: "Agrandir le menu",
       sidebar: 'Navigation du chantier', sidebarModules: 'Modules', sidebarManagement: 'Gestion',
       home: 'Accueil', planning: 'Planning', material: 'Matériel', complaints: 'Réclamations',
       workers: 'Effectifs', tools: 'Outillage', documents: 'Documents', attendance: 'Pointage', accounts: 'Comptes', companyProject: "Entreprise / Projet",
@@ -150,14 +151,15 @@ export const translations = {
     },
     dashboard: {
       hello: 'Bonjour, {{name}}',
+      headerDate: '{{date}}, semaine {{week}}',
       widgets: {
         reclamationsOpen: 'Réclamations',
-        rdvTitle: 'RDV réclamation',
-        rdvNone: 'Aucun RDV réclamation',
-        rdvDayToday: 'Aujourd’hui',
-        rdvNoTime: 'À préciser',
-        rdvMore: '+{{count}} RDV à venir',
-        rdvOverdue: '{{count}} RDV en retard',
+        reclamationsTitle: 'Réclamations en cours',
+        rdvIncluded: 'dont {{count}} RDV',
+        rdvTodayCount: '{{count}} RDV aujourd’hui',
+        rdvNoneToday: 'Aucun RDV aujourd’hui',
+        rdvNone: 'Aucun RDV prévu',
+        requestsWaiting: 'demandes en attente',
         requestsPending: 'Matériel en attente',
         hoursWeek: 'Heures pointées (semaine)',
         hoursMine: 'Mes heures (semaine)',
@@ -174,7 +176,7 @@ export const translations = {
       },
       customize: {
         button: 'Personnaliser',
-        reorder: 'Réorganiser',
+        reorder: 'Réorganiser les cartes',
         reorderTitle: 'Réorganiser l’accueil',
         reorderHint: 'Déplacez une carte par sa poignée, à la souris ou au doigt, ou utilisez les flèches.',
         emptyNow: 'Rien à afficher pour le moment.',
@@ -202,13 +204,13 @@ export const translations = {
         removed: '{{name}} : retiré de l’accueil',
         category: { journee: 'Ma journée', suivi: 'Suivi du chantier', equipe: 'Équipe et heures' },
         description: {
-          reclamationsOpen: 'Réclamations en cours et prochains RDV.',
+          reclamationsOpen: 'Réclamations en cours et nombre de RDV.',
           requestsPending: 'Demandes de matériel sans réponse.',
           hoursWeek: 'Total et détail par jour de la semaine en cours.',
           fieldTeam: 'Membres de terrain et leur rôle.',
           today: 'Priorités du jour, selon vos droits. Pour un compagnon, seulement s’il a une action à faire.',
           activity: 'Vos dernières notifications, dès qu’il y en a.',
-          planning: 'Première tâche du jour et ses documents.',
+          planning: 'Tâches du jour et leurs documents.',
         },
         none: 'Aucun widget disponible avec vos droits sur ce chantier.',
         moveUp: 'Monter : {{name}}',
@@ -803,6 +805,7 @@ export const translations = {
       attachmentLabel: 'Pièce jointe',
     },
     planning: {
+      table: { slot: "Jour / Créneau", team: "Équipe", lot: "Lot / Logement", instruction: "Consigne", actions: "Actions", project: "Chantier", summary: "Synthèse de la période affichée", sheets: "Feuilles de route", tasks: "Tâches", days: "Jours planifiés", files: "Documents PDF", search: "Rechercher un nom, un lot, une consigne", noMatch: "Aucune feuille ne correspond à cette recherche", noMatchHint: "Essayez un autre mot ou effacez la recherche.", clearSearch: "Effacer la recherche", exportExcel: "Exporter en Excel", date: "Date", time: "Horaire", people: "Compagnons", place: "Logement", category: "Lot", slotName: "Créneau" },
       categories: {
         label: "Catégorie (optionnel)",
         none: "Facultatif : sans catégorie, la tâche reste sans couleur (affichage standard).",
@@ -2079,6 +2082,7 @@ export const translations = {
   en: {
     language: { select: 'Choose language' },
     nav: {
+      breadcrumb: "Location", collapseSidebar: "Collapse menu", expandSidebar: "Expand menu",
       sidebar: 'Site navigation', sidebarModules: 'Modules', sidebarManagement: 'Management',
       home: 'Home', planning: 'Schedule', material: 'Materials', complaints: 'Snagging',
       workers: 'Workforce', tools: 'Equipment', documents: 'Documents', attendance: 'Time tracking', accounts: 'Accounts', companyProject: "Company / Project",
@@ -2217,14 +2221,15 @@ export const translations = {
     },
     dashboard: {
       hello: 'Hello, {{name}}',
+      headerDate: '{{date}}, week {{week}}',
       widgets: {
         reclamationsOpen: 'Complaints',
-        rdvTitle: 'Complaint appointments',
-        rdvNone: 'No complaint appointments',
-        rdvDayToday: 'Today',
-        rdvNoTime: 'Time TBC',
-        rdvMore: '+{{count}} more upcoming',
-        rdvOverdue: 'Overdue appointments: {{count}}',
+        reclamationsTitle: 'Open complaints',
+        rdvIncluded: 'Appointments: {{count}}',
+        rdvTodayCount: 'Appointments today: {{count}}',
+        rdvNoneToday: 'No appointments today',
+        rdvNone: 'No appointments planned',
+        requestsWaiting: 'pending requests',
         requestsPending: 'Pending material',
         hoursWeek: 'Hours logged (week)',
         hoursMine: 'My hours (week)',
@@ -2241,7 +2246,7 @@ export const translations = {
       },
       customize: {
         button: 'Customise',
-        reorder: 'Reorder',
+        reorder: 'Reorder the cards',
         reorderTitle: 'Reorder the home page',
         reorderHint: 'Move a card by its handle, with the mouse or your finger, or use the arrows.',
         emptyNow: 'Nothing to show right now.',
@@ -2269,13 +2274,13 @@ export const translations = {
         removed: '{{name}}: removed from the home page',
         category: { journee: 'My day', suivi: 'Site follow-up', equipe: 'Team and hours' },
         description: {
-          reclamationsOpen: 'Complaints in progress and upcoming appointments.',
+          reclamationsOpen: 'Complaints in progress and number of appointments.',
           requestsPending: 'Material requests awaiting a reply.',
           hoursWeek: 'Total and daily breakdown for the current week.',
           fieldTeam: 'Field members and their role.',
           today: 'Today’s priorities, based on your permissions. For a worker, only when there is something to do.',
           activity: 'Your latest notifications, as soon as there are any.',
-          planning: 'First task of the day and its documents.',
+          planning: 'Today’s tasks and their documents.',
         },
         none: 'No widget is available with your permissions on this site.',
         moveUp: 'Move up: {{name}}',
@@ -2870,6 +2875,7 @@ export const translations = {
       attachmentLabel: 'Attachment',
     },
     planning: {
+      table: { slot: "Day / Slot", team: "Team", lot: "Trade / Unit", instruction: "Instructions", actions: "Actions", project: "Site", summary: "Summary of the period shown", sheets: "Work sheets", tasks: "Tasks", days: "Planned days", files: "PDF documents", search: "Search a name, trade or instruction", noMatch: "No sheet matches this search", noMatchHint: "Try another word or clear the search.", clearSearch: "Clear search", exportExcel: "Export to Excel", date: "Date", time: "Hours", people: "Workers", place: "Unit", category: "Trade", slotName: "Slot" },
       categories: {
         label: "Category (optional)",
         none: "Optional: without a category, the task has no colour (standard display).",
@@ -4144,6 +4150,7 @@ export const translations = {
   pt: {
     language: { select: 'Escolher idioma' },
     nav: {
+      breadcrumb: "Localização", collapseSidebar: "Reduzir o menu", expandSidebar: "Expandir o menu",
       sidebar: 'Navegação da obra', sidebarModules: 'Módulos', sidebarManagement: 'Gestão',
       home: 'Início', planning: 'Planeamento', material: 'Materiais', complaints: 'Reclamações',
       workers: 'Equipas', tools: 'Ferramentas', documents: 'Documentos', attendance: 'Horas', accounts: 'Contas', companyProject: "Empresa / Projeto",
@@ -4285,14 +4292,15 @@ export const translations = {
     },
     dashboard: {
       hello: 'Olá, {{name}}',
+      headerDate: '{{date}}, semana {{week}}',
       widgets: {
         reclamationsOpen: 'Reclamações',
-        rdvTitle: 'Marcações de reclamação',
-        rdvNone: 'Nenhuma marcação de reclamação',
-        rdvDayToday: 'Hoje',
-        rdvNoTime: 'A definir',
-        rdvMore: 'Mais marcações: {{count}}',
-        rdvOverdue: 'Marcações em atraso: {{count}}',
+        reclamationsTitle: 'Reclamações em curso',
+        rdvIncluded: 'Marcações: {{count}}',
+        rdvTodayCount: 'Marcações hoje: {{count}}',
+        rdvNoneToday: 'Nenhuma marcação hoje',
+        rdvNone: 'Nenhuma marcação prevista',
+        requestsWaiting: 'pedidos pendentes',
         requestsPending: 'Material pendente',
         hoursWeek: 'Horas registadas (semana)',
         hoursMine: 'As minhas horas (semana)',
@@ -4309,7 +4317,7 @@ export const translations = {
       },
       customize: {
         button: 'Personalizar',
-        reorder: 'Reorganizar',
+        reorder: 'Reorganizar os cartões',
         reorderTitle: 'Reorganizar o início',
         reorderHint: 'Mova um cartão pela pega, com o rato ou o dedo, ou use as setas.',
         emptyNow: 'Nada a apresentar de momento.',
@@ -4337,13 +4345,13 @@ export const translations = {
         removed: '{{name}}: retirado do início',
         category: { journee: 'O meu dia', suivi: 'Acompanhamento da obra', equipe: 'Equipa e horas' },
         description: {
-          reclamationsOpen: 'Reclamações em curso e próximas marcações.',
+          reclamationsOpen: 'Reclamações em curso e número de marcações.',
           requestsPending: 'Pedidos de material sem resposta.',
           hoursWeek: 'Total e detalhe por dia da semana atual.',
           fieldTeam: 'Membros de obra e a sua função.',
           today: 'Prioridades do dia, de acordo com as suas permissões. Para um operário, apenas se tiver algo a fazer.',
           activity: 'As suas últimas notificações, assim que existirem.',
-          planning: 'Primeira tarefa do dia e os seus documentos.',
+          planning: 'Tarefas do dia e os seus documentos.',
         },
         none: 'Nenhum widget disponível com as suas permissões nesta obra.',
         moveUp: 'Subir: {{name}}',
@@ -4938,6 +4946,7 @@ export const translations = {
       attachmentLabel: 'Anexo',
     },
     planning: {
+      table: { slot: "Dia / Período", team: "Equipa", lot: "Lote / Fração", instruction: "Instruções", actions: "Ações", project: "Obra", summary: "Resumo do período apresentado", sheets: "Folhas de rota", tasks: "Tarefas", days: "Dias planeados", files: "Documentos PDF", search: "Procurar um nome, um lote, uma instrução", noMatch: "Nenhuma folha corresponde a esta pesquisa", noMatchHint: "Experimente outra palavra ou limpe a pesquisa.", clearSearch: "Limpar a pesquisa", exportExcel: "Exportar para Excel", date: "Data", time: "Horário", people: "Trabalhadores", place: "Fração", category: "Lote", slotName: "Período" },
       categories: {
         label: "Categoria (opcional)",
         none: "Opcional: sem categoria, a tarefa fica sem cor (apresentação normal).",
@@ -6213,6 +6222,7 @@ export const translations = {
   ro: {
     language: { select: 'Alegeți limba' },
     nav: {
+      breadcrumb: "Locație", collapseSidebar: "Restrânge meniul", expandSidebar: "Extinde meniul",
       sidebar: 'Navigare șantier', sidebarModules: 'Module', sidebarManagement: 'Administrare',
       home: 'Acasă', planning: 'Planificare', material: 'Materiale', complaints: 'Reclamații',
       workers: 'Echipă', tools: 'Unelte', documents: 'Documente', attendance: 'Pontaj', accounts: 'Conturi', companyProject: "Companie / Proiect",
@@ -6354,14 +6364,15 @@ export const translations = {
     },
     dashboard: {
       hello: 'Bună, {{name}}',
+      headerDate: '{{date}}, săptămâna {{week}}',
       widgets: {
         reclamationsOpen: 'Reclamații',
-        rdvTitle: 'Programări de reclamații',
-        rdvNone: 'Nicio programare de reclamație',
-        rdvDayToday: 'Astăzi',
-        rdvNoTime: 'De stabilit',
-        rdvMore: 'Alte programări: {{count}}',
-        rdvOverdue: 'Programări întârziate: {{count}}',
+        reclamationsTitle: 'Reclamații în curs',
+        rdvIncluded: 'Programări: {{count}}',
+        rdvTodayCount: 'Programări azi: {{count}}',
+        rdvNoneToday: 'Nicio programare azi',
+        rdvNone: 'Nicio programare prevăzută',
+        requestsWaiting: 'cereri în așteptare',
         requestsPending: 'Materiale în așteptare',
         hoursWeek: 'Ore pontate (săptămână)',
         hoursMine: 'Orele mele (săptămână)',
@@ -6378,7 +6389,7 @@ export const translations = {
       },
       customize: {
         button: 'Personalizează',
-        reorder: 'Reorganizează',
+        reorder: 'Reorganizează cardurile',
         reorderTitle: 'Reorganizează pagina principală',
         reorderHint: 'Mutați un card de mâner, cu mouse-ul sau cu degetul, sau folosiți săgețile.',
         emptyNow: 'Nimic de afișat momentan.',
@@ -6406,13 +6417,13 @@ export const translations = {
         removed: '{{name}}: eliminat de pe pagina principală',
         category: { journee: 'Ziua mea', suivi: 'Urmărirea șantierului', equipe: 'Echipă și ore' },
         description: {
-          reclamationsOpen: 'Reclamații în curs și programările următoare.',
+          reclamationsOpen: 'Reclamații în curs și numărul de programări.',
           requestsPending: 'Cereri de materiale fără răspuns.',
           hoursWeek: 'Total și detaliu pe zile pentru săptămâna în curs.',
           fieldTeam: 'Membrii de teren și rolul lor.',
           today: 'Prioritățile zilei, în funcție de permisiunile dvs. Pentru un muncitor, doar dacă are ceva de făcut.',
           activity: 'Ultimele dvs. notificări, imediat ce există.',
-          planning: 'Prima sarcină a zilei și documentele ei.',
+          planning: 'Sarcinile zilei și documentele lor.',
         },
         none: 'Niciun widget disponibil cu permisiunile dvs. pe acest șantier.',
         moveUp: 'Mută în sus: {{name}}',
@@ -7008,6 +7019,7 @@ export const translations = {
       attachmentLabel: 'Atașament',
     },
     planning: {
+      table: { slot: "Zi / Interval", team: "Echipă", lot: "Lot / Locuință", instruction: "Instrucțiuni", actions: "Acțiuni", project: "Șantier", summary: "Sinteza perioadei afișate", sheets: "Foi de lucru", tasks: "Sarcini", days: "Zile planificate", files: "Documente PDF", search: "Căutați un nume, un lot, o instrucțiune", noMatch: "Nicio foaie nu corespunde căutării", noMatchHint: "Încercați alt cuvânt sau ștergeți căutarea.", clearSearch: "Șterge căutarea", exportExcel: "Exportă în Excel", date: "Data", time: "Orar", people: "Muncitori", place: "Locuință", category: "Lot", slotName: "Interval" },
       categories: {
         label: "Categorie (opțional)",
         none: "Opțional: fără categorie, sarcina rămâne fără culoare (afișare standard).",

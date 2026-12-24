@@ -19,17 +19,16 @@ const readable = (text, background) => {
   assert.ok(value >= 4.5, `${text} sur ${background} = ${value.toFixed(2)}`);
 };
 
-test('WCAG AA : barre latérale, touches et étiquettes du thème', () => {
-  for (const rail of ['app-rail', 'app-rail-deep']) {
-    for (const text of ['white', 'app-rail-ink', 'app-rail-muted', 'blue-300']) readable(text, rail);
-  }
-  for (const key of ['app-key-top', 'app-key']) readable('white', key);
-  readable('slate-950', 'amber-400');
+test('WCAG AA : barre latérale, statuts et étiquettes du thème', () => {
+  for (const text of ['slate-950', 'slate-700', 'slate-600', 'blue-600']) for (const surface of ['white', 'slate-50', 'slate-100']) readable(text, surface);
+  readable('amber-900', 'amber-200');
+  readable('slate-950', 'slate-200');
+  for (const status of ['emerald', 'red', 'amber', 'orange']) readable(`${status}-800`, `${status}-50`);
   readable('orange-800', 'orange-100');
-  readable('slate-950', 'orange-500'); // urgences de l'accueil
   readable('amber-900', 'amber-100');
-  readable('white', 'indigo-600');
   readable('slate-600', 'app-surface');
+  // Survol des boutons secondaires et des actions de ligne ; appui.
+  for (const text of ['slate-950', 'slate-800', 'slate-600', 'blue-700', 'red-700']) for (const tint of ['app-tint', 'blue-100']) readable(text, tint);
   readable('emerald-800', 'white');
 });
 

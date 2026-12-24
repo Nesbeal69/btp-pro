@@ -3,10 +3,10 @@ import { Crown, Search, Users } from 'lucide-react';
 import { ACCOUNT_FILTERS, accountStats, filterAccounts, initials } from '../../utils/companyWorkspace';
 
 const ROLE_STYLES = {
-  admin: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
+  admin: 'bg-blue-50 text-blue-700 ring-blue-600/20',
   conductor: 'bg-blue-50 text-blue-700 ring-blue-600/20',
-  teamLead: 'bg-sky-50 text-sky-700 ring-sky-600/20',
-  dispatcher: 'bg-violet-50 text-violet-700 ring-violet-600/20',
+  teamLead: 'bg-blue-50 text-blue-700 ring-blue-600/20',
+  dispatcher: 'bg-blue-50 text-blue-700 ring-blue-600/20',
   toolManager: 'bg-teal-50 text-teal-700 ring-teal-600/20',
   mission: 'bg-orange-50 text-orange-700 ring-orange-600/20',
 };
@@ -29,19 +29,19 @@ export default function CompanyAccounts({ t, accounts, loading = false, locale }
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div>
           <h2 id="company-accounts" className="flex items-center gap-2 text-base font-black text-slate-900">
-            <Users className="h-4 w-4 text-indigo-600" aria-hidden="true" /> {t('companyView.accounts.title')}
+            <Users className="h-4 w-4 text-blue-600" aria-hidden="true" /> {t('companyView.accounts.title')}
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">{t('companyView.accounts.subtitle')}</p>
         </div>
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
           <input
             type="search"
             value={search}
             onChange={event => setSearch(event.target.value)}
             placeholder={t('companyView.accounts.search')}
             aria-label={t('companyView.accounts.search')}
-            className="block min-h-10 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-base placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15 sm:w-56 sm:text-sm"
+            className="block min-h-10 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-base placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-4 focus:ring-blue-500/15 sm:w-56 sm:text-sm"
           />
         </div>
       </div>
@@ -94,11 +94,11 @@ export default function CompanyAccounts({ t, accounts, loading = false, locale }
             </span>
             <span className="flex flex-wrap items-center gap-1.5 sm:justify-end">
               {account.roles.map(role => (
-                <span key={role} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ring-inset ${ROLE_STYLES[role]}`}>
+                <span key={role} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${ROLE_STYLES[role]}`}>
                   {t(`companyView.accounts.roles.${role}`)}
                 </span>
               ))}
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${account.status === 'pending' ? 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20' : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${account.status === 'pending' ? 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20' : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'}`}>
                 {t(`companyView.accounts.status.${account.status}`)}
               </span>
             </span>

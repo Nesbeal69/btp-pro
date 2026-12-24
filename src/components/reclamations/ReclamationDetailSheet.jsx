@@ -29,7 +29,7 @@ export default function ReclamationDetailSheet({ t, locale, today, entry, archiv
               <UrgencyBadge t={t} item={item} />
             </div>
             <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
-              {teams.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">{name}</span>)}
+              {teams.map(name => <span key={name} className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-800">{name}</span>)}
             </div>
             {fullText !== shortTitle(fullText) && (
               <div>

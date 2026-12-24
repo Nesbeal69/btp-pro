@@ -1,5 +1,8 @@
 import { dashboardWidget } from '../../utils/dashboardLayout';
-import { WIDGET_STYLES } from './widgetStyle';
+import { WIDGET_ICONS } from './widgetStyle';
+
+// Teintes neutres : l'aperçu montre la forme de la carte, pas un statut.
+const TONE = { mark: 'bg-slate-500', soft: 'bg-slate-300', tile: 'bg-slate-100', icon: 'text-slate-500' };
 
 const line = (width, tone = 'bg-slate-200') => <span className={`block h-1 rounded-full ${width} ${tone}`} />;
 const rows = (marker, widths) => widths.map(width => (
@@ -11,10 +14,10 @@ const SKETCHES = {
   reclamationsOpen: ({ Icon, icon, mark }) => (
     <span className="flex items-center gap-2">
       <span className="flex flex-col items-center gap-1.5">
-        <span className={`flex h-5 w-5 items-center justify-center rounded-full bg-white ${icon}`}><Icon className="h-3 w-3" /></span>
+        <span className={`flex h-5 w-5 items-center justify-center ${icon}`}><Icon className="h-3 w-3" /></span>
         <span className="block h-2 w-4 rounded-xs bg-slate-800" />
       </span>
-      <span className="flex flex-col gap-1.5 border-l border-blue-200 pl-2">
+      <span className="flex flex-col gap-1.5 border-l border-slate-200 pl-2">
         {rows(<span className={`h-1.5 w-2.5 shrink-0 rounded-xs ${mark}`} />, ['w-7', 'w-5', 'w-6'])}
       </span>
     </span>
@@ -38,7 +41,7 @@ const SKETCHES = {
 };
 const kpiSketch = ({ Icon, icon }) => (
   <>
-    <span className={`flex h-5 w-5 items-center justify-center rounded-full bg-white ${icon}`}><Icon className="h-3 w-3" /></span>
+    <span className={`flex h-5 w-5 items-center justify-center ${icon}`}><Icon className="h-3 w-3" /></span>
     {line('w-8', 'bg-slate-400')}
     <span className="block h-2 w-4 rounded-xs bg-slate-800" />
   </>
@@ -46,12 +49,11 @@ const kpiSketch = ({ Icon, icon }) => (
 
 // Aperçu au format du widget : 2×1 deux fois plus large que 1×1.
 export default function WidgetPreview({ id }) {
-  const { size, wide } = dashboardWidget(id);
-  const style = WIDGET_STYLES[id];
+  const { wide } = dashboardWidget(id);
   return (
     <span aria-hidden="true" className="flex w-24 shrink-0 justify-center">
-      <span className={`flex h-14 flex-col justify-center gap-1.5 overflow-hidden rounded-lg border p-2 ${size === 'kpi' ? style.surface : style.panel} ${wide ? 'w-24' : 'w-14'}`}>
-        {(SKETCHES[id] || kpiSketch)(style)}
+      <span className={`flex h-14 flex-col justify-center gap-1.5 overflow-hidden rounded-lg border p-2 border-slate-200 bg-white ${wide ? 'w-24' : 'w-14'}`}>
+        {(SKETCHES[id] || kpiSketch)({ ...TONE, Icon: WIDGET_ICONS[id] })}
       </span>
     </span>
   );

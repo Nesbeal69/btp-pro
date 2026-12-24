@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { contrast, gradientStops } from '../../utils/wcagContrast.js';
+import { contrast } from '../../utils/wcagContrast.js';
 import { translations } from '../../i18n/translations.js';
 
 let server;
@@ -77,8 +77,7 @@ test('filtres et état vide', () => {
 
 test('WCAG AA : textes lisibles sur les fonds ambre et orange', () => {
   for (const { surface, icon } of Object.values(styles.KPI_STYLES)) {
-    assert.equal(gradientStops(surface).length, 2);
-    for (const background of gradientStops(surface)) for (const text of ['slate-950', 'slate-700']) assert.ok(contrast(text, background) >= 4.5, `${text} sur ${background}`);
+    assert.equal(surface, undefined); // indicateurs neutres : seule l'icône porte un statut
     assert.ok(contrast(icon.replace('text-', ''), 'white') >= 4.5, icon);
   }
   for (const { badge } of Object.values(styles.STATUS_STYLES)) {
