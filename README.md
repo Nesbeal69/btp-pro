@@ -230,3 +230,16 @@ Bouton « Personnaliser » de l'accueil : modèle par rôle (Chef d'équipe, Con
 - **Données** : dérivées des lectures déjà en place dans `App.jsx` (aucune requête ajoutée). Les heures suivent les règles de l'onglet Pointage (`src/utils/dashboardData.js`).
 - **Préférences** : champ `dashboardPrefs` de `users/{uid}`, lu avec le profil à la connexion, une écriture par enregistrement. Copie dans le stockage local (`btp:dashboard:{uid}`), utilisée si l'écriture est refusée ou impossible ; la version la plus récente gagne. Les préférences de la version 1 sont reprises à la lecture (`upgradePreferences`), sans écriture ; l'ancien widget `rdvToday` y est fusionné dans « Réclamations » (`reclamationsOpen`).
 - **Déploiement** : `firebase deploy --project batirplus --only firestore:rules` avant le client web. Sans cette règle, les préférences restent sur l'appareil.
+
+## Quitus
+
+Onglet `quitus` (`src/components/quitus/`), partagé entre les membres du chantier et indépendant du module Réhab, qui reste réservé à son compte.
+
+- **Formulaires** (`chantiers/{code}/quitusForms`) : créés et modifiés par les administrateurs du chantier. Les modèles prêts à l'emploi sont dans `quitusModel.js`, leurs textes dans `translations.js` (4 langues).
+- **Quitus** (`chantiers/{code}/quitus`) : tout membre approuvé crée, complète et fait signer un brouillon. Chaque quitus garde une copie des champs de son formulaire. Une fois signé, il ne peut plus être modifié ni supprimé (règles Firestore) ; le champ `revision` refuse un enregistrement parti d'une version dépassée.
+- **Classement** (`quitusModel.js`) : « Par document » (formulaire, bâtiment, logement) ou « Par logement ». À chaque niveau, le quitus créé le plus récemment d'abord (`createdAt`, puis identifiant) ; `createdAt` ne change jamais après la création. « A », « Bât A » et « bâtiment a » forment un seul groupe, sans modifier la valeur saisie. Le classement ne porte que sur les quitus déjà chargés (« 50+ » s'il en reste) ; rien n'est copié dans Documents.
+- **Photos** : Storage `quitus/{code}/{id}/`, JPEG de 1 600 px au plus, figées à la signature.
+- **Coûts** : aucune lecture hors de l'onglet ouvert ; 50 quitus par page dans l'ordre de création, les plus anciens à la demande. Seule la première page est suivie en direct ; un quitus plus ancien est actualisé localement après son enregistrement.
+- La signature au doigt n'est pas une signature électronique certifiée.
+
+Tests : `node --test src/components/quitus/quitus.test.js` et `npm run test:quitus-rules`.

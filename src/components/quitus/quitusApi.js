@@ -1,0 +1,125 @@
+// Onglet Quitus : accès Firebase. Aucune lecture hors de l'onglet ouvert ; quitus lus par pages de PAGE_SIZE.
+// Photos dans Storage (quitus/{code}/{id}/…), lues avec getBlob : jamais d'URL publique.
+import {
+  collection, deleteDoc, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc,
+} from 'firebase/firestore';
+import { cleanAnswers, cleanForm, LIMITS, PAGE_SIZE, photoPath, photosOf } from './quitusModel';
+
+let storagePromise = null;
+function loadStorage() {
+  storagePromise ||= Promise.all([import('../../firebase'), import('firebase/storage')])
+    .then(([firebase, sdk]) => {
+      const storage = sdk.getStorage(firebase.app);
+      if (firebase.USE_EMULATORS) sdk.connectStorageEmulator(storage, firebase.EMULATOR_HOST, firebase.EMULATOR_PORTS.storage);
+      return { storage, sdk };
+    })
+    .catch(error => { storagePromise = null; throw error; });
+  return storagePromise;
+}
+
+const formsRef = (db, code) => collection(db, 'chantiers', code, 'quitusForms');
+const quitusRef = (db, code) => collection(db, 'chantiers', code, 'quitus');
+const read = entry => ({ id: entry.id, ...entry.data({ serverTimestamps: 'estimate' }) });
+const coded = code => Object.assign(new Error(code), { quitusCode: code });
+const requireNetwork = () => { if (globalThis.navigator?.onLine === false) throw coded('offline'); };
+
+export function subscribeForms(db, projectCode, onItems, onError) {
+  return onSnapshot(query(formsRef(db, projectCode), limit(100)), snapshot => onItems(snapshot.docs.map(read)), onError);
+}
+
+// Pages dans l'ordre de création, comme le classement : une page plus ancienne s'ajoute toujours à la fin.
+// Première page en direct. onPage({ items, removedIds, cursor, full }).
+export function subscribeQuitus(db, projectCode, onPage, onError) {
+  return onSnapshot(query(quitusRef(db, projectCode), orderBy('createdAt', 'desc'), limit(PAGE_SIZE)), snapshot => {
+    const full = snapshot.size === PAGE_SIZE;
+    onPage({
+      items: snapshot.docs.map(read),
+      // Page pleine : un quitus « retiré » est seulement passé à la page suivante.
+      removedIds: full ? [] : snapshot.docChanges().filter(change => change.type === 'removed').map(change => change.doc.id),
+      cursor: snapshot.docs.at(-1) || null,
+      full,
+    });
+  }, onError);
+}
+
+export async function readOlderQuitus(db, projectCode, cursor) {
+  const snapshot = await getDocs(query(quitusRef(db, projectCode), orderBy('createdAt', 'desc'), startAfter(cursor), limit(PAGE_SIZE)));
+  return { items: snapshot.docs.map(read), cursor: snapshot.docs.at(-1) || cursor, full: snapshot.size === PAGE_SIZE };
+}
+
+export async function saveForm(db, { projectCode, form, uid }) {
+  requireNetwork();
+  await setDoc(doc(formsRef(db, projectCode), form.id), { ...cleanForm(form), updatedAt: serverTimestamp(), updatedBy: uid });
+}
+
+export async function deleteForm(db, { projectCode, id }) {
+  requireNetwork();
+  await deleteDoc(doc(formsRef(db, projectCode), id));
+}
+
+// Enregistre un brouillon, ou signe si `signing` = { signerName, signature }.
+// `progress` ({ revision, uploaded: Set, photos: chemins enregistrés }) est tenu à jour à chaque étape : un nouvel essai
+// après une coupure reprend où l'envoi s'est arrêté. `revision` protège d'un enregistrement simultané (règles Firestore).
+export async function saveQuitus(db, { projectCode, quitus, progress, uid, userName, signing = null }) {
+  requireNetwork();
+  const target = doc(quitusRef(db, projectCode), quitus.id);
+  const photos = photosOf(quitus);
+  const answers = cleanAnswers(quitus.sections, quitus.answers);
+  const base = { title: quitus.title.trim(), place: quitus.place };
+  if (JSON.stringify([quitus.sections, answers, signing]).length > LIMITS.document) throw coded('tooLarge');
+  const pending = photos.filter(photo => photo.blob && !progress.uploaded.has(photo.id));
+
+  if (!progress.revision) {
+    // Photos pas encore envoyées : ajoutées aux réponses seulement une fois dans Storage.
+    const waiting = new Set(pending.map(photo => photo.id));
+    const stored = !waiting.size ? answers : Object.fromEntries(Object.entries(answers)
+      .map(([key, answer]) => [key, Array.isArray(answer) ? answer.filter(photo => !waiting.has(photo.id)) : answer]));
+    await setDoc(target, {
+      ...base, answers: stored, sections: quitus.sections, formId: quitus.formId, formName: quitus.formName,
+      status: 'draft', revision: 1, createdBy: uid, createdByName: userName.slice(0, 120),
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: uid,
+    });
+    progress.revision = 1;
+    if (stored === answers && !signing) return;
+  }
+  if (pending.length) {
+    const { storage, sdk } = await loadStorage();
+    for (const photo of pending) {
+      await sdk.uploadBytes(sdk.ref(storage, photoPath(projectCode, quitus.id, photo.id)), photo.blob, { contentType: 'image/jpeg' });
+      progress.uploaded.add(photo.id);
+    }
+  }
+  // Photos retirées : supprimées avant la signature, car plus rien n'est modifiable ensuite.
+  const kept = new Set(photos.map(photo => photo.path));
+  const dropped = progress.photos.filter(path => !kept.has(path));
+  if (dropped.length && signing) {
+    await updateDoc(target, { ...base, answers, revision: progress.revision + 1, updatedAt: serverTimestamp(), updatedBy: uid });
+    progress.revision += 1;
+    await removePhotos(dropped);
+  }
+  await updateDoc(target, {
+    ...base, answers, revision: progress.revision + 1, updatedAt: serverTimestamp(), updatedBy: uid,
+    ...(signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: serverTimestamp(), signedBy: uid } : {}),
+  });
+  progress.revision += 1;
+  progress.photos = [...kept];
+  if (dropped.length && !signing) await removePhotos(dropped);
+}
+
+// Une photo déjà absente ne bloque rien.
+async function removePhotos(paths) {
+  if (!paths.length) return;
+  const { storage, sdk } = await loadStorage();
+  await Promise.all(paths.map(path => sdk.deleteObject(sdk.ref(storage, path)).catch(error => console.warn('Photo de quitus non supprimée :', error))));
+}
+
+export async function deleteQuitus(db, { projectCode, quitus }) {
+  requireNetwork();
+  await removePhotos(photosOf(quitus).map(photo => photo.path));
+  await deleteDoc(doc(quitusRef(db, projectCode), quitus.id));
+}
+
+export async function readPhoto(path) {
+  const { storage, sdk } = await loadStorage();
+  return sdk.getBlob(sdk.ref(storage, path));
+}

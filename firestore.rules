@@ -1409,6 +1409,89 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Onglet Quitus : formulaires écrits par les administrateurs du chantier, utilisables par tous ses membres.
+      // Voir src/components/quitus/quitusModel.js. Sans rapport avec les collections rehab*.
+      match /quitusForms/{formId} {
+        allow read: if hasProjectAccess(projectCode);
+        allow create, update: if projectOpen(projectCode) && isProjectAdmin(projectCode)
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'updatedAt', 'updatedBy'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+          && request.resource.data.sections is list
+          && request.resource.data.sections.size() > 0 && request.resource.data.sections.size() <= 20
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if projectOpen(projectCode) && isProjectAdmin(projectCode);
+      }
+
+      // Quitus remplis : tout membre du chantier remplit et fait signer un brouillon ; une fois signé, plus personne ne
+      // peut le modifier ni le supprimer. `revision` refuse un enregistrement fait à partir d'une version dépassée.
+      match /quitus/{quitusId} {
+        function shortText(value, max) {
+          return value is string && value.size() <= max;
+        }
+
+        function validQuitusContent(data) {
+          return shortText(data.title, 160)
+            && data.place is map
+            && data.place.keys().hasOnly(['client', 'building', 'floor', 'apartment'])
+            && shortText(data.place.get('client', ''), 120)
+            && shortText(data.place.get('building', ''), 120)
+            && shortText(data.place.get('floor', ''), 120)
+            && shortText(data.place.get('apartment', ''), 120)
+            && data.answers is map
+            && data.updatedAt == request.time
+            && data.updatedBy == request.auth.uid;
+        }
+
+        function validQuitusSignature(data) {
+          return shortText(data.signerName, 120) && data.signerName.size() > 0
+            && shortText(data.signature, 200000)
+            && data.signature.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$')
+            && data.signedAt == request.time
+            && data.signedBy == request.auth.uid;
+        }
+
+        allow get: if hasProjectAccess(projectCode);
+        allow list: if hasProjectAccess(projectCode) && request.query.limit <= 50;
+        allow create: if projectOpen(projectCode) && hasProjectAccess(projectCode)
+          && request.resource.data.keys().hasOnly([
+            'title', 'place', 'answers', 'sections', 'formId', 'formName', 'status', 'revision',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'updatedBy'
+          ])
+          && validQuitusContent(request.resource.data)
+          && request.resource.data.status == 'draft'
+          && request.resource.data.revision == 1
+          && request.resource.data.sections is list
+          && request.resource.data.sections.size() > 0 && request.resource.data.sections.size() <= 20
+          && shortText(request.resource.data.formId, 128)
+          && shortText(request.resource.data.formName, 120)
+          && request.resource.data.createdBy == request.auth.uid
+          && shortText(request.resource.data.createdByName, 120)
+          && request.resource.data.createdAt == request.time;
+        allow update: if projectOpen(projectCode) && hasProjectAccess(projectCode)
+          && resource.data.status == 'draft'
+          && request.resource.data.revision == resource.data.revision + 1
+          && validQuitusContent(request.resource.data)
+          && (
+            (
+              request.resource.data.status == 'draft'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'place', 'answers', 'revision', 'updatedAt', 'updatedBy'])
+            )
+            || (
+              request.resource.data.status == 'signed'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'title', 'place', 'answers', 'revision', 'updatedAt', 'updatedBy',
+                'status', 'signerName', 'signature', 'signedAt', 'signedBy'
+              ])
+              && validQuitusSignature(request.resource.data)
+            )
+          );
+        allow delete: if projectOpen(projectCode) && hasProjectAccess(projectCode)
+          && resource.data.status == 'draft'
+          && (resource.data.createdBy == request.auth.uid || isProjectAdmin(projectCode));
+      }
+
       match /rehabQuitusModels/{modelId} {
         allow read: if isRehabOwner() && hasProjectAccess(projectCode);
         allow create, update: if projectOpen(projectCode) && (isRehabOwner() && isProjectAdmin(projectCode)
