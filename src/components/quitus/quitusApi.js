@@ -49,12 +49,15 @@ export async function readOlderQuitus(db, projectCode, cursor) {
 
 export async function saveForm(db, { projectCode, form, uid }) {
   requireNetwork();
-  await setDoc(doc(formsRef(db, projectCode), form.id), { ...cleanForm(form), updatedAt: serverTimestamp(), updatedBy: uid });
+  const stored = cleanForm(form);
+  await setDoc(doc(formsRef(db, projectCode), form.id), { ...stored, updatedAt: serverTimestamp(), updatedBy: uid });
+  return { id: form.id, ...stored };
 }
 
-export async function deleteForm(db, { projectCode, id }) {
+// Un dossier n'est jamais supprimé : archivé, il n'est plus proposé mais ses quitus restent classés.
+export async function archiveForm(db, { projectCode, id, archived, uid }) {
   requireNetwork();
-  await deleteDoc(doc(formsRef(db, projectCode), id));
+  await updateDoc(doc(formsRef(db, projectCode), id), { archived, updatedAt: serverTimestamp(), updatedBy: uid });
 }
 
 // Enregistre un brouillon, ou signe si `signing` = { signerName, signature }.

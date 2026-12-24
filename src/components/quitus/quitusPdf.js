@@ -61,6 +61,7 @@ export async function buildQuitusPdf({ quitus, projectName, t, locale, readImage
 
   write(quitusTitle(quitus), { size: 13, bold: true });
   y += 1;
+  write(`${t('quitus.columns.id')} : ${quitus.id}`, { size: 9 });
   for (const key of PLACE_FIELDS) if (quitus.place?.[key]?.trim()) write(`${t(`quitus.place.${key}`)} : ${quitus.place[key]}`);
 
   for (const section of quitus.sections) {

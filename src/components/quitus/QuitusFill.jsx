@@ -5,7 +5,7 @@ import ConfirmSheet from '../ConfirmSheet';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import { FieldAnswer, FieldInput, INPUT, SignatureInput } from './QuitusFields';
 import { blobToDataUrl } from './quitusImages';
-import { LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, toMillis } from './quitusModel';
+import { LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, shortId, toMillis } from './quitusModel';
 import { buildQuitusPdf } from './quitusPdf';
 
 export const errorKey = error => (error?.quitusCode ? `quitus.errors.${error.quitusCode}` : error?.code === 'permission-denied' ? 'quitus.errors.denied' : 'quitus.errors.generic');
@@ -141,6 +141,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
       </div>
       <div>
         <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 break-words text-xl font-bold text-slate-950">{locked ? quitusTitle(quitus) : quitus.formName}</h2><StatusBadge t={t} status={quitus.status} /></div>
+        <p className="mt-0.5 text-[13px] tabular-nums text-slate-600" title={quitus.id}>{t('quitus.columns.id')} {shortId(quitus.id)}</p>
         {quitus.status === 'signed' && <p className="mt-1 text-sm text-slate-600">{t('quitus.signedLocked')}</p>}
       </div>
 

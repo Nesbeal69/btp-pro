@@ -917,6 +917,13 @@ test('dashboard preferences: only the account itself writes a bounded, well-form
     { ...prefs, updatedAt: 'now' }, { order: [] },
   ]) await assertFails(updateDoc(ref, { dashboardPrefs: invalid }));
   await assertFails(updateDoc(ref, { dashboardPrefs: prefs, role: 'Admin' }));
+  // Colonnes des quitus : même principe, par dossier.
+  const quitusColumns = { version: 1, updatedAt: 1766448000000, folders: { 'dossier-1': ['client'] } };
+  await assertSucceeds(updateDoc(ref, { quitusColumns }));
+  for (const invalid of [{ ...quitusColumns, extra: 1 }, { ...quitusColumns, folders: [] }, 'x', { ...quitusColumns, folders: Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`d${index}`, []])) }]) {
+    await assertFails(updateDoc(ref, { quitusColumns: invalid }));
+  }
+  await assertFails(updateDoc(ref, { quitusColumns, role: 'Admin' }));
   for (const uid of ['worker-b', 'admin-a']) {
     const otherDb = testEnv.authenticatedContext(uid).firestore();
     await assertFails(updateDoc(doc(otherDb, 'users', 'worker-a'), { dashboardPrefs: { ...prefs, updatedAt: 1766448000001 } }));

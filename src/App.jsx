@@ -3853,6 +3853,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     preferences => updateDoc(doc(db, 'users', authUserUid), { dashboardPrefs: preferences }),
     [authUserUid]
   );
+  const saveQuitusColumns = useCallback(
+    columns => updateDoc(doc(db, 'users', authUserUid), { quitusColumns: columns }),
+    [authUserUid]
+  );
   const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
     uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
     fieldFirst: dashboardTodayProfile === 'terrain',
@@ -7850,6 +7854,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
               canManage={isAdmin}
               readOnly={activeProjectArchived}
+              savedColumns={currentUser?.quitusColumns}
+              saveColumns={saveQuitusColumns}
               onNotify={showFeedbackToast}
             />
           </Suspense>

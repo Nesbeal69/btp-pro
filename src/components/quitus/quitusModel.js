@@ -1,5 +1,6 @@
 // Onglet Quitus : formulaires du chantier et quitus remplis (fonctions pures, sans Firebase).
 // Indépendant du module Réhab : données partagées dans chantiers/{code}/quitusForms et chantiers/{code}/quitus.
+// Un dossier = un formulaire : le quitus y est rattaché par `formId`, contrôlé par les règles Firestore.
 // Un quitus garde une copie des sections du formulaire : modifier le formulaire ne change pas les quitus existants.
 
 export const FIELD_TYPES = Object.freeze(['text', 'textarea', 'choice', 'check', 'number', 'datetime', 'photo', 'signature']);
@@ -44,6 +45,7 @@ const TEMPLATES = {
 };
 export const TEMPLATE_IDS = Object.freeze(Object.keys(TEMPLATES));
 export const templateFormId = id => `template-${id}`;
+const templateOf = formId => TEMPLATE_IDS.find(id => templateFormId(id) === formId);
 
 export function formFromTemplate(id, t) {
   return {
@@ -199,11 +201,6 @@ export const photosOf = quitus => allFields(quitus.sections)
   .filter(item => item.type === 'photo').flatMap(item => quitus.answers?.[item.id] || []);
 export const photoPath = (projectCode, quitusId, photoId) => `quitus/${projectCode}/${quitusId}/${photoId}.jpg`;
 
-export function placeLabel(place = {}, t) {
-  return ['building', 'floor', 'apartment'].filter(key => clean(place[key]))
-    .map(key => t(`quitus.placeShort.${key}`, { value: shortPlace(key, place[key]) })).join(', ');
-}
-
 export const quitusTitle = quitus => clean(quitus.title) || quitus.formName;
 
 export const toMillis = value => (typeof value?.toMillis === 'function' ? value.toMillis() : value ? new Date(value).getTime() || 0 : 0);
@@ -213,7 +210,8 @@ export function filterQuitus(items, { search = '', status = 'all' } = {}) {
   const words = normalize(search).split(/\s+/).filter(Boolean);
   return items.filter(item => {
     if (status !== 'all' && item.status !== status) return false;
-    const text = normalize([item.title, item.formName, item.signerName, item.createdByName, ...PLACE_FIELDS.map(key => item.place?.[key])].join(' '));
+    const answers = Object.values(item.answers || {}).filter(answer => ['string', 'number'].includes(typeof answer) && !String(answer).startsWith('data:'));
+    const text = normalize([item.id, item.title, item.formName, item.signerName, item.createdByName, ...PLACE_FIELDS.map(key => item.place?.[key]), ...answers].join(' '));
     return words.every(word => text.includes(word));
   }).sort(byNewest);
 }
@@ -230,7 +228,7 @@ export function applySaved(items, saved) {
   return new Map(items).set(saved.id, { ...current, ...saved });
 }
 
-// --- Classement -----------------------------------------------------------------------------------------------
+// --- Dossiers -----------------------------------------------------------------------------------------------
 
 // Du plus récemment créé au plus ancien, puis par identifiant : ordre stable. Compléter ou signer un quitus ne le
 // déplace pas (createdAt est figé par les règles Firestore).
@@ -239,7 +237,6 @@ export const byNewest = (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt) 
 // « Bât A », « bâtiment a » et « A » désignent le même lieu : le mot générique est retiré (4 langues de l'application).
 const PLACE_WORDS = {
   building: /^(?:b[âa]timents?|b[âa]t|building|bldg|edif[íi]cio|ed|cl[ăa]direa?|cl)(?!\p{L})[\s.:_-]*/iu,
-  apartment: /^(?:appartement|appart|appt|apt|app|ap|logement|logt|lgt|log|unit|flat|fra[çc][ãa]o|fr|apartament(?:ul)?)(?!\p{L})[\s.:_-]*/iu,
 };
 const NUMBER_SIGN = /^n[°ºo]\.?\s*(?=\d)/i;
 export function shortPlace(kind, value) {
@@ -261,28 +258,80 @@ function groupBy(items, keyOf) {
   return [...groups].map(([key, entries]) => ({ key, items: entries }));
 }
 const buildingKey = item => placeKey('building', item.place?.building);
-const apartmentKey = item => placeKey('apartment', item.place?.apartment);
-const named = kind => group => ({ ...group, name: shortPlace(kind, group.items[0].place?.[kind]) });
-
-// Dossier (formulaire d'origine) > bâtiment > logement.
-export const quitusByDocument = items => groupBy([...items].sort(byNewest), item => item.formId || item.formName)
-  .map(folder => ({
-    ...folder,
-    buildings: groupBy(folder.items, buildingKey).map(named('building'))
-      .map(building => ({ ...building, units: groupBy(building.items, apartmentKey).map(named('apartment')) })),
-  }));
-
-// Tous les documents d'un même logement ensemble.
-export const quitusByUnit = items => groupBy([...items].sort(byNewest), item => JSON.stringify([buildingKey(item), apartmentKey(item)]));
 
 // Bâtiments déjà saisis, une seule écriture par bâtiment (la plus récente).
 export const knownBuildings = items => groupBy([...items].sort(byNewest), buildingKey).filter(group => group.key)
-  .map(named('building')).map(group => group.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  .map(group => shortPlace('building', group.items[0].place?.building)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
 // Nom du dossier : modèle traduit, sinon nom actuel du formulaire, sinon nom gardé par le quitus le plus récent.
 export function documentName(item, forms, t) {
-  const template = TEMPLATE_IDS.find(id => templateFormId(id) === item.formId);
+  const template = templateOf(item.formId);
   return template ? t(`quitus.templates.${template}`) : forms.find(form => form.id === item.formId)?.name || item.formName;
+}
+
+export const folderKey = item => item.formId || item.formName;
+// Dossiers du chantier, même vides : le quitus le plus récent d'abord, puis les dossiers vides par nom.
+// state : 'active', 'archived', ou 'legacy' (quitus créé directement depuis un modèle, avant les dossiers obligatoires).
+export function quitusFolders(items, forms, t) {
+  const groups = new Map(groupBy([...items].sort(byNewest), folderKey).map(group => [group.key, group.items]));
+  const known = new Set(forms.map(form => form.id));
+  return [
+    ...forms.map(form => ({ id: form.id, name: form.name, form, state: form.archived === true ? 'archived' : 'active', items: groups.get(form.id) || [] })),
+    ...[...groups].filter(([id]) => !known.has(id)).map(([id, entries]) => ({ id, name: documentName(entries[0], forms, t), form: null, state: 'legacy', items: entries })),
+  ].sort((a, b) => (a.items.length && b.items.length ? byNewest(a.items[0], b.items[0]) : b.items.length - a.items.length || a.name.localeCompare(b.name)));
+}
+export const activeForms = forms => forms.filter(form => form.archived !== true);
+export const folderNameTaken = (forms, form) => activeForms(forms).some(other => other.id !== form.id && normalize(other.name) === normalize(form.name));
+
+// --- Colonnes du tableau ----------------------------------------------------------------------------------------
+
+// Début de l'identifiant du document, lisible au téléphone ; l'identifiant complet est dans le PDF.
+export const shortId = id => String(id).replace(/-/g, '').slice(0, 8).toUpperCase();
+
+const META_COLUMNS = ['id', 'createdBy', 'createdAt', 'status', 'title', 'client', 'building', 'floor', 'apartment', 'signerName', 'signedAt'];
+const META_SHOWN = new Set(['id', 'createdBy', 'createdAt', 'status']);
+export const SEARCH_COLUMNS = Object.freeze(['id', 'folder', 'title', 'client', 'createdBy', 'createdAt', 'status'].map(key => ({ key, shown: true })));
+// Ancien modèle : chaque quitus a ses propres identifiants de champs, réunis ici par type et libellé.
+const fieldKey = (item, formId) => (templateOf(formId) ? `f:${item.type}:${item.label}` : `f:${item.id}`);
+
+// Métadonnées, champs actuels du formulaire, puis champs retirés du formulaire mais encore présents dans des quitus.
+export function folderColumns(folder) {
+  const fields = new Map();
+  for (const sections of [folder.form?.sections, ...folder.items.map(item => item.sections)]) {
+    for (const item of allFields(sections)) {
+      const key = fieldKey(item, folder.id);
+      if (!fields.has(key)) fields.set(key, { key, label: item.label, type: item.type, shown: true });
+    }
+  }
+  return [...META_COLUMNS.map(key => ({ key, shown: META_SHOWN.has(key) })), ...fields.values()];
+}
+// `toggled` : colonnes dont l'affichage diffère du choix par défaut ; un champ ajouté au formulaire apparaît donc seul.
+export const isColumnShown = (column, toggled) => column.key === 'id' || column.shown !== toggled.includes(column.key);
+export const toggleColumn = (toggled, key) => (toggled.includes(key) ? toggled.filter(entry => entry !== key) : [...toggled, key]);
+
+// { item, answer } du champ affiché dans une colonne, ou null si ce quitus ne l'a pas.
+export function columnAnswer(quitus, column) {
+  const item = allFields(quitus.sections).find(entry => fieldKey(entry, quitus.formId) === column.key);
+  return item ? { item, answer: quitus.answers?.[item.id] } : null;
+}
+
+// Préférences de colonnes (users/{uid}.quitusColumns) : { version, updatedAt, folders: { [dossier]: [colonnes] } }.
+export const MAX_COLUMN_FOLDERS = 100;
+export function readColumnPrefs(value) {
+  const folders = value?.folders && typeof value.folders === 'object' ? value.folders : {};
+  return {
+    version: 1,
+    updatedAt: Number.isInteger(value?.updatedAt) ? value.updatedAt : 0,
+    folders: Object.fromEntries(Object.entries(folders).filter(([, keys]) => Array.isArray(keys)).map(([id, keys]) => [id, keys.filter(key => typeof key === 'string')])),
+  };
+}
+export function withFolderColumns(prefs, id, toggled, now) {
+  const others = Object.entries(prefs.folders).filter(([key]) => key !== id);
+  return {
+    version: 1,
+    updatedAt: Math.max(now, prefs.updatedAt + 1),
+    folders: Object.fromEntries(toggled.length ? [...others.slice(1 - MAX_COLUMN_FOLDERS), [id, toggled]] : others),
+  };
 }
 
 export const canDeleteQuitus = (item, { uid, canManage, readOnly }) => !readOnly && item.status === 'draft' && (canManage || item.createdBy === uid);

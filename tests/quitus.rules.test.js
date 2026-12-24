@@ -57,7 +57,20 @@ test('formulaires : lus par les membres, écrits par les administrateurs', async
   await assertFails(deleteDoc(doc(as('w1'), forms, 'f')));
   await assertSucceeds(setDoc(doc(as('adm'), forms, 'n'), formData('adm')));
   await assertFails(setDoc(doc(as('adm'), forms, 'n'), { ...formData('adm'), extra: 1 }));
-  await assertSucceeds(deleteDoc(doc(as('adm'), forms, 'f')));
+  await assertFails(deleteDoc(doc(as('adm'), forms, 'f')));
+  await assertFails(updateDoc(doc(as('w1'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'w1' }));
+  await assertFails(updateDoc(doc(as('adm'), forms, 'f'), { archived: 'oui', updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+});
+
+test('dossier obligatoire : existant et non archivé ; un brouillon déjà créé reste modifiable', async () => {
+  for (const formId of ['absent', 'template-reception', '']) await assertFails(setDoc(doc(as('w1'), base, 'n'), draft('w1', { formId })));
+  await assertFails(updateDoc(doc(as('w1'), base, 'd1'), edit('w1', { formId: 'autre' })));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertFails(setDoc(doc(as('w1'), base, 'n'), draft('w1')));
+  await assertSucceeds(updateDoc(doc(as('w1'), base, 'd1'), edit('w1')));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: false, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertSucceeds(setDoc(doc(as('w1'), base, 'n'), draft('w1')));
 });
 
 test('lecture : membres approuvés seulement, 50 quitus par requête au plus', async () => {
