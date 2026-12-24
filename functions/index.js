@@ -106,6 +106,15 @@ exports.closeExpiredMissions = onSchedule(
   }
 );
 
+// Retards de paiement dont le délai de grâce est terminé : retour aux limites Essentiel.
+exports.expirePaymentGrace = onSchedule(
+  { schedule: "every day 01:15", timeZone: "Europe/Paris", region },
+  async () => {
+    const result = await stripeBilling.expirePaymentGrace(db);
+    if (result.expired) logger.info("Payment grace expired", result);
+  }
+);
+
 // Demande par code (création ou changement de statut d'une adhésion) : demande d'accès dans le vivier
 // de l'entreprise, intérim d'office si le chantier l'a activé. Idempotent : relit l'état courant.
 exports.syncMembershipRequest = onDocumentWritten(
@@ -130,10 +139,14 @@ exports.updateCompanyProfile = adminCallable(companyAdmin.updateCompanyProfile);
 // Secrets (Secret Manager, jamais dans le code ni côté navigateur) :
 //   firebase functions:secrets:set STRIPE_SECRET_KEY      (clé secrète sk_test_… / sk_live_…)
 //   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET  (whsec_… du point de terminaison webhook)
-// Paramètres non secrets : functions/.env.batirplus (2 price ids Pro, origines autorisées pour le retour).
+// Paramètres non secrets : functions/.env.batirplus (price ids Équipe, Pro et Entreprise, origines autorisées pour le retour).
 const stripeSecretKey = defineSecret("STRIPE_SECRET_KEY");
 const stripeWebhookSecret = defineSecret("STRIPE_WEBHOOK_SECRET");
 const stripeParams = {
+  equipeMonth: defineString("STRIPE_PRICE_EQUIPE_MONTHLY", { default: "" }),
+  equipeYear: defineString("STRIPE_PRICE_EQUIPE_YEARLY", { default: "" }),
+  entrepriseMonth: defineString("STRIPE_PRICE_ENTREPRISE_MONTHLY", { default: "" }),
+  entrepriseYear: defineString("STRIPE_PRICE_ENTREPRISE_YEARLY", { default: "" }),
   proMonth: defineString("STRIPE_PRICE_PRO_MONTHLY", { default: "" }),
   proYear: defineString("STRIPE_PRICE_PRO_YEARLY", { default: "" }),
   allowedOrigins: defineString("APP_ALLOWED_ORIGINS", { default: "" }),
@@ -147,6 +160,8 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
     secretKey: stripeSecretKey.value(),
     ...(withWebhookSecret ? { webhookSecret: stripeWebhookSecret.value() } : {}),
     prices: {
+      equipe: { month: stripeParams.equipeMonth.value(), year: stripeParams.equipeYear.value() },
+      entreprise: { month: stripeParams.entrepriseMonth.value(), year: stripeParams.entrepriseYear.value() },
       pro: { month: stripeParams.proMonth.value(), year: stripeParams.proYear.value() },
     },
     allowedOrigins: stripeParams.allowedOrigins.value().split(",").map(origin => origin.trim()).filter(Boolean),

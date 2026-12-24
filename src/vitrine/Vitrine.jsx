@@ -58,11 +58,12 @@ const fieldCatalog = [
   { icon: Smartphone, key: 'install' }
 ];
 
-// Formules actuelles (voir src/utils/billingPlans.js) : Essentiel gratuit, Pro seule offre payante.
-// badge : clé du prix affiché (montants Pro à garder alignés sur les prix Stripe Live).
+// Formules actuelles (voir src/utils/billingPlans.js). Montants (landing.*Price, landing.*Yearly) à garder
+// alignés sur les prix Stripe Live. Entreprise : bandeau à part, sous les trois cartes.
 const plans = [
-  { id: 'essentiel', items: 5, featured: false, badge: 'landing.planFree' },
-  { id: 'pro', items: 4, featured: true, badge: 'landing.proPrice' }
+  { id: 'essentiel', items: 4, featured: false },
+  { id: 'equipe', items: 4, featured: false },
+  { id: 'pro', items: 5, featured: true }
 ];
 
 function useReveal() {
@@ -437,22 +438,18 @@ export default function Vitrine({ onOpenAuth }) {
               <SectionHeading eyebrow={t('landing.offersEyebrow')} title={t('landing.offersTitle')} text={t('landing.offersText')} />
               <p data-reveal className="max-w-xs text-xs leading-5 text-slate-500">{t('landing.noPrice')}</p>
             </div>
-            <div className="mx-auto mt-10 grid max-w-4xl gap-5 md:grid-cols-2">
-              {plans.map(({ id, items, featured, badge }, index) => (
+            <div className="mx-auto mt-10 grid max-w-6xl gap-5 lg:grid-cols-3">
+              {plans.map(({ id, items, featured }, index) => (
                 <article
                   key={id}
                   data-reveal
                   style={{ transitionDelay: `${index * 80}ms` }}
-                  className={`relative flex flex-col rounded-3xl border p-7 transition duration-300 hover:-translate-y-1 ${featured ? 'border-blue-700 bg-blue-700 text-white shadow-xl shadow-blue-700/25' : 'border-slate-200 bg-white text-slate-900 hover:shadow-lg hover:shadow-blue-900/5'}`}
+                  className={`relative flex flex-col rounded-3xl border p-7 ${featured ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-slate-900'}`}
                 >
-                  <p className={`text-[11px] font-black uppercase tracking-[0.16em] ${featured ? 'text-sky-200' : 'text-blue-700'}`}>{t(`landing.${id}Eyebrow`)}</p>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                    <h3 className="text-2xl font-black">{t(`billing.plans.${id}.name`)}</h3>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${featured ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'}`}>
-                      {t(badge)}
-                    </span>
-                  </div>
-                  <p className={`mt-2 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Description`)}</p>
+                  <h3 className="text-2xl font-black">{t(`billing.plans.${id}.name`)}</h3>
+                  <p className="mt-3 text-3xl font-black tabular-nums">{t(`landing.${id}Price`)}</p>
+                  <p className={`mt-1 text-sm font-semibold tabular-nums ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Yearly`)}</p>
+                  <p className={`mt-4 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Description`)}</p>
                   <ul className="mt-6 flex-1 space-y-3">
                     {Array.from({ length: items }, (_, item) => item + 1).map(item => (
                       <li key={item} className={`flex gap-2 text-sm font-semibold leading-5 ${featured ? 'text-white' : 'text-slate-700'}`}>
@@ -460,12 +457,25 @@ export default function Vitrine({ onOpenAuth }) {
                       </li>
                     ))}
                   </ul>
-                  <button type="button" onClick={openCreate} className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${featured ? 'bg-white text-blue-800 hover:bg-blue-50' : 'bg-blue-700 text-white hover:bg-blue-800'}`}>
+                  <button type="button" onClick={openCreate} className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${featured ? 'bg-white text-blue-800 hover:bg-blue-50' : 'border border-blue-700 text-blue-700 hover:bg-blue-50'}`}>
                     {t('landing.planAction')} <ArrowRight size={16} />
                   </button>
                 </article>
               ))}
             </div>
+            <article data-reveal className="mx-auto mt-5 flex max-w-6xl flex-col gap-5 rounded-3xl border border-slate-200 bg-white p-7 text-slate-900 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 lg:max-w-xl">
+                <h3 className="text-2xl font-black">{t('billing.plans.entreprise.name')}</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{t('landing.entrepriseDescription')}</p>
+              </div>
+              <div className="shrink-0">
+                <p className="text-3xl font-black tabular-nums">{t('landing.entreprisePrice')}</p>
+                <p className="mt-1 text-sm font-semibold tabular-nums text-slate-600">{t('landing.entrepriseYearly')}</p>
+              </div>
+              <a href={`mailto:${CONTACT_EMAIL}`} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-700 px-4 py-3 text-sm font-black text-blue-700 transition hover:bg-blue-50">
+                {t('landing.entrepriseAction')} <ArrowRight size={16} />
+              </a>
+            </article>
             <p data-reveal className="mx-auto mt-6 max-w-3xl text-center text-sm leading-6 text-slate-600">{t('landing.offersTools')}</p>
           </div>
         </section>

@@ -1,8 +1,8 @@
 // Abonnements Stripe au niveau de l'entreprise (companies/{companyId}), sans SDK : appels REST avec
 // fetch et vérification de signature du webhook en HMAC-SHA256 (procédure documentée par Stripe).
 //
-// - La formule payée (Essentiel / Pro, mensuelle / annuelle) vient du price de l'abonnement ; les
-//   4 price ids sont fournis par la configuration (functions/.env.<projet>), jamais écrits ici.
+// - La formule payée (Équipe / Pro / Entreprise, mensuelle / annuelle) vient du price de l'abonnement ; les
+//   price ids sont fournis par la configuration (functions/.env.<projet>), jamais écrits ici.
 // - Le webhook relit l'abonnement chez Stripe avant d'écrire : l'ordre d'arrivée des événements
 //   n'a donc pas d'importance. Chaque événement n'est appliqué qu'une fois (stripeEvents/{id}).
 // - La formule effective est reportée sur les chantiers de l'entreprise (billingPlan) : les
@@ -12,7 +12,7 @@
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { PAID_PLAN_IDS, PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, planId, subscriptionPlanId } = require("./billingPlans");
+const { OFFERS_VERSION, PAID_PLAN_IDS, PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, inPaymentGrace, paymentGraceEnd, planId, subscriptionPlanId } = require("./billingPlans");
 
 const clean = value => String(value ?? "").trim();
 const STRIPE_API = "https://api.stripe.com/v1/";
@@ -22,6 +22,8 @@ const CHECKOUT_LOCALES = Object.freeze({ fr: "fr", en: "en", pt: "pt", ro: "ro" 
 const OPEN_SUBSCRIPTION_STATUSES = Object.freeze(["active", "trialing", "past_due", "unpaid", "paused"]);
 const HANDLED_EVENTS = Object.freeze([
   "checkout.session.completed",
+  // Abonnement créé à la main dans Stripe (Entreprise sur bon de commande, facture payée par virement).
+  "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
   "invoice.payment_failed",
@@ -33,7 +35,8 @@ function fail(code, reason, message, details = {}) {
 
 // ---------- Configuration ----------
 
-// prices : { pro: { month, year } } (price ids Stripe). Essentiel est gratuit : aucun prix, aucune
+// prices : { equipe, pro, entreprise : { month, year } } (price ids Stripe). Pro est indispensable ; une autre
+// formule sans prix n'est simplement pas proposée. Essentiel est gratuit : aucun prix, aucune
 // souscription possible ; une clé essentiel éventuelle est ignorée.
 function priceIdFor(prices, plan, interval) {
   return clean(prices?.[plan]?.[interval]) || null;
@@ -64,7 +67,7 @@ function keyMatchesMode(config) {
 }
 
 function isConfigured(config) {
-  return keyMatchesMode(config) && priceCatalog(config?.prices).size === PAID_PLAN_IDS.length * INTERVALS.length;
+  return keyMatchesMode(config) && INTERVALS.every(interval => priceIdFor(config?.prices, PLAN_IDS.PRO, interval));
 }
 
 function requireConfigured(config) {
@@ -170,6 +173,8 @@ function subscriptionState(subscription, catalog) {
     interval: entry?.interval || clean(item?.price?.recurring?.interval) || null,
     currentPeriodEnd: Number.isFinite(periodEnd) && periodEnd > 0 ? periodEnd : null,
     cancelAtPeriodEnd: subscription?.cancel_at_period_end === true,
+    collectionMethod: clean(subscription?.collection_method) || "charge_automatically",
+    offersVersion: clean(subscription?.metadata?.offersVersion) || null,
   };
 }
 
@@ -178,6 +183,7 @@ function subscriptionIdFromEvent(event) {
   switch (event?.type) {
     case "checkout.session.completed":
       return object.mode === "subscription" ? idOf(object.subscription) : null;
+    case "customer.subscription.created":
     case "customer.subscription.updated":
     case "customer.subscription.deleted":
       return idOf(object);
@@ -286,7 +292,7 @@ async function createCheckoutSession(db, auth, data = {}, config) {
     client_reference_id: companyId,
     line_items: [{ price: priceId, quantity: 1 }],
     metadata: { companyId, plan, interval },
-    subscription_data: { metadata: { companyId } },
+    subscription_data: { metadata: { companyId, offersVersion: OFFERS_VERSION } },
     billing_address_collection: "required",
     customer_update: { address: "auto", name: "auto" },
     tax_id_collection: { enabled: true },
@@ -325,10 +331,16 @@ async function getBillingOffers(db, auth, data = {}, config, { now = Date.now() 
   const catalog = priceCatalog(config.prices);
   const key = [...catalog.keys()].join(",");
   if (offersCache.key === key && offersCache.expiresAt > now) return { configured: true, offers: offersCache.offers };
-  const offers = await Promise.all([...catalog.entries()].map(async ([priceId, { plan, interval }]) => {
-    const price = await stripeRequest(config, "GET", `prices/${encodeURIComponent(priceId)}`);
+  // Un prix Équipe ou Entreprise mal renseigné retire cette formule, sans fermer la vente de Pro.
+  const offers = (await Promise.all([...catalog.entries()].map(async ([priceId, { plan, interval }]) => {
+    const price = await stripeRequest(config, "GET", `prices/${encodeURIComponent(priceId)}`).catch(error => {
+      if (plan === PLAN_IDS.PRO) throw error;
+      console.error("Prix Stripe illisible, formule non proposée", { plan, interval, message: error.message });
+      return null;
+    });
+    if (!price) return null;
     return { plan, interval, amount: Number(price.unit_amount), currency: clean(price.currency).toUpperCase() };
-  }));
+  }))).filter(Boolean);
   offersCache = { key, expiresAt: now + 10 * 60 * 1000, offers };
   return { configured: true, offers };
 }
@@ -349,6 +361,37 @@ async function companyProjectRefs(tx, db, companyId, company) {
   return [...byId.values()];
 }
 
+function applyPlanToProjects(tx, projects, plan, updatedBy) {
+  for (const project of projects) {
+    if (project.data().billingPlan === plan) continue;
+    tx.update(project.ref, {
+      billingPlan: plan,
+      billingPlanUpdatedAt: FieldValue.serverTimestamp(),
+      billingPlanUpdatedBy: updatedBy,
+    });
+  }
+}
+
+// Délais de grâce terminés sans paiement (tâche planifiée) : retour aux limites Essentiel. Rien n'est
+// supprimé ; le webhook rétablit la formule dès que la facture est payée.
+async function expirePaymentGrace(db, { now = Date.now(), limit = 100 } = {}) {
+  const due = await db.collection("companies").where("graceUntil", "<=", Timestamp.fromMillis(now)).limit(limit).get();
+  let expired = 0;
+  for (const document of due.docs) {
+    // Relu dans la transaction : un paiement reçu entre-temps annule le retour en Essentiel.
+    expired += await db.runTransaction(async tx => {
+      const company = (await tx.get(document.ref)).data();
+      const end = company?.graceUntil?.toMillis?.();
+      if (!end || end > now || clean(company.subscriptionStatus) !== "past_due") return 0;
+      const projects = await companyProjectRefs(tx, db, document.id, company);
+      tx.update(document.ref, { graceUntil: null, effectivePlan: PLAN_IDS.ESSENTIEL });
+      applyPlanToProjects(tx, projects, PLAN_IDS.ESSENTIEL, "payment-grace");
+      return 1;
+    });
+  }
+  return { expired };
+}
+
 async function findCompany(tx, db, companyId, customerId) {
   if (companyId) {
     const snap = await tx.get(db.collection("companies").doc(companyId));
@@ -363,7 +406,7 @@ async function findCompany(tx, db, companyId, customerId) {
 
 // Renvoie « processed », « duplicate », « ignored » ou « unmatched ». Une erreur fait répondre 500 :
 // Stripe renverra alors l'événement.
-async function processStripeEvent(db, event, config) {
+async function processStripeEvent(db, event, config, { now = Date.now() } = {}) {
   const eventId = clean(event?.id);
   if (!eventId || !HANDLED_EVENTS.includes(event.type)) return "ignored";
   // Événement de l'autre mode (Test reçu en Live ou l'inverse) : aucune écriture.
@@ -401,19 +444,30 @@ async function processStripeEvent(db, event, config) {
     // Fin d'un ancien abonnement alors qu'un autre, payé, est en place : on ne touche à rien.
     const current = clean(company.stripeSubscriptionId);
     if (current && current !== state.subscriptionId
-      && PAID_SUBSCRIPTION_STATUSES.includes(clean(company.subscriptionStatus))
+      && (PAID_SUBSCRIPTION_STATUSES.includes(clean(company.subscriptionStatus))
+        || inPaymentGrace(company.subscriptionStatus, company.graceUntil, now))
       && !PAID_SUBSCRIPTION_STATUSES.includes(state.status)) {
       tx.create(eventRef, record({ outcome: "stale", companyId: companySnap.id, subscriptionId }));
       return "ignored";
     }
 
-    const effectivePlan = subscriptionPlanId(state.plan, state.status);
+    // Retard de paiement : le délai part du premier retard ; les relances suivantes ne le prolongent pas.
+    const pastDue = state.status === "past_due";
+    const knownSince = current === state.subscriptionId && clean(company.subscriptionStatus) === "past_due"
+      ? company.pastDueSince?.toMillis?.() : null;
+    const pastDueSince = pastDue ? knownSince || now : null;
+    const graceEnd = pastDue ? paymentGraceEnd(pastDueSince, state.collectionMethod) : null;
+    const graceUntil = graceEnd > now ? Timestamp.fromMillis(graceEnd) : null;
+    const effectivePlan = subscriptionPlanId(state.plan, state.status, { graceUntil, now });
     const projects = await companyProjectRefs(tx, db, companySnap.id, company);
     tx.set(companySnap.ref, {
       plan: state.plan,
+      offersVersion: state.offersVersion,
       billingInterval: state.interval,
       subscriptionStatus: state.status,
       effectivePlan,
+      pastDueSince: pastDueSince ? Timestamp.fromMillis(pastDueSince) : null,
+      graceUntil,
       stripeCustomerId: state.customerId,
       stripeSubscriptionId: state.subscriptionId,
       stripePriceId: state.priceId,
@@ -423,14 +477,7 @@ async function processStripeEvent(db, event, config) {
       lastStripeEventId: eventId,
       ...(event.type === "invoice.payment_failed" ? { lastPaymentFailedAt: FieldValue.serverTimestamp() } : {}),
     }, { merge: true });
-    for (const project of projects) {
-      if (project.data().billingPlan === effectivePlan) continue;
-      tx.update(project.ref, {
-        billingPlan: effectivePlan,
-        billingPlanUpdatedAt: FieldValue.serverTimestamp(),
-        billingPlanUpdatedBy: "stripe",
-      });
-    }
+    applyPlanToProjects(tx, projects, effectivePlan, "stripe");
     tx.create(eventRef, record({ outcome: "processed", companyId: companySnap.id, subscriptionId, status: state.status }));
     return "processed";
   });
@@ -480,5 +527,6 @@ module.exports = {
   createPortalSession,
   getBillingOffers,
   processStripeEvent,
+  expirePaymentGrace,
   handleStripeWebhook,
 };

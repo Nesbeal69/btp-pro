@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
+  hasFullPlan, suggestedPlanId,
   ALL_TERRAIN_ROLES,
   BILLING_ACTIONS,
   BILLING_PLANS,
@@ -27,6 +28,7 @@ import {
   PAID_SUBSCRIPTION_STATUSES,
   companyBillingPlanId,
   effectiveAccountPlanId,
+  accountsNearLimit,
 } from './billingPlans.js';
 
 const require = createRequire(import.meta.url);
@@ -41,6 +43,7 @@ test('la copie navigateur reste alignée sur les règles du serveur', () => {
     assert.equal(front.maxTeamLeadsPerProject, back.maxTeamLeadsPerProject, id);
     assert.equal(front.maxMembersPerProject, back.maxMembersPerProject, id);
     assert.equal(front.maxMissionsPerProject, back.maxMissionsPerProject, id);
+    assert.equal(front.maxAccounts, back.maxAccounts, id);
   }
   assert.deepEqual(Object.keys(BILLING_PLANS).sort(), Object.keys(server.PLAN_LIMITS).sort());
   assert.deepEqual([...ALL_TERRAIN_ROLES], [...server.ALL_TERRAIN_ROLES]);
@@ -87,7 +90,7 @@ test('Essentiel : direction de chantier et bureau de coordination réservés à 
   assert.deepEqual(allowedTerrainRoles('pro'), ALL_TERRAIN_ROLES);
 });
 
-test('tous les outils terrain restent inclus dans les deux formules', () => {
+test('tous les outils terrain restent inclus dans toutes les formules', () => {
   for (const plan of Object.values(BILLING_PLANS)) {
     for (const feature of ['planning', 'pointage', 'reclamations', 'requests', 'tools', 'security', 'chat', 'help']) {
       assert.equal(isFeatureIncluded(plan, feature), true, `${plan.id}:${feature}`);
@@ -175,7 +178,7 @@ test('erreurs des Cloud Functions → message de limite et lien vers Pro', () =>
 
 test('Essentiel gratuit : 1 administrateur + 5 membres (chef d’équipe compris), le 6e membre est refusé', () => {
   assert.deepEqual([...PAID_BILLING_PLAN_IDS], [...server.PAID_PLAN_IDS]);
-  assert.deepEqual([...PAID_BILLING_PLAN_IDS], ['pro']);
+  assert.deepEqual([...PAID_BILLING_PLAN_IDS], ['equipe', 'pro', 'entreprise']);
   const code = 'CHT-1';
   const memberships = [
     { projectCode: code, status: 'approved', chantierRole: 'admin' },
@@ -225,4 +228,45 @@ test('anciens chantiers (sans formule) : Pro pour eux-mêmes, sans forcer la for
   // …mais il n'occupe pas de place dans le quota : la création reste possible.
   assert.equal(countActiveProjects([legacy], { uid: 'u1' }), 0);
   assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.CREATE_PROJECT, plan: BILLING_PLANS.essentiel, used: 0 }).allowed, true);
+});
+
+test('comptes : alerte dès 80 %, jamais sans plafond', () => {
+  assert.equal(accountsNearLimit({ used: 9, limit: 12 }), null);
+  assert.deepEqual(accountsNearLimit({ used: 10, limit: 12 }), { used: 10, limit: 12 });
+  assert.equal(accountsNearLimit({ used: null, limit: null }), null);
+  assert.equal(accountsNearLimit(undefined), null);
+});
+
+test('paiement en retard : formule gardée pendant le délai de grâce, comme le serveur', () => {
+  const company = offset => ({ plan: 'pro', subscriptionStatus: 'past_due', graceUntil: { toMillis: () => Date.now() + offset } });
+  for (const offset of [60_000, -60_000]) assert.equal(companyBillingPlanId(company(offset)), server.companyPlanId(company(offset)));
+  assert.equal(companyBillingPlanId(company(60_000)), 'pro');
+  assert.equal(companyBillingPlanId(company(-60_000)), 'essentiel');
+});
+
+test('Équipe, Pro et Entreprise : plafonds, rôles et anciens Pro sans limite', () => {
+  assert.deepEqual(['essentiel', 'equipe', 'pro', 'entreprise'].map(id => BILLING_PLANS[id].maxAccounts), [6, 12, 30, 75]);
+  for (const id of ['essentiel', 'equipe', 'pro', 'entreprise', null]) {
+    assert.equal(hasFullPlan(id), id !== 'essentiel' && id !== 'equipe', String(id));
+    if (id) assert.equal(hasFullPlan(id), server.isFullPlan(id));
+    assert.deepEqual([...allowedTerrainRoles(id)], [...server.allowedTerrainRoles(id)], String(id));
+  }
+  assert.equal(server.accountLimit('pro', {}), null, 'souscrit avant les plafonds');
+  assert.equal(server.accountLimit('pro', { offersVersion: server.OFFERS_VERSION }), 30);
+  assert.equal(server.accountLimit('pro', { offersVersion: server.OFFERS_VERSION, accountLimit: 40 }), 40);
+  assert.equal(server.accountLimit('equipe', {}), 12);
+  assert.equal(server.accountLimit('entreprise', { accountLimit: 120 }), 120, 'sur devis');
+  const owned = billingPlan => ({ createdByUid: 'u1', billingPlan });
+  const mixed = [owned('equipe'), owned('entreprise'), owned('essentiel')];
+  assert.equal(accountBillingPlanId(mixed, { uid: 'u1' }), 'entreprise');
+  assert.equal(server.accountPlanId(mixed), 'entreprise');
+});
+
+test('formule conseillée : la plus petite qui lève la limite', () => {
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, 'essentiel'), 'equipe');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.CREATE_TEAM, 'essentiel'), 'pro');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.DELEGATE_ADMIN, 'equipe'), 'pro');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'equipe'), 'pro');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'pro'), 'entreprise');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'entreprise'), 'entreprise');
 });

@@ -91,7 +91,7 @@ test("subscription state reads both API shapes", () => {
   }, catalog);
   assert.deepEqual(legacy, {
     subscriptionId: "sub_1", customerId: "cus_1", status: "active", priceId: "price_pro_y",
-    plan: "pro", interval: "year", currentPeriodEnd: 1_900_000_000, cancelAtPeriodEnd: true,
+    plan: "pro", interval: "year", currentPeriodEnd: 1_900_000_000, cancelAtPeriodEnd: true, collectionMethod: "charge_automatically", offersVersion: null,
   });
   const recent = subscriptionState({
     id: "sub_2", customer: { id: "cus_2" }, status: "past_due",
@@ -156,4 +156,23 @@ test("offers are read from Stripe prices, and reported as not configured otherwi
   await getBillingOffers(null, { uid: "u1" }, {}, config, { now: 2 });
   assert.equal(calls.length, 2, "cached");
   assert.deepEqual(await getBillingOffers(null, { uid: "u1" }, {}, { prices }), { configured: false, offers: [] });
+});
+
+test("Équipe and Entreprise are sold only once their prices are set; a broken one never closes Pro", async () => {
+  const all = { ...prices, equipe: { month: "price_eq_m", year: "price_eq_y" }, entreprise: { month: "price_en_m", year: "price_en_y" } };
+  assert.equal(priceCatalog(all).size, 6);
+  assert.equal(isConfigured({ secretKey: "sk_test_x", prices: { equipe: all.equipe } }), false, "Pro prices are required");
+  const config = { secretKey: "sk_test_x", prices, allowedOrigins: ["http://localhost:5173"] };
+  await assert.rejects(createCheckoutSession(null, { uid: "u1" }, { plan: "equipe", interval: "month" }, config),
+    error => error.details?.reason === "invalid-offer");
+  const fetch = async url => {
+    const id = String(url).split("/").pop();
+    return id === "price_en_y"
+      ? { ok: false, status: 404, json: async () => ({ error: { message: "No such price" } }) }
+      : { ok: true, json: async () => ({ id, unit_amount: 4900, currency: "eur" }) };
+  };
+  const { offers } = await getBillingOffers(null, { uid: "u1" }, {}, { ...config, prices: all, fetch }, { now: 1 });
+  assert.deepEqual(offers.map(offer => `${offer.plan}:${offer.interval}`).sort(),
+    ["entreprise:month", "equipe:month", "equipe:year", "pro:month", "pro:year"]);
+  assert.equal(subscriptionIdFromEvent({ type: "customer.subscription.created", data: { object: { id: "sub_bc" } } }), "sub_bc");
 });

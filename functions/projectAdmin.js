@@ -1,15 +1,16 @@
 // Mutations sensibles d'un chantier, exécutées côté serveur dans une transaction :
 // création de chantier, archivage, création / archivage d'équipe, rôle et équipe d'un membre.
-// Les quotas de la formule (Essentiel / Pro) sont vérifiés ici ; les règles Firestore
+// Les quotas de la formule sont vérifiés ici ; les règles Firestore
 // interdisent les mêmes écritures directes depuis le navigateur quand elles pourraient les contourner.
 
 const { randomInt } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const {
-  ALL_TERRAIN_ROLES, LIMIT_REASONS, NON_FIELD_TERRAIN_ROLES, PILOT_TERRAIN_ROLES, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, countsTowardQuota, exceeds,
+  ALL_TERRAIN_ROLES, LIMIT_REASONS, NON_FIELD_TERRAIN_ROLES, PILOT_TERRAIN_ROLES, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, countsTowardQuota, exceeds, isFullPlan,
   isArchived, isLegacyProject, projectPlanId,
 } = require("./billingPlans");
+const { checkAccounts } = require("./accountQuota");
 const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
 const { assignmentFields, assignmentType, countsAsMission, countsAsSeat, isValidDay, parseAssignmentRequest } = require("./projectAssignments");
@@ -37,6 +38,13 @@ function requireProjectCode(value) {
 
 function limitError(reason, plan, limit, projectCode = "") {
   return fail("failed-precondition", reason, "Limite de la formule atteinte.", { plan, limit, ...(projectCode ? { projectCode } : {}) });
+}
+
+// Comptes de l'entreprise après l'ajout de `uids` : { limit, used }, ou refus. Lectures seulement.
+async function requireAccounts(tx, db, project, projectCode, uids = []) {
+  const { limit, used, exceeded } = await checkAccounts(tx, db, { project, projectCode, uids });
+  if (exceeded) throw limitError(LIMIT_REASONS.ACCOUNTS, projectPlanId(project), limit);
+  return { limit, used };
 }
 
 // Même périmètre d'administration que isProjectAdmin dans firestore.rules.
@@ -173,7 +181,7 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
     // (sans billingPlan) ne rendent pas le compte Pro et ne comptent pas dans le quota.
     const plan = await accountPlan(tx, db, user, owned, company);
     // Administrateurs « tous chantiers » ajoutés au nouveau chantier : délégation réservée à Pro.
-    const otherAdmins = attachToCompany && plan === PLAN_IDS.PRO ? companyAdminUids(company, uid) : [];
+    const otherAdmins = attachToCompany && isFullPlan(plan) ? companyAdminUids(company, uid) : [];
     const otherAdminSnaps = await Promise.all(otherAdmins.map(adminUid => tx.get(db.collection("users").doc(adminUid))));
     const active = owned.filter(countsTowardQuota).length;
     const check = exceeds(plan, "maxActiveProjects", active);
@@ -312,6 +320,8 @@ async function setChantierArchived(db, auth, data = {}) {
       const otherActive = owned.filter(item => item.code !== projectCode && countsTowardQuota(item)).length;
       const check = exceeds(plan, "maxActiveProjects", otherActive);
       if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
+      // Les membres du chantier réactivé comptent de nouveau dans les comptes de l'entreprise.
+      await requireAccounts(tx, db, project, projectCode);
     }
 
     tx.update(projectRef, archived
@@ -461,11 +471,16 @@ async function projectMemberIds(tx, db, projectCode, predicate) {
   return snapshot.docs.filter(document => predicate(document.data())).map(document => document.id);
 }
 
-// Garde-fou Essentiel : missions en cours sur le chantier (hors `exceptId`). Lecture seulement.
-async function missionCheck(tx, db, project, projectCode, exceptId = "") {
+// Garde-fou : missions en cours sur le chantier (hors `membershipId` de la personne ajoutée). Lecture seulement.
+async function missionCheck(tx, db, project, projectCode, exceptId) {
   const plan = projectPlanId(project);
   const missions = (await projectMemberIds(tx, db, projectCode, countsAsMission)).filter(id => id !== exceptId);
-  return { plan, used: missions.length, ...exceeds(plan, "maxMissionsPerProject", missions.length) };
+  const check = { plan, reason: LIMIT_REASONS.MISSIONS, ...exceeds(plan, "maxMissionsPerProject", missions.length) };
+  if (check.exceeded) return check;
+  // Offre payée plafonnée : les missions ont le même plafond que les comptes, sur toute l'entreprise.
+  const memberUid = exceptId.slice(0, -(projectCode.length + 1));
+  const company = await checkAccounts(tx, db, { project, projectCode, uids: [memberUid], missions: true });
+  return company.exceeded ? { plan, reason: LIMIT_REASONS.COMPANY_MISSIONS, limit: company.limit, exceeded: true } : check;
 }
 
 // Entreprise d'un chantier : celle qui l'administre, sinon celle qui paie son abonnement.
@@ -548,7 +563,7 @@ async function poolActivation(tx, db, project, memberUid, user, uid, now) {
 // Le rôle choisi y vaut aussi, sans équipe (propre à chaque chantier) : un chef d'équipe y entre donc
 // compagnon, à nommer chef une fois son équipe choisie.
 // Lectures seulement ; renvoie les écritures à appliquer.
-async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now, chosenRole) {
+async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now, chosenRole, primary) {
   const terrainRole = chosenRole === "chef_equipe" ? "compagnon" : chosenRole;
   const writes = [];
   for (const code of codes) {
@@ -564,6 +579,8 @@ async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now
     const seats = (await approvedMemberIds(tx, db, code)).filter(id => id !== ref.id);
     const check = exceeds(plan, "maxMembersPerProject", seats.length);
     if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit, code);
+    // Même entreprise que le chantier de la demande : la personne y est déjà comptée une fois.
+    if (isLegacyProject(primary) || !sameOrganization(primary, project)) await requireAccounts(tx, db, project, code, [memberUid]);
     writes.push(() => tx.set(ref, {
       userUid: memberUid,
       userIdNum: user.userIdNum || user.id || "",
@@ -629,14 +646,15 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
     if (permanent && check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
     if (!permanent) {
       const missions = await missionCheck(tx, db, project, projectCode, membershipId);
-      if (missions.exceeded) throw limitError(LIMIT_REASONS.MISSIONS, plan, missions.limit);
+      if (missions.exceeded) throw limitError(missions.reason, plan, missions.limit);
     }
 
     await checkRoleAndTeam(tx, db, context, { membershipId, terrainRole, teamId });
 
     const memberUid = clean(member.userUid);
+    const accounts = permanent ? await requireAccounts(tx, db, project, projectCode, [memberUid]) : null;
     const extraCodes = permanent ? assignment.extraProjectCodes.filter(code => code !== projectCode) : [];
-    const extraWrites = await extraEmployeeAssignments(tx, db, uid, memberUid, user, extraCodes, now, terrainRole);
+    const extraWrites = await extraEmployeeAssignments(tx, db, uid, memberUid, user, extraCodes, now, terrainRole, project);
     const activatePool = permanent ? await poolActivation(tx, db, project, memberUid, user, uid, now) : null;
 
     tx.update(memberRef, {
@@ -652,6 +670,7 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
     return {
       membershipId, projectCode, type: assignment.type, terrainRole, teamId,
       members: members.length + (permanent ? 1 : 0), limit: check.limit, extraProjectCodes: extraCodes,
+      ...(accounts ? { accounts } : {}),
     };
   });
 }
@@ -707,7 +726,7 @@ async function assignInterim(db, auth, data = {}, { now = () => new Date() } = {
       throw fail("failed-precondition", "already-member", "Déjà affecté à ce chantier.");
     }
     const missions = await missionCheck(tx, db, target, targetCode, targetRef.id);
-    if (missions.exceeded) throw limitError(LIMIT_REASONS.MISSIONS, missions.plan, missions.limit, targetCode);
+    if (missions.exceeded) throw limitError(missions.reason, missions.plan, missions.limit, targetCode);
     const startAt = today(now);
     const endAt = requestedEnd || clean(member.endAt);
     if (!endAt) throw assignmentError(["endAt:required"]);
@@ -769,11 +788,12 @@ async function promoteToEmployee(db, auth, data = {}, { now = () => new Date() }
     const seats = (await approvedMemberIds(tx, db, projectCode)).filter(id => id !== membershipId);
     const check = exceeds(plan, "maxMembersPerProject", seats.length);
     if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit);
+    const accounts = await requireAccounts(tx, db, project, projectCode, [clean(member.userUid)]);
     const user = (await tx.get(db.collection("users").doc(clean(member.userUid)))).data() || member;
     const activatePool = await poolActivation(tx, db, project, clean(member.userUid), user, uid, now);
     tx.update(memberRef, { ...assignmentFields({ type: "permanent" }), promotedAt: now().toISOString(), promotedBy: uid });
     if (activatePool) activatePool();
-    return { membershipId, projectCode, type: "permanent", members: seats.length + 1, limit: check.limit };
+    return { membershipId, projectCode, type: "permanent", members: seats.length + 1, limit: check.limit, accounts };
   });
 }
 

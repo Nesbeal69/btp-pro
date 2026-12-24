@@ -193,7 +193,7 @@ export default function CompanyProjectPage({
   };
 
   // Quota : formule réelle du compte. Bandeau : formule du projet actif (même source que la barre du haut).
-  const isEssentiel = plan?.id === 'essentiel';
+  const hasQuota = plan?.limit != null;
   const bannerPlanId = projectPlanId || plan?.id || null;
   const planName = bannerPlanId ? t(`companySite.plan.names.${bannerPlanId}`) : '';
   const accountDiffers = Boolean(plan?.id && projectPlanId && plan.id !== projectPlanId);
@@ -417,13 +417,13 @@ export default function CompanyProjectPage({
       <Section
         icon={FolderKanban}
         title={t('companySite.projects.title')}
-        subtitle={isEssentiel && plan?.limit != null
+        subtitle={hasQuota
           ? t('companySite.plan.quota', { used: plan.used, limit: plan.limit })
           : t('companySite.projects.subtitle', { count: projects.length })}
         action={plan?.canCreate && (
           <button type="button" onClick={onCreateChantier}
             className={`inline-flex min-h-10 items-center gap-1.5 app-cta px-3 text-xs font-bold`}>
-            {isEssentiel && plan.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+            {hasQuota && plan.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
             {t('companySite.plan.newChantier')}
           </button>
         )}
@@ -435,7 +435,7 @@ export default function CompanyProjectPage({
             })}
           </p>
         )}
-        {isEssentiel && plan?.locked && (
+        {hasQuota && plan?.locked && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
             <p className="flex items-start gap-2 text-xs text-amber-900">
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t('companySite.plan.locked', { limit: plan.limit })}
