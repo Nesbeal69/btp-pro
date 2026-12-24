@@ -27,7 +27,7 @@ export default function WorkScheduleSettings({ t, locale, schedule, isCustom, on
         aria-haspopup="dialog"
         className={SECONDARY_BUTTON}
       >
-        <CalendarClock className="h-4 w-4 text-slate-500" aria-hidden="true" />
+        <CalendarClock className="h-4 w-4" aria-hidden="true" />
         {t('workSchedule.button')}
         <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${isCustom ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
           {t('workSchedule.weeklyShort', { hours: formatHours(weeklyTargetHours(schedule)) })}
@@ -97,7 +97,7 @@ function WorkScheduleDialog({ t, formatHours, draft, setDraft, isCustom, onClose
                 type="button"
                 disabled={busy}
                 onClick={() => run(onReset, 'workSchedule.resetDone')}
-                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
+                className="app-key px-3 py-2 text-xs font-semibold"
               >
                 {t('workSchedule.reset')}
               </button>
@@ -106,7 +106,7 @@ function WorkScheduleDialog({ t, formatHours, draft, setDraft, isCustom, onClose
               type="submit"
               form={formId}
               disabled={!valid || busy}
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="app-cta px-4 py-2 text-xs font-bold"
             >
               {busy ? t('workSchedule.saving') : t('common.save')}
             </button>

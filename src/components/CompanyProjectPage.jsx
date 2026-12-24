@@ -249,13 +249,13 @@ export default function CompanyProjectPage({
                   </p>
                   {locked && identityMode === 'locked' && (
                     <button type="button" onClick={() => setIdentityMode('confirming')}
-                      className="app-key inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold text-slate-700">
+                      className="app-key inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold">
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.identity.unlock')}
                     </button>
                   )}
                   {locked && identityMode === 'unlocked' && (
                     <button type="button" onClick={relock}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-slate-600 hover:bg-slate-100">
+                      className="inline-flex min-h-9 items-center gap-1.5 app-key px-3 text-xs font-bold">
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.identity.relock')}
                     </button>
                   )}
@@ -268,7 +268,7 @@ export default function CompanyProjectPage({
                     </p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <button type="button" onClick={() => setIdentityMode('unlocked')}
-                        className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 hover:bg-amber-400">
+                        className="app-cta px-3 py-2 text-xs font-bold">
                         {t('companySite.identity.confirmUnlock')}
                       </button>
                       <button type="button" onClick={() => setIdentityMode('locked')}
@@ -309,7 +309,7 @@ export default function CompanyProjectPage({
                   <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={pickLogo} />
                   <div className="flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => fileRef.current?.click()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                      className="inline-flex min-h-9 items-center gap-1.5 app-key px-3 text-xs font-bold">
                       <ImagePlus className="h-4 w-4" aria-hidden="true" /> {t(values.logo ? 'companySite.company.changeLogo' : 'companySite.company.addLogo')}
                     </button>
                     {values.logo && (
@@ -370,7 +370,7 @@ export default function CompanyProjectPage({
         subtitle={project?.code ? t('companySite.project.code', { code: project.code }) : ''}
         action={canEditProject && (
           <button type="button" onClick={onEditProject}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+            className="inline-flex min-h-10 items-center gap-1.5 app-key px-3 text-xs font-bold">
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('common.edit')}
           </button>
         )}
@@ -422,7 +422,7 @@ export default function CompanyProjectPage({
           : t('companySite.projects.subtitle', { count: projects.length })}
         action={plan?.canCreate && (
           <button type="button" onClick={onCreateChantier}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold ${isEssentiel && plan.locked ? 'border border-slate-200 text-slate-500 hover:bg-slate-50' : 'bg-slate-900 text-white hover:bg-slate-700'}`}>
+            className={`inline-flex min-h-10 items-center gap-1.5 app-cta px-3 text-xs font-bold`}>
             {isEssentiel && plan.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
             {t('companySite.plan.newChantier')}
           </button>
@@ -441,7 +441,7 @@ export default function CompanyProjectPage({
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t('companySite.plan.locked', { limit: plan.limit })}
             </p>
             {onUpgrade && (
-              <button type="button" onClick={onUpgrade} className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 hover:bg-amber-400">
+              <button type="button" onClick={onUpgrade} className="app-cta px-3 py-2 text-xs font-bold">
                 {t('companySite.plan.upgrade')}
               </button>
             )}
@@ -465,7 +465,7 @@ export default function CompanyProjectPage({
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">{t('companySite.projects.current')}</span>
                   ) : onSwitchProject && (
                     <button type="button" onClick={() => onSwitchProject(item.code)}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                      className="inline-flex min-h-9 items-center gap-1.5 app-key px-3 text-xs font-bold">
                       <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.projects.open')}
                     </button>
                   )}

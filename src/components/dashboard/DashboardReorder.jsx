@@ -91,7 +91,7 @@ export default function DashboardReorder({ t, layout, initial = layout, canAcces
         })}
       </ul>
       <div className="sticky bottom-3 z-20 mt-4 flex items-center justify-end gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-lg">
-        <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-4 text-sm font-bold text-slate-600 hover:bg-slate-100">
+        <button type="button" onClick={onClose} className="app-cancel min-h-11 px-4 text-sm font-bold">
           {t('common.cancel')}
         </button>
         {/* Rien n'a changé : rien à écrire. */}

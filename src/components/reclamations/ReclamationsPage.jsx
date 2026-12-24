@@ -14,7 +14,7 @@ import { UrgencyBadge } from './ReclamationParts';
 import ReclamationTable from './ReclamationTable';
 import { CTA, KPI_STYLES } from './reclamationStyle';
 
-const FIELD = `app-field text-[13px] ${FOCUS}`;
+const FIELD = `app-field text-sm ${FOCUS}`;
 
 const withFirst = (entry, id) => entry && { ...entry, items: [...entry.items].sort((a, b) => (b.firestoreId === id) - (a.firestoreId === id)) };
 
@@ -70,7 +70,7 @@ export default function ReclamationsPage({
             type="button"
             aria-pressed={view === id}
             onClick={() => { setOpened(null); onView(id); }}
-            className={`-mb-px min-h-11 whitespace-nowrap border-b-2 text-[13px] font-semibold tabular-nums transition-colors md:min-h-9 ${FOCUS} ${view === id ? 'border-blue-700 text-blue-800' : 'border-transparent text-slate-600 hover:text-slate-950'}`}
+            className={`-mb-px min-h-11 whitespace-nowrap border-b-2 text-sm font-semibold tabular-nums transition-colors md:min-h-9 ${FOCUS} ${view === id ? 'border-blue-700 text-blue-800' : 'border-transparent text-slate-600 hover:text-slate-950'}`}
           >
             {text}{count !== undefined && ` (${count})`}
           </button>
@@ -97,6 +97,7 @@ export default function ReclamationsPage({
         )}
         {view !== 'agenda' && (
           <Segmented
+            quiet
             className="w-full sm:w-auto"
             label={t('complaints.display')}
             value={display.layout}

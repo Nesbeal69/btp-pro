@@ -34,8 +34,8 @@ test('retirer, ajouter et déplacer : affichage personnalisé, ordre d’origine
   assert.equal(added.order.at(-1), 'requestsPending');
   assert.equal(added.order.length, ids.length);
   assert.equal(addWidget(start, 'requestsPending', all), start);
-  assert.deepEqual(moveWidget(start, 'requestsPending', -1, all).order.slice(0, 2), ['requestsPending', 'reclamationsOpen']);
-  assert.equal(moveWidget(start, 'reclamationsOpen', -1, all), start);
+  assert.deepEqual(moveWidget(start, 'reclamationsOpen', -1, all).order.slice(0, 2), ['reclamationsOpen', 'requestsPending']);
+  assert.equal(moveWidget(start, 'requestsPending', -1, all), start);
   assert.equal(moveWidget(start, 'activity', 1, all), start);
   assert.deepEqual(start, presetLayout('admin'));
 });
@@ -45,7 +45,7 @@ test('hors droits : jamais affiché, sauté au déplacement, place conservée', 
   const start = presetLayout('admin');
   assert.ok(!visibleWidgets(start, canAccess).includes('requestsPending'));
   const moved = moveWidget(start, 'planning', -1, canAccess);
-  assert.deepEqual(visibleWidgets(moved, canAccess), ['planning', 'reclamationsOpen', 'fieldTeam', 'today', 'hoursWeek', 'activity']);
+  assert.deepEqual(visibleWidgets(moved, canAccess), ['planning', 'reclamationsOpen', 'today', 'fieldTeam', 'hoursWeek', 'activity']);
   assert.ok(moved.order.includes('requestsPending'));
 });
 
@@ -91,7 +91,7 @@ test('déposer à une position : widgets masqués ou hors droits à leur place',
   const canAccess = module => module !== 'requests';
   const start = removeWidget(presetLayout('admin'), 'hoursWeek');
   const placed = placeWidget(start, 'activity', 0, canAccess);
-  assert.deepEqual(visibleWidgets(placed, canAccess), ['activity', 'reclamationsOpen', 'planning', 'fieldTeam', 'today']);
+  assert.deepEqual(visibleWidgets(placed, canAccess), ['activity', 'reclamationsOpen', 'planning', 'today', 'fieldTeam']);
   assert.equal(placed.order.indexOf('requestsPending'), start.order.indexOf('requestsPending'));
   assert.equal(placed.order.indexOf('hoursWeek'), start.order.indexOf('hoursWeek'));
   assert.deepEqual([...placed.order].sort(), [...ids].sort());
@@ -127,7 +127,7 @@ test('réorganiser : la carte la plus proche du pointeur donne la position, mêm
 
 test('réorganiser : chaque rangée remplit les 6 colonnes, dans l’ordre, aux proportions de l’accueil', () => {
   const spans = list => gridSpans(list).map(card => card.span);
-  assert.deepEqual(spans(presetLayout('admin').order), [4, 2, 4, 2, 4, 2, 6]);
+  assert.deepEqual(spans(presetLayout('admin').order), [2, 4, 3, 3, 3, 3, 6]);
   assert.deepEqual(spans(['fieldTeam', 'planning']), [2, 4]);
   assert.deepEqual(spans(['planning', 'today', 'requestsPending', 'reclamationsOpen']), [3, 3, 2, 4]);
   assert.deepEqual(gridSpans(presetLayout('terrain').order).map(card => card.id), presetLayout('terrain').order);
@@ -186,6 +186,12 @@ test('préférences lues : valeurs inconnues ignorées, nouveaux widgets ajouté
   assert.equal(read.order.length, ids.length);
   assert.deepEqual(read.hidden, ['today']);
   for (const invalid of [null, 'x', {}, { order: 'x' }]) assert.equal(normalizePreferences(invalid), null);
+});
+
+test('ancien ordre par défaut remplacé par le nouveau, ordre personnel conservé', () => {
+  const order = ['reclamationsOpen', 'requestsPending', 'planning', 'fieldTeam', 'today', 'hoursWeek', 'activity'];
+  assert.deepEqual(normalizePreferences({ preset: 'admin', order }).order, presetLayout('admin').order);
+  assert.deepEqual(normalizePreferences({ preset: 'custom', order }).order, order);
 });
 
 test('Firestore et stockage local : la version la plus récente gagne', () => {

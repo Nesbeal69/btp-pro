@@ -34,9 +34,9 @@ export function RdvCell({ t, locale, rdv, hasAvailability }) {
     : <span className="text-xs text-slate-600">{t('complaints.noRdv')}</span>;
   const { late, isToday, time, date } = rdv;
   return (
-    <span className={`text-sm leading-tight tabular-nums ${late ? 'font-bold text-red-700' : isToday ? 'font-bold text-blue-700' : 'text-slate-900'}`}>
+    <span className={`text-sm leading-tight tabular-nums ${late ? 'font-bold text-red-700' : isToday ? 'font-bold text-blue-700' : 'text-slate-900 @4xl:font-bold'}`}>
       {isToday ? t('common.today') : shortDate(date, locale)}{' '}
-      <span className={late ? 'text-xs font-normal text-red-700 @4xl:block' : `font-normal ${SUB}`}>{late && `${t('complaints.rdvLateShort')} · `}{time || t('complaints.noTime')}</span>
+      <span className={late ? 'text-xs font-normal text-red-700 @4xl:block' : `font-normal ${SUB}`}>{late && `${t('complaints.rdvLateShort')} - `}{time || t('complaints.noTime')}</span>
     </span>
   );
 }

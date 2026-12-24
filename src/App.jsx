@@ -20,6 +20,8 @@ import { openLegalDocument } from './components/legalDocuments';
 import DashboardToday from './components/DashboardToday';
 import DashboardCustomizeSheet from './components/dashboard/DashboardCustomizeSheet';
 import DashboardHeader from './components/dashboard/DashboardHeader';
+import DaySummary from './components/dashboard/DaySummary';
+import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
 import DashboardPlanning from './components/dashboard/DashboardPlanning';
 import DashboardWidgets from './components/dashboard/DashboardWidgets';
 import ReclamationsPage from './components/reclamations/ReclamationsPage';
@@ -195,7 +197,7 @@ import PageHeader from './components/ui/PageHeader';
 import SearchField from './components/ui/SearchField';
 import Segmented from './components/ui/Segmented';
 import StatStrip from './components/ui/StatStrip';
-import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
+import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
 import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
 import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
@@ -3821,6 +3823,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   };
   const dashboardVisibleIds = visibleWidgets(dashboardLayout, canShowDashboardModule);
   const dashboardReorderActive = Boolean(dashboardReordering);
+  // Bienvenue et résumé du jour, puis les autres widgets. « Réorganiser » garde la liste complète.
+  const showDaySummary = !dashboardReorderActive && dashboardVisibleIds.length > 0;
+  const dashboardWidgetIds = showDaySummary ? dashboardVisibleIds.filter(id => !DAY_SUMMARY_IDS.includes(id)) : dashboardVisibleIds;
   const closeDashboardReorder = () => {
     setDashboardReordering(null);
     requestAnimationFrame(() => document.getElementById('dashboard-customize-button')?.focus({ preventScroll: true }));
@@ -5905,11 +5910,35 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
   const showSidebar = headerNavItems.length > 1;
+  // Recherche de la barre du haut : modules permis, puis données déjà chargées pour ces modules. Rien n'est lu ici.
+  const getSearchEntries = () => {
+    const allowed = tab => headerNavItems.some(item => item.tab === tab);
+    const openTab = (tab, prepare) => () => { navigateToTab(tab); prepare?.(); };
+    return [
+      ...headerNavItems.map(({ tab, label }) => ({ id: `tab-${tab}`, group: '', label, open: openTab(tab) })),
+      ...(allowed('workers') ? projectRoster : []).map(member => {
+        const label = `${member.firstName || ''} ${member.name || ''}`.trim();
+        return {
+          id: `worker-${member.uid || member.firestoreId}`, group: t('nav.workers'), label, detail: member.specialty || '',
+          open: openTab('workers', () => { setWorkerRoleFilter('all'); setProjectSpecialtyFilter('all'); setWorkerSearch(label); }),
+        };
+      }),
+      ...(allowed('reclamations') ? projectActiveReclamations : []).map(item => ({
+        id: `reclamation-${item.firestoreId}`, group: t('nav.complaints'), label: item.observation || placeName(item), detail: placeName(item),
+        open: openTab('reclamations', () => { setReclamationStatusFilter('all'); setReclamationSearch(item.observation || String(item.apartment || '')); }),
+      })),
+      ...(allowed('requests') ? visibleRequests : []).map(item => ({
+        id: `request-${item.firestoreId}`, group: t('nav.material'), label: item.items || '', detail: item.description || '',
+        open: openTab('requests', () => { setRequestStatusFilter('all'); setRequestWorkerFilter('all'); setRequestSearch(item.items || ''); }),
+      })),
+    ].filter(entry => entry.label);
+  };
+  const planTaskTime = task => task.timeLabel || fallbackPlanTimeLabel(workSchedule, task.plan.date);
   const renderDashboardPlanning = () => (
     <DashboardPlanning
       t={t}
       tasks={todayPlanTasks}
-      timeOf={task => task.timeLabel || fallbackPlanTimeLabel(workSchedule, task.plan.date)}
+      timeOf={planTaskTime}
       onOpenFile={handleDownloadSinglePdf}
       onOpenPlanning={() => navigateToTab('planning')}
     />
@@ -6002,8 +6031,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     initial: initials(currentUser || {}),
     photoURL: currentUser?.photoURL || '',
     fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
-    // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
-    roleLabel: activeRoleLabel,
+    // Rôle sur le chantier, pas le métier du profil ; un administrateur d'entreprise y est « CHEF / ADMIN » du chantier.
+    roleLabel: activeRoleKey === 'company_admin' ? roleLabels.admin : activeRoleLabel,
   };
 
   return (
@@ -6022,6 +6051,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       <AppHeader
         t={t}
         navItems={headerNavItems}
+        getSearchEntries={getSearchEntries}
         activeTab={activeTab}
         onNavigate={navigateToTab}
         project={headerProject}
@@ -6289,7 +6319,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <button
                 type="button"
                 onClick={() => setArchiveDialog({ kind: 'project', archived: false })}
-                className="app-key px-3 py-1.5 text-xs font-bold text-slate-800"
+                className="app-key px-3 py-1.5 text-xs font-bold"
               >
                 {t('billing.archive.unarchive')}
               </button>
@@ -6700,7 +6730,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                           setSecuritySignatureHasInk(false);
                                           setSecuritySignatureError('');
                                         }}
-                                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="inline-flex items-center gap-1.5 app-key px-3 py-2 text-xs font-semibold"
                                       >
                                         <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
                                         {t('security.clearSignature')}
@@ -6712,7 +6742,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                           setSecuritySignatureHasInk(false);
                                           setSecuritySignatureError('');
                                         }}
-                                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="app-cancel px-3 py-2 text-xs font-semibold"
                                       >
                                         {t('common.cancel')}
                                       </button>
@@ -6871,23 +6901,46 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'dashboard' && hasProjectAccess && (
-          <div className="min-w-0 space-y-3 md:space-y-4">
-            <DashboardHeader
-              t={t}
-              locale={dateLocale}
-              today={today}
-              firstName={currentUser?.firstName || currentUser?.name || ''}
-              projectCode={canManageActiveProject ? myProjectCode : ''}
-              codeVisible={showProjectCode}
-              onToggleCode={() => setShowProjectCode(previous => !previous)}
-              onCustomize={() => setShowDashboardCustomize(true)}
-              reordering={dashboardReorderActive}
-            />
+          <div className="home min-w-0 space-y-3 md:space-y-5">
+            {showDaySummary ? (
+              <DaySummary
+                t={t}
+                locale={dateLocale}
+                today={today}
+                name={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
+                roleLabel={activeRoleKey === 'company_admin' ? roleLabels.admin : activeRoleLabel}
+                manager={Boolean(canManageActiveProject)}
+                projectCode={canManageActiveProject ? myProjectCode : ''}
+                codeVisible={showProjectCode}
+                onToggleCode={() => setShowProjectCode(previous => !previous)}
+                onCustomize={() => setShowDashboardCustomize(true)}
+                ids={dashboardVisibleIds}
+                counts={dashboardCounts}
+                appointments={dashboardAppointments}
+                tasks={todayPlanTasks}
+                timeOf={planTaskTime}
+                slotLabel={translatePlanSlot}
+                onOpenFile={handleDownloadSinglePdf}
+                onNavigate={openDashboardTarget}
+              />
+            ) : (
+              <DashboardHeader
+                t={t}
+                locale={dateLocale}
+                today={today}
+                firstName={currentUser?.firstName || currentUser?.name || ''}
+                projectCode={canManageActiveProject ? myProjectCode : ''}
+                codeVisible={showProjectCode}
+                onToggleCode={() => setShowProjectCode(previous => !previous)}
+                onCustomize={() => setShowDashboardCustomize(true)}
+                reordering={dashboardReorderActive}
+              />
+            )}
 
-            <DashboardWidgets
+            {(!showDaySummary || dashboardWidgetIds.length > 0) && <DashboardWidgets
               t={t}
               locale={dateLocale}
-              ids={dashboardVisibleIds}
+              ids={dashboardWidgetIds}
               reorder={dashboardReorderActive ? {
                 layout: dashboardLayout,
                 initial: dashboardReordering,
@@ -6923,7 +6976,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               roleLabels={{ ...roleLabels, admin: t('dashboard.widgets.adminRole') }}
               onNavigate={openDashboardTarget}
               onCustomize={() => setShowDashboardCustomize(true)}
-            />
+            />}
           </div>
         )}
 
@@ -7051,6 +7104,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <>
                   {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
                   <Segmented
+                    quiet
                     className="hidden! lg:flex!"
                     label={t('planning.matrix.viewLabel')}
                     value={planningView}
@@ -7102,7 +7156,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 value={selectedWorkerFilter}
                 onChange={e => setSelectedWorkerFilter(e.target.value)}
                 aria-label={t('planning.allPlanning')}
-                className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-44 sm:flex-none ${FOCUS}`}
+                className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-44 sm:flex-none lg:w-40 ${FOCUS}`}
               >
                 <option value="all">{t('planning.allPlanning')}</option>
                 {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
@@ -7117,7 +7171,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   value={planningTeamFilter}
                   onChange={e => setPlanningTeamFilter(e.target.value)}
                   aria-label={t('planning.teamFilter')}
-                  className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-40 sm:flex-none ${FOCUS}`}
+                  className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-40 sm:flex-none lg:w-36 ${FOCUS}`}
                 >
                   <option value="all">{t('planning.allTeams')}</option>
                   {activeProjectTeams.map(team => (
@@ -7132,7 +7186,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 value={planningSearch}
                 onChange={setPlanningSearch}
                 label={t('planning.table.search')}
-                className={`flex-[1_1_12rem] ${planningView === 'grid' ? 'lg:hidden' : ''}`}
+                className={`flex-[1_1_12rem] lg:basis-28 ${planningView === 'grid' ? 'lg:hidden' : ''}`}
               />
               <button type="button" onClick={exportPlanning} disabled={planningRows.length === 0} title={t('planning.table.exportExcel')} className={`${SECONDARY_BUTTON} ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
                 <Download className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t('planning.table.exportExcel')}</span>
@@ -7573,7 +7627,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
                           {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
                             <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
-                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 app-key px-3.5 text-sm font-bold text-slate-800 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
+                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 app-key px-3.5 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
                               {isAdmin && (canAssignPilotRoles || !isProtectedMember(user))
                                 && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
                                 <button onClick={() => handleDeleteUser(user)} className="min-h-11 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
@@ -7784,7 +7838,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     </div>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
                       <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className={`${PRIMARY_BUTTON} flex-1 sm:flex-none`}>{t('accounts.approveAssign')}</button>
-                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className={`${SECONDARY_BUTTON} flex-1 text-red-700! sm:flex-none`}>{t('common.reject')}</button>
+                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className={`${DANGER_BUTTON} flex-1 sm:flex-none`}>{t('common.reject')}</button>
                     </div>
                   </div>
                 );
@@ -7798,7 +7852,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto">
                     <button onClick={() => setAccessDecisionFor(membership)} className={`${PRIMARY_BUTTON} flex-1 sm:flex-none`}>{t('access.decide')}</button>
-                    <button onClick={() => handleRejectMembership(membership)} className={`${SECONDARY_BUTTON} flex-1 text-red-700! sm:flex-none`}>{t('common.reject')}</button>
+                    <button onClick={() => handleRejectMembership(membership)} className={`${DANGER_BUTTON} flex-1 sm:flex-none`}>{t('common.reject')}</button>
                   </div>
                 </div>
               ))}
@@ -7812,7 +7866,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       </main>
       </div>
 
-      <PrivacyFooter />
+      <PrivacyFooter inApp />
       </div>
 
       {showCreateProjectTeamModal && isAdmin && (
@@ -7985,7 +8039,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="button"
                 onClick={closeCreateProjectTeamModal}
                 disabled={isCreatingProjectTeam}
-                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                className="app-cancel px-4 py-2.5 text-xs font-semibold"
               >
                 Annuler
               </button>
@@ -8021,7 +8075,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <div className="flex gap-2 justify-end">
                       <button 
                         onClick={() => handleAnswerPhoneRequest(req.firestoreId, false)}
-                        className={`${SECONDARY_BUTTON} text-red-700!`}
+                        className={DANGER_BUTTON}
                       >
                         {t('common.reject')}
                       </button>
@@ -8039,7 +8093,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               )}
 
               <div className="flex justify-end pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className={SECONDARY_BUTTON}>{t('common.close')}</button>
+                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className={CANCEL_BUTTON}>{t('common.close')}</button>
               </div>
             </div>
           </div>
@@ -8083,7 +8137,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setResolvingReclamation(null)} className={SECONDARY_BUTTON}>Annuler</button>
+                <button type="button" onClick={() => setResolvingReclamation(null)} className={CANCEL_BUTTON}>Annuler</button>
                 <button type="submit" className={PRIMARY_BUTTON}>Enregistrer l'intervention</button>
               </div>
             </div>
@@ -8177,7 +8231,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setEditingSignalement(null)} className={SECONDARY_BUTTON}>Annuler</button>
+                <button type="button" onClick={() => setEditingSignalement(null)} className={CANCEL_BUTTON}>Annuler</button>
                 <button type="submit" className={PRIMARY_BUTTON}>Enregistrer les modifications</button>
               </div>
             </div>
@@ -8346,7 +8400,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={SECONDARY_BUTTON}>Annuler</button>
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
               <button type="submit" className={PRIMARY_BUTTON}>Enregistrer</button>
             </div>
           </form>
@@ -8380,7 +8434,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
 
                 <div className="flex flex-col items-center">
-                  <label className="cursor-pointer px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all border border-slate-200 shadow-xs flex items-center gap-2">
+                  <label className="app-key cursor-pointer px-4 py-2 text-xs font-bold flex items-center gap-2">
                     <span>Choisir une photo</span>
                     <input 
                       type="file" 
@@ -8631,7 +8685,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button 
                   type="button" 
                   onClick={() => setShowUserModal(false)} 
-                  className={SECONDARY_BUTTON}
+                  className={CANCEL_BUTTON}
                 >
                   Annuler
                 </button>
@@ -8753,7 +8807,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={SECONDARY_BUTTON}>Annuler</button>
+              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={CANCEL_BUTTON}>Annuler</button>
               <button type="submit" className={PRIMARY_BUTTON}>Valider l'accès</button>
             </div>
           </form>
@@ -8884,7 +8938,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="button"
                   onClick={() => setShowAddRequestModal(false)}
-                  className={SECONDARY_BUTTON}
+                  className={CANCEL_BUTTON}
                 >
                   Annuler
                 </button>
@@ -9172,7 +9226,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     const updated = [...newPlanData.tasksList, { ...defaultPlanTask(newPlanData.date), title: '', description: '' }];
                     setNewPlanData({...newPlanData, tasksList: updated});
                   }}
-                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold text-blue-700 transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une autre tâche
                 </button>
@@ -9190,7 +9244,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           setNewPlanData({...newPlanData, tasksList: updated});
                         }}
                         aria-label={`Supprimer la tâche ${idx + 1}`}
-                        className="app-key flex h-11 w-11 items-center justify-center text-red-700 transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        className="app-danger flex h-11 w-11 items-center justify-center transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                         title="Supprimer cette ligne"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -9294,7 +9348,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
-              <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-key min-h-11 px-4 text-sm font-bold text-slate-800 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
               <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Publier la feuille de route</button>
             </div>
           </form>
@@ -9440,7 +9494,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     const updated = [...(editingPlan.tasksList || []), { reminderTaskId: doc(collection(db, 'plans')).id, ...defaultPlanTask(editingPlan.date), title: '', description: '' }];
                     setEditingPlan({...editingPlan, tasksList: updated});
                   }}
-                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold text-blue-700 transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une tâche
                 </button>
@@ -9458,7 +9512,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           setEditingPlan({...editingPlan, tasksList: updated});
                         }}
                         aria-label={`Supprimer la tâche ${idx + 1}`}
-                        className="app-key flex h-11 w-11 items-center justify-center text-red-700 transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        className="app-danger flex h-11 w-11 items-center justify-center transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -9560,7 +9614,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
-              <button type="button" onClick={() => setEditingPlan(null)} className="app-key min-h-11 px-4 text-sm font-bold text-slate-800 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="button" onClick={() => setEditingPlan(null)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
               <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Enregistrer</button>
             </div>
           </form>
@@ -9646,7 +9700,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="button"
           onClick={() => setShowJoinChantierModal(false)}
-          className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
         >
           {t('common.cancel')}
         </button>
@@ -9693,14 +9747,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="button"
           onClick={() => setShowCreatorUpgradeModal(false)}
-          className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
         >
           {t('common.close')}
         </button>
         <button
           type="button"
           onClick={handleActivateCreatorTestAccess}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-500 px-5 py-2 text-sm font-bold text-white hover:bg-amber-600"
+          className="inline-flex min-h-11 items-center gap-2 app-cta px-5 py-2 text-sm font-bold"
         >
           <Crown className="h-4 w-4" aria-hidden="true" /> {t('creatorAccess.request')}
         </button>
@@ -9736,7 +9790,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             <button
               type="button"
               onClick={snoozePushPrompt}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+              className="app-cancel flex-1 px-3 py-2 text-xs font-bold"
             >
               {t('pushPrompt.later')}
             </button>

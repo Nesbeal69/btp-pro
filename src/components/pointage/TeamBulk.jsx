@@ -7,7 +7,7 @@ import { formatDayLabel, formatShortDay } from './dateLabels';
 import { missedDays, sentDays, splitByEntry } from './teamWeek';
 
 const BAR_BUTTON = 'inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9';
-const LIGHT = 'border-slate-300 bg-white text-slate-700 enabled:hover:border-blue-400 enabled:hover:bg-blue-50';
+const BLUE = 'border-blue-600 bg-blue-600 text-white enabled:hover:bg-blue-700';
 
 // Actions groupées : en tête du tableau sur PC, fixées en bas d'écran sur mobile.
 export function BulkBar({ t, rows, onAction, onClear }) {
@@ -20,16 +20,16 @@ export function BulkBar({ t, rows, onAction, onClear }) {
       className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 items-center gap-2 border-t border-slate-300 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgb(15_23_42/0.12)] md:sticky md:inset-x-auto md:bottom-auto md:top-16 md:z-10 md:flex md:min-h-13 md:rounded-t-2xl md:border-b md:border-t-0 md:border-blue-200 md:py-2 md:shadow-none"
     >
       <p className="text-sm font-bold tabular-nums text-slate-950 md:mr-auto">{t('attendance.selectedWorkers', { count: rows.length })}</p>
-      <button type="button" onClick={onClear} aria-label={t('attendance.clearSelection')} className={`${BAR_BUTTON} ${LIGHT} justify-self-end md:order-last`}>
+      <button type="button" onClick={onClear} aria-label={t('attendance.clearSelection')} className={`${BAR_BUTTON} ${BLUE} justify-self-end md:order-last`}>
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
-      <button type="button" disabled={!sent} onClick={() => onAction('validate')} className={`${BAR_BUTTON} col-span-2 border-blue-600 bg-blue-600 text-white enabled:hover:bg-blue-700`}>
+      <button type="button" disabled={!sent} onClick={() => onAction('validate')} className={`${BAR_BUTTON} col-span-2 ${BLUE}`}>
         <CheckCheck className="h-4 w-4" aria-hidden="true" />{t('attendance.validateCount', { count: sent })}
       </button>
-      <button type="button" disabled={!missed} onClick={() => onAction('missing')} className={`${BAR_BUTTON} ${LIGHT}`}>
+      <button type="button" disabled={!missed} onClick={() => onAction('missing')} className={`${BAR_BUTTON} ${BLUE}`}>
         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />{t('attendance.fixMissing', { count: missed })}
       </button>
-      <button type="button" onClick={() => onAction('away')} className={`${BAR_BUTTON} ${LIGHT}`}>
+      <button type="button" onClick={() => onAction('away')} className={`${BAR_BUTTON} ${BLUE}`}>
         <CalendarOff className="h-4 w-4" aria-hidden="true" />{t('attendance.markAway')}
       </button>
     </div>
@@ -63,7 +63,7 @@ function BulkSheet({ t, title, subtitle, saveLabel, disabled, save, onClose, onD
       closeLabel={t('common.close')}
       footer={(
         <div className="flex flex-wrap justify-end gap-2">
-          <ActionButton tone="neutral" disabled={busy} onClick={close}>{t('common.cancel')}</ActionButton>
+          <ActionButton tone="cancel" disabled={busy} onClick={close}>{t('common.cancel')}</ActionButton>
           <ActionButton tone="success" disabled={busy || disabled} onClick={submit}>
             <Check className="h-3.5 w-3.5" aria-hidden="true" />{busy ? t('common.saving') : saveLabel}
           </ActionButton>

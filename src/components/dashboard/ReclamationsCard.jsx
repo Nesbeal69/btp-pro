@@ -21,7 +21,7 @@ export default function ReclamationsCard({ t, count, appointments, onOpen, onOpe
           <button
             type="button"
             onClick={onOpenToday}
-            className={`app-key relative z-1 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border-orange-500 bg-orange-100 px-4 text-sm font-bold text-orange-800 @md:w-auto md:min-h-10 ${FOCUS}`}
+            className={`app-choice relative z-1 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border-orange-500 bg-orange-100 px-4 text-sm font-bold text-orange-800 @md:w-auto md:min-h-10 ${FOCUS}`}
           >
             <CalendarClock className="h-4.5 w-4.5 shrink-0" aria-hidden="true" /> {t('dashboard.widgets.rdvTodayCount', { count: today })}
           </button>

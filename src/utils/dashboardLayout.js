@@ -30,8 +30,8 @@ export const dashboardWidget = id => WIDGETS_BY_ID.get(id);
 export const PRESET_IDS = Object.freeze(['chef_equipe', 'conducteur', 'admin']);
 const PRESETS = Object.freeze({
   chef_equipe: { order: ['hoursWeek', 'fieldTeam', 'reclamationsOpen', 'requestsPending', 'today', 'activity', 'planning'], hidden: [] },
-  conducteur: { order: ['reclamationsOpen', 'requestsPending', 'planning', 'fieldTeam', 'today', 'hoursWeek', 'activity'], hidden: [] },
-  admin: { order: ['reclamationsOpen', 'requestsPending', 'planning', 'fieldTeam', 'today', 'hoursWeek', 'activity'], hidden: [] },
+  conducteur: { order: ['requestsPending', 'reclamationsOpen', 'planning', 'today', 'fieldTeam', 'hoursWeek', 'activity'], hidden: [] },
+  admin: { order: ['requestsPending', 'reclamationsOpen', 'planning', 'today', 'fieldTeam', 'hoursWeek', 'activity'], hidden: [] },
   // Affichage par défaut des compagnons et intervenants : non proposé comme preset. Journée d'abord, accueil épuré.
   terrain: {
     order: ['planning', 'today', 'hoursWeek', 'requestsPending', 'reclamationsOpen', 'fieldTeam', 'activity'],
@@ -50,6 +50,9 @@ export function presetLayout(preset) {
   const id = Object.hasOwn(PRESETS, preset) ? preset : 'terrain';
   return { preset: id, order: [...PRESETS[id].order], hidden: [...PRESETS[id].hidden] };
 }
+
+// Ordre par défaut des profils admin et conducteur jusqu'en décembre 2026 : enregistré tel quel, il suit le nouveau.
+const FORMER_ORDER = 'reclamationsOpen,requestsPending,planning,fieldTeam,today,hoursWeek,activity';
 
 const knownIds = list => [...new Set(Array.isArray(list) ? list : [])].filter(id => WIDGETS_BY_ID.has(id));
 
@@ -73,7 +76,8 @@ function mergeLegacyAppointments(order, hidden) {
 export function normalizePreferences(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.order)) return null;
   const merged = mergeLegacyAppointments(raw.order, Array.isArray(raw.hidden) ? raw.hidden : []);
-  const order = knownIds(merged.order);
+  const saved = knownIds(merged.order);
+  const order = ['admin', 'conducteur'].includes(raw.preset) && saved.join() === FORMER_ORDER ? [...PRESETS[raw.preset].order] : saved;
   return {
     preset: Object.hasOwn(PRESETS, raw.preset) ? raw.preset : CUSTOM_PRESET,
     order: [...order, ...DASHBOARD_WIDGETS.map(widget => widget.id).filter(id => !order.includes(id))],

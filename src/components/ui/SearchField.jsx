@@ -11,7 +11,7 @@ export default function SearchField({ value, onChange, label, className = 'flex-
         value={value}
         onChange={event => onChange(event.target.value)}
         placeholder={label}
-        className={`app-field w-full pl-8 pr-2.5 text-base placeholder:text-slate-500 md:text-[13px] ${FOCUS}`}
+        className={`app-field w-full pl-8 pr-2.5 text-base placeholder:text-slate-500 md:text-sm ${FOCUS}`}
       />
     </label>
   );

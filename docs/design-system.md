@@ -10,18 +10,19 @@ Les valeurs sont dans `.app-theme` ([src/index.css](../src/index.css)). Les cont
 
 | Rôle | Valeur | Emploi |
 |---|---|---|
-| Fond | `#f4f5f7` | Page |
+| Fond | `#eef1f7` | Page |
 | Surface | `#ffffff` | Tableau, panneau, fenêtre |
 | Trait | `#dfe3e8` (`slate-200`) | Bordure de surface, séparateur |
-| Trait de contrôle | `#c5ccd5` (`slate-300`) | Champ, bouton secondaire |
+| Trait de contrôle | `#c5ccd5` (`slate-300`) | Champ, choix |
 | Texte | `#0e131b` / `#343d4b` / `#465060` | Principal / courant / secondaire |
 | Bleu de plan | `#1f4e8c` (`blue-600`) | Action principale, sélection, jour même |
+| En-tête de tableau | `#fbfcfe` (`--app-head`) | Titres de colonnes, total |
 | Teinte de survol | `#f2f4f8` (`--app-tint`) | Bleu de plan à 6 % sur blanc |
 | Orange, ambre | `#d96a14`, `#c98a12` | Urgent, à suivre |
 | Vert | `#1d7046` | Validé, libre, actif |
 | Rouge | `#b22b23` | Retard, refus, suppression |
 
-Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de plan. Pas de dégradé. Deux exceptions gardent leurs couleurs propres, toujours avec un libellé : les équipes (`teamTones`) et les catégories de tâches (`planColors`).
+Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de plan. Pas de dégradé. Seul le haut de l'accueil, bienvenue et résumé du jour (`DaySummary`, classe `.day-summary`) garde, à la demande du client, son bandeau en dégradé bleu nuit et son accent propre : turquoise `#0e7490` sur téléphone, bleu cyan `#0277b6` dès 768 px. Sur tout l'accueil (`.home`), les coins vont jusqu'à 16 px. Deux exceptions gardent leurs couleurs propres, toujours avec un libellé : les équipes (`teamTones`) et les catégories de tâches (`planColors`).
 
 ### Espacements, rayons, hauteurs
 
@@ -35,13 +36,20 @@ Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de pla
 | Contrôle au doigt (`--app-control-touch`) | 44 px, jamais moins de 40 px sous 768 px |
 | Action de ligne (`app-icon`) | 32 px à la souris, 44 px au doigt |
 | En-tête (`--app-header`) | 52 px |
-| Barre latérale | 224 px étendue, 60 px repliée |
+| Barre latérale (`--app-rail`, `#0d1a2e`) | 60 px repliée (par défaut), 224 px étendue |
+| Accueil (`.home`) | 1440 px au plus, centré |
 
 ### Micro-relief
 
 Le relief indique ce qui est cliquable. Il reste court et net : ni dégradé, ni effet 3D.
 
-- **Boutons secondaires et actions de ligne** (`app-key`, `app-icon`) : au survol et au focus clavier, contour de 1,5 px `#1f4e8c`, fond `--app-tint`, montée de 1 px. Le contour est un trait de 1 px complété par un demi-pixel d'ombre nette : la taille du bouton ne change pas.
+- **Boutons** (`app-key`) : en haut de page, dans une barre ou une fenêtre, bleu plein, texte et icônes blancs ; au survol, bleu plus foncé et montée de 1 px.
+- **Boutons d'une ligne, d'une carte ou d'un panneau** (`app-key` aussi) : blanc à contour bleu, `blue-50` au survol. Une seule règle de `src/index.css` s'en charge pour toutes les pages : aucune classe à ajouter.
+- **Annuler, fermer** (`app-cancel`, `CANCEL_BUTTON`) : blanc, contour et texte bleus, pour que l'action principale ressorte.
+- **Refuser, supprimer, signaler un retard** (`app-danger`, `DANGER_BUTTON`) : rouge sur blanc, jamais bleu, pour éviter une suppression par erreur. Un texte rouge sur `app-key` serait illisible : un test l'interdit.
+- **Choix** (`app-choice`, `Segmented`) : blanc au repos, bleu quand il est actif. Une bascule d'affichage (Liste / Grille, Cartes / Liste) prend `quiet` : actif en bleu clair.
+- **Actions de ligne** (`app-icon`) : icône bleue sans cadre ; au survol et au focus clavier, contour de 1,5 px `#1f4e8c`, fond `--app-tint`, montée de 1 px.
+- **Indicateurs** (`StatStrip`) : une carte par chiffre, trait de 4 px à gauche et icône selon `tone` : `watch` ambre (à suivre), `problem` rouge, `ok` vert (disponible), `info` bleu. Si l'indicateur est cliquable, montée de 1 px au survol.
 - **Bouton principal** (`app-cta`) : bleu plein, sans contour ni déplacement.
 - **Blocs** (`app-panel`) : ombre `--app-panel-shadow`, `0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06)`. Les boutons gardent l'ombre courte `--app-shadow`.
 - **Blocs cliquables** (`app-panel-action`) : au survol et au focus clavier, contour bleu et reflet bleu sous la carte (`--app-panel-glow`) ; au survol, montée de 2 px. Un bloc non cliquable ne réagit pas.
@@ -51,28 +59,32 @@ Le relief indique ce qui est cliquable. Il reste court et net : ni dégradé, ni
 
 ### Typographie
 
-Mulish, hébergée avec l'application, chiffres tabulaires. Graisses : 650 pour les libellés de boutons (`semibold`), 720 pour les titres (`bold`), 780 pour les chiffres clés (`extrabold`). Chiffres des indicateurs de l'accueil : 40 px, 800 (`black`). Titre de page 20 px gras (24 px sur l'accueil), titre de panneau 15 px gras, texte et tableau 13 à 14 px, légende 12 px. Pas de libellé en capitales, pas de texte sous 11 px.
+Mulish, hébergée avec l'application, chiffres tabulaires. Graisses : 650 pour les libellés de boutons (`semibold`), 720 pour les titres (`bold`), 780 pour les chiffres clés (`extrabold`). Chiffres des indicateurs de l'accueil : 40 px, 800 (`black`). Titre de page 20 px gras, 22 px dès 768 px (24 px sur l'accueil), titre de panneau 15 px gras, texte et tableau 13 à 14 px, légende 12 px. Pas de libellé en capitales, pas de texte sous 11 px.
 
 ### États
 
 | Classe | Repos | Survol | Appui | Désactivé |
 |---|---|---|---|---|
 | `app-cta` | `blue-600`, texte blanc | `blue-700` | `blue-800` | `slate-200`, texte `slate-500` |
-| `app-key` | blanc, trait `slate-300`, ombre courte | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | `slate-50`, texte `slate-500`, sans ombre |
-| `app-icon` | sans cadre, `slate-600` | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | |
+| `app-key` | `blue-600`, texte blanc, ombre courte | `blue-700`, montée de 1 px | `blue-800` | `slate-100`, texte `slate-500`, sans ombre |
+| `app-key` dans une ligne ou une carte | blanc, trait et texte `blue-600` | `blue-50`, montée de 1 px | `blue-100` | comme `app-key` |
+| `app-cancel` | blanc, trait et texte `blue-600` | `blue-50`, montée de 1 px | `blue-100` | trait `slate-300`, texte `slate-500` |
+| `app-danger` | blanc, trait `red-300`, texte `red-700` | `red-50`, trait `red-600`, montée de 1 px | `red-100` | opacité 60 % |
+| `app-choice` | blanc, trait `slate-300`, ombre courte | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | `slate-50`, texte `slate-500`, sans ombre |
+| `app-icon` | sans cadre, `blue-600` | contour bleu 1,5 px, `--app-tint`, montée de 1 px | `blue-100` | |
 | `app-panel-action` | trait `slate-200`, ombre de bloc | contour bleu, `slate-50`, reflet bleu, montée de 2 px | sans montée | |
 | `app-field` | blanc, trait `slate-300` | trait `slate-400` | | `slate-50` |
-| Navigation, segment | texte `slate-700` | `slate-50` | actif : fond gris, texte `slate-950` | |
+| Navigation | texte `slate-700`, Accueil teinté | `--app-tint`, texte `blue-600` | actif : fond bleu clair, texte `blue-600` | |
 
-Focus clavier : anneau bleu de 2 px partout (`FOCUS`), en plus du relief sur `app-key` et `app-icon`.
+Focus clavier : anneau bleu de 2 px partout (`FOCUS`), en plus du relief sur `app-choice` et `app-icon`.
 
 ## 2. Composants partagés (`src/components/ui`)
 
 | Fichier | Rôle |
 |---|---|
-| `focus.js` | `FOCUS`, `PRIMARY_BUTTON`, `SECONDARY_BUTTON` |
+| `focus.js` | `FOCUS`, `PRIMARY_BUTTON`, `SECONDARY_BUTTON`, `CANCEL_BUTTON`, `DANGER_BUTTON` |
 | `PageHeader.jsx` | Titre, description, actions de la page |
-| `StatStrip.jsx` | Bandeau de synthèse, une cellule par chiffre |
+| `StatStrip.jsx` | Synthèse, une carte par chiffre, `tone` pour la couleur |
 | `SearchField.jsx`, `Segmented.jsx` | Barre de filtres |
 | `EmptyState.jsx` | État vide avec une action possible |
 | `Sheet.jsx` | Fenêtres et panneaux latéraux |
@@ -84,9 +96,9 @@ Ordre d'une page : `PageHeader`, `StatStrip`, barre de filtres, tableau ou liste
 | Zone | Fichiers | Changement |
 |---|---|---|
 | Thème | `src/index.css` | Jetons et classes `app-*` |
-| Navigation | `AppSidebar.jsx`, `AppHeader.jsx`, `utils/navigation.js` | Barre repliable par sections, fil d'Ariane |
+| Navigation | `AppSidebar.jsx`, `AppHeader.jsx`, `HeaderSearch.jsx`, `utils/navigation.js`, `utils/globalSearch.js` | Barre bleu nuit repliable, onglet actif en bleu plein, focus blanc ; logo, fil d'Ariane, recherche (dès 1024 px) dans les données déjà chargées et permises, langue (dès 1280 px, sinon menu du compte) |
 | Planning | `PlanningTable.jsx`, `PlanningMatrix.jsx`, `utils/dispatchRows.js`, `utils/planningXlsx.js` | Tableau par défaut, accordéon sous 768 px de large, grille, recherche, export Excel |
-| Accueil | `dashboard/*`, `DashboardToday.jsx`, `DashboardActivity.jsx` | Cartes cliquables, nombre de RDV et bouton orange pour ceux du jour, « Réorganiser » dans « Personnaliser » |
+| Accueil | `dashboard/*`, `DashboardToday.jsx`, `DashboardActivity.jsx` | Cartes cliquables, nombre de RDV et bouton orange pour ceux du jour, « Réorganiser » dans « Personnaliser ». En haut : `DaySummary` (bienvenue, planning du jour, Matériel, Réclamations), puis les autres widgets par deux (7/12 et 5/12). Dès que la carte a 800 px de large, planning à gauche et cartes chiffres à droite ; sinon elles passent dessous. Seulement la première tâche, avec le nombre total |
 | Réclamations, Matériel | `reclamations/*`, `requests/*` | Synthèse, filtres et tableau communs |
 | Effectifs | `workers/*`, `App.jsx` | Une ligne par personne |
 | Pointage | `pointage/*` | Sélection en bleu, vert réservé au validé |

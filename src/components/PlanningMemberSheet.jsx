@@ -59,7 +59,7 @@ export default function PlanningMemberSheet({
               <button
                 type="button"
                 onClick={() => onShowWeek(week)}
-                className="app-key inline-flex min-h-10 items-center gap-1.5 px-3 text-sm font-bold text-blue-700 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                className="app-key inline-flex min-h-10 items-center gap-1.5 px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               >
                 <List className="h-4 w-4" aria-hidden="true" /> {t('planning.matrix.memberSheet.showList')}
               </button>

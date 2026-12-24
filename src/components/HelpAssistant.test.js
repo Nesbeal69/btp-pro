@@ -7,12 +7,14 @@ import { createServer } from 'vite';
 let server;
 let HelpAssistant;
 let AppHeader;
+let I18nContext;
 let helpAudience;
 let t;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom', logLevel: 'error' });
   ({ default: HelpAssistant } = await server.ssrLoadModule('/src/components/HelpAssistant.jsx'));
   ({ default: AppHeader } = await server.ssrLoadModule('/src/components/AppHeader.jsx'));
+  ({ I18nContext } = await server.ssrLoadModule('/src/i18n/I18nContext.js'));
   ({ helpAudience } = await server.ssrLoadModule('/src/help/helpContent.js'));
   const { translations } = await server.ssrLoadModule('/src/i18n/translations.js');
   t = (key, values = {}) => String(key.split('.').reduce((value, part) => value?.[part], translations.fr) ?? key)
@@ -64,9 +66,13 @@ test('the header shows a labelled help button only when provided', () => {
     onOpenProfile: () => {},
     onLogout: () => {},
   };
-  const withHelp = renderToStaticMarkup(React.createElement(AppHeader, { ...props, help: { onOpen: () => {} } }));
+  const header = extra => renderToStaticMarkup(React.createElement(I18nContext.Provider, { value: { language: 'fr', setLanguage: () => {}, t } },
+    React.createElement(AppHeader, { ...props, ...extra })));
+  const withHelp = header({ help: { onOpen: () => {} } });
   assert.match(withHelp, /aria-label="Aide"/);
   assert.ok(withHelp.indexOf('aria-label="Aide"') < withHelp.indexOf('aria-label="Notifications"'), 'avant la cloche');
-  const withoutHelp = renderToStaticMarkup(React.createElement(AppHeader, props));
+  const withoutHelp = header();
   assert.doesNotMatch(withoutHelp, /aria-label="Aide"/);
+  assert.doesNotMatch(withoutHelp, /role="combobox"/);
+  assert.match(header({ getSearchEntries: () => [] }), /role="combobox"[^>]*aria-label="Rechercher"/);
 });

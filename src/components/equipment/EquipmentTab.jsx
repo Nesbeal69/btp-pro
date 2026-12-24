@@ -52,7 +52,7 @@ function LoanActionButtons({ t, unit, permissions, onAction }) {
         </button>
       )}
       {permissions.lend && (
-        <button type="button" onClick={() => onAction('lend', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700">
+        <button type="button" onClick={() => onAction('lend', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
           <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.lend')}
         </button>
       )}
@@ -105,7 +105,7 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
         <button
           type="button"
           onClick={() => onAction('details', unit)}
-          className="app-key min-w-0 truncate px-2 py-1 font-mono text-xs font-semibold text-slate-900"
+          className="app-key min-w-0 truncate px-2 py-1 font-mono text-xs font-semibold"
           title={t('tools.actions.details')}
         >
           {unit.serial || t('tools.unit.noSerial')}
@@ -125,7 +125,7 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
       </div>
       <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
         {permissions.assign && (
-          <button type="button" onClick={() => onAction('assign', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700">
+          <button type="button" onClick={() => onAction('assign', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
             <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.actions.assign')}
           </button>
         )}
@@ -135,13 +135,13 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
           </span>
         )}
         {permissions.assign && unit.holder.kind !== HOLDER_KINDS.DEPOT && (
-          <button type="button" onClick={() => onAction('return', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700">
+          <button type="button" onClick={() => onAction('return', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.actions.returnShort')}
           </button>
         )}
         <LoanActionButtons t={t} unit={unit} permissions={permissions} onAction={onAction} />
         {permissions.report && (
-          <button type="button" onClick={() => onAction('report', unit)} className="app-key inline-flex items-center justify-center gap-1 sm:min-w-[6.75rem] px-2.5 py-1.5 text-xs font-bold text-slate-700">
+          <button type="button" onClick={() => onAction('report', unit)} className="app-key inline-flex items-center justify-center gap-1 sm:min-w-[6.75rem] px-2.5 py-1.5 text-xs font-bold">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {unit.problem ? t('tools.actions.updateConditionShort') : t('tools.actions.report')}
           </button>
         )}
@@ -280,9 +280,9 @@ export default function EquipmentTab({
 
   const kpiTiles = [
     { key: 'all', label: t('tools.kpi.total'), value: kpis.total, Icon: Wrench },
-    { key: 'assigned', label: t('tools.kpi.assigned'), value: kpis.assigned, Icon: UserCheck },
-    { key: 'free', label: t('tools.kpi.free'), value: kpis.free, Icon: CheckCircle2, icon: 'text-emerald-700' },
-    { key: 'problems', label: t('tools.kpi.problems'), value: kpis.problems, Icon: AlertTriangle, icon: kpis.problems ? 'text-red-700' : undefined },
+    { key: 'assigned', label: t('tools.kpi.assigned'), value: kpis.assigned, Icon: UserCheck, tone: 'watch' },
+    { key: 'free', label: t('tools.kpi.free'), value: kpis.free, Icon: CheckCircle2, tone: 'ok' },
+    { key: 'problems', label: t('tools.kpi.problems'), value: kpis.problems, Icon: AlertTriangle, tone: 'problem' },
   ];
 
   const advancedCount = ['holder', 'brand', 'category'].filter(key => filters[key] !== 'all').length + (filters.archived ? 1 : 0);
@@ -359,7 +359,7 @@ export default function EquipmentTab({
               type="button"
               onClick={() => setFilter({ status: value })}
               aria-pressed={filters.status === value}
-              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 transition ${filters.status === value ? 'border-slate-400 bg-slate-200 text-slate-950' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 transition ${filters.status === value ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
             >
               {['all', 'assigned', 'free', 'problems'].includes(value) ? t(`tools.statusFilter.${value}`) : t(`tools.condition.${value}`)}
             </button>
@@ -369,7 +369,7 @@ export default function EquipmentTab({
               type="button"
               onClick={() => setFilter({ mine: !filters.mine })}
               aria-pressed={filters.mine}
-              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 ${filters.mine ? 'border-slate-400 bg-slate-200 text-slate-950' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 ${filters.mine ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
             >
               {t('tools.filters.mine')}
             </button>
@@ -450,7 +450,7 @@ export default function EquipmentTab({
                         <button
                           type="button"
                           onClick={() => setSheet({ type: 'modelPhoto', unitIds: [], groupKey: group.key })}
-                          className="app-key ml-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 font-bold text-slate-700"
+                          className="app-key ml-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 font-bold"
                         >
                           <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.modelPhoto.button')}
                         </button>

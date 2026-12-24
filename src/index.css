@@ -52,15 +52,20 @@
    Charte complète : docs/design-system.md.
    Contrastes testés avec ces valeurs (src/utils/wcagContrast.js) : garder les couleurs en hexadécimal. */
 .app-theme {
-  --app-surface: #f4f5f7;
+  --app-surface: #eef1f7;
   --app-ink: #171d27;
   --app-line: #dfe3e8;
   /* Micro-relief : teinte de survol (bleu de plan à 6 % sur blanc), ombre courte des blocs. */
   --app-tint: #f2f4f8;
+  /* En-tête de tableau : presque blanc. */
+  --app-head: #fbfcfe;
   --app-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   /* Relief des surfaces blanches, puis reflet bleu sous un bloc cliquable survolé. */
   --app-panel-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06);
   --app-panel-glow: 0 0 0 0.5px #1f4e8c, 0 16px 24px -12px rgba(31, 78, 140, 0.5), 0 3px 8px rgba(15, 23, 42, 0.08);
+
+  /* Rail latéral : bleu nuit du bandeau d'accueil. */
+  --app-rail: #0d1a2e;
 
   /* Hauteurs : ligne de tableau, contrôle au clavier et à la souris, contrôle tactile. */
   --app-row: 2.75rem;
@@ -186,6 +191,35 @@
   background: var(--app-surface);
 }
 
+/* Bienvenue et résumé du jour de l'accueil (DaySummary) : seule zone qui garde ses couleurs d'origine, turquoise et dégradé bleu nuit. Le turquoise des boutons est assombri d'un cran pour rester lisible (AA). */
+.app-theme .day-summary {
+  --color-cyan-50: #ecfeff;
+  --color-cyan-500: #06b6d4;
+  --color-cyan-600: #0e7490;
+  --color-cyan-700: #155e75;
+  --color-cyan-800: #155e75;
+  --color-blue-900: #1e3a8a;
+  --color-indigo-900: #312e81;
+}
+/* Dès la tablette, boutons bleu cyan de la maquette validée ; le téléphone garde le turquoise. */
+@media (min-width: 48rem) {
+  .app-theme .day-summary {
+    --color-cyan-600: #0277b6;
+    --color-cyan-700: #075985;
+    --color-cyan-800: #075985;
+  }
+}
+
+/* Accueil : conteneur centré, coins plus ronds que dans les autres onglets. */
+.app-theme .home {
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  width: 100%;
+  max-width: 90rem;
+  margin-inline: auto;
+}
+
 /* Plein écran : barre latérale collée au bord, un seul défilement, celui de la page. */
 .app-shell { display: flex; min-height: 100vh; overflow-x: clip; }
 .app-page { display: flex; flex: 1; flex-direction: column; min-width: 0; }
@@ -195,12 +229,25 @@
 .app-theme main :where(.shadow-xs, .shadow-sm, .shadow, .shadow-md, .shadow-lg) { --tw-shadow: var(--app-shadow); }
 
 /* Micro-relief des actions secondaires, des actions de ligne et des blocs cliquables. */
-.app-theme :is(.app-key, .app-icon, .app-panel-action) {
+.app-theme :is(.app-key, .app-cancel, .app-choice, .app-danger, .app-icon, .app-panel-action) {
   transition: color 120ms, background-color 120ms, border-color 120ms, box-shadow 120ms, translate 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-theme :is(.app-key, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
+  .app-theme :is(.app-key, .app-cancel, .app-choice, .app-danger, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
 }
+
+/* Une seule règle pour toutes les pages : dans une ligne, une carte ou un panneau, app-key devient blanc à contour bleu.
+   L'action principale (app-cta) reste pleine, comme les boutons des fenêtres. */
+.app-theme main :is(li, article, table, .app-panel) .app-key:not(:disabled, [role="dialog"] *) {
+  background-color: #fff;
+  color: var(--color-blue-600);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .app-theme main :is(li, article, table, .app-panel) .app-key:not(:disabled, [role="dialog"] *):hover,
+  .app-theme main [data-row-open]:hover .app-key { background-color: var(--color-blue-50); }
+}
+.app-theme main :is(li, article, table, .app-panel) .app-key:not(:disabled, [role="dialog"] *):active { background-color: var(--color-blue-100); }
 
 /* Sur téléphone, un bouton ou un choix fait au moins 40 px de haut, même si sa classe en prévoit 36. */
 @media (max-width: 47.99rem) {
@@ -237,8 +284,49 @@
   &:active:not(:disabled) { background-color: var(--color-blue-100); translate: none; }
 }
 
-/* Action secondaire : surface blanche, trait net, relief au survol. */
+/* Bouton d'action en haut de page, dans une barre ou une fenêtre : bleu plein, texte et icônes blancs, montée de 1 px au survol. */
 @utility app-key {
+  border: 1px solid var(--color-blue-600);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-blue-600);
+  color: #fff;
+  box-shadow: var(--app-shadow);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--color-blue-700); background-color: var(--color-blue-700); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-800); translate: none; }
+  &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); background-color: var(--color-slate-100); box-shadow: none; cursor: not-allowed; }
+}
+
+/* Annuler ou fermer : blanc à contour bleu, pour laisser ressortir l'action principale. */
+@utility app-cancel {
+  border: 1px solid var(--color-blue-600);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-blue-600);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { background-color: var(--color-blue-50); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-100); translate: none; }
+  &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); cursor: not-allowed; }
+}
+
+/* Suppression ou refus : même forme, en rouge, pour ne pas être confondu avec les actions bleues. */
+@utility app-danger {
+  border: 1px solid var(--color-red-300);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-red-700);
+  box-shadow: var(--app-shadow);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--color-red-600); background-color: var(--color-red-50); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-red-100); translate: none; }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+/* Choix à cocher ou à sélectionner : blanc au repos, pour que le choix actif, en bleu, se distingue. */
+@utility app-choice {
   border: 1px solid var(--color-slate-300);
   border-radius: var(--radius-lg);
   background-color: #fff;
@@ -257,10 +345,10 @@
   height: var(--app-control-touch);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  color: var(--color-slate-600);
+  color: var(--color-blue-600);
   @media (min-width: 64rem) and (pointer: fine) { width: 2rem; height: 2rem; }
   @apply app-relief;
-  &:hover:not(:disabled) { color: var(--color-slate-950); }
+  &:hover:not(:disabled) { color: var(--color-blue-800); }
 }
 
 /* Champ, liste déroulante ou recherche d'une barre de filtres. */
@@ -322,7 +410,7 @@
   & thead th {
     height: 2.25rem;
     padding: 0 0.75rem;
-    background-color: var(--color-slate-50);
+    background-color: var(--app-head);
     border-bottom: 1px solid var(--color-slate-200);
     color: var(--color-slate-600);
     font-size: 0.75rem;

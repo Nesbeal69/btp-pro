@@ -42,8 +42,8 @@ export default function RequestTable({ t, locale, requests, actions }) {
   return (
     <div className="@container">
       <div className="@4xl:overflow-hidden @4xl:rounded-2xl @4xl:border @4xl:border-slate-200 @4xl:bg-white">
-        <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 @4xl:bg-slate-100 @4xl:px-3 @4xl:py-2">{t('common.request', { count: requests.length })}</p>
-        <div aria-hidden="true" className={`hidden border-t border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600 @4xl:grid ${COLUMNS}`}>
+        <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 @4xl:bg-(--app-head) @4xl:px-3 @4xl:py-2 @4xl:text-[13px]">{t('common.request', { count: requests.length })}</p>
+        <div aria-hidden="true" className={`hidden border-t border-slate-200 bg-(--app-head) py-2 text-xs font-semibold text-slate-600 @4xl:grid ${COLUMNS}`}>
           {['supply', 'quantity', 'requester', 'urgency', 'statusReception'].map(key => <span key={key} className={key === 'quantity' ? 'text-right' : ''}>{t(`requests.${key}`)}</span>)}
         </div>
         <ul className="space-y-2.5 @4xl:space-y-0">

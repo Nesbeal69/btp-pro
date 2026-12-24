@@ -61,7 +61,7 @@ test('accueil : ordre choisi respecté, panneau sans contenu sans trou, une colo
   const html = renderWidgets(['planning', 'today', 'activity', 'reclamationsOpen', 'requestsPending'], { planning: panel('planning'), today: null, activity: panel('activity') });
   assert.ok(html.indexOf('panel-planning') < html.indexOf('panel-activity'));
   assert.ok(html.indexOf('panel-activity') < html.indexOf('data-kpi="reclamationsOpen"'));
-  assert.match(html, /md:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]"/); // planning (large) et activité partagent la rangée
+  assert.match(html, /lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,5fr\)\]"/); // planning (large) et activité partagent la rangée
   assert.ok(!/[" ]grid-cols-[2-9]/.test(html));
   assert.match(renderWidgets([], {}), /dashboard\.customize\.allHidden/);
   assert.ok(!renderWidgets(['today'], { today: null }).includes('allHidden'));
@@ -110,7 +110,7 @@ test('chaque carte ouvre son onglet ; aucun bouton imbriqué, les actions intern
   assert.equal((html.match(/data-panel-open/g) || []).length, 4); // la carte Matériel est elle-même un bouton
   assert.equal((html.match(/app-panel-action/g) || []).length, 5);
   assert.ok(!/<button(?:(?!<\/button>).)*<button/.test(html));
-  for (const tag of html.match(/<(?:button|a) [^>]*app-(?:key|cta|icon)[^>]*>/g)) assert.match(tag, /relative z-1/);
+  for (const tag of html.match(/<(?:button|a) [^>]*app-(?:key|choice|danger|cta|icon)[^>]*>/g)) assert.match(tag, /relative z-1/);
   assert.equal((html.match(/plan\.pdf/g) || []).length, 2); // document proposé une seule fois (title et aria-label)
 });
 

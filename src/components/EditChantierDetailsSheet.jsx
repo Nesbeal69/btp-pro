@@ -70,7 +70,7 @@ export default function EditChantierDetailsSheet({ t, project, loadPrivateDetail
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" disabled={busy} onClick={onClose}
-            className="min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 disabled:opacity-60">
+            className="min-h-11 app-cancel px-3.5 py-2 text-sm font-semibold">
             {t('common.cancel')}
           </button>
           <button type="submit" form={formId} disabled={busy || loading || loadFailed}

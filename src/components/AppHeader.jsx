@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import LanguageSelector from '../i18n/LanguageSelector';
 import { isProjectScoped } from '../utils/navigation';
+import HeaderSearch from './HeaderSearch';
 import UserAvatar from './UserAvatar';
 import { FOCUS } from './ui/focus';
 
@@ -68,7 +69,7 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
   };
 
   return (
-    <div ref={ref} className="relative min-w-0 flex-1 sm:flex-none">
+    <div ref={ref} className="relative min-w-0 flex-1 sm:flex-initial">
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
@@ -131,7 +132,7 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
 // Mention discrète de la formule du chantier actif : « PRO » ; « Essentiel » seulement pour un
 // administrateur, sous forme de bouton vers le passage en Pro.
 function PlanBadge({ t, plan }) {
-  const base = 'hidden shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-semibold leading-none sm:inline-flex';
+  const base = 'hidden shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-semibold leading-none sm:inline-flex lg:max-xl:hidden';
   if (plan.id === 'pro') {
     const label = t('billing.badgeTitle', { plan: t('billing.plans.pro.name') });
     return (
@@ -148,7 +149,7 @@ function PlanBadge({ t, plan }) {
       aria-haspopup="dialog"
       title={t('billing.upgradeHint')}
       aria-label={t('billing.upgradeHint')}
-      className={`${base} border-dashed border-slate-400 text-slate-600 transition-colors hover:text-slate-950`}
+      className={`${base} border-blue-600 text-blue-700 transition-colors hover:text-blue-900`}
     >
       {t('billing.plans.essentiel.name')}
     </button>
@@ -221,7 +222,7 @@ function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling,
                 <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('billing.subscription.menu')}
               </button>
             )}
-            <div className="px-2.5 py-1.5">
+            <div className="px-2.5 py-1.5 xl:hidden">
               <LanguageSelector className="w-full justify-between" />
             </div>
             <RestModeToggle t={t} restMode={restMode} />
@@ -251,7 +252,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
         aria-label={open ? t('common.close') : t('nav.menu')}
         aria-expanded={open}
         aria-controls="mobile-module-menu"
-        className={`app-key flex h-11 w-11 items-center justify-center text-slate-900 md:h-9 md:w-9 ${FOCUS}`}
+        className={`app-key flex h-11 w-11 items-center justify-center md:h-9 md:w-9 ${FOCUS}`}
       >
         {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
       </button>
@@ -312,7 +313,8 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
  * - Le chantier est un niveau du chemin et son menu permet d'en changer. Une vue qui dépasse un chantier
  *   (groupe `scope` de src/utils/navigation.js) n'affiche pas ce niveau.
  * - Les modules sont dans la barre latérale (AppSidebar, ≥ 1024px) ou dans le menu mobile (< 1024px).
- * - Langue, mode repos, profil et déconnexion regroupés dans le menu avatar ou dans le menu mobile.
+ * - Recherche dès 1024px ; langue dès 1280px, sinon dans le menu avatar.
+ * - Mode repos, profil et déconnexion regroupés dans le menu avatar ou dans le menu mobile.
  */
 export default function AppHeader({
   t,
@@ -324,6 +326,7 @@ export default function AppHeader({
   phoneRequests,
   notifications,
   help = null,
+  getSearchEntries = null,
   plan = null,
   user,
   restMode,
@@ -338,6 +341,10 @@ export default function AppHeader({
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
       <div className="flex h-14 items-center gap-2 px-2 sm:px-4 lg:h-[calc(var(--app-header)-1px)] lg:gap-3 lg:px-6">
+        <button type="button" onClick={() => onNavigate('dashboard')} aria-label={t('nav.home')} className={`hidden shrink-0 items-center gap-2 rounded-lg text-left lg:flex ${FOCUS}`}>
+          <img src="/logo-off.png" alt="" className="h-8 w-8 object-contain" />
+          <span className="whitespace-nowrap text-[15px] font-bold text-slate-950 max-xl:sr-only">BÂTIR+ <span className="font-medium text-blue-600">PRO</span></span>
+        </button>
         <nav aria-label={t('nav.breadcrumb')} className="min-w-0 flex-1">
           <ol className="flex min-w-0 items-center text-[13px]">
             <li className="shrink-0">
@@ -354,9 +361,9 @@ export default function AppHeader({
               </li>
             )}
             {activeLabel && (
-              <li aria-current="page" className="hidden min-w-0 items-center gap-2 pl-2 md:flex">
+              <li aria-current="page" className="hidden shrink-0 items-center gap-2 pl-2 md:flex">
                 <span className="text-slate-500" aria-hidden="true">/</span>
-                <span className="truncate text-slate-700">{activeLabel}</span>
+                <span className="whitespace-nowrap text-slate-700">{activeLabel}</span>
               </li>
             )}
           </ol>
@@ -364,6 +371,8 @@ export default function AppHeader({
 
         {/* Actions */}
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          {getSearchEntries && <div className="mr-1 hidden lg:block"><HeaderSearch t={t} getEntries={getSearchEntries} /></div>}
+          <div className="mr-1 hidden xl:block"><LanguageSelector /></div>
           {phoneRequests.count > 0 && (
             <button
               type="button"

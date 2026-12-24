@@ -1,6 +1,6 @@
 import { placeName } from '../../utils/reclamationText';
 import { PassageList, Place, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
-import { PRIMARY, SECONDARY } from './reclamationStyle';
+import { SECONDARY } from './reclamationStyle';
 
 // `actions` : { canUpdate, onUpdate, canRestore, onRestore, onOpen }, déjà limitées aux droits réels.
 function EntryActions({ t, entry, archived, actions, className = '' }) {
@@ -8,7 +8,7 @@ function EntryActions({ t, entry, archived, actions, className = '' }) {
   return (
     <div className={className}>
       {!archived && actions.canUpdate(lead) && (
-        <button type="button" onClick={() => actions.onUpdate(lead)} className={PRIMARY}>{t('complaints.update')}</button>
+        <button type="button" onClick={() => actions.onUpdate(lead)} className={SECONDARY}>{t('complaints.update')}</button>
       )}
       {archived && actions.canRestore && entry.items.length === 1 && (
         <button type="button" onClick={() => actions.onRestore(lead)} className={SECONDARY}>{t('complaints.restore')}</button>

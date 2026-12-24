@@ -83,7 +83,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
             type="button"
             disabled={Boolean(busy)}
             onClick={onClose}
-            className="min-h-11 shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 disabled:opacity-60"
+            className="min-h-11 shrink-0 app-cancel px-3.5 py-2 text-sm font-semibold disabled:opacity-60"
           >
             {t('common.close')}
           </button>
@@ -238,7 +238,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                     className={`mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                       plan.id === 'pro'
                         ? 'app-cta'
-                        : 'app-key text-slate-800'
+                        : 'app-key'
                     }`}
                   >
                     {busy === plan.id && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
@@ -267,7 +267,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
             href={QUOTE_URL}
             target={QUOTE_URL.startsWith('mailto:') ? undefined : '_blank'}
             rel="noreferrer"
-            className="app-key inline-flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 text-sm font-semibold text-slate-700"
+            className="app-key inline-flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 text-sm font-semibold"
           >
             {t('billing.subscription.quoteCta')}
           </a>

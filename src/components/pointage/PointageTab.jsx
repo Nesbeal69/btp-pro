@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { isoWeekDates, isoWeekOf, shiftIsoWeek } from '../../utils/isoWeek';
 import { normalizePointage } from './pointageModel';
 import { formatWeekRange } from './dateLabels';
+import { SECONDARY_BUTTON } from '../ui/focus';
 import TeamPointage from './TeamPointage';
 import WorkerPointage from './WorkerPointage';
 
@@ -42,7 +43,7 @@ export default function PointageTab({
         </div>
         <nav className="order-last flex w-full flex-wrap items-center gap-2 md:order-none md:w-auto" aria-label={t('common.week')}>
           {!isCurrentWeek && currentWeek && (
-            <button type="button" className={`${button} w-full border border-slate-300 bg-white px-3 md:w-auto md:text-xs`} onClick={() => onWeekChange(currentWeek)}>
+            <button type="button" className={`${SECONDARY_BUTTON} w-full md:w-auto`} onClick={() => onWeekChange(currentWeek)}>
               {t('attendance.thisWeek')}
             </button>
           )}
@@ -60,7 +61,7 @@ export default function PointageTab({
           </div>
         </nav>
         {mode !== 'none' && (
-          <button type="button" onClick={() => setReportOpen(true)} aria-haspopup="dialog" aria-label={t('attendance.report.button')} title={t('attendance.report.button')} className={`${button} shrink-0 border border-slate-300 bg-white px-3.5`}>
+          <button type="button" onClick={() => setReportOpen(true)} aria-haspopup="dialog" aria-label={t('attendance.report.button')} title={t('attendance.report.button')} className={`${SECONDARY_BUTTON} shrink-0`}>
             <Download className="h-4 w-4" aria-hidden="true" />{t('attendance.report.short')}
           </button>
         )}

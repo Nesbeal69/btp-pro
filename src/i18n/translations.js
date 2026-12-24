@@ -11,7 +11,7 @@ export const translations = {
   fr: {
     language: { select: 'Choisir la langue' },
     nav: {
-      breadcrumb: "Emplacement", collapseSidebar: "Réduire le menu", expandSidebar: "Agrandir le menu",
+      searchEmpty: "Aucun résultat", breadcrumb: "Emplacement", collapseSidebar: "Réduire le menu", expandSidebar: "Agrandir le menu",
       sidebar: 'Navigation du chantier', sidebarModules: 'Modules', sidebarManagement: 'Gestion',
       home: 'Accueil', planning: 'Planning', material: 'Matériel', complaints: 'Réclamations',
       workers: 'Effectifs', tools: 'Outillage', documents: 'Documents', attendance: 'Pointage', accounts: 'Comptes', companyProject: "Entreprise / Projet",
@@ -2082,7 +2082,7 @@ export const translations = {
   en: {
     language: { select: 'Choose language' },
     nav: {
-      breadcrumb: "Location", collapseSidebar: "Collapse menu", expandSidebar: "Expand menu",
+      searchEmpty: "No results", breadcrumb: "Location", collapseSidebar: "Collapse menu", expandSidebar: "Expand menu",
       sidebar: 'Site navigation', sidebarModules: 'Modules', sidebarManagement: 'Management',
       home: 'Home', planning: 'Schedule', material: 'Materials', complaints: 'Snagging',
       workers: 'Workforce', tools: 'Equipment', documents: 'Documents', attendance: 'Time tracking', accounts: 'Accounts', companyProject: "Company / Project",
@@ -4150,7 +4150,7 @@ export const translations = {
   pt: {
     language: { select: 'Escolher idioma' },
     nav: {
-      breadcrumb: "Localização", collapseSidebar: "Reduzir o menu", expandSidebar: "Expandir o menu",
+      searchEmpty: "Sem resultados", breadcrumb: "Localização", collapseSidebar: "Reduzir o menu", expandSidebar: "Expandir o menu",
       sidebar: 'Navegação da obra', sidebarModules: 'Módulos', sidebarManagement: 'Gestão',
       home: 'Início', planning: 'Planeamento', material: 'Materiais', complaints: 'Reclamações',
       workers: 'Equipas', tools: 'Ferramentas', documents: 'Documentos', attendance: 'Horas', accounts: 'Contas', companyProject: "Empresa / Projeto",
@@ -6222,7 +6222,7 @@ export const translations = {
   ro: {
     language: { select: 'Alegeți limba' },
     nav: {
-      breadcrumb: "Locație", collapseSidebar: "Restrânge meniul", expandSidebar: "Extinde meniul",
+      searchEmpty: "Niciun rezultat", breadcrumb: "Locație", collapseSidebar: "Restrânge meniul", expandSidebar: "Extinde meniul",
       sidebar: 'Navigare șantier', sidebarModules: 'Module', sidebarManagement: 'Administrare',
       home: 'Acasă', planning: 'Planificare', material: 'Materiale', complaints: 'Reclamații',
       workers: 'Echipă', tools: 'Unelte', documents: 'Documente', attendance: 'Pontaj', accounts: 'Conturi', companyProject: "Companie / Proiect",

@@ -86,7 +86,7 @@ export function EntryForm({ t, locale, entry, onChange, errors = {}, disabled = 
                     type="button"
                     onClick={() => setHours(String(value).replace('.', ','))}
                     className={`rounded-xl px-3 py-2 text-xs font-bold transition ${
-                      selected ? 'bg-blue-600 text-white' : 'app-key text-slate-800'
+                      selected ? 'bg-blue-600 text-white' : 'app-choice text-slate-800'
                     }`}
                   >
                     {t('attendance.hoursValue', { hours: formatHours(value, locale) })}
@@ -200,9 +200,10 @@ export function DayValues({ t, locale, day, label }) {
 export function ActionButton({ tone = 'primary', busy = false, children, className = '', ...props }) {
   const tones = {
     primary: 'app-cta',
-    success: 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-sm',
+    success: 'app-cta',
     danger: 'bg-red-50 text-red-700 hover:bg-red-100',
-    neutral: 'app-key text-slate-800',
+    neutral: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button

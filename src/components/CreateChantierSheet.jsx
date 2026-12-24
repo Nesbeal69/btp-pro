@@ -15,8 +15,8 @@ const STEP_ONE_FIELDS = new Set(['name', 'city', 'address', 'projectType', 'clie
 
 // Boutons du pied de fenêtre : discret, secondaire, principal.
 // Sans classe d'affichage : chaque usage ajoute `inline-flex` (ou `hidden sm:inline-flex`), sinon les deux se contredisent.
-const ghostButton = 'min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200 hover:text-slate-950 disabled:opacity-60';
-const secondaryButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3.5 text-center text-sm font-semibold leading-tight text-slate-800 transition-colors';
+const ghostButton = 'app-cancel min-h-11 items-center justify-center gap-1.5 px-3 text-sm font-semibold';
+const secondaryButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3.5 text-center text-sm font-semibold leading-tight transition-colors';
 const primaryButton = `app-cta inline-flex min-h-11 items-center justify-center gap-2 px-4 text-center text-sm font-semibold leading-tight transition-colors ${FOCUS}`;
 
 // Indicateur d'étapes cliquable, sous le titre : étape en cours en bleu, étape franchie avec une coche verte.
@@ -265,7 +265,7 @@ function CreatedCard({ t, created, onOpenProject, onClose }) {
     await copy(shareMessage, 'projectForm.success.messageCopied');
   };
 
-  const actionButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3 text-sm font-semibold text-slate-800';
+  const actionButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3 text-sm font-semibold';
 
   return (
     <Sheet
@@ -289,10 +289,10 @@ function CreatedCard({ t, created, onOpenProject, onClose }) {
 
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => copy(created.code, 'projectForm.success.codeCopied')} className={actionButton}>
-          <Copy className="h-4 w-4 text-blue-600" aria-hidden="true" /> {t('projectForm.success.copy')}
+          <Copy className="h-4 w-4" aria-hidden="true" /> {t('projectForm.success.copy')}
         </button>
         <button type="button" onClick={share} className={actionButton}>
-          <Share2 className="h-4 w-4 text-blue-600" aria-hidden="true" /> {t('projectForm.success.share')}
+          <Share2 className="h-4 w-4" aria-hidden="true" /> {t('projectForm.success.share')}
         </button>
       </div>
       <p className="min-h-4 text-center text-xs font-semibold text-emerald-700" aria-live="polite">{feedback}</p>

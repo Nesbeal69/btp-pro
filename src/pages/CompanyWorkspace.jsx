@@ -188,7 +188,7 @@ export default function CompanyWorkspace({ t, locale, company, callFunction, onO
               <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('companyView.back')}
             </button>
             {onOpenBilling && (
-              <button type="button" onClick={onOpenBilling} className="inline-flex items-center gap-1.5 rounded-lg app-key px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors">
+              <button type="button" onClick={onOpenBilling} className="inline-flex items-center gap-1.5 rounded-lg app-key px-2.5 py-1.5 text-xs font-semibold transition-colors">
                 <CreditCard className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.subscription.menu')}
               </button>
             )}
@@ -258,7 +258,7 @@ export default function CompanyWorkspace({ t, locale, company, callFunction, onO
                         role="tab"
                         aria-selected={filter === value}
                         onClick={() => setFilter(value)}
-                        className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-slate-200 text-slate-950' : 'text-slate-500 hover:text-slate-800'}`}
+                        className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${filter === value ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-800'}`}
                       >
                         {t(`companyView.filters.${value}`)}
                       </button>

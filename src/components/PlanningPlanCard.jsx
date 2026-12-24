@@ -3,7 +3,8 @@ import { PLAN_SLOT_TYPES } from '../utils/workSchedule';
 import { planRecipientName } from '../utils/planningAssignments';
 import { taskColorStyle } from '../utils/planColors';
 
-const KEY = 'app-key inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-sm font-bold transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const SIZE = 'inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-sm font-bold transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+const KEY = `app-key ${SIZE}`;
 
 // Carte d'une feuille de route (vue Liste du planning et détail d'une case de la grille) :
 // date + « Pour : … » (tous les destinataires de la feuille), créneaux avec horaire, logement et détail,
@@ -66,7 +67,7 @@ export default function PlanningPlanCard({
                       <FileText className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
                       <span className="truncate">{file.name || t('planning.pdfDocument')}</span>
                     </span>
-                    <button type="button" onClick={() => onOpenPdf(file)} className={`${KEY} shrink-0 text-blue-700`}>
+                    <button type="button" onClick={() => onOpenPdf(file)} className={`${KEY} shrink-0`}>
                       <Download className="h-4 w-4" aria-hidden="true" /> {t('planning.openPdf')}
                     </button>
                   </li>
@@ -79,15 +80,15 @@ export default function PlanningPlanCard({
 
           {canManage && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => onEdit(plan)} title={t('planning.editRoute')} className={`${KEY} flex-1 text-slate-800`}>
+              <button type="button" onClick={() => onEdit(plan)} title={t('planning.editRoute')} className={`${KEY} flex-1`}>
                 <Pencil className="h-4 w-4" aria-hidden="true" /> {t('common.edit')}
               </button>
               {onDuplicate && (
-                <button type="button" onClick={() => onDuplicate(plan)} title={t('planning.duplicate.title')} className={`${KEY} flex-1 text-slate-800`}>
+                <button type="button" onClick={() => onDuplicate(plan)} title={t('planning.duplicate.title')} className={`${KEY} flex-1`}>
                   <Copy className="h-4 w-4" aria-hidden="true" /> {t('planning.duplicate.action')}
                 </button>
               )}
-              <button type="button" onClick={() => onDelete(plan)} title={t('planning.deleteCard')} className={`${KEY} flex-1 text-red-700`}>
+              <button type="button" onClick={() => onDelete(plan)} title={t('planning.deleteCard')} className={`app-danger ${SIZE} flex-1`}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" /> {t('common.delete')}
               </button>
             </div>

@@ -1,12 +1,12 @@
 import { Hourglass, PackageCheck, TriangleAlert } from 'lucide-react';
-import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
+import { DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import { ORDERED, PENDING, REJECTED } from '../../utils/materialRequests';
 
 // Couleurs réservées aux statuts : ambre = en attente, orange = urgent, vert = validé. Contrastes testés.
 export const KPI_STYLES = Object.freeze({
-  pending: { Icon: Hourglass, filter: PENDING, labelKey: 'requests.pending', icon: 'text-amber-700' },
-  urgent: { Icon: TriangleAlert, filter: 'urgent', labelKey: 'requests.kpiUrgent', icon: 'text-orange-700' },
-  toReceive: { Icon: PackageCheck, filter: 'toReceive', labelKey: 'requests.toReceive', icon: 'text-slate-500' },
+  pending: { Icon: Hourglass, filter: PENDING, labelKey: 'requests.pending', tone: 'watch' },
+  urgent: { Icon: TriangleAlert, filter: 'urgent', labelKey: 'requests.kpiUrgent', tone: 'problem' },
+  toReceive: { Icon: PackageCheck, filter: 'toReceive', labelKey: 'requests.toReceive', tone: 'info' },
 });
 
 export const STATUS_STYLES = Object.freeze({
@@ -20,4 +20,4 @@ export const PRIMARY = PRIMARY_BUTTON;
 // Action principale de la page (« Nouvelle demande »).
 export const CTA = PRIMARY_BUTTON;
 export const SECONDARY = SECONDARY_BUTTON;
-export const DANGER = `${SECONDARY_BUTTON} text-red-700!`;
+export const DANGER = DANGER_BUTTON;
