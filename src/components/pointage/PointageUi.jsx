@@ -14,7 +14,7 @@ export { Sheet } from '../ui/Sheet';
 export function StateBadge({ t, state, change = false, className = '' }) {
   const key = change ? 'change' : state;
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATE_STYLES[key]} ${className}`}>
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${STATE_STYLES[key]} ${className}`}>
       {t(`attendance.state.${key}`)}
     </span>
   );
@@ -86,7 +86,7 @@ export function EntryForm({ t, locale, entry, onChange, errors = {}, disabled = 
                     type="button"
                     onClick={() => setHours(String(value).replace('.', ','))}
                     className={`rounded-xl px-3 py-2 text-xs font-bold transition ${
-                      selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      selected ? 'bg-blue-600 text-white' : 'app-choice text-slate-800'
                     }`}
                   >
                     {t('attendance.hoursValue', { hours: formatHours(value, locale) })}
@@ -186,7 +186,7 @@ export function ReasonField({ t, label, value, onChange, error, required = false
 export function DayValues({ t, locale, day, label }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-      {label && <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</p>}
+      {label && <p className="mb-1 text-[11px] font-bold text-slate-500">{label}</p>}
       <p className="flex items-center gap-2 text-sm font-bold text-slate-900">
         {day.dayType === DAY_TYPES.PRESENT || day.status === DAY_TYPES.PRESENT
           ? <Clock className="h-4 w-4 text-blue-600" aria-hidden="true" />
@@ -199,16 +199,17 @@ export function DayValues({ t, locale, day, label }) {
 
 export function ActionButton({ tone = 'primary', busy = false, children, className = '', ...props }) {
   const tones = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-500 shadow-sm',
-    success: 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-sm',
+    primary: 'app-cta',
+    success: 'app-cta',
     danger: 'bg-red-50 text-red-700 hover:bg-red-100',
-    neutral: 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+    neutral: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button
       type="button"
       disabled={busy || props.disabled}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${tones[tone]} ${className}`}
+      className={`inline-flex items-center min-h-11 justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold transition-colors md:min-h-9 disabled:cursor-not-allowed disabled:opacity-60 ${tones[tone]} ${className}`}
       {...props}
     >
       {children}

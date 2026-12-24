@@ -30,64 +30,64 @@ export default function PlanningMemberSheet({
       placement="side"
     >
       <div className="space-y-4">
-        <p className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-[11px] leading-4 text-blue-900">
-          <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <p className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {t('planning.matrix.memberSheet.loadedOnly')}
         </p>
         {!canEdit && (
-          <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600">{t('planning.matrix.memberSheet.readOnly')}</p>
+          <p className="app-well px-3 py-2.5 text-sm font-semibold text-slate-700">{t('planning.matrix.memberSheet.readOnly')}</p>
         )}
 
         {weeks.length === 0 && (
-          <p className="rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs font-semibold text-slate-500">
+          <p className="app-well px-4 py-8 text-center text-sm font-semibold text-slate-600">
             {t('planning.matrix.memberSheet.empty')}
           </p>
         )}
 
         {weeks.map(week => (
-          <section key={week.id} className="rounded-2xl border border-slate-200 bg-white">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5">
+          <section key={week.id} className="overflow-hidden app-panel">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
               <div className="min-w-0">
-                <h3 className="flex items-center gap-1.5 text-xs font-black text-slate-900">
-                  <CalendarDays className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                <h3 className="flex items-center gap-1.5 text-sm font-black text-slate-950">
+                  <CalendarDays className="h-4 w-4 text-blue-700" aria-hidden="true" />
                   {t('attendance.weekLabel', { week: week.week, year: week.year })}
                 </h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-600">
                   {range(week.dates)} · {t('planning.matrix.memberSheet.weekStats', { assignments: week.assignments, empty: week.emptyDays })}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onShowWeek(week)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-blue-700 transition hover:bg-blue-50"
+                className="app-key inline-flex min-h-10 items-center gap-1.5 px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               >
-                <List className="h-3.5 w-3.5" aria-hidden="true" /> {t('planning.matrix.memberSheet.showList')}
+                <List className="h-4 w-4" aria-hidden="true" /> {t('planning.matrix.memberSheet.showList')}
               </button>
             </header>
             <ul className="divide-y divide-slate-100">
               {week.days.map(day => (
                 <li key={day.date} className="px-3 py-2.5">
-                  <p className="text-[11px] font-bold text-slate-500">{dayLabel(day.date)}</p>
+                  <p className="text-sm font-bold text-slate-700">{dayLabel(day.date)}</p>
                   {day.absence && <PlanAbsenceBadge t={t} kind={day.absence} className="mt-1" />}
                   {day.tasks.map(task => (
                     <button
                       key={`${task.plan?.firestoreId || ''}-${task.index}`}
                       type="button"
                       onClick={() => onOpenTask(task, day.date)}
-                      className={`mt-1 flex w-full items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${taskColorStyle(task).cell}`}
+                      className={`mt-1 flex w-full items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${taskColorStyle(task).cell}`}
                     >
                       <span className="min-w-0">
-                        {task.category && <span className="block truncate text-[10px] font-black uppercase tracking-wide text-slate-500">{task.category}</span>}
-                        <span className="block truncate text-xs font-bold text-slate-900">{task.title || task.description}</span>
+                        {task.category && <span className="block truncate text-xs font-semibold text-slate-700">{task.category}</span>}
+                        <span className="block text-sm font-extrabold text-slate-950">{task.title || task.description}</span>
                         {(task.slotType || task.timeLabel) && (
-                          <span className="block truncate text-[10px] text-slate-500">
+                          <span className="block truncate text-xs font-medium tabular-nums text-slate-700">
                             {[task.slotType ? slotLabel(task.slotType) : '', task.timeLabel].filter(Boolean).join(' · ')}
                           </span>
                         )}
                       </span>
-                      <span className="flex shrink-0 items-center gap-0.5 text-[10px] font-bold text-blue-700">
+                      <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-blue-700">
                         {t(canEdit ? 'planning.matrix.memberSheet.editOrView' : 'planning.matrix.memberSheet.view')}
-                        <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
                     </button>
                   ))}

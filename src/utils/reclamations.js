@@ -92,13 +92,13 @@ export function reclamationCounts(reclamations, today) {
 
 // Choix d'affichage, gardé sur cet appareil seulement.
 const DISPLAY_KEY = 'btp:reclamations:display';
-export const DEFAULT_DISPLAY = Object.freeze({ grouping: 'unit', layout: 'cards' });
+export const DEFAULT_DISPLAY = Object.freeze({ grouping: 'unit', layout: 'list' });
 export function parseDisplay(raw) {
   try {
     const value = JSON.parse(raw) || {};
     return {
       grouping: value.grouping === 'urgency' ? 'urgency' : DEFAULT_DISPLAY.grouping,
-      layout: value.layout === 'list' ? 'list' : DEFAULT_DISPLAY.layout,
+      layout: ['cards', 'list'].includes(value.layout) ? value.layout : DEFAULT_DISPLAY.layout,
     };
   } catch {
     return DEFAULT_DISPLAY;

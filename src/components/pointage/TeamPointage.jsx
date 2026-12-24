@@ -124,13 +124,13 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
               type="button"
               aria-pressed={filter === key}
               onClick={() => changeFilter(setFilter, key)}
-              className={`${CHIP} ${filter === key ? 'border-emerald-300 bg-emerald-100 text-emerald-900' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'}`}
+              className={`${CHIP} ${filter === key ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'}`}
             >
               {t(`attendance.filter.${key}`)} <span className="font-bold tabular-nums">{totals[key]}</span>
             </button>
           ))}
           {olderCount > 0 && (
-            <button type="button" aria-haspopup="dialog" onClick={() => setOlderOpen(true)} className={`${CHIP} border-dashed border-slate-300 font-medium tabular-nums text-slate-600 hover:border-emerald-400`}>
+            <button type="button" aria-haspopup="dialog" onClick={() => setOlderOpen(true)} className={`${CHIP} border-dashed border-slate-300 font-medium tabular-nums text-slate-600 hover:border-blue-400`}>
               <History className="h-3.5 w-3.5" aria-hidden="true" />{t('attendance.olderShort', { count: olderCount })}
             </button>
           )}
@@ -151,14 +151,14 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
       </div>
 
       {visibleRows.length === 0 ? (
-        <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-semibold text-slate-600">
+        <p className="app-panel p-8 text-center text-sm font-semibold text-slate-600">
           {workers.length === 0 ? t('attendance.noWorkers') : t('attendance.noMatch')}
         </p>
       ) : (
         <div className="md:rounded-2xl md:border md:border-slate-200 md:bg-white">
           {selectedRows.length > 0
             ? <BulkBar t={t} rows={selectedRows} onAction={setBulk} onClear={() => select([])} />
-            : <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 md:flex md:min-h-13 md:items-center md:rounded-t-2xl md:border-b md:border-emerald-100 md:bg-emerald-50 md:px-4 md:py-2">{t('attendance.workersCount', { count: visibleRows.length })}</p>}
+            : <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 md:flex md:min-h-13 md:items-center md:rounded-t-2xl md:border-b md:border-slate-200 md:bg-slate-50 md:px-4 md:py-2">{t('attendance.workersCount', { count: visibleRows.length })}</p>}
           <TeamWeekTable
             t={t}
             locale={locale}
@@ -345,7 +345,7 @@ function SheetFooter({ t, sheet, busy, actions }) {
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <ActionButton tone="neutral" disabled={busy} onClick={actions.close}>{t('common.cancel')}</ActionButton>
+      <ActionButton tone="cancel" disabled={busy} onClick={actions.close}>{t('common.cancel')}</ActionButton>
       {buttons}
     </div>
   );

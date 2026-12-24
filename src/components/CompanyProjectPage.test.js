@@ -87,7 +87,7 @@ test('Vue Entreprise : carte d’accès sous le bandeau, avant le profil, pour l
   assert.match(html, /aria-labelledby="company-workspace-access"/);
   assert.match(html, /scope\.accessibleCompanyProjects · 2/);
   assert.match(html, /companyView\.dashboardHint/);
-  assert.match(html, /bg-violet-600[^>]*>companyView\.open\s*</);
+  assert.match(html, /bg-blue-600[^>]*>companyView\.open\s*</);
   assert.doesNotMatch(html, /scope\.noAccessibleCompanyProjects/);
   assert.match(render({ companyWorkspace: { count: 0, onOpen() {} } }), /scope\.noAccessibleCompanyProjects/);
 });

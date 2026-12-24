@@ -68,5 +68,7 @@ test('compteurs : résolues exclues ; RDV du jour, en retard, sans date', () => 
 
 test('choix d’affichage : par lieu et en cartes par défaut, contenu invalide ignoré', () => {
   for (const raw of [null, '', '{', '"x"', '{"grouping":"x","layout":1}']) assert.deepEqual(parseDisplay(raw), DEFAULT_DISPLAY, String(raw));
+  assert.equal(DEFAULT_DISPLAY.layout, 'list');
+  assert.deepEqual(parseDisplay('{"grouping":"unit","layout":"cards"}'), { grouping: 'unit', layout: 'cards' });
   assert.deepEqual(parseDisplay('{"grouping":"urgency","layout":"list"}'), { grouping: 'urgency', layout: 'list' });
 });

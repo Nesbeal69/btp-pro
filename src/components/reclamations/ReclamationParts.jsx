@@ -34,9 +34,9 @@ export function RdvCell({ t, locale, rdv, hasAvailability }) {
     : <span className="text-xs text-slate-600">{t('complaints.noRdv')}</span>;
   const { late, isToday, time, date } = rdv;
   return (
-    <span className={`text-sm leading-tight tabular-nums ${late ? 'font-bold text-red-700' : isToday ? 'font-bold text-blue-700' : 'text-slate-900'}`}>
+    <span className={`text-sm leading-tight tabular-nums ${late ? 'font-bold text-red-700' : isToday ? 'font-bold text-blue-700' : 'text-slate-900 @4xl:font-bold'}`}>
       {isToday ? t('common.today') : shortDate(date, locale)}{' '}
-      <span className={late ? 'text-xs font-normal text-red-700 @4xl:block' : `font-normal ${SUB}`}>{late && `${t('complaints.rdvLateShort')} · `}{time || t('complaints.noTime')}</span>
+      <span className={late ? 'text-xs font-normal text-red-700 @4xl:block' : `font-normal ${SUB}`}>{late && `${t('complaints.rdvLateShort')} - `}{time || t('complaints.noTime')}</span>
     </span>
   );
 }
@@ -45,7 +45,7 @@ export function RdvCell({ t, locale, rdv, hasAvailability }) {
 export function Place({ item: { building, apartment }, className = '' }) {
   return (
     <span className={`flex min-w-0 flex-wrap items-center gap-2 font-bold leading-tight tabular-nums text-slate-950 ${className}`}>
-      {building && <span className="max-w-full break-words rounded-md bg-blue-100 px-2 py-0.5 font-extrabold text-blue-900">{building}</span>}
+      {building && <span className="max-w-full break-words rounded-md border border-slate-300 bg-slate-50 px-1.5 font-semibold text-slate-800">{building}</span>}
       <span className="min-w-0 max-w-full break-words">{apartment || (building ? '' : '—')}</span>
     </span>
   );

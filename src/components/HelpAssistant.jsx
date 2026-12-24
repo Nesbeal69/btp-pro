@@ -40,7 +40,7 @@ function OpenTabButton({ t, tab, onOpenTab }) {
 
 function Restricted({ t }) {
   return (
-    <p className="flex items-start gap-1 text-[10px] font-semibold text-slate-500">
+    <p className="flex items-start gap-1 text-[11px] font-semibold text-slate-500">
       <Lock className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
       {t('help.restricted')}
     </p>
@@ -59,7 +59,7 @@ function HelpQuestions({ t, labels, audience, canAccess, onOpenTab }) {
     <div className="space-y-3">
       <div className="relative">
         <label htmlFor={searchId} className="sr-only">{t('help.searchLabel')}</label>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
         <input
           id={searchId}
           type="search"
@@ -73,7 +73,7 @@ function HelpQuestions({ t, labels, audience, canAccess, onOpenTab }) {
 
       {searching && (
         <section aria-live="polite" className="space-y-2">
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('help.results')}</h4>
+          <h4 className="text-[11px] font-bold text-slate-500">{t('help.results')}</h4>
           {results.length === 0
             ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{t('help.noResult')}</p>
             : (
@@ -87,7 +87,7 @@ function HelpQuestions({ t, labels, audience, canAccess, onOpenTab }) {
 
       {(!searching || results.length === 0) && (
         <section className="space-y-2">
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('help.suggestions')}</h4>
+          <h4 className="text-[11px] font-bold text-slate-500">{t('help.suggestions')}</h4>
           <QuestionList
             t={t} labels={labels} audience={audience} canAccess={canAccess} onOpenTab={onOpenTab}
             questions={suggestions} expanded={expanded} onToggle={setExpanded}
@@ -115,7 +115,7 @@ function QuestionList({ t, labels, audience, canAccess, onOpenTab, questions, ex
               className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-bold text-slate-800 hover:bg-slate-50"
             >
               {t(`help.questions.${question.id}.q`)}
-              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {isOpen && (
               <div id={panelId} className="space-y-1.5 border-t border-slate-100 px-3 py-2">

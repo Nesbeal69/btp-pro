@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import PageHeader from './ui/PageHeader';
 import {
   AlertTriangle, ArrowRight, ArrowRightLeft, Building2, Check, FileText, FolderKanban, Hash, ImagePlus, Loader2, Lock, Mail, MapPin, Pencil,
   Phone, Plus, Sparkles, Trash2,
@@ -39,12 +40,10 @@ const errorText = (t, reason) => (reason ? t(`companySite.errors.${reason}`) : '
 
 function Section({ icon: Icon, title, subtitle, action, children }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="app-panel p-4">
       <header className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
-            <Icon className="h-4 w-4" aria-hidden="true" />
-          </span>
+          <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
           <div className="min-w-0">
             <h3 className="text-sm font-black text-slate-900">{title}</h3>
             {subtitle && <p className="text-[11px] text-slate-500">{subtitle}</p>}
@@ -66,8 +65,8 @@ function Logo({ logo, initials, size = 'h-14 w-14' }) {
 function ReadOnlyValue({ label, value, empty }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className={`truncate text-sm ${value ? 'font-bold text-slate-900' : 'italic text-slate-400'}`}>{value || empty}</dd>
+      <dt className="text-[11px] font-bold text-slate-500">{label}</dt>
+      <dd className={`truncate text-sm ${value ? 'font-bold text-slate-900' : 'italic text-slate-500'}`}>{value || empty}</dd>
     </div>
   );
 }
@@ -100,7 +99,7 @@ function EntryPolicyToggle({ t, enabled, onChange }) {
         aria-label={t('access.autoInterim.title')}
         disabled={busy}
         onClick={toggle}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${enabled ? 'bg-indigo-600' : 'bg-slate-300'}`}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${enabled ? 'bg-blue-600' : 'bg-slate-300'}`}
       >
         <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
       </button>
@@ -201,31 +200,24 @@ export default function CompanyProjectPage({
   const identityError = errorText(t, errors.name) || errorText(t, errors.siret);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4 rounded-3xl border border-slate-200 bg-white p-4 md:p-6">
-        <div className="rounded-full bg-indigo-50 p-3">
-          <Building2 className="h-6 w-6 text-indigo-700" aria-hidden="true" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-black tracking-tight text-slate-950">{t('companySite.title')}</h2>
-          <p className="mt-0.5 text-xs text-slate-600">{t('companySite.subtitle')}</p>
-        </div>
-        {planName && (
-          <span className="shrink-0 rounded-full border border-slate-300 bg-slate-50 text-slate-700 px-3 py-1 text-xs font-black">{t('companySite.plan.badge', { plan: planName })}</span>
-        )}
-      </div>
+    <div className="space-y-3 md:space-y-4">
+      <PageHeader
+        title={t('companySite.title')}
+        description={t('companySite.subtitle')}
+        actions={planName && <span className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700">{t('companySite.plan.badge', { plan: planName })}</span>}
+      />
 
       {/* Vue Entreprise : accès direct, juste sous le bandeau (administrateur d'entreprise). */}
       {companyWorkspace && (
-        <section aria-labelledby="company-workspace-access" className="flex flex-col gap-3 rounded-2xl border border-violet-200 bg-violet-50/50 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <section aria-labelledby="company-workspace-access" className="flex flex-col gap-3 app-panel p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
               <Building2 className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
               <h3 id="company-workspace-access" className="flex flex-wrap items-center gap-2 text-sm font-black text-slate-900">
                 {t('scope.companyWorkspace')}
-                <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200">
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-blue-700 ring-1 ring-inset ring-blue-200">
                   {t('scope.accessibleCompanyProjects')} · {companyWorkspace.count}
                 </span>
               </h3>
@@ -236,7 +228,7 @@ export default function CompanyProjectPage({
             </div>
           </div>
           <button type="button" onClick={companyWorkspace.onOpen}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-violet-700">
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-blue-700">
             {t('companyView.open')} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </section>
@@ -257,13 +249,13 @@ export default function CompanyProjectPage({
                   </p>
                   {locked && identityMode === 'locked' && (
                     <button type="button" onClick={() => setIdentityMode('confirming')}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                      className="app-key inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold">
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.identity.unlock')}
                     </button>
                   )}
                   {locked && identityMode === 'unlocked' && (
                     <button type="button" onClick={relock}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-slate-600 hover:bg-slate-100">
+                      className="inline-flex min-h-9 items-center gap-1.5 app-key px-3 text-xs font-bold">
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.identity.relock')}
                     </button>
                   )}
@@ -276,7 +268,7 @@ export default function CompanyProjectPage({
                     </p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <button type="button" onClick={() => setIdentityMode('unlocked')}
-                        className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 hover:bg-amber-400">
+                        className="app-cta px-3 py-2 text-xs font-bold">
                         {t('companySite.identity.confirmUnlock')}
                       </button>
                       <button type="button" onClick={() => setIdentityMode('locked')}
@@ -317,7 +309,7 @@ export default function CompanyProjectPage({
                   <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={pickLogo} />
                   <div className="flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => fileRef.current?.click()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                      className="inline-flex min-h-9 items-center gap-1.5 app-key px-3 text-xs font-bold">
                       <ImagePlus className="h-4 w-4" aria-hidden="true" /> {t(values.logo ? 'companySite.company.changeLogo' : 'companySite.company.addLogo')}
                     </button>
                     {values.logo && (
@@ -349,7 +341,7 @@ export default function CompanyProjectPage({
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <p className="text-[11px] text-slate-500">{t('companySite.company.reuseHint')}</p>
               <button type="submit" disabled={busy || !dirty || identityMode === 'confirming'}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:from-emerald-700 hover:to-emerald-600 disabled:opacity-60 disabled:shadow-none">
+                className="app-cta inline-flex min-h-11 items-center gap-2 px-4 text-sm font-semibold transition-colors md:min-h-9">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
                 {busy ? t('common.saving') : t('common.save')}
               </button>
@@ -378,7 +370,7 @@ export default function CompanyProjectPage({
         subtitle={project?.code ? t('companySite.project.code', { code: project.code }) : ''}
         action={canEditProject && (
           <button type="button" onClick={onEditProject}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+            className="inline-flex min-h-10 items-center gap-1.5 app-key px-3 text-xs font-bold">
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('common.edit')}
           </button>
         )}
@@ -392,8 +384,8 @@ export default function CompanyProjectPage({
                 <ReadOnlyValue label={t('companySite.project.exportName')} value={project.exportName} empty={t('companySite.project.empty')} />
               </dl>
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{t('companySite.project.notes')}</p>
-                <p className={`whitespace-pre-line text-xs ${project.notes ? 'text-slate-800' : 'italic text-slate-400'}`}>{project.notes || t('companySite.project.empty')}</p>
+                <p className="text-[11px] font-bold text-slate-500">{t('companySite.project.notes')}</p>
+                <p className={`whitespace-pre-line text-xs ${project.notes ? 'text-slate-800' : 'italic text-slate-500'}`}>{project.notes || t('companySite.project.empty')}</p>
               </div>
               {scheduleSettings && <div className="border-t border-slate-100 pt-3">{scheduleSettings}</div>}
               {canEditProject && onChangeEntryPolicy && (
@@ -430,7 +422,7 @@ export default function CompanyProjectPage({
           : t('companySite.projects.subtitle', { count: projects.length })}
         action={plan?.canCreate && (
           <button type="button" onClick={onCreateChantier}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold ${isEssentiel && plan.locked ? 'border border-slate-200 text-slate-500 hover:bg-slate-50' : 'bg-slate-900 text-white hover:bg-slate-700'}`}>
+            className={`inline-flex min-h-10 items-center gap-1.5 app-cta px-3 text-xs font-bold`}>
             {isEssentiel && plan.locked ? <Lock className="h-3.5 w-3.5" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
             {t('companySite.plan.newChantier')}
           </button>
@@ -449,7 +441,7 @@ export default function CompanyProjectPage({
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t('companySite.plan.locked', { limit: plan.limit })}
             </p>
             {onUpgrade && (
-              <button type="button" onClick={onUpgrade} className="rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 hover:bg-amber-400">
+              <button type="button" onClick={onUpgrade} className="app-cta px-3 py-2 text-xs font-bold">
                 {t('companySite.plan.upgrade')}
               </button>
             )}
@@ -467,13 +459,13 @@ export default function CompanyProjectPage({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {item.archived && (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{t('companySite.projects.archived')}</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">{t('companySite.projects.archived')}</span>
                   )}
                   {item.current ? (
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{t('companySite.projects.current')}</span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">{t('companySite.projects.current')}</span>
                   ) : onSwitchProject && (
                     <button type="button" onClick={() => onSwitchProject(item.code)}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                      className="inline-flex min-h-9 items-center gap-1.5 app-key px-3 text-xs font-bold">
                       <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('companySite.projects.open')}
                     </button>
                   )}

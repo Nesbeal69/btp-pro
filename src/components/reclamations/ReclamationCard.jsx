@@ -1,6 +1,6 @@
 import { placeName } from '../../utils/reclamationText';
 import { PassageList, Place, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
-import { PRIMARY, SECONDARY } from './reclamationStyle';
+import { SECONDARY } from './reclamationStyle';
 
 // `actions` : { canUpdate, onUpdate, canRestore, onRestore, onOpen }, déjà limitées aux droits réels.
 function EntryActions({ t, entry, archived, actions, className = '' }) {
@@ -8,7 +8,7 @@ function EntryActions({ t, entry, archived, actions, className = '' }) {
   return (
     <div className={className}>
       {!archived && actions.canUpdate(lead) && (
-        <button type="button" onClick={() => actions.onUpdate(lead)} className={PRIMARY}>{t('complaints.update')}</button>
+        <button type="button" onClick={() => actions.onUpdate(lead)} className={SECONDARY}>{t('complaints.update')}</button>
       )}
       {archived && actions.canRestore && entry.items.length === 1 && (
         <button type="button" onClick={() => actions.onRestore(lead)} className={SECONDARY}>{t('complaints.restore')}</button>
@@ -24,7 +24,7 @@ export function ReclamationCard({ t, locale, entry, archived, actions }) {
   const { lead, others, passages } = entry;
   const occupant = [entry.floor && t('complaints.floor', { name: entry.floor }), entry.clientName].filter(Boolean).join(' · ');
   return (
-    <article data-entry={entry.key} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
+    <article data-entry={entry.key} className="flex min-w-0 flex-col gap-3 app-panel p-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-base"><Place item={entry} /></h3>

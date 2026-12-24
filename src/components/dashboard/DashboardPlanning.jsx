@@ -1,55 +1,69 @@
-import { ArrowUpRight, Download, FileText } from 'lucide-react';
-import { isTeamWidePlan, planRecipientName } from '../../utils/planningAssignments';
-import WidgetMark from './WidgetMark';
-import { panelClass } from './widgetStyle';
+import { ArrowUpRight, FileText } from 'lucide-react';
+import { resolveTaskColor, taskColorStyle } from '../../utils/planColors';
+import { planRecipientName } from '../../utils/planningAssignments';
+import { SECONDARY_BUTTON } from '../ui/focus';
+import PanelTitle from './PanelTitle';
+import { PANEL_LINK } from './widgetStyle';
 
-// Première tâche du jour et ses documents. `task` vient de todayPlanTasks (App.jsx) ; slotLabel est déjà traduit.
-export default function DashboardPlanning({ t, dateLabel, task, taskCount, slotLabel, onOpenFile, onOpenPlanning }) {
-  const files = Array.isArray(task?.plan?.files) ? task.plan.files.filter(file => file?.data) : [];
+const VISIBLE_TASKS = 4;
+const VISIBLE_FILES = 2;
+
+// Tâches du jour, horaire d'abord. `tasks` vient de todayPlanTasks (App.jsx) ; `timeOf(task)` : horaire déjà résolu.
+// Les documents appartiennent à la feuille de route : ils sont proposés une fois, sur sa première tâche.
+export default function DashboardPlanning({ t, tasks, timeOf, onOpenFile, onOpenPlanning }) {
   return (
-    <section aria-labelledby="dashboard-planning-title" className={panelClass('planning')}>
+    <section aria-labelledby="dashboard-planning-title" className={`${PANEL_LINK} flex flex-col`}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="dashboard-planning-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg"><WidgetMark id="planning" /> {t('dashboard.todayPlanning')}</h2>
-        <span className="shrink-0 text-xs text-slate-600">{dateLabel}</span>
+        <PanelTitle id="dashboard-planning-title" mark="planning" onOpen={onOpenPlanning}>{t('dashboard.todayPlanning')}</PanelTitle>
+        {tasks.length > 0 && <span title={t('planning.tasksToday', { count: tasks.length })} className="shrink-0 text-[13px] font-semibold tabular-nums text-slate-600">{tasks.length}</span>}
       </div>
-      {task ? (
-        <div className="mt-3 rounded-2xl bg-slate-50 p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-semibold tabular-nums text-blue-800">{slotLabel}</p>
-            {isTeamWidePlan(task.plan) && (
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900">{t('planning.team')}</span>
-            )}
-          </div>
-          <h3 className="mt-1 text-sm font-black text-slate-950">{task.title || t('planning.untitled')}</h3>
-          {task.description && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-600">{task.description}</p>}
-          <p className="mt-2 text-xs text-slate-600">{t('planning.for')} <strong className="text-slate-900">{planRecipientName(task.plan) || t('planning.team')}</strong></p>
-          {taskCount > 1 && <p className="mt-1 text-xs font-semibold text-slate-600">{t('planning.tasksToday', { count: taskCount })}</p>}
-        </div>
-      ) : (
-        <p className="mt-3 rounded-2xl bg-slate-50 p-3.5 text-sm text-slate-600">{t('dashboard.noTask')}</p>
-      )}
-      {files.length > 0 && (
-        <div className="mt-3">
-          <h3 className="text-xs font-bold text-slate-700">{t('planning.technicalRoute')}</h3>
-          <ul className="mt-1 divide-y divide-slate-100">
-            {files.slice(0, 2).map((file, index) => (
-              <li key={`${file.name || 'document'}-${index}`} className="flex items-center justify-between gap-2 py-1">
-                <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-800">
-                  <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-                  <span className="truncate">{file.name || t('planning.pdfDocument')}</span>
-                </span>
-                <button type="button" onClick={() => onOpenFile(file)} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-bold text-blue-700 hover:bg-blue-50">
-                  <Download className="h-4 w-4" aria-hidden="true" /> {t('common.open')}
-                </button>
+      {tasks.length > 0 ? (
+        <ul className="@container mt-3 divide-y divide-slate-200 border-y border-slate-200">
+          {tasks.slice(0, VISIBLE_TASKS).map((task, index) => {
+            const files = tasks[index - 1]?.plan === task.plan ? [] : (Array.isArray(task.plan?.files) ? task.plan.files : []).filter(file => file?.data);
+            const category = resolveTaskColor(task)?.category;
+            return (
+              <li key={index} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+                <div className="flex min-w-0 flex-1 basis-56 flex-col gap-x-4 gap-y-0.5 @md:flex-row @md:items-center">
+                  <p className="w-28 shrink-0 text-[13px] font-extrabold tabular-nums text-slate-950">{timeOf(task)}</p>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-950 [overflow-wrap:anywhere]">{task.title || t('planning.untitled')}</h3>
+                    {task.description && <p className={`whitespace-pre-line text-[13px] text-slate-700 [overflow-wrap:anywhere] ${tasks.length > 1 ? 'line-clamp-2' : ''}`}>{task.description}</p>}
+                    <p className="text-[13px] text-slate-600">{planRecipientName(task.plan) || t('planning.team')}</p>
+                    {category && (
+                      <p className="flex min-w-0 items-center gap-1.5 text-[13px] text-slate-700">
+                        <span className={`h-2.5 w-2.5 shrink-0 rounded-sm ${taskColorStyle(task).swatch}`} aria-hidden="true" />
+                        <span className="truncate">{category}</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {files.length > 0 && (
+                  <div className="flex max-w-full flex-wrap items-center gap-2">
+                    {files.slice(0, VISIBLE_FILES).map((file, position) => {
+                      const name = file.name || t('planning.pdfDocument');
+                      return (
+                        <button key={position} type="button" onClick={() => onOpenFile(file)} title={name} aria-label={`${t('common.open')} : ${name}`} className={`${SECONDARY_BUTTON} relative z-1 max-w-full`}>
+                          <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="max-w-32 truncate">{files.length > 1 ? name : t('common.open')}</span>
+                        </button>
+                      );
+                    })}
+                    {files.length > VISIBLE_FILES && <span className="text-xs text-slate-600">{t('planning.moreDocuments', { count: files.length - VISIBLE_FILES })}</span>}
+                  </div>
+                )}
               </li>
-            ))}
-          </ul>
-          {files.length > 2 && <p className="text-xs text-slate-500">{t('planning.moreDocuments', { count: files.length - 2 })}</p>}
-        </div>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="app-well mt-3 p-3.5 text-sm text-slate-600">{t('dashboard.noTask')}</p>
       )}
-      <button type="button" onClick={onOpenPlanning} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-bold text-white hover:bg-blue-800 md:w-auto">
-        {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-      </button>
+      <div className="mt-auto pt-3">
+        <button type="button" onClick={onOpenPlanning} className={`${SECONDARY_BUTTON} relative z-1 w-full sm:w-auto`}>
+          {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
     </section>
   );
 }

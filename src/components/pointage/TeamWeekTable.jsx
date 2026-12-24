@@ -10,7 +10,7 @@ const STATE_ICONS = {
   [STATES.REJECTED]: [X, 'text-red-700'],
 };
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600';
-const CHECKBOX = `h-5 w-5 shrink-0 cursor-pointer rounded border-slate-400 accent-emerald-700 md:h-4.5 md:w-4.5 ${FOCUS}`;
+const CHECKBOX = `h-5 w-5 shrink-0 cursor-pointer rounded border-slate-400 accent-blue-600 md:h-4.5 md:w-4.5 ${FOCUS}`;
 
 function StateIcon({ state }) {
   const [Icon, color] = STATE_ICONS[state] || [];
@@ -101,8 +101,8 @@ export default function TeamWeekTable({ t, locale, today, rows, columns, teamNam
                 const label = formatShortDay(date, locale);
                 const isToday = date === today;
                 return (
-                  <th key={date} scope="col" aria-current={isToday ? 'date' : undefined} className={`px-1 py-2 text-center font-bold ${isToday ? 'border-x border-emerald-100 bg-emerald-50 text-emerald-800 shadow-[inset_0_2px_0_var(--color-emerald-500)]' : ''}`}>
-                    {label.weekday}<span className={`block whitespace-nowrap font-normal ${isToday ? 'text-emerald-800' : 'text-slate-600'}`}>{label.day}</span>
+                  <th key={date} scope="col" aria-current={isToday ? 'date' : undefined} className={`px-1 py-2 text-center font-bold ${isToday ? 'border-x border-blue-100 bg-blue-50 text-blue-800 shadow-[inset_0_2px_0_var(--color-blue-500)]' : ''}`}>
+                    {label.weekday}<span className={`block whitespace-nowrap font-normal ${isToday ? 'text-blue-800' : 'text-slate-600'}`}>{label.day}</span>
                   </th>
                 );
               })}
@@ -111,11 +111,11 @@ export default function TeamWeekTable({ t, locale, today, rows, columns, teamNam
           </thead>
           <tbody>
             {rows.map(row => (
-              <tr key={row.worker.key} data-worker={row.worker.key} className={`h-14 border-t border-slate-100 ${selected.has(row.worker.key) ? 'bg-emerald-50/70' : 'hover:bg-slate-50'}`}>
+              <tr key={row.worker.key} data-worker={row.worker.key} className={`h-14 border-t border-slate-100 ${selected.has(row.worker.key) ? 'bg-blue-50/70' : 'hover:bg-slate-50'}`}>
                 <td className="py-2 pl-4 pr-1">{checkbox(row.worker)}</td>
                 <th scope="row" className="break-words px-2 py-2 font-semibold text-slate-950">{row.worker.name}{team(row.worker)}</th>
                 {columns.map(date => (
-                  <td key={date} className={`px-1 py-2 text-center ${date === today ? 'border-x border-emerald-100 bg-emerald-50/70' : ''}`}>
+                  <td key={date} className={`px-1 py-2 text-center ${date === today ? 'border-x border-blue-100 bg-blue-50/70' : ''}`}>
                     <DayCell t={t} locale={locale} today={today} worker={row.worker} day={dayOf(row, date)} onOpen={onOpen} />
                   </td>
                 ))}
@@ -128,7 +128,7 @@ export default function TeamWeekTable({ t, locale, today, rows, columns, teamNam
 
       <ul className="space-y-2.5 md:hidden">
         {rows.map(row => (
-          <li key={row.worker.key} data-worker-card={row.worker.key} className={`space-y-2 rounded-2xl border p-3.5 ${selected.has(row.worker.key) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+          <li key={row.worker.key} data-worker-card={row.worker.key} className={`space-y-2 rounded-2xl border p-3.5 ${selected.has(row.worker.key) ? 'border-blue-300 bg-blue-50' : 'border-slate-200 bg-white'}`}>
             <div className="flex items-center justify-between gap-3">
               <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-[15px] font-bold leading-tight text-slate-950">
                 {checkbox(row.worker)}
@@ -141,8 +141,8 @@ export default function TeamWeekTable({ t, locale, today, rows, columns, teamNam
                 const label = formatShortDay(date, locale);
                 const isToday = date === today;
                 return (
-                  <div key={date} className={`min-w-0 rounded-lg border pt-1 text-center ${isToday ? 'border-emerald-200 bg-emerald-50' : 'border-transparent'}`}>
-                    <span className={`block truncate text-xs ${isToday ? 'font-bold text-emerald-800' : 'text-slate-600'}`}>{label.weekday} {Number(date.slice(8))}</span>
+                  <div key={date} className={`min-w-0 rounded-lg border pt-1 text-center ${isToday ? 'border-blue-200 bg-blue-50' : 'border-transparent'}`}>
+                    <span className={`block truncate text-xs ${isToday ? 'font-bold text-blue-800' : 'text-slate-600'}`}>{label.weekday} {Number(date.slice(8))}</span>
                     <DayCell t={t} locale={locale} today={today} worker={row.worker} day={dayOf(row, date)} onOpen={onOpen} stacked />
                   </div>
                 );

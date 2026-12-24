@@ -2,14 +2,6 @@
 @import "@fontsource-variable/mulish/wght.css";
 
 /* Vitrine : animations légères, désactivées si l'utilisateur réduit les mouvements. */
-@keyframes vitrine-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
-}
-
-.vitrine-float { animation: vitrine-float 6s ease-in-out infinite; }
-.vitrine-float-slow { animation: vitrine-float 8s ease-in-out -3s infinite; }
-
 /* Le masquage initial n'est actif que si le script d'apparition est chargé (.vitrine-reveal-ready). */
 .vitrine-reveal-ready [data-reveal] {
   opacity: 0;
@@ -23,9 +15,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vitrine-float,
-  .vitrine-float-slow { animation: none; }
-
   .vitrine-reveal-ready [data-reveal] {
     opacity: 1;
     transform: none;
@@ -45,81 +34,382 @@
   .onboarding-step-in { animation: none; }
 }
 
-/* Application connectée (tous les onglets) : palette lilas / ardoise, typo et relief.
+/* Application connectée (tous les onglets) : thème « Régulation ».
+   Un outil de travail, pas une vitrine : fond gris froid, surfaces blanches, traits de 1 px, relief minimal.
+   Le bleu de plan sert à l'action et à la sélection ; les autres couleurs ne portent que des statuts et des urgences.
    Les classes Tailwind lisent ces variables ; hors de .app-theme (vitrine, connexion, onboarding), rien ne change.
-   Contrastes testés avec ces valeurs (src/utils/wcagContrast.js). */
+   Charte complète : docs/design-system.md.
+   Contrastes testés avec ces valeurs (src/utils/wcagContrast.js) : garder les couleurs en hexadécimal. */
 .app-theme {
-  --app-surface: #f5f5fb;
-  --app-ink: #151a29;
+  --app-surface: #eef1f7;
+  --app-ink: #171d27;
+  --app-line: #dfe3e8;
+  /* Micro-relief : teinte de survol (bleu de plan à 6 % sur blanc), ombre courte des blocs. */
+  --app-tint: #f2f4f8;
+  /* En-tête de tableau : presque blanc. */
+  --app-head: #fbfcfe;
+  --app-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  /* Relief des surfaces blanches, puis reflet bleu sous un bloc cliquable survolé. */
+  --app-panel-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --app-panel-glow: 0 0 0 0.5px #1f4e8c, 0 16px 24px -12px rgba(31, 78, 140, 0.5), 0 3px 8px rgba(15, 23, 42, 0.08);
 
-  --color-slate-50: #f8f8fc;
-  --color-slate-100: #f1f1f8;
-  --color-slate-200: #e3e4ee;
-  --color-slate-300: #cdd0de;
-  --color-slate-400: #858aa0;
-  --color-slate-500: #5f6377;
-  --color-slate-600: #4d5166;
-  --color-slate-700: #3d4157;
-  --color-slate-800: #282b3d;
-  --color-slate-900: #151a29;
-  --color-slate-950: #14151f;
+  /* Rail latéral : bleu nuit du bandeau d'accueil. */
+  --app-rail: #0d1a2e;
 
-  --color-blue-50: #edf2fe;
-  --color-blue-100: #e3ebfd;
-  --color-blue-200: #cfdcf8;
-  --color-blue-300: #a9c0f3;
-  --color-blue-400: #8f9fe6;
-  --color-blue-500: #6b78dc;
-  --color-blue-600: #5560cc;
-  --color-blue-700: #454db5;
-  --color-blue-800: #3a429f;
-  --color-blue-900: #2f367f;
+  /* Hauteurs : ligne de tableau, contrôle au clavier et à la souris, contrôle tactile. */
+  --app-row: 2.75rem;
+  --app-control: 2.25rem;
+  --app-control-touch: 2.75rem;
+  --app-header: 3.25rem;
 
-  --color-indigo-50: #f5f2fe;
-  --color-indigo-100: #ece8fc;
-  --color-indigo-200: #ddd6f6;
-  --color-indigo-300: #c3baf0;
-  --color-indigo-400: #a197e4;
-  --color-indigo-500: #7d73d3;
-  --color-indigo-600: #5f57bd;
-  --color-indigo-700: #5046a8;
-  --color-indigo-800: #41398a;
-  --color-indigo-900: #332d6b;
+  --color-slate-50: #f8f9fa;
+  --color-slate-100: #eef0f3;
+  --color-slate-200: #dfe3e8;
+  --color-slate-300: #c5ccd5;
+  --color-slate-400: #8a94a3;
+  --color-slate-500: #5c6776;
+  --color-slate-600: #465060;
+  --color-slate-700: #343d4b;
+  --color-slate-800: #232b37;
+  --color-slate-900: #171d27;
+  --color-slate-950: #0e131b;
 
-  --color-orange-50: #fef0e6;
-  --color-orange-100: #fde4de;
-  --color-orange-200: #f7d5ca;
-  --color-orange-700: #a94a25;
+  --color-blue-50: #eef3fa;
+  --color-blue-100: #dde7f4;
+  --color-blue-200: #bccfe8;
+  --color-blue-300: #8fafd8;
+  --color-blue-400: #5c88c2;
+  --color-blue-500: #3567a9;
+  --color-blue-600: #1f4e8c;
+  --color-blue-700: #1a4175;
+  --color-blue-800: #16365f;
+  --color-blue-900: #122b4b;
+
+  /* Pas de cyan dans l'application : les classes cyan, sky et indigo suivent le bleu de plan. */
+  --color-cyan-50: #eef3fa;
+  --color-cyan-100: #dde7f4;
+  --color-cyan-200: #bccfe8;
+  --color-cyan-300: #8fafd8;
+  --color-cyan-400: #5c88c2;
+  --color-cyan-500: #3567a9;
+  --color-cyan-600: #1f4e8c;
+  --color-cyan-700: #1a4175;
+  --color-cyan-800: #16365f;
+  --color-cyan-900: #122b4b;
+  --color-cyan-950: #0c1e35;
+  --color-sky-50: #eef3fa;
+  --color-sky-100: #dde7f4;
+  --color-sky-200: #bccfe8;
+  --color-sky-300: #8fafd8;
+  --color-sky-400: #5c88c2;
+  --color-sky-500: #3567a9;
+  --color-sky-600: #1f4e8c;
+  --color-sky-700: #1a4175;
+  --color-sky-800: #16365f;
+  --color-sky-900: #122b4b;
+  --color-sky-950: #0c1e35;
+
+  --color-indigo-50: #eef3fa;
+  --color-indigo-100: #dde7f4;
+  --color-indigo-200: #bccfe8;
+  --color-indigo-300: #8fafd8;
+  --color-indigo-400: #5c88c2;
+  --color-indigo-500: #3567a9;
+  --color-indigo-600: #1f4e8c;
+  --color-indigo-700: #1a4175;
+  --color-indigo-800: #16365f;
+  --color-indigo-900: #122b4b;
+
+  --color-orange-50: #fdf2e9;
+  --color-orange-100: #fbe3cf;
+  --color-orange-200: #f5c7a0;
+  --color-orange-300: #eea56b;
+  --color-orange-400: #e5843b;
+  --color-orange-500: #d96a14;
+  --color-orange-600: #b8540b;
+  --color-orange-700: #964307;
+  --color-orange-800: #783607;
+
+  --color-amber-50: #fdf6e6;
+  --color-amber-100: #faeac6;
+  --color-amber-200: #f2d694;
+  --color-amber-300: #e8bd5a;
+  --color-amber-400: #dda32d;
+  --color-amber-500: #c98a12;
+  --color-amber-600: #a86f08;
+  --color-amber-700: #855505;
+  --color-amber-800: #6b4405;
+  --color-amber-900: #543505;
+
+  --color-emerald-50: #ebf6f0;
+  --color-emerald-100: #d5ecdf;
+  --color-emerald-200: #aedac1;
+  --color-emerald-300: #7bc09b;
+  --color-emerald-400: #479f72;
+  --color-emerald-500: #2a8557;
+  --color-emerald-600: #1d7046;
+  --color-emerald-700: #185a39;
+  --color-emerald-800: #14492f;
+  --color-emerald-900: #103b26;
+
+  --color-red-50: #fcefee;
+  --color-red-100: #f9dddb;
+  --color-red-200: #f1bab6;
+  --color-red-300: #e58f89;
+  --color-red-400: #d65f57;
+  --color-red-500: #c63d34;
+  --color-red-600: #b22b23;
+  --color-red-700: #93211a;
+  --color-red-800: #771b16;
+  --color-red-900: #5e1612;
 
   --font-sans: "Mulish Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-weight-semibold: 580;
-  --font-weight-bold: 620;
-  --font-weight-extrabold: 650;
-  --font-weight-black: 650;
-  --radius-2xl: 0.75rem;
-  --radius-3xl: 0.875rem;
+  --font-weight-semibold: 650;
+  --font-weight-bold: 720;
+  --font-weight-extrabold: 780;
+  --font-weight-black: 800;
+  --radius-sm: 0.1875rem;
+  --radius-md: 0.25rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.375rem;
+  --radius-2xl: 0.5rem;
+  --radius-3xl: 0.5rem;
 
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
   background: var(--app-surface);
 }
 
+/* Bienvenue et résumé du jour de l'accueil (DaySummary) : seule zone qui garde ses couleurs d'origine, turquoise et dégradé bleu nuit. Le turquoise des boutons est assombri d'un cran pour rester lisible (AA). */
+.app-theme .day-summary {
+  --color-cyan-50: #ecfeff;
+  --color-cyan-500: #06b6d4;
+  --color-cyan-600: #0e7490;
+  --color-cyan-700: #155e75;
+  --color-cyan-800: #155e75;
+  --color-blue-900: #1e3a8a;
+  --color-indigo-900: #312e81;
+}
+/* Dès la tablette, boutons bleu cyan de la maquette validée ; le téléphone garde le turquoise. */
+@media (min-width: 48rem) {
+  .app-theme .day-summary {
+    --color-cyan-600: #0277b6;
+    --color-cyan-700: #075985;
+    --color-cyan-800: #075985;
+  }
+}
+
+/* Accueil : conteneur centré, coins plus ronds que dans les autres onglets. */
+.app-theme .home {
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  width: 100%;
+  max-width: 90rem;
+  margin-inline: auto;
+}
+
 /* Plein écran : barre latérale collée au bord, un seul défilement, celui de la page. */
 .app-shell { display: flex; min-height: 100vh; overflow-x: clip; }
 .app-page { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 
-@layer components {
-  /* Relief léger des cartes ; une classe shadow-* de l'élément garde la priorité. */
-  .app-theme main :where(.rounded-2xl, .rounded-3xl):where(.border):where(.bg-white, [data-kpi]) {
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 2px rgb(30 42 94 / 0.05), 0 6px 18px -8px rgb(30 42 94 / 0.12);
-  }
+/* Dans la page, toutes les ombres sont ramenées à l'ombre courte (les anneaux ring-* sont conservés).
+   Menus de l'en-tête et fenêtres gardent la leur. */
+.app-theme main :where(.shadow-xs, .shadow-sm, .shadow, .shadow-md, .shadow-lg) { --tw-shadow: var(--app-shadow); }
+
+/* Micro-relief des actions secondaires, des actions de ligne et des blocs cliquables. */
+.app-theme :is(.app-key, .app-cancel, .app-choice, .app-danger, .app-icon, .app-panel-action) {
+  transition: color 120ms, background-color 120ms, border-color 120ms, box-shadow 120ms, translate 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-theme :is(.app-key, .app-cancel, .app-choice, .app-danger, .app-icon, .app-panel-action) { transition: none; translate: none !important; }
 }
 
-/* Action principale d'un écran : pilule sombre. */
+/* Une seule règle pour toutes les pages : dans une ligne, une carte ou un panneau, app-key devient blanc à contour bleu.
+   L'action principale (app-cta) reste pleine, comme les boutons des fenêtres. */
+.app-theme main :is(li, article, table, .app-panel) .app-key:not(:disabled, [role="dialog"] *) {
+  background-color: #fff;
+  color: var(--color-blue-600);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .app-theme main :is(li, article, table, .app-panel) .app-key:not(:disabled, [role="dialog"] *):hover,
+  .app-theme main [data-row-open]:hover .app-key { background-color: var(--color-blue-50); }
+}
+.app-theme main :is(li, article, table, .app-panel) .app-key:not(:disabled, [role="dialog"] *):active { background-color: var(--color-blue-100); }
+
+/* Sur téléphone, un bouton ou un choix fait au moins 40 px de haut, même si sa classe en prévoit 36. */
+@media (max-width: 47.99rem) {
+  .app-theme main :is(button, select, a).min-h-9 { min-height: 2.5rem; }
+}
+
+/* Action principale d'un écran : bleu de plan, plein, une seule par écran. */
 @utility app-cta {
-  border-radius: 9999px;
-  background-color: var(--app-ink);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-blue-600);
   color: #fff;
-  box-shadow: 0 4px 10px rgb(21 26 41 / 0.2);
-  &:hover { background-color: #262d42; }
+  &:hover:not(:disabled) { background-color: var(--color-blue-700); }
+  &:active:not(:disabled) { background-color: var(--color-blue-800); }
+  &:disabled { background-color: var(--color-slate-200); color: var(--color-slate-500); cursor: not-allowed; }
+}
+
+/* Contour de 1,5 px : le trait de 1 px, complété par un demi-pixel d'ombre nette. Rien ne bouge autour du bouton.
+   Le survol ne s'applique qu'à la souris : au doigt, il resterait affiché après l'appui. */
+@utility app-relief {
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      border-color: var(--color-blue-600);
+      background-color: var(--app-tint);
+      box-shadow: 0 0 0 0.5px var(--color-blue-600);
+      translate: 0 -1px;
+    }
+  }
+  &:focus-visible {
+    border-color: var(--color-blue-600);
+    background-color: var(--app-tint);
+    box-shadow: 0 0 0 0.5px var(--color-blue-600);
+    translate: 0 -1px;
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-100); translate: none; }
+}
+
+/* Bouton d'action en haut de page, dans une barre ou une fenêtre : bleu plein, texte et icônes blancs, montée de 1 px au survol. */
+@utility app-key {
+  border: 1px solid var(--color-blue-600);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-blue-600);
+  color: #fff;
+  box-shadow: var(--app-shadow);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--color-blue-700); background-color: var(--color-blue-700); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-800); translate: none; }
+  &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); background-color: var(--color-slate-100); box-shadow: none; cursor: not-allowed; }
+}
+
+/* Annuler ou fermer : blanc à contour bleu, pour laisser ressortir l'action principale. */
+@utility app-cancel {
+  border: 1px solid var(--color-blue-600);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-blue-600);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { background-color: var(--color-blue-50); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-blue-100); translate: none; }
+  &:disabled { border-color: var(--color-slate-300); color: var(--color-slate-500); cursor: not-allowed; }
+}
+
+/* Suppression ou refus : même forme, en rouge, pour ne pas être confondu avec les actions bleues. */
+@utility app-danger {
+  border: 1px solid var(--color-red-300);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-red-700);
+  box-shadow: var(--app-shadow);
+  @media (hover: hover) {
+    &:hover:not(:disabled) { border-color: var(--color-red-600); background-color: var(--color-red-50); translate: 0 -1px; }
+  }
+  &:active:not(:disabled) { background-color: var(--color-red-100); translate: none; }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
+}
+
+/* Choix à cocher ou à sélectionner : blanc au repos, pour que le choix actif, en bleu, se distingue. */
+@utility app-choice {
+  border: 1px solid var(--color-slate-300);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  box-shadow: var(--app-shadow);
+  @apply app-relief;
+  &:disabled { color: var(--color-slate-500); background-color: var(--color-slate-50); box-shadow: none; cursor: not-allowed; }
+}
+
+/* Action de ligne (tableaux) : icône seule, sans cadre au repos. 44 px au doigt, 32 px à la souris. */
+@utility app-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--app-control-touch);
+  height: var(--app-control-touch);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--color-blue-600);
+  @media (min-width: 64rem) and (pointer: fine) { width: 2rem; height: 2rem; }
+  @apply app-relief;
+  &:hover:not(:disabled) { color: var(--color-blue-800); }
+}
+
+/* Champ, liste déroulante ou recherche d'une barre de filtres. */
+@utility app-field {
+  min-height: var(--app-control-touch);
+  border: 1px solid var(--color-slate-300);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  color: var(--color-slate-900);
+  @media (min-width: 48rem) { min-height: var(--app-control); }
+  &:hover:not(:disabled) { border-color: var(--color-slate-400); }
+  &:disabled { background-color: var(--color-slate-50); color: var(--color-slate-500); }
+}
+
+/* Surface blanche : tableau, bandeau, panneau. */
+@utility app-panel {
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-2xl);
+  background-color: #fff;
+  box-shadow: var(--app-panel-shadow);
+}
+
+/* Bloc cliquable : même contour bleu que les boutons, montée de 2 px et reflet bleu dessous. S'ajoute à app-panel.
+   data-panel-open : lien étendu à tout le bloc ; data-row-open : une ligne du bloc ouvre son propre onglet. */
+@utility app-panel-action {
+  position: relative;
+  @media (hover: hover) {
+    &:is(button, a):hover, &:has([data-panel-open]):hover, &:has([data-row-open]:hover) {
+      border-color: var(--color-blue-600);
+      background-color: var(--color-slate-50);
+      box-shadow: var(--app-panel-glow);
+      translate: 0 -2px;
+    }
+    /* Le bord quitté par la montée reste survolé : pas de clignotement. */
+    &:hover::after { content: ""; position: absolute; inset: 100% 0 auto; height: 3px; }
+  }
+  &:focus-visible, &:has([data-panel-open]:focus-visible) {
+    border-color: var(--color-blue-600);
+    background-color: var(--color-slate-50);
+    box-shadow: var(--app-panel-glow);
+  }
+  &:active:is(button, a), &:has([data-panel-open]:active) { translate: none; }
+}
+
+/* Zone en retrait dans une surface : contenu vide ou secondaire. */
+@utility app-well {
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-slate-50);
+}
+
+/* Tableau dense pleine largeur. */
+@utility app-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  & thead th {
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    background-color: var(--app-head);
+    border-bottom: 1px solid var(--color-slate-200);
+    color: var(--color-slate-600);
+    font-size: 0.75rem;
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  & tbody td {
+    height: var(--app-row);
+    padding: 0.375rem 0.75rem;
+    vertical-align: middle;
+    color: var(--color-slate-800);
+  }
 }

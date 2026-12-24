@@ -68,7 +68,7 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
   return (
     <div className="rounded-xl border border-slate-200 bg-white px-2.5 py-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-slate-500">
+        <span className="inline-flex items-center gap-1 text-sm font-bold text-slate-800">
           <Tag className="h-3.5 w-3.5" aria-hidden="true" /> {t('planning.categories.label')}
         </span>
         {categories.length > 0 && (
@@ -76,16 +76,16 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
             type="button"
             onClick={() => setManaging(value => !value)}
             aria-expanded={managing}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            className="inline-flex items-center gap-1 rounded-md min-h-10 px-2 text-xs font-bold text-slate-700 hover:bg-slate-100 hover:text-slate-800"
           >
-            <Settings2 className="h-3 w-3" aria-hidden="true" /> {t('planning.categories.manage')}
+            <Settings2 className="h-4 w-4" aria-hidden="true" /> {t('planning.categories.manage')}
           </button>
         )}
       </div>
 
       {current ? (
         <div className="mt-1.5 flex items-center gap-2">
-          <span className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pl-2 pr-1 text-[11px] font-bold text-slate-800">
+          <span className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pl-2.5 pr-0.5 text-sm font-bold text-slate-800">
             <Dot color={current.color} />
             <span className="truncate">{current.name}</span>
             <button
@@ -93,9 +93,9 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
               onClick={() => onSelect(null)}
               aria-label={t('planning.categories.clear')}
               title={t('planning.categories.clear')}
-              className="rounded-full p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-200 hover:text-slate-900"
             >
-              <X className="h-3 w-3" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </span>
         </div>
@@ -117,7 +117,7 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
             onBlur={() => setListOpen(false)}
             onKeyDown={onKeyDown}
             placeholder={t(categories.length ? 'planning.categories.searchPlaceholder' : 'planning.categories.namePlaceholder')}
-            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-slate-400"
+            className="w-full rounded-xl border border-slate-300 bg-white min-h-11 px-3 text-base font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200 sm:text-sm"
           />
           {listOpen && options.length > 0 && (
             <ul id={listId} role="listbox" className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
@@ -130,12 +130,12 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
                   // mousedown : on valide avant que le champ ne perde le focus.
                   onMouseDown={event => { event.preventDefault(); pick(option); }}
                   onMouseEnter={() => setActive(index)}
-                  className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs ${index === active ? 'bg-slate-100' : ''}`}
+                  className={`flex cursor-pointer items-center gap-2 min-h-11 px-3 text-sm ${index === active ? 'bg-slate-100' : ''}`}
                 >
                   {option.type === 'create' ? (
                     <>
-                      <Plus className="h-3.5 w-3.5 text-cyan-700" aria-hidden="true" />
-                      <span className="truncate font-bold text-cyan-700">{t('planning.categories.createNamed', { name })}</span>
+                      <Plus className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                      <span className="truncate font-bold text-blue-700">{t('planning.categories.createNamed', { name })}</span>
                     </>
                   ) : (
                     <>
@@ -150,8 +150,8 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
 
           {creating && (
             <div className="mt-2 space-y-2 rounded-lg bg-slate-50 p-2">
-              <p className="text-[11px] font-bold text-slate-700">{t('planning.categories.createNamed', { name })}</p>
-              <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t('planning.colors.label')}>
+              <p className="text-xs font-bold text-slate-700">{t('planning.categories.createNamed', { name })}</p>
+              <div className="flex flex-wrap items-center gap-2.5 p-1" role="radiogroup" aria-label={t('planning.colors.label')}>
                 {PLAN_COLORS.map(item => (
                   <button
                     key={item.id}
@@ -161,18 +161,18 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
                     aria-label={t(`planning.colors.names.${item.id}`)}
                     title={t(`planning.colors.names.${item.id}`)}
                     onClick={() => setDraftColor(item.id)}
-                    className={`flex h-6 w-6 items-center justify-center rounded-full ${item.swatch} ring-offset-2 transition ${color === item.id ? 'ring-2 ring-slate-900' : 'hover:ring-2 hover:ring-slate-300'}`}
+                    className={`flex h-10 w-10 items-center justify-center rounded-full ${item.swatch} ring-offset-2 transition ${color === item.id ? 'ring-2 ring-slate-900' : 'hover:ring-2 hover:ring-slate-300'}`}
                   >
-                    {color === item.id && <Check className="h-3 w-3 text-white" aria-hidden="true" />}
+                    {color === item.id && <Check className="h-5 w-5 text-white" aria-hidden="true" />}
                   </button>
                 ))}
               </div>
-              {error && <p className="text-[10px] font-bold text-red-600" role="alert">{error}</p>}
+              {error && <p className="text-xs font-bold text-red-600" role="alert">{error}</p>}
               <div className="flex gap-2">
-                <button type="button" onClick={create} className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-slate-700">
+                <button type="button" onClick={create} className="app-cta min-h-11 px-4 text-sm font-bold">
                   {t('planning.categories.add')}
                 </button>
-                <button type="button" onClick={reset} className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100">
+                <button type="button" onClick={reset} className="app-cancel min-h-11 px-3 text-sm font-bold">
                   {t('common.cancel')}
                 </button>
               </div>
@@ -180,14 +180,14 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
           )}
 
           {suggestion && !query && !creating && (
-            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
               <Sparkles className="h-3 w-3 text-amber-500" aria-hidden="true" />
               {t('planning.categories.suggestion')}
               <button
                 type="button"
                 onClick={() => choose(suggestion)}
                 title={t('planning.categories.applySuggestion', { name: suggestion.name })}
-                className="inline-flex max-w-[12rem] items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 font-bold text-slate-700 hover:border-slate-400"
+                className="inline-flex max-w-[12rem] items-center min-h-10 gap-1.5 rounded-lg border border-slate-300 bg-white px-3 font-bold text-slate-700 hover:border-slate-400"
               >
                 <Dot color={suggestion.color} className="h-2 w-2" />
                 <span className="truncate">{suggestion.name}</span>
@@ -195,7 +195,7 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
             </p>
           )}
           {!suggestion && !query && !creating && (
-            <p className="mt-1 text-[10px] text-slate-400">{t('planning.categories.none')}</p>
+            <p className="mt-1 text-xs text-slate-600">{t('planning.categories.none')}</p>
           )}
         </div>
       )}
@@ -205,7 +205,7 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
           {visible.length > 0 ? (
             <ul className="flex flex-wrap gap-1.5">
               {visible.map(category => (
-                <li key={category.id} className="inline-flex items-center gap-1 rounded-full border border-slate-200 py-0.5 pl-2 pr-1 text-[11px] text-slate-700">
+                <li key={category.id} className="inline-flex items-center gap-1 rounded-full border border-slate-200 py-0.5 pl-2 pr-1 text-xs text-slate-700">
                   <Dot color={category.color} />
                   {category.name}
                   <button
@@ -213,22 +213,22 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
                     onClick={() => onArchive(category.id, true)}
                     aria-label={t('planning.categories.archive', { name: category.name })}
                     title={t('planning.categories.archive', { name: category.name })}
-                    className="rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-800"
                   >
-                    <EyeOff className="h-3 w-3" aria-hidden="true" />
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-[11px] text-slate-500">{t('planning.categories.empty')}</p>
+            <p className="text-xs text-slate-600">{t('planning.categories.empty')}</p>
           )}
           {archived.length > 0 && (
             <>
-              <p className="text-[10px] font-bold text-slate-500">{t('planning.categories.archived', { count: archived.length })}</p>
+              <p className="text-xs font-bold text-slate-500">{t('planning.categories.archived', { count: archived.length })}</p>
               <ul className="flex flex-wrap gap-1.5">
                 {archived.map(category => (
-                  <li key={category.id} className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 py-0.5 pl-2 pr-1 text-[11px] text-slate-500">
+                  <li key={category.id} className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 py-0.5 pl-2 pr-1 text-xs text-slate-600">
                     <Dot color={category.color} className="h-2.5 w-2.5 opacity-60" />
                     {category.name}
                     <button
@@ -236,16 +236,16 @@ export default function PlanCategoryField({ t, task, categories, onSelect, onCre
                       onClick={() => onArchive(category.id, false)}
                       aria-label={t('planning.categories.restore', { name: category.name })}
                       title={t('planning.categories.restore', { name: category.name })}
-                      className="rounded-full p-0.5 hover:bg-slate-100 hover:text-slate-800"
+                      className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-slate-100 hover:text-slate-800"
                     >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </li>
                 ))}
               </ul>
             </>
           )}
-          <p className="text-[10px] text-slate-400">{t('planning.categories.localNote')}</p>
+          <p className="text-xs text-slate-600">{t('planning.categories.localNote')}</p>
         </div>
       )}
     </div>

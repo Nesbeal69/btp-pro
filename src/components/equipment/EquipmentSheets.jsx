@@ -11,7 +11,7 @@ import {
 import { CONDITION_STYLES, describeChange, describeEvent, formatEventDate, holderLabel, holderTeamLabel } from './equipmentDisplay';
 import { compressToolPhoto } from './equipmentPhoto';
 
-const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-50';
+const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50';
 
 export function ConditionBadge({ t, condition, className = '' }) {
   return (
@@ -23,9 +23,10 @@ export function ConditionBadge({ t, condition, className = '' }) {
 
 export function SheetButton({ tone = 'primary', busy = false, disabled = false, onClick, type = 'button', children, Icon }) {
   const tones = {
-    primary: 'bg-indigo-600 text-white hover:bg-indigo-500',
+    primary: 'bg-blue-600 text-white hover:bg-blue-500',
     danger: 'bg-red-600 text-white hover:bg-red-500',
-    ghost: 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+    ghost: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button
@@ -54,7 +55,7 @@ function NoteField({ t, value, onChange, label, placeholder }) {
         placeholder={placeholder}
         className={`${inputClass} resize-none`}
       />
-      <p className="mt-1 text-right text-[10px] text-slate-400">{t('tools.form.length', { count: value.length, max: MAX_NOTE_LENGTH })}</p>
+      <p className="mt-1 text-right text-[11px] text-slate-500">{t('tools.form.length', { count: value.length, max: MAX_NOTE_LENGTH })}</p>
     </div>
   );
 }
@@ -96,11 +97,11 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
         {modelPhoto ? (
           <img src={modelPhoto} alt="" className="h-20 w-20 shrink-0 rounded-2xl border border-slate-200 object-cover" />
         ) : (
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-500"><Wrench className="h-7 w-7" aria-hidden="true" /></div>
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-500"><Wrench className="h-7 w-7" aria-hidden="true" /></div>
         )}
         <dl className="grid min-w-0 flex-1 grid-cols-1 gap-2 text-sm">
           <div>
-            <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('tools.detail.holder')}</dt>
+            <dt className="text-[11px] font-bold text-slate-500">{t('tools.detail.holder')}</dt>
             <dd className="font-bold text-slate-900">{holderLabel(t, unit.holder)}{teamLabel && <span className="font-medium text-slate-500"> · {teamLabel}</span>}</dd>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -114,7 +115,7 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
                 type="button"
                 onClick={() => setShowPhoto(value => !value)}
                 aria-expanded={showPhoto}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                className="app-key inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold"
               >
                 {showPhoto ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Camera className="h-3.5 w-3.5" aria-hidden="true" />}
                 {showPhoto ? t('tools.unitPhoto.hide') : t('tools.unitPhoto.show')}
@@ -179,7 +180,7 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
       )}
 
       <section aria-label={t('tools.detail.history')}>
-        <h4 className="mb-2 flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-500">
+        <h4 className="mb-2 flex items-center gap-1.5 text-xs font-black text-slate-500">
           <History className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.detail.history')} ({history.length})
         </h4>
         {history.length === 0 ? (
@@ -188,7 +189,7 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
           <ol className="relative space-y-3 border-l-2 border-slate-100 pl-4">
             {history.map(entry => (
               <li key={entry.key} className="relative">
-                <span className="absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-indigo-400" aria-hidden="true" />
+                <span className="absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-blue-400" aria-hidden="true" />
                 <p className="text-sm font-semibold text-slate-800">{describeEvent(t, entry)}</p>
                 {entry.type && entry.note && <p className="mt-0.5 whitespace-pre-line text-sm text-slate-600">{entry.note}</p>}
                 {Array.isArray(entry.changes) && entry.changes.length > 0 && (
@@ -196,7 +197,7 @@ export function UnitSheet({ t, locale, unit, modelPhoto = '', initialShowPhoto =
                     {entry.changes.map((change, index) => <li key={`${change.field}-${index}`}>{describeChange(t, change)}</li>)}
                   </ul>
                 )}
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-slate-500">
                   {[formatEventDate(entry.time, locale), entry.author ? t('tools.event.by', { author: entry.author }) : ''].filter(Boolean).join(' · ')}
                 </p>
               </li>
@@ -253,20 +254,20 @@ export function AssignSheet({ t, units, targets, teams, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={!choice} onClick={confirm}>{t('tools.actions.confirmAssign')}</SheetButton>
         </Footer>
       )}
     >
       <div className="relative">
         <label htmlFor={searchId} className="sr-only">{t('tools.assign.search')}</label>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
         <input id={searchId} type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t('tools.assign.search')} className={`${inputClass} pl-9`} />
       </div>
       {sections.length === 0 && <p className="text-sm text-slate-500">{t('tools.assign.noResult')}</p>}
       {sections.map(({ section, items }) => (
         <fieldset key={section} className="space-y-1.5">
-          <legend className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-400">{t(`tools.assign.${section}`)}</legend>
+          <legend className="mb-1 text-[11px] font-black text-slate-500">{t(`tools.assign.${section}`)}</legend>
           {items.map(option => {
             const current = single && sameHolder(single.holder, option);
             const Icon = option.kind === HOLDER_KINDS.DEPOT ? Warehouse : option.kind === HOLDER_KINDS.TEAM ? Users : UserCheck;
@@ -274,16 +275,16 @@ export function AssignSheet({ t, units, targets, teams, onClose, onConfirm }) {
             return (
               <label
                 key={option.key}
-                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition ${selected ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'} ${current ? 'opacity-60' : ''}`}
+                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition ${selected ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'} ${current ? 'opacity-60' : ''}`}
               >
                 <input type="radio" name="assign-target" className="sr-only" checked={selected} disabled={current} onChange={() => setChoice(option)} />
-                <Icon className={`h-4 w-4 shrink-0 ${selected ? 'text-indigo-600' : 'text-slate-400'}`} aria-hidden="true" />
+                <Icon className={`h-4 w-4 shrink-0 ${selected ? 'text-blue-600' : 'text-slate-500'}`} aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold text-slate-900">{option.label}</span>
                   {option.sub && <span className="block truncate text-xs text-slate-500">{option.sub}</span>}
                 </span>
-                {current && <span className="text-[10px] font-bold uppercase text-slate-500">{t('tools.assign.current')}</span>}
-                {selected && <Check className="h-4 w-4 text-indigo-600" aria-hidden="true" />}
+                {current && <span className="text-[11px] font-bold uppercase text-slate-500">{t('tools.assign.current')}</span>}
+                {selected && <Check className="h-4 w-4 text-blue-600" aria-hidden="true" />}
               </label>
             );
           })}
@@ -317,7 +318,7 @@ export function ConditionSheet({ t, unit, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={condition === unit.condition} onClick={confirm}>{t('tools.actions.confirm')}</SheetButton>
         </Footer>
       )}
@@ -325,8 +326,8 @@ export function ConditionSheet({ t, unit, onClose, onConfirm }) {
       <fieldset className="space-y-2">
         <legend className="mb-1 text-xs font-bold text-slate-700">{t('tools.report.question')}</legend>
         {options.map(value => (
-          <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition ${condition === value ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
-            <input type="radio" name="tool-condition" className="mt-1 accent-indigo-600" checked={condition === value} onChange={() => setCondition(value)} />
+          <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition ${condition === value ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+            <input type="radio" name="tool-condition" className="mt-1 accent-blue-600" checked={condition === value} onChange={() => setCondition(value)} />
             <span>
               <span className="block text-sm font-bold text-slate-900">{t(`tools.condition.${value}`)}</span>
               <span className="block text-xs text-slate-500">{t(`tools.report.hint.${value}`)}</span>
@@ -419,7 +420,7 @@ export function ToolFormSheet({ t, mode, unit, tools, categories, brands, target
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={photoBusy} onClick={submit}>{t('tools.actions.save')}</SheetButton>
         </Footer>
       )}
@@ -448,7 +449,7 @@ export function ToolFormSheet({ t, mode, unit, tools, categories, brands, target
             {draft.imageURL ? (
               <img src={draft.imageURL} alt="" className="h-16 w-16 rounded-xl border border-slate-200 object-cover" />
             ) : (
-              <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-slate-100 text-slate-400"><ImagePlus className="h-6 w-6" aria-hidden="true" /></div>
+              <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><ImagePlus className="h-6 w-6" aria-hidden="true" /></div>
             )}
             <div className="flex flex-col items-start gap-1">
               <label htmlFor={ids.photo} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
@@ -527,7 +528,7 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={!anyEnabled || photoBusy} onClick={confirm}>{t('tools.bulk.apply', { count: units.length })}</SheetButton>
         </Footer>
       )}
@@ -536,11 +537,11 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
       {BULK_FIELDS.map(({ key, field, listKey }) => {
         const mixed = commonValue(tools, field) === null;
         return (
-          <div key={key} className={`rounded-2xl border p-3 transition ${enabled[key] ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
+          <div key={key} className={`rounded-2xl border p-3 transition ${enabled[key] ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200'}`}>
             <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800">
               <input
                 type="checkbox"
-                className="h-4 w-4 accent-indigo-600"
+                className="h-4 w-4 accent-blue-600"
                 checked={enabled[key]}
                 onChange={event => setEnabled(previous => ({ ...previous, [key]: event.target.checked }))}
               />
@@ -567,11 +568,11 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
           </div>
         );
       })}
-      <div className={`rounded-2xl border p-3 transition ${enabled.photo ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
+      <div className={`rounded-2xl border p-3 transition ${enabled.photo ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200'}`}>
         <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800">
           <input
             type="checkbox"
-            className="h-4 w-4 accent-indigo-600"
+            className="h-4 w-4 accent-blue-600"
             checked={enabled.photo}
             onChange={event => setEnabled(previous => ({ ...previous, photo: event.target.checked }))}
           />
@@ -582,10 +583,10 @@ export function BulkEditSheet({ t, units, brands, categories, onClose, onConfirm
             {photo ? (
               <img src={photo} alt="" className="h-14 w-14 rounded-xl border border-slate-200 object-cover" />
             ) : (
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100 text-slate-400"><ImagePlus className="h-5 w-5" aria-hidden="true" /></div>
+              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><ImagePlus className="h-5 w-5" aria-hidden="true" /></div>
             )}
             <div className="flex flex-col items-start gap-1">
-              <label htmlFor={ids.photo} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+              <label htmlFor={ids.photo} className="app-key inline-flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs font-bold">
                 {photoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />}
                 {photoBusy ? t('tools.form.compressing') : photo ? t('tools.form.photoChange') : t('tools.form.photoAdd')}
               </label>
@@ -642,7 +643,7 @@ export function ModelPhotoSheet({ t, group, onClose, onConfirm, onError }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton Icon={Check} busy={busy} disabled={photoBusy || photo === (group.imageURL || '')} onClick={save}>{t('tools.actions.save')}</SheetButton>
         </Footer>
       )}
@@ -652,7 +653,7 @@ export function ModelPhotoSheet({ t, group, onClose, onConfirm, onError }) {
         {photo ? (
           <img src={photo} alt={t('tools.modelPhoto.alt', { name: label })} className="h-40 w-40 rounded-2xl border border-slate-200 object-cover" />
         ) : (
-          <div className="flex h-40 w-40 flex-col items-center justify-center gap-2 rounded-2xl bg-indigo-50 text-center text-xs font-semibold text-indigo-500">
+          <div className="flex h-40 w-40 flex-col items-center justify-center gap-2 rounded-2xl bg-blue-50 text-center text-xs font-semibold text-blue-500">
             <Wrench className="h-8 w-8" aria-hidden="true" />
             {t('tools.modelPhoto.none')}
           </div>
@@ -672,7 +673,7 @@ export function ModelPhotoSheet({ t, group, onClose, onConfirm, onError }) {
       </div>
       {unitPhotos.length > 0 && (
         <section aria-label={t('tools.modelPhoto.reuse')}>
-          <h4 className="mb-2 text-xs font-black uppercase tracking-wider text-slate-500">{t('tools.modelPhoto.reuse')}</h4>
+          <h4 className="mb-2 text-xs font-black text-slate-500">{t('tools.modelPhoto.reuse')}</h4>
           <ul className="flex flex-wrap gap-2">
             {unitPhotos.map(unit => {
               const serial = unit.serial || t('tools.unit.noSerial');
@@ -685,7 +686,7 @@ export function ModelPhotoSheet({ t, group, onClose, onConfirm, onError }) {
                     aria-pressed={active}
                     title={serial}
                     aria-label={t('tools.modelPhoto.reuseFrom', { serial })}
-                    className={`flex w-20 flex-col items-center gap-1 rounded-xl border p-1 text-[10px] font-bold ${active ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600 hover:border-indigo-300'}`}
+                    className={`flex w-20 flex-col items-center gap-1 rounded-xl border p-1 text-[11px] font-bold ${active ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:border-blue-300'}`}
                   >
                     <img src={unit.tool.imageURL} alt="" className="h-16 w-16 rounded-lg object-cover" />
                     <span className="w-full truncate text-center font-mono">{serial}</span>
@@ -717,7 +718,7 @@ export function ConfirmSheet({ t, title, body, confirmLabel, tone = 'danger', on
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton tone={tone} busy={busy} onClick={confirm}>{confirmLabel}</SheetButton>
         </Footer>
       )}
@@ -749,7 +750,7 @@ export function LendSheet({ t, unit, targets, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <Footer>
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton busy={busy} disabled={!target} onClick={confirm}>{t('tools.loan.sheet.confirm')}</SheetButton>
         </Footer>
       )}

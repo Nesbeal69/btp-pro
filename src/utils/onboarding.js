@@ -1,4 +1,5 @@
-// Parcours d'accueil d'un compte créateur (page /onboarding). Les décisions sont prises côté serveur
+// Parcours d'accueil d'un compte créateur : terminé pendant l'inscription guidée (signupWizard.js). La page
+// /onboarding sert de secours et aux comptes dont l'accueil n'est pas fini. Les décisions sont prises côté serveur
 // (functions/onboarding.js) ; ce module gère l'affichage : étapes et brouillon local.
 import { EMPTY_CHANTIER_DETAILS } from './chantierDetails.js';
 

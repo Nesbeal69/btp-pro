@@ -3,18 +3,20 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { contrast, gradientStops } from '../../utils/wcagContrast.js';
+import { contrast } from '../../utils/wcagContrast.js';
 import { translations } from '../../i18n/translations.js';
 
 let server;
 let Page;
 let Detail;
 let styles;
+let STAT_TONES;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: Page } = await server.ssrLoadModule('/src/components/requests/RequestsPage.jsx'));
   ({ default: Detail } = await server.ssrLoadModule('/src/components/requests/RequestDetailSheet.jsx'));
   styles = await server.ssrLoadModule('/src/components/requests/requestStyle.js');
+  ({ STAT_TONES } = await server.ssrLoadModule('/src/components/ui/StatStrip.jsx'));
 });
 after(() => server.close());
 
@@ -76,10 +78,10 @@ test('filtres et état vide', () => {
 });
 
 test('WCAG AA : textes lisibles sur les fonds ambre et orange', () => {
-  for (const { surface, icon } of Object.values(styles.KPI_STYLES)) {
-    assert.equal(gradientStops(surface).length, 2);
-    for (const background of gradientStops(surface)) for (const text of ['slate-950', 'slate-700']) assert.ok(contrast(text, background) >= 4.5, `${text} sur ${background}`);
+  for (const { tone } of Object.values(styles.KPI_STYLES)) {
+    const { edge, icon } = STAT_TONES[tone];
     assert.ok(contrast(icon.replace('text-', ''), 'white') >= 4.5, icon);
+    assert.ok(edge.startsWith('border-l-'), edge);
   }
   for (const { badge } of Object.values(styles.STATUS_STYLES)) {
     const [, background, text] = /bg-(\S+) text-(\S+)/.exec(badge);

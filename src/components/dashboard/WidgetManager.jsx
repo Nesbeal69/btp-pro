@@ -5,7 +5,7 @@ import { useSettle } from '../../hooks/useSettle';
 import { WIDGET_CATEGORIES, dropIndex, libraryWidgets, managedWidgets, visibleWidgets, widgetFormat } from '../../utils/dashboardLayout';
 import MoveButton from './MoveButton';
 import WidgetPreview from './WidgetPreview';
-import { WIDGET_STYLES } from './widgetStyle';
+import { WIDGET_ICONS } from './widgetStyle';
 
 // Décalage affiché d'une ligne pendant un geste : la ligne tirée suit le pointeur, les autres lui font place.
 const rowShift = (drag, index) => {
@@ -55,7 +55,7 @@ export default function WidgetManager({ t, layout, canAccess, nameOf, onPlace, o
       </div>
       <div className="mt-2 flex flex-col gap-2 md:flex-row md:items-center">
         <div className="relative md:w-72 md:shrink-0">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
           <input
             type="search"
             value={query}
@@ -88,7 +88,7 @@ export default function WidgetManager({ t, layout, canAccess, nameOf, onPlace, o
       {widgets.length > 0 && (
         <ul ref={listRef} className={`mt-2 divide-y divide-slate-200 overflow-clip rounded-2xl border border-slate-200 ${drag ? 'select-none' : ''}`}>
           {widgets.map(({ id, category: group, active }, index) => {
-            const { Icon, icon } = WIDGET_STYLES[id];
+            const Icon = WIDGET_ICONS[id];
             const size = widgetFormat(id);
             const lifted = drag?.id === id;
             const shift = drag && active ? rowShift(drag, index) : 0;
@@ -116,7 +116,7 @@ export default function WidgetManager({ t, layout, canAccess, nameOf, onPlace, o
                   <WidgetPreview id={id} />
                   <div className="min-w-0 flex-1">
                     <p className="flex items-start gap-1.5 text-sm font-semibold text-slate-900">
-                      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} aria-hidden="true" />
+                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
                       <span id={`${baseId}-${id}`} className="min-w-0">{nameOf(id)}</span>
                     </p>
                     <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">{describe(id)}</p>
