@@ -296,6 +296,56 @@ test('droits affichés : formulaires aux responsables, brouillon supprimable par
   assert.doesNotMatch(archived, /quitus\.new<|quitus\.deleteNamed/);
 });
 
+const HEADER = { logo: 'quitusLogos/X/f1/a.jpg', company: ' Martel ', address: '1 rue A\n\n84000 Ville', phone: '01', siret: '9', title: 'Titre', intro: 'Intro', footer: 'Mention', email: '  ' };
+
+test('en-tête : valeurs utiles seulement, fichier du logo jamais enregistré, bornes respectées', () => {
+  assert.equal(model.cleanHeader(undefined), null);
+  assert.equal(model.cleanHeader({ company: ' ', logo: '', hideFooter: false }), null);
+  assert.deepEqual(model.cleanHeader({ company: ' M ', logo: 'x', logoBlob: {}, hideFooter: true }), { company: 'M', logo: 'x', hideFooter: true });
+  assert.equal(model.cleanHeader({ footer: 'a'.repeat(999) }).footer.length, model.HEADER_LIMITS.footer);
+  assert.deepEqual(model.headerLines(HEADER, t).map(line => line.text), ['Martel', '1 rue A', '84000 Ville', 'quitus.header.phoneLine:{"value":"01"}', 'quitus.header.siretLine:{"value":"9"}']);
+  const form = { id: 'f', name: 'N', sections: [], header: { ...HEADER, logoBlob: {} } };
+  assert.equal('logoBlob' in model.cleanForm(form).header, false);
+  assert.equal('header' in model.cleanForm({ ...form, header: {} }), false);
+  assert.deepEqual(model.duplicateForm(form, 'Copie').header, form.header);
+});
+
+test('en-tête : nouveau dossier prérempli depuis le plus récent, sans son titre ni son introduction', () => {
+  const list = [{ id: 'a', updatedAt: 1, header: { company: 'Vieux' } }, { id: 'b', updatedAt: 5, header: HEADER }, { id: 'c', updatedAt: 9, header: { title: 'Seul' } }];
+  const header = model.companyHeader(list);
+  assert.equal(header.company, 'Martel');
+  assert.equal(header.logo, HEADER.logo);
+  assert.equal('title' in header || 'intro' in header, false);
+  assert.equal(model.companyHeader(list, 'b').company, 'Vieux');
+  assert.equal(model.companyHeader([]), null);
+});
+
+test('en-tête figé : un quitus signé garde le sien, un brouillon suit le dossier', () => {
+  const list = [{ id: 'f', header: { company: 'Nouvelle adresse' } }];
+  assert.equal(model.quitusHeader({ formId: 'f', status: 'draft' }, list).company, 'Nouvelle adresse');
+  assert.equal(model.quitusHeader({ formId: 'f', status: 'signed', header: { company: 'Ancienne' } }, list).company, 'Ancienne');
+  assert.equal(model.quitusHeader({ formId: 'f', status: 'signed' }, list), null, 'signé avant les en-têtes : rien n’est ajouté');
+});
+
+test('PDF : en-tête de l’entreprise, pied de page masquable avec la mention BÂTIR+ PRO', async () => {
+  const quitus = { ...model.createQuitus({ id: 'f', name: 'Dossier', sections: [] }), createdAt: 1 };
+  const text = async options => {
+    const doc = await pdf.buildQuitusPdf({ quitus, projectName: 'Chantier', t, locale: 'fr', readImage: async () => PNG, ...options });
+    return { pages: doc.internal.pages.flat().join('\n'), images: Object.keys(doc.internal.collections.addImage_images || {}).length };
+  };
+  const plain = await text({});
+  assert.match(plain.pages, /\(Dossier\) Tj/);
+  assert.match(plain.pages, /1 \/ 1/);
+  assert.match(plain.pages, /quitus\.pdf\.generatedBy/);
+  assert.equal(plain.images, 0);
+  const full = await text({ header: HEADER, logo: PNG, appLogo: PNG });
+  for (const part of ['Martel', '84000 Ville', 'Titre', 'Intro', 'Mention']) assert.match(full.pages, new RegExp(`\\(${part}\\) Tj`), part);
+  assert.doesNotMatch(full.pages, /\(Dossier\) Tj/);
+  assert.equal(full.images, 2, 'logo de l’entreprise et petit logo BÂTIR+ PRO');
+  const hidden = await text({ header: { ...HEADER, hideFooter: true } });
+  assert.doesNotMatch(hidden.pages, /Mention|generatedBy|1 \/ 1/);
+});
+
 test('PDF : signé et non signé, avec photo, signature et texte long', async () => {
   const form = model.formFromTemplate('reception', lookup('ro'));
   const quitus = { ...model.createQuitus(form), title: 'Înlocuire', place: { client: 'Ștefan', building: 'A', floor: '', apartment: '1' } };

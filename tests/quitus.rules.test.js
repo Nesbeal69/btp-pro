@@ -137,6 +137,38 @@ test('suppression : brouillon, par son auteur ou un administrateur ; rien sur un
   await assertFails(setDoc(doc(as('adm'), forms, 'n'), formData('adm')));
 });
 
+test('en-tête : réglé par un responsable, valeurs et logo contrôlés, copié à la signature puis figé', async () => {
+  const logo = `quitusLogos/${CODE}/f/a.jpg`;
+  const header = { logo, company: 'Martel', address: 'A', phone: '1', email: 'e', siret: 's', extra: 'x', title: 't', intro: 'i', footer: 'f', hideFooter: true };
+  await assertSucceeds(setDoc(doc(as('adm'), forms, 'f'), { ...formData('adm'), header }));
+  await assertFails(setDoc(doc(as('w1'), forms, 'f'), { ...formData('w1'), header }));
+  const wrong = [{ autre: 'x' }, { company: 'x'.repeat(121) }, { company: 1 }, { hideFooter: 'oui' }, { logo: 'quitusLogos/AUTRE/f/a.jpg' }, { logo: 'https://exemple.test/a.jpg' }, 'x'];
+  for (const value of wrong) {
+    await assertFails(setDoc(doc(as('adm'), forms, 'f'), { ...formData('adm'), header: value }));
+    await assertFails(updateDoc(doc(as('w2'), base, 'd1'), sign('w2', { header: value })));
+  }
+  await assertFails(updateDoc(doc(as('w2'), base, 'd1'), edit('w2', { header })));
+  await assertSucceeds(updateDoc(doc(as('w2'), base, 'd1'), sign('w2', { header })));
+  await assertFails(updateDoc(doc(as('adm'), base, 'd1'), { header: { company: 'Autre' } }));
+});
+
+test('logo : envoyé une fois par la personne qui l’a enregistré dans le dossier, jamais remplacé ni supprimé', async () => {
+  const jpeg = { contentType: 'image/jpeg' };
+  const bytes = new Uint8Array([1, 2, 3]);
+  const at = (uid, name = 'a.jpg', folder = 'f') => ref(files(uid), `quitusLogos/${CODE}/${folder}/${name}`);
+  await assertFails(uploadBytes(at('adm'), bytes, jpeg));
+  await assertSucceeds(setDoc(doc(as('del'), forms, 'f'), { ...formData('del'), header: { logo: `quitusLogos/${CODE}/f/a.jpg` } }));
+  await assertFails(uploadBytes(at('w1'), bytes, jpeg));
+  await assertFails(uploadBytes(at('del', 'b.jpg'), bytes, jpeg));
+  await assertFails(uploadBytes(at('del'), bytes, { contentType: 'image/svg+xml' }));
+  await assertFails(uploadBytes(at('del'), new Uint8Array(1024 * 1024), jpeg));
+  await assertSucceeds(uploadBytes(at('del'), bytes, jpeg));
+  await assertFails(uploadBytes(at('del'), bytes, jpeg));
+  await assertFails(deleteObject(at('adm')));
+  await assertSucceeds(getBytes(at('w1')));
+  for (const uid of ['gone', 'other']) await assertFails(getBytes(at(uid)));
+});
+
 test('photos : modifiables en brouillon, figées une fois le quitus signé', async () => {
   const jpeg = { contentType: 'image/jpeg' };
   const bytes = new Uint8Array([1, 2, 3]);

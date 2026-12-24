@@ -14,8 +14,8 @@ import QuitusFill, { errorKey } from './QuitusFill';
 import QuitusFormEditor from './QuitusFormEditor';
 import { ColumnSheet, QuitusTable } from './QuitusTable';
 import {
-  activeForms, allFields, applySaved, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
-  formFromTemplate, isColumnShown, knownBuildings, newId, quitusFolders, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS,
+  activeForms, allFields, applySaved, companyHeader, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
+  formFromTemplate, isColumnShown, knownBuildings, newId, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS,
 } from './quitusModel';
 
 const ICON_BUTTON = `app-icon ${FOCUS}`;
@@ -187,6 +187,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const [page, setPage] = useState({ items: new Map(), cursor: null, full: false, loading: true });
   const [loadedForms, setForms] = useState(null);
   const [error, setError] = useState('');
+  const [formsReady, setFormsReady] = useState(false);
   const [folderId, setFolderId] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -218,7 +219,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
         return { items: merged, loading: false, cursor: keep ? current.cursor : cursor, full: keep ? current.full : full };
       });
     }, fail);
-    const stopForms = api.subscribeForms(db, projectCode, items => setForms(items.sort((a, b) => a.name.localeCompare(b.name))), fail);
+    const stopForms = api.subscribeForms(db, projectCode, items => { setForms(items.sort((a, b) => a.name.localeCompare(b.name))); setFormsReady(true); }, fail);
     return () => { stopQuitus(); stopForms(); };
     // `t` change de référence avec la langue : inutile de relire pour autant.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -261,13 +262,15 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const keepDraft = useCallback(form => { keptEditor = form ? { projectCode, form, thenFill } : null; }, [projectCode, thenFill]);
   const show = action => { setPicking(''); action(); window.scrollTo(0, 0); };
   const fill = form => show(() => { setFolderId(form.id); setOpen(createQuitus(form)); });
+  // Nouveau dossier : en-tête prérempli avec les informations d'entreprise déjà saisies sur ce chantier.
+  const withCompany = form => { const header = companyHeader(forms); return header ? { ...form, header } : form; };
   const edit = (form, options = {}) => show(() => setEditing({ form, ...options }));
 
   // Éditeur ouvert : gardé si la fenêtre rétrécit, pour ne pas perdre la saisie.
   if (editing) {
     return (
       <QuitusFormEditor
-        key={editing.form.id} t={t} initial={editing.form} restored={keptEditor?.form === editing.form} onDraft={keepDraft} onClose={() => setEditing(null)}
+        key={editing.form.id} t={t} api={api} projectCode={projectCode} forms={forms} initial={editing.form} restored={keptEditor?.form === editing.form} onDraft={keepDraft} onClose={() => setEditing(null)}
         onSave={async form => {
           if (folderNameTaken(forms, form)) throw Object.assign(new Error('folderExists'), { quitusCode: 'folderExists' });
           const stored = await api.saveForm(db, { projectCode, form, uid });
@@ -283,7 +286,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     );
   }
   if (open) {
-    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
+    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} header={quitusHeader(open, forms)} headerKnown={formsReady} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
   }
   const askedName = asking && (asking.kind === 'archive' ? asking.item.name : `${quitusTitle(asking.item)} (${shortId(asking.item.id)})`);
   const shared = {
@@ -301,7 +304,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
         onArchiveForm={(form, archived) => (archived ? setAsking({ kind: 'archive', item: form }) : archive(form, false))}
       />}
       {managing && picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={() => setPicking('form-fill')} onClose={() => setPicking('')} />}
-      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} onPick={form => edit(form, { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
+      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} onPick={form => edit(withCompany(form), { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
       {managing && choosing && (
         <ColumnSheet
           t={t} columns={folderColumns(choosing)} toggled={columns?.[choosing.id] || EMPTY} onClose={() => setChoosing(null)}

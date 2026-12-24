@@ -1432,10 +1432,30 @@ service cloud.firestore {
             || isProjectAdmin(projectCode));
       }
 
+      // En-tête du PDF : réglé dans le dossier, copié dans le quitus à la signature. Logo : image de ce chantier.
+      function validQuitusHeader(header) {
+        return header is map
+          && header.keys().hasOnly(['logo', 'company', 'address', 'phone', 'email', 'siret', 'extra', 'title', 'intro', 'footer', 'hideFooter'])
+          && headerText(header, 'company', 120) && headerText(header, 'address', 300) && headerText(header, 'phone', 40)
+          && headerText(header, 'email', 120) && headerText(header, 'siret', 40) && headerText(header, 'extra', 500)
+          && headerText(header, 'title', 120) && headerText(header, 'intro', 500) && headerText(header, 'footer', 300)
+          && header.get('hideFooter', false) is bool
+          && (!('logo' in header) || (
+            header.logo is string && header.logo.size() <= 300
+            && header.logo.matches('^quitusLogos/[^/]+/[^/]+/[^/]+[.]jpg$')
+            && header.logo.split('/')[1] == projectCode
+          ));
+      }
+
+      function headerText(header, key, max) {
+        return header.get(key, '') is string && header.get(key, '').size() <= max;
+      }
+
       match /quitusForms/{formId} {
         allow read: if hasProjectAccess(projectCode);
         allow create, update: if projectOpen(projectCode) && isQuitusManager()
-          && request.resource.data.keys().hasOnly(['name', 'sections', 'archived', 'updatedAt', 'updatedBy'])
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'header', 'archived', 'updatedAt', 'updatedBy'])
+          && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
           && request.resource.data.get('archived', false) is bool
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
@@ -1510,8 +1530,9 @@ service cloud.firestore {
               request.resource.data.status == 'signed'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'title', 'place', 'answers', 'revision', 'updatedAt', 'updatedBy',
-                'status', 'signerName', 'signature', 'signedAt', 'signedBy'
+                'status', 'signerName', 'signature', 'signedAt', 'signedBy', 'header'
               ])
+              && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
               && validQuitusSignature(request.resource.data)
             )
           );

@@ -65,13 +65,62 @@ export function formFromTemplate(id, t) {
 const freshSections = sections => sections.map(section => ({
   ...section, id: newId(), fields: section.fields.map(item => ({ ...item, id: newId(), ...(item.options ? { options: [...item.options] } : {}) })),
 }));
-export const duplicateForm = (form, name) => ({ id: newId(), name: name.slice(0, LIMITS.formName), sections: freshSections(form.sections) });
+export const duplicateForm = (form, name) => ({ id: newId(), name: name.slice(0, LIMITS.formName), sections: freshSections(form.sections), ...(form.header ? { header: { ...form.header } } : {}) });
 export const allFields = sections => (sections || []).flatMap(section => section.fields || []);
+
+// --- En-tête du PDF, réglé par dossier -------------------------------------------------------------------------
+
+export const HEADER_LIMITS = Object.freeze({ company: 120, address: 300, phone: 40, email: 120, siret: 40, extra: 500, title: 120, intro: 500, footer: 300 });
+const COMPANY_KEYS = ['logo', 'company', 'address', 'phone', 'email', 'siret', 'extra'];
+// Une image = un chemin : jamais remplacée ni supprimée, car un quitus signé peut y faire référence.
+export const logoPath = (projectCode, formId, logoId) => `quitusLogos/${projectCode}/${formId}/${logoId}.jpg`;
+
+// Valeurs renseignées seulement ; null si rien n'est personnalisé.
+export function cleanHeader(header) {
+  const result = {};
+  for (const [key, max] of Object.entries(HEADER_LIMITS)) {
+    const value = clean(header?.[key]).slice(0, max);
+    if (value) result[key] = value;
+  }
+  if (clean(header?.logo)) result.logo = header.logo;
+  if (header?.hideFooter === true) result.hideFooter = true;
+  return Object.keys(result).length ? result : null;
+}
+export const hasCompanyInfo = header => COMPANY_KEYS.some(key => clean(header?.[key]));
+
+// Entreprise et pied de page du dossier modifié le plus récemment, pour préremplir un autre dossier (sans titre ni introduction).
+export function companyHeader(forms, exceptId = '') {
+  const [latest] = forms.filter(form => form.id !== exceptId && hasCompanyInfo(form.header)).sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
+  if (!latest) return null;
+  const { title: _title, intro: _intro, ...shared } = cleanHeader(latest.header);
+  return shared;
+}
+
+// Lignes de l'entreprise, dans l'ordre d'affichage (PDF et aperçu).
+export function headerLines(header, t) {
+  const value = key => clean(header?.[key]);
+  const split = key => value(key).split(/\r?\n/).map(clean).filter(Boolean);
+  return [
+    ...(value('company') ? [{ text: value('company'), bold: true }] : []),
+    ...[
+      ...split('address'),
+      value('phone') && t('quitus.header.phoneLine', { value: value('phone') }),
+      value('email'),
+      value('siret') && t('quitus.header.siretLine', { value: value('siret') }),
+      ...split('extra'),
+    ].filter(Boolean).map(text => ({ text, bold: false })),
+  ];
+}
+
+// Signé : en-tête copié à la signature, jamais celui d'aujourd'hui. Brouillon : en-tête actuel du dossier.
+export const quitusHeader = (quitus, forms) => (quitus.status === 'signed' ? quitus.header : forms.find(form => form.id === quitus.formId)?.header) || null;
 
 // Version enregistrée : textes nettoyés, options vides retirées.
 export function cleanForm(form) {
+  const header = cleanHeader(form.header);
   return {
     name: clean(form.name),
+    ...(header ? { header } : {}),
     sections: form.sections.map(section => ({
       id: section.id,
       title: clean(section.title),

@@ -10,8 +10,10 @@ import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/fo
 import Segmented from '../ui/Segmented';
 import { FieldInput, INPUT } from './QuitusFields';
 import { errorKey } from './QuitusFill';
+import { HeaderEditor, HeaderPreview } from './QuitusHeader';
 import {
-  allFields, createField, createSection, duplicateField, FIELD_TYPES, formError, insertField, LIMITS, moveField, patchField, patchSection,
+  allFields, companyHeader, createField, createSection, duplicateField, FIELD_TYPES, formError, hasCompanyInfo, insertField, LIMITS, logoPath, moveField,
+  newId, patchField, patchSection,
   pushHistory, redo, removeField, startHistory, stepField, stepSection, undo,
 } from './quitusModel';
 
@@ -139,11 +141,11 @@ function FieldCard({ t, item, number, first, last, dragging, handleProps, onPatc
   );
 }
 
-function Preview({ t, form }) {
+function Preview({ t, api, form }) {
   return (
     <div className="mx-auto max-w-80 rounded-xl border-4 border-slate-800 bg-(--app-surface) p-2.5" data-quitus-preview>
-      <p className="break-words px-1 pb-2 text-sm font-bold text-slate-950">{form.name || t('quitus.editor.namePlaceholder')}</p>
       <div className="space-y-2.5">
+        <HeaderPreview t={t} api={api} header={form.header} folderName={form.name} />
         {form.sections.map(section => (
           <div key={section.id} className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
             <p className="break-words text-sm font-bold text-slate-950">{section.title}</p>
@@ -154,13 +156,15 @@ function Preview({ t, form }) {
           <p className="mb-2 text-sm font-bold text-slate-950">{t('quitus.sign.title')}</p>
           <div className="h-16 rounded-lg border-2 border-dashed border-slate-300" />
         </div>
+        {form.header?.hideFooter !== true && form.header?.footer?.trim() && <p className="whitespace-pre-line break-words px-1 text-center text-[11px] text-slate-600">{form.header.footer.trim()}</p>}
+        {form.header?.hideFooter !== true && <p className="flex items-center justify-center gap-1 px-1 text-[11px] text-slate-600"><img src="/icons/favicon-64.png" alt="" className="h-3.5 w-3.5" />{t('quitus.pdf.generatedBy')}</p>}
       </div>
     </div>
   );
 }
 
 // `onDraft(form | null)` : formulaire non enregistré, gardé en mémoire si l'on change d'onglet ; `restored` : on le reprend.
-export default function QuitusFormEditor({ t, initial, restored = false, onSave, onClose, onDraft }) {
+export default function QuitusFormEditor({ t, api, projectCode, forms = [], initial, restored = false, onSave, onClose, onDraft }) {
   const [history, setHistory] = useState(() => startHistory(initial));
   const form = history.present;
   const [side, setSide] = useState('fields');
@@ -218,6 +222,7 @@ export default function QuitusFormEditor({ t, initial, restored = false, onSave,
       setBusy(false);
     }
   };
+  const suggestion = hasCompanyInfo(form.header) ? null : companyHeader(forms, form.id);
   const removeSection = id => { updateSections(sections => sections.filter(section => section.id !== id)); setRemoving(null); };
   const marker = (sectionId, index) => drag?.target?.sectionId === sectionId && drag.target.index === index
     && <div className="h-1 rounded-full bg-blue-600" data-drop-marker />;
@@ -240,6 +245,10 @@ export default function QuitusFormEditor({ t, initial, restored = false, onSave,
           <label className="app-panel block p-4 text-sm font-semibold text-slate-800">{t('quitus.editor.name')}
             <input maxLength={LIMITS.formName} value={form.name} placeholder={t('quitus.editor.namePlaceholder')} onChange={event => { const { value } = event.target; update(current => ({ ...current, name: value }), 'name'); }} className={`${INPUT} mt-1 font-normal`} />
           </label>
+          <HeaderEditor
+            t={t} api={api} header={form.header} folderName={form.name} suggestion={suggestion} makeLogoPath={() => logoPath(projectCode, form.id, newId())}
+            onChange={(changes, key) => update(current => ({ ...current, header: { ...current.header, ...changes } }), key ? `header-${key}` : '')}
+          />
           <div ref={canvasRef} className="space-y-4">
             {form.sections.map((section, at) => (
               <div key={section.id} data-section={section.id} className="app-panel space-y-2.5 p-3 md:p-4">
@@ -287,7 +296,7 @@ export default function QuitusFormEditor({ t, initial, restored = false, onSave,
             <p className="text-[13px] text-slate-600">{t('quitus.editor.fieldsHint')}</p>
             <Palette t={t} onAdd={addToLast} dragProps={paletteDrag} />
           </div>
-          <div className={side === 'preview' ? '' : 'lg:hidden'}><Preview t={t} form={form} /></div>
+          <div className={side === 'preview' ? '' : 'lg:hidden'}><Preview t={t} api={api} form={form} /></div>
         </aside>
       </div>
 
