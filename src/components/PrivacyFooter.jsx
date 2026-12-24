@@ -1,6 +1,7 @@
 import React, { Fragment, useEffect, useState } from 'react';
 import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale, Database, Cookie, Clock } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
+import { BILLING_PLANS, PAYMENT_GRACE_DAYS } from '../utils/billingPlans';
 import { LEGAL_TABS, OPEN_LEGAL_EVENT } from './legalDocuments';
 
 const CONTACT_EMAIL = 'contact@batirpluspro.com';
@@ -231,6 +232,11 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         heures et absences, signatures des causeries sécurité, messages du tchat, outillage affecté.
                       </li>
                       <li>
+                        <strong>Abonnement payant :</strong> nom et adresse de facturation de l&apos;entreprise, e-mail
+                        du propriétaire, numéro de TVA éventuel, offre et état du paiement. Les coordonnées bancaires
+                        sont saisies chez Stripe : nous n&apos;y avons pas accès.
+                      </li>
+                      <li>
                         <strong>Données techniques :</strong> identifiant de notification et type de navigateur pour
                         les notifications push, données de vérification anti-robot (Google reCAPTCHA), préférences
                         enregistrées dans votre navigateur (langue, session).
@@ -249,6 +255,9 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         Permettre à l&apos;entreprise de coordonner ses chantiers, de suivre les heures et la sécurité
                         (obligations et intérêt légitime de l&apos;employeur).
                       </li>
+                      <li>
+                        Gérer l&apos;abonnement et la facturation (exécution du contrat et obligations comptables).
+                      </li>
                       <li>Vous envoyer des notifications (votre accord, donné dans le navigateur).</li>
                       <li>Sécuriser l&apos;accès au service (intérêt légitime).</li>
                     </ul>
@@ -265,6 +274,10 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         situées en France, authentification, notifications push, vérification anti-robot (reCAPTCHA).
                       </li>
                       <li><strong>Vercel Inc.</strong> : hébergement du site et de l&apos;interface.</li>
+                      <li>
+                        <strong>Stripe Payments Europe, Limited</strong> (Irlande) : paiement en ligne, abonnements et
+                        factures.
+                      </li>
                       <li><strong>Unsplash</strong> : image d&apos;illustration de l&apos;écran de connexion.</li>
                     </ul>
                     <p>
@@ -292,6 +305,9 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       <li>
                         <strong>Données de chantier :</strong> durée fixée par l&apos;entreprise cliente, dans la limite
                         de ses obligations légales, puis suppression ou restitution à la fin du contrat.
+                      </li>
+                      <li>
+                        <strong>Factures :</strong> 10 ans, durée légale de conservation des pièces comptables.
                       </li>
                       <li>
                         <strong>Identifiants de notification :</strong> supprimés à la déconnexion ou dès qu&apos;ils
@@ -349,14 +365,63 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                     </p>
                   </Section>
 
-                  <Section title="5. Tarifs">
+                  <Section title="5. Offres et tarifs">
+                    <ul className="list-disc pl-5 space-y-1">
+                      <li>
+                        <strong>Essentiel</strong> (gratuit) : {BILLING_PLANS.essentiel.maxAccounts} comptes et
+                        {' '}{BILLING_PLANS.essentiel.maxActiveProjects} chantier actif.
+                      </li>
+                      <li>
+                        <strong>Équipe</strong> (49&nbsp;€ par mois ou 490&nbsp;€ par an) : {BILLING_PLANS.equipe.maxAccounts}
+                        {' '}comptes et {BILLING_PLANS.equipe.maxActiveProjects} chantiers actifs.
+                      </li>
+                      <li>
+                        <strong>Pro</strong> (89&nbsp;€ par mois ou 890&nbsp;€ par an) : {BILLING_PLANS.pro.maxAccounts}
+                        {' '}comptes, chantiers sans limite.
+                      </li>
+                      <li>
+                        <strong>Entreprise</strong> (199&nbsp;€ par mois ou 1&nbsp;990&nbsp;€ par an) :
+                        {' '}{BILLING_PLANS.entreprise.maxAccounts} comptes, chantiers sans limite. Au-delà, sur devis.
+                      </li>
+                    </ul>
                     <p>
-                      L&apos;accès est gratuit pendant la phase de lancement. Les offres Multi-chantiers et
-                      Sur-mesure font l&apos;objet de conditions communiquées sur devis.
+                      Les comptes sont comptés par entreprise, administrateurs compris. À la limite, l&apos;ajout est
+                      refusé : aucun dépassement n&apos;est facturé et personne n&apos;est retiré. Les abonnements Pro
+                      souscrits avant l&apos;instauration du plafond de comptes restent sans limite de comptes.
+                    </p>
+                    <p>
+                      TVA non applicable, article 293&nbsp;B du CGI. Si l&apos;éditeur devient redevable de la TVA,
+                      elle s&apos;ajoute aux prix indiqués et les abonnés en sont informés au préalable.
                     </p>
                   </Section>
 
-                  <Section title="6. Disponibilité">
+                  <Section title="6. Abonnement et paiement">
+                    <p>
+                      L&apos;abonnement est réservé aux professionnels. Il est mensuel ou annuel, payable
+                      d&apos;avance, et se renouvelle automatiquement pour la même durée. Le paiement en ligne est
+                      assuré par Stripe : BÂTIR+ PRO n&apos;a pas accès aux coordonnées bancaires. Le bon de commande
+                      et le virement sont acceptés pour l&apos;offre Entreprise annuelle.
+                    </p>
+                    <p>
+                      Le propriétaire de l&apos;entreprise peut résilier à tout moment depuis le menu
+                      «&nbsp;Abonnement&nbsp;». La résiliation prend effet à la fin de la période déjà payée ; les
+                      limites de l&apos;offre Essentiel s&apos;appliquent ensuite.
+                    </p>
+                    <p>
+                      En cas de retard de paiement, l&apos;offre reste active {PAYMENT_GRACE_DAYS.charge_automatically} jours
+                      (paiement par carte ou prélèvement) ou {PAYMENT_GRACE_DAYS.send_invoice} jours (facture à régler
+                      par virement), puis les limites de l&apos;offre Essentiel s&apos;appliquent jusqu&apos;à la
+                      régularisation. Tout retard entraîne de plein droit des pénalités au taux de refinancement de
+                      la Banque centrale européenne majoré de 10 points, ainsi qu&apos;une indemnité forfaitaire de
+                      40&nbsp;€ pour frais de recouvrement. Aucun escompte n&apos;est accordé pour paiement anticipé.
+                    </p>
+                    <p>
+                      Toute modification de prix est annoncée aux abonnés avant de s&apos;appliquer, au plus tôt au
+                      renouvellement suivant.
+                    </p>
+                  </Section>
+
+                  <Section title="7. Disponibilité">
                     <p>
                       Nous faisons nos meilleurs efforts pour assurer l&apos;accès au service 24h/24, hors maintenance
                       et incidents des prestataires techniques. BÂTIR+ PRO est un outil d&apos;aide à
@@ -364,14 +429,14 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                     </p>
                   </Section>
 
-                  <Section title="7. Responsabilité">
+                  <Section title="8. Responsabilité">
                     <p>
                       Notre responsabilité est limitée aux dommages directs prouvés et ne couvre pas l&apos;usage fait
                       des informations par les utilisateurs.
                     </p>
                   </Section>
 
-                  <Section title="8. Suspension et fin">
+                  <Section title="9. Suspension et fin">
                     <p>
                       Un accès peut être suspendu en cas d&apos;usage non conforme. Vous pouvez demander à tout moment
                       la suppression de votre compte à <MailLink />. L&apos;entreprise peut obtenir l&apos;export de
@@ -379,14 +444,14 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                     </p>
                   </Section>
 
-                  <Section title="9. Évolution">
+                  <Section title="10. Évolution">
                     <p>
                       Les présentes conditions peuvent évoluer. Toute modification importante est signalée dans
                       l&apos;application.
                     </p>
                   </Section>
 
-                  <Section title="10. Droit applicable">
+                  <Section title="11. Droit applicable">
                     <p>
                       Les présentes conditions sont soumises au droit français. Les tribunaux compétents sont ceux du
                       ressort du siège de l&apos;éditeur.

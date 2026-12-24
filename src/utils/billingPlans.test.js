@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
+  PAYMENT_GRACE_DAYS,
   hasFullPlan, suggestedPlanId,
   ALL_TERRAIN_ROLES,
   BILLING_ACTIONS,
@@ -269,4 +270,8 @@ test('formule conseillée : la plus petite qui lève la limite', () => {
   assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'equipe'), 'pro');
   assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'pro'), 'entreprise');
   assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'entreprise'), 'entreprise');
+});
+
+test('délais de paiement des CGU alignés sur le serveur', () => {
+  assert.deepEqual({ ...PAYMENT_GRACE_DAYS }, { ...server.PAYMENT_GRACE_DAYS });
 });

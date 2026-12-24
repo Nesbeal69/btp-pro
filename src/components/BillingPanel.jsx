@@ -258,7 +258,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
               );
             })}
           </div>
-          <p className="text-[11px] text-slate-500">{t('billing.plans.allTools')}</p>
+          <p className="text-[11px] text-slate-500">{t('billing.plans.allTools')} {t('billing.subscription.vatNote')}</p>
         </section>
       )}
 

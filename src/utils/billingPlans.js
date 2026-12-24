@@ -253,6 +253,9 @@ export function billingActionFromError(error) {
 // ---- Formule réelle du compte (même ordre que le serveur, functions/projectAdmin.js accountPlan) ----
 
 // Statuts Stripe qui appliquent la formule payée (copie de functions/billingPlans.js).
+// Jours de grâce en cas de retard de paiement (affichés dans les CGU), alignés sur le serveur.
+export const PAYMENT_GRACE_DAYS = Object.freeze({ charge_automatically: 15, send_invoice: 30 });
+
 export const PAID_SUBSCRIPTION_STATUSES = Object.freeze(['active', 'trialing']);
 
 // Entreprise déjà passée par Stripe : formule de l'abonnement (Essentiel si impayé / résilié), sinon null.
