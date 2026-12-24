@@ -376,6 +376,7 @@ export const translations = {
         actions: "Actions",
       },
       field: {
+        onComputer: "Créez d’abord un dossier depuis un ordinateur.",
         fill: "Remplir un quitus",
         drafts: "Mes brouillons à reprendre",
         signed: "Mes quitus signés",
@@ -2752,6 +2753,7 @@ export const translations = {
         actions: "Actions",
       },
       field: {
+        onComputer: "Create a folder first, from a computer.",
         fill: "Fill in a sign-off",
         drafts: "My drafts to finish",
         signed: "My signed sign-offs",
@@ -5129,6 +5131,7 @@ export const translations = {
         actions: "Ações",
       },
       field: {
+        onComputer: "Crie primeiro uma pasta a partir de um computador.",
         fill: "Preencher um auto",
         drafts: "Os meus rascunhos a retomar",
         signed: "Os meus autos assinados",
@@ -7508,6 +7511,7 @@ export const translations = {
         actions: "Acțiuni",
       },
       field: {
+        onComputer: "Creați mai întâi un dosar de pe un calculator.",
         fill: "Completați un proces-verbal",
         drafts: "Ciornele mele de continuat",
         signed: "Procesele mele verbale semnate",

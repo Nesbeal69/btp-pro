@@ -9,12 +9,14 @@ let model;
 let tab;
 let pdf;
 let table;
+let field;
 let translations;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   model = await server.ssrLoadModule('/src/components/quitus/quitusModel.js');
   tab = await server.ssrLoadModule('/src/components/quitus/QuitusTab.jsx');
   table = await server.ssrLoadModule('/src/components/quitus/QuitusTable.jsx');
+  field = (await server.ssrLoadModule('/src/components/quitus/QuitusField.jsx')).default;
   pdf = await server.ssrLoadModule('/src/components/quitus/quitusPdf.js');
   ({ translations } = await server.ssrLoadModule('/src/i18n/translations.js'));
 });
@@ -247,6 +249,21 @@ test('nouveau quitus : dossier à choisir, création proposée aux responsables 
   assert.doesNotMatch(sheet({}), /quitus\.pickFormTitle|quitus\.templates/);
   assert.match(sheet({ onCreate: noop }), /quitus\.pickFormTitle/);
   assert.match(sheet({ forms: forms().slice(0, 1) }), /Réception/);
+});
+
+test('vue terrain : dossiers ouverts, ses propres quitus, aucune gestion même pour un responsable', () => {
+  const mine = [filed('d', 2, 'f1', 'A', '1', { createdBy: 'w1' }), filed('s', 3, 'f1', 'A', '1', { createdBy: 'w1', status: 'signed' }), filed('autre', 4, 'f1', 'A', '1', { createdBy: 'w2' })];
+  const show = (props = {}, context = {}) => renderToStaticMarkup(React.createElement(field, { t, locale: 'fr', items: mine, forms: forms(), loading: false, error: '', hasMore: false, loadingMore: false, context: { uid: 'w1', canManage: false, readOnly: false, ...context }, onMore: noop, onFill: noop, onOpen: noop, onDelete: noop, ...props }));
+  for (const canManage of [false, true]) {
+    const html = show({}, { canManage });
+    assert.deepEqual([...html.matchAll(/data-quitus-row="(\w+)"/g)].map(match => match[1]), ['d', 's']);
+    assert.deepEqual([...html.matchAll(/data-quitus-folder="(\w+)"/g)].map(match => match[1]), ['f1', 'vide']);
+    assert.equal(html.match(/quitus\.deleteNamed/g).length, 1);
+    assert.doesNotMatch(html, /quitus\.(newForm|editNamed|columns\.action|folders\.archiveNamed)|<table/);
+  }
+  assert.match(show({ hasMore: true }), /quitus\.field\.scope/);
+  assert.match(show({ forms: [] }), /quitus\.noFormsMember/);
+  assert.doesNotMatch(show({}, { readOnly: true }), /data-quitus-folder|quitus\.deleteNamed/);
 });
 
 test('nom du dossier : modèle traduit, formulaire renommé, puis nom conservé', () => {

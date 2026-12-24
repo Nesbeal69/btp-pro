@@ -37,7 +37,7 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
     await setDoc(doc(db, 'chantiers', CODE), { code: CODE, status: 'active', mode: 'company', companyId: 'co-1' });
-    const members = { adm: { chantierRole: 'admin' }, w1: {}, w2: {}, gone: { status: 'revoked' } };
+    const members = { adm: { chantierRole: 'admin' }, w1: {}, w2: {}, del: { canManageQuitus: true }, gone: { status: 'revoked', canManageQuitus: true } };
     for (const [uid, extra] of Object.entries(members)) {
       await setDoc(doc(db, 'users', uid), { status: 'approved', companyId: 'co-1', companyRole: 'member' });
       await setDoc(doc(db, 'chantier_members', `${uid}_${CODE}`), { userUid: uid, projectCode: CODE, status: 'approved', chantierRole: 'member', terrainRole: 'compagnon', ...extra });
@@ -61,6 +61,22 @@ test('formulaires : lus par les membres, écrits par les administrateurs', async
   await assertFails(updateDoc(doc(as('w1'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'w1' }));
   await assertFails(updateDoc(doc(as('adm'), forms, 'f'), { archived: 'oui', updatedAt: serverTimestamp(), updatedBy: 'adm' }));
   await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+});
+
+test('droit délégué : donné par un administrateur, dossiers et brouillons gérés, jamais un quitus signé', async () => {
+  const member = (uid, of = uid) => doc(as(uid), 'chantier_members', `${of}_${CODE}`);
+  await assertSucceeds(setDoc(doc(as('del'), forms, 'n'), formData('del')));
+  await assertSucceeds(updateDoc(doc(as('del'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'del' }));
+  await assertSucceeds(deleteDoc(doc(as('del'), base, 'd1')));
+  await assertFails(deleteDoc(doc(as('del'), base, 's1')));
+  await assertFails(setDoc(doc(as('gone'), forms, 'x'), formData('gone')));
+  await assertFails(updateDoc(member('w1'), { canManageQuitus: true }));
+  await assertFails(updateDoc(member('del', 'w1'), { canManageQuitus: true }));
+  await assertFails(updateDoc(member('adm', 'w1'), { canManageQuitus: 'oui' }));
+  await assertSucceeds(updateDoc(member('adm', 'w1'), { canManageQuitus: true }));
+  await assertSucceeds(setDoc(doc(as('w1'), forms, 'w'), formData('w1')));
+  await assertSucceeds(updateDoc(member('adm', 'del'), { canManageQuitus: false }));
+  await assertFails(setDoc(doc(as('del'), forms, 'z'), formData('del')));
 });
 
 test('dossier obligatoire : existant et non archivé ; un brouillon déjà créé reste modifiable', async () => {

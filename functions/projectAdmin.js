@@ -524,6 +524,7 @@ function approvedMemberFields(uid, now, { terrainRole = "compagnon", teamId = nu
     teamId,
     terrainRole,
     canManageEquipment: false,
+    canManageQuitus: false,
     canDispatchReclamations: false,
     allowedTeamIds: [],
     approvedAt: now().toISOString(),

@@ -312,7 +312,7 @@ test("anciens membres : comptés comme salariés, validation sans type identique
   const approved = member(db, `w1_${A}`);
   for (const [key, value] of Object.entries({
     status: "approved", chantierRole: "member", teamId: null, terrainRole: "compagnon",
-    canManageEquipment: false, canDispatchReclamations: false, approvedBy: "adm1",
+    canManageEquipment: false, canManageQuitus: false, canDispatchReclamations: false, approvedBy: "adm1",
   })) assert.deepEqual(approved[key], value, key);
   assert.deepEqual(approved.allowedTeamIds, []);
   // Les anciens membres ne sont pas modifiés.

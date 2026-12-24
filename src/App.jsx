@@ -1176,6 +1176,8 @@ const myApprovedChantiers = useMemo(() => {
     && activeMembership.canManageEquipment === true
     && (isAdmin || activeTerrainRole !== 'chef_equipe')
   );
+  // Droit délégué par l'administrateur, pour ce chantier seulement (dossiers, formulaires et suivi des quitus).
+  const hasQuitusManagementCapability = Boolean(activeMembershipIsCanonical && hasProjectAccess && activeMembership.canManageQuitus === true);
   const isTeamLead = Boolean(
     activeMembershipIsCanonical
     && !isAdmin
@@ -4795,6 +4797,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (typeof updates.canManageEquipment === 'boolean') {
       payload.canManageEquipment = updates.canManageEquipment;
     }
+    if (typeof updates.canManageQuitus === 'boolean') {
+      payload.canManageQuitus = updates.canManageQuitus;
+    }
     if (typeof updates.canDispatchReclamations === 'boolean') {
       payload.canDispatchReclamations = updates.canDispatchReclamations;
       if (!updates.canDispatchReclamations) payload.allowedTeamIds = [];
@@ -7667,6 +7672,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
                                     type="checkbox"
+                                    checked={membership.canManageQuitus === true}
+                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                      canManageQuitus: event.target.checked,
+                                    })}
+                                  />
+                                  {t('quitus.capability')}
+                                </label>
+                                <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
+                                  <input
+                                    type="checkbox"
                                     checked={getDispatchDraft(membership).enabled}
                                     onChange={event => updateDispatchDraft(membership, {
                                       enabled: event.target.checked,
@@ -7852,7 +7867,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               projectName={activeChantierObj?.name || ''}
               uid={authenticatedUserId}
               userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
-              canManage={isAdmin}
+              canManage={isAdmin || hasQuitusManagementCapability}
               readOnly={activeProjectArchived}
               savedColumns={currentUser?.quitusColumns}
               saveColumns={saveQuitusColumns}

@@ -868,7 +868,7 @@ service cloud.firestore {
           && data.status == 'pending'
           && data.chantierRole == 'member'
           && !data.keys().hasAny([
-            'teamId', 'terrainRole', 'canManageEquipment',
+            'teamId', 'terrainRole', 'canManageEquipment', 'canManageQuitus',
             'canDispatchReclamations', 'allowedTeamIds'
           ])
           && exists(chantierPath(data.projectCode))
@@ -974,7 +974,7 @@ service cloud.firestore {
               'rejectedAt', 'rejectedBy', 'removedAt', 'removedBy',
               'removedByName', 'removedHistory', 'userIdNum', 'userName',
               'firstName', 'name', 'role', 'teamId', 'terrainRole',
-              'canManageEquipment', 'canDispatchReclamations', 'allowedTeamIds'
+              'canManageEquipment', 'canManageQuitus', 'canDispatchReclamations', 'allowedTeamIds'
             ])
             && (
               request.resource.data.status != 'approved'
@@ -989,6 +989,7 @@ service cloud.firestore {
                 && request.resource.data.get('teamId', null) == null
                 && request.resource.data.get('terrainRole', 'compagnon') == 'compagnon'
                 && request.resource.data.get('canManageEquipment', false) == false
+                && request.resource.data.get('canManageQuitus', false) == false
                 && request.resource.data.get('canDispatchReclamations', false) == false
                 && request.resource.data.get('allowedTeamIds', []) == []
               )
@@ -1003,7 +1004,7 @@ service cloud.firestore {
             && request.resource.data.status == resource.data.status
             && request.resource.data.chantierRole == resource.data.chantierRole
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'teamId', 'terrainRole', 'canManageEquipment',
+              'teamId', 'terrainRole', 'canManageEquipment', 'canManageQuitus',
               'canDispatchReclamations', 'allowedTeamIds'
             ])
             && (
@@ -1033,6 +1034,7 @@ service cloud.firestore {
               !request.resource.data.keys().hasAny(['canManageEquipment'])
               || request.resource.data.canManageEquipment is bool
             )
+            && request.resource.data.get('canManageQuitus', false) is bool
             && (
               !request.resource.data.keys().hasAny(['canDispatchReclamations'])
               || request.resource.data.canDispatchReclamations is bool
@@ -1420,12 +1422,19 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Onglet Quitus : un dossier = un formulaire, écrit par les administrateurs du chantier et utilisable par tous
-      // ses membres. Jamais supprimé, car ses quitus y restent classés : `archived` le retire des choix.
+      // Onglet Quitus : un dossier = un formulaire, écrit par les responsables et utilisable par tous les membres.
+      // Jamais supprimé, car ses quitus y restent classés : `archived` le retire des choix.
       // Voir src/components/quitus/quitusModel.js. Sans rapport avec les collections rehab*.
+      // Responsable : administrateur du chantier, ou membre à qui il a délégué ce droit pour ce chantier.
+      function isQuitusManager() {
+        return hasProjectAccess(projectCode)
+          && (get(membershipPath(request.auth.uid, projectCode)).data.get('canManageQuitus', false) == true
+            || isProjectAdmin(projectCode));
+      }
+
       match /quitusForms/{formId} {
         allow read: if hasProjectAccess(projectCode);
-        allow create, update: if projectOpen(projectCode) && isProjectAdmin(projectCode)
+        allow create, update: if projectOpen(projectCode) && isQuitusManager()
           && request.resource.data.keys().hasOnly(['name', 'sections', 'archived', 'updatedAt', 'updatedBy'])
           && request.resource.data.get('archived', false) is bool
           && request.resource.data.name is string
@@ -1508,7 +1517,7 @@ service cloud.firestore {
           );
         allow delete: if projectOpen(projectCode) && hasProjectAccess(projectCode)
           && resource.data.status == 'draft'
-          && (resource.data.createdBy == request.auth.uid || isProjectAdmin(projectCode));
+          && (resource.data.createdBy == request.auth.uid || isQuitusManager());
       }
 
       match /rehabQuitusModels/{modelId} {

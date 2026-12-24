@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowLeft, CheckCircle2, ChevronRight, ClipboardSignature, Columns3, Copy, FileText, Folder, Loader2, Pencil, Plus, RotateCcw } from 'lucide-react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import ConfirmSheet from '../ConfirmSheet';
 import EmptyState from '../ui/EmptyState';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
@@ -8,6 +9,7 @@ import SearchField from '../ui/SearchField';
 import Segmented from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
 import StatStrip from '../ui/StatStrip';
+import QuitusField from './QuitusField';
 import QuitusFill, { errorKey } from './QuitusFill';
 import QuitusFormEditor from './QuitusFormEditor';
 import { ColumnSheet, QuitusTable } from './QuitusTable';
@@ -179,6 +181,8 @@ function TemplateSheet({ t, onPick, onClose }) {
 // Formulaire en cours d'édition, gardé en mémoire (cet onglet du navigateur seulement) si l'on change de module.
 let keptEditor = null;
 
+// Gestion (dossiers, formulaires, colonnes, suivi) : responsables, sur ordinateur. Sinon, parcours terrain.
+// La taille d'écran ne change que l'affichage : les règles Firestore contrôlent le droit, quel que soit l'appareil.
 export default function QuitusTab({ t, locale, api, db, projectCode, projectName, uid, userName, canManage, readOnly, columns, onSaveColumns, onNotify }) {
   const [page, setPage] = useState({ items: new Map(), cursor: null, full: false, loading: true });
   const [loadedForms, setForms] = useState(null);
@@ -194,6 +198,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const [choosing, setChoosing] = useState(null); // dossier dont on règle les colonnes
   const [busy, setBusy] = useState(false);
   const paged = useRef(false); // pages suivantes chargées : le curseur n'est plus celui de la première page
+  const managing = useMediaQuery('(min-width: 64rem)') && canManage;
   const context = { uid, canManage, readOnly };
   const forms = loadedForms || EMPTY;
 
@@ -258,6 +263,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const fill = form => show(() => { setFolderId(form.id); setOpen(createQuitus(form)); });
   const edit = (form, options = {}) => show(() => setEditing({ form, ...options }));
 
+  // Éditeur ouvert : gardé si la fenêtre rétrécit, pour ne pas perdre la saisie.
   if (editing) {
     return (
       <QuitusFormEditor
@@ -280,20 +286,23 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
   }
   const askedName = asking && (asking.kind === 'archive' ? asking.item.name : `${quitusTitle(asking.item)} (${shortId(asking.item.id)})`);
+  const shared = {
+    t, locale, items, forms, loading: page.loading || !loadedForms, error, hasMore: page.full, loadingMore, onMore: more, context,
+    onOpen: item => show(() => setOpen(item)), onDelete: item => setAsking({ kind: 'delete', item }),
+  };
   return (
     <>
-      <QuitusView
-        t={t} locale={locale} items={items} forms={forms} loading={page.loading || !loadedForms} error={error} hasMore={page.full} loadingMore={loadingMore} onMore={more}
-        context={context} folderId={folderId} onFolder={id => { setFolderId(id); setSearch(''); setStatus('all'); }} search={search} onSearch={setSearch} status={status} onStatus={setStatus}
+      {!managing ? <QuitusField {...shared} onFill={fill} /> : <QuitusView
+        {...shared} folderId={folderId} onFolder={id => { setFolderId(id); setSearch(''); setStatus('all'); }} search={search} onSearch={setSearch} status={status} onStatus={setStatus}
         columns={columns} onColumns={setChoosing}
-        onNew={form => (form ? fill(form) : setPicking('folder'))} onOpen={item => show(() => setOpen(item))} onDelete={item => setAsking({ kind: 'delete', item })}
+        onNew={form => (form ? fill(form) : setPicking('folder'))}
         onNewForm={() => setPicking('form')} onEditForm={form => edit(form)}
         onCopyForm={form => edit(duplicateForm(form, t('quitus.copyOf', { name: form.name })))}
         onArchiveForm={(form, archived) => (archived ? setAsking({ kind: 'archive', item: form }) : archive(form, false))}
-      />
-      {picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={canManage ? () => setPicking('form-fill') : null} onClose={() => setPicking('')} />}
-      {(picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} onPick={form => edit(form, { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
-      {choosing && (
+      />}
+      {managing && picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={() => setPicking('form-fill')} onClose={() => setPicking('')} />}
+      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} onPick={form => edit(form, { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
+      {managing && choosing && (
         <ColumnSheet
           t={t} columns={folderColumns(choosing)} toggled={columns?.[choosing.id] || EMPTY} onClose={() => setChoosing(null)}
           onApply={async toggled => {
