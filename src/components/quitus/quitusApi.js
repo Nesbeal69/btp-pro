@@ -27,9 +27,10 @@ export function subscribeForms(db, projectCode, onItems, onError) {
   return onSnapshot(query(formsRef(db, projectCode), limit(100)), snapshot => onItems(snapshot.docs.map(read)), onError);
 }
 
+// Pages dans l'ordre de création, comme le classement : une page plus ancienne s'ajoute toujours à la fin.
 // Première page en direct. onPage({ items, removedIds, cursor, full }).
 export function subscribeQuitus(db, projectCode, onPage, onError) {
-  return onSnapshot(query(quitusRef(db, projectCode), orderBy('updatedAt', 'desc'), limit(PAGE_SIZE)), snapshot => {
+  return onSnapshot(query(quitusRef(db, projectCode), orderBy('createdAt', 'desc'), limit(PAGE_SIZE)), snapshot => {
     const full = snapshot.size === PAGE_SIZE;
     onPage({
       items: snapshot.docs.map(read),
@@ -42,7 +43,7 @@ export function subscribeQuitus(db, projectCode, onPage, onError) {
 }
 
 export async function readOlderQuitus(db, projectCode, cursor) {
-  const snapshot = await getDocs(query(quitusRef(db, projectCode), orderBy('updatedAt', 'desc'), startAfter(cursor), limit(PAGE_SIZE)));
+  const snapshot = await getDocs(query(quitusRef(db, projectCode), orderBy('createdAt', 'desc'), startAfter(cursor), limit(PAGE_SIZE)));
   return { items: snapshot.docs.map(read), cursor: snapshot.docs.at(-1) || cursor, full: snapshot.size === PAGE_SIZE };
 }
 

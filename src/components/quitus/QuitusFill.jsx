@@ -5,7 +5,7 @@ import ConfirmSheet from '../ConfirmSheet';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import { FieldAnswer, FieldInput, INPUT, SignatureInput } from './QuitusFields';
 import { blobToDataUrl } from './quitusImages';
-import { LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, toMillis } from './quitusModel';
+import { LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, toMillis } from './quitusModel';
 import { buildQuitusPdf } from './quitusPdf';
 
 export const errorKey = error => (error?.quitusCode ? `quitus.errors.${error.quitusCode}` : error?.code === 'permission-denied' ? 'quitus.errors.denied' : 'quitus.errors.generic');
@@ -15,7 +15,7 @@ export function StatusBadge({ t, status }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${signed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{t(`quitus.status.${signed ? 'signed' : 'draft'}`)}</span>;
 }
 
-export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, buildings = [], readOnly, onClose, onNotify }) {
+export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, buildings = [], readOnly, onClose, onSaved, onNotify }) {
   const [quitus, setQuitus] = useState(initial);
   const [signerName, setSignerName] = useState(initial.place?.client || '');
   const [signerTouched, setSignerTouched] = useState(false);
@@ -51,16 +51,21 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
     const run = async () => {
       if (!signing && !dirty.current) return;
       dirty.current = false;
+      const sent = latest.current;
+      const before = progress.current.revision;
       try {
-        await api.saveQuitus(db, { projectCode, quitus: latest.current, progress: progress.current, uid, userName, signing });
+        await api.saveQuitus(db, { projectCode, quitus: sent, progress: progress.current, uid, userName, signing });
+        onSaved(savedQuitus(sent, progress.current.revision, signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: new Date(), signedBy: uid } : {}));
       } catch (failure) {
         dirty.current = true;
+        // Coupure en cours d'envoi : la première étape a pu être enregistrée.
+        if (progress.current.revision > before) onSaved(savedQuitus(sent, progress.current.revision));
         throw failure;
       }
     };
     saving.current = (saving.current || Promise.resolve()).catch(() => {}).then(run);
     return saving.current;
-  }, [api, db, projectCode, uid, userName]);
+  }, [api, db, projectCode, uid, userName, onSaved]);
 
   // Changement d'onglet sans passer par « Retour » : le brouillon part quand même.
   const leave = useRef(null);

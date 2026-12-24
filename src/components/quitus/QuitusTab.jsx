@@ -11,7 +11,7 @@ import StatStrip from '../ui/StatStrip';
 import QuitusFill, { errorKey, StatusBadge } from './QuitusFill';
 import QuitusFormEditor from './QuitusFormEditor';
 import {
-  allFields, canDeleteQuitus, createForm, createQuitus, documentName, duplicateForm, filterQuitus, formFromTemplate, knownBuildings, newId,
+  allFields, applySaved, canDeleteQuitus, createForm, createQuitus, documentName, duplicateForm, filterQuitus, formFromTemplate, knownBuildings, newId,
   placeLabel, quitusByDocument, quitusByUnit, quitusTitle, shortPlace, TEMPLATE_IDS, toMillis,
 } from './quitusModel';
 
@@ -277,6 +277,10 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
 
   const items = useMemo(() => [...page.items.values()], [page.items]);
   const buildings = useMemo(() => knownBuildings(items), [items]);
+  const saved = useCallback(quitus => setPage(current => {
+    const next = applySaved(current.items, quitus);
+    return next === current.items ? current : { ...current, items: next };
+  }), []);
   const more = async () => {
     setLoadingMore(true);
     try {
@@ -322,7 +326,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     );
   }
   if (open) {
-    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onNotify={onNotify} />;
+    return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
   }
   return (
     <>

@@ -61,7 +61,7 @@ test('formulaires : lus par les membres, écrits par les administrateurs', async
 });
 
 test('lecture : membres approuvés seulement, 50 quitus par requête au plus', async () => {
-  const list = (uid, size) => getDocs(query(collection(as(uid), base), orderBy('updatedAt', 'desc'), limit(size)));
+  const list = (uid, size) => getDocs(query(collection(as(uid), base), orderBy('createdAt', 'desc'), limit(size)));
   await assertSucceeds(list('w2', 50));
   await assertFails(list('w2', 51));
   await assertFails(list('gone', 50));

@@ -520,7 +520,7 @@ export const translations = {
       },
       errors: {
         load: "Impossible de charger les quitus. Vérifiez votre connexion ou votre accès au chantier.",
-        denied: "Enregistrement refusé : une autre personne vient de modifier ou de signer ce document, ou vos droits ont changé. Notez votre saisie, puis rouvrez-le.",
+        denied: "Enregistrement refusé : une autre personne vient de modifier ou de signer ce document, ou vos droits ont changé. Notez votre saisie, changez d’onglet, puis revenez dans Quitus.",
         generic: "L’enregistrement a échoué. Réessayez.",
         offline: "Pas de connexion : gardez cet écran ouvert et réessayez dès le retour du réseau.",
         tooLarge: "Ce quitus est trop long. Réduisez les textes ou les signatures.",
@@ -2874,7 +2874,7 @@ export const translations = {
       },
       errors: {
         load: "Could not load the sign-offs. Check your connection or your site access.",
-        denied: "Save refused: someone else has just changed or signed this document, or your rights have changed. Note what you entered, then reopen it.",
+        denied: "Save refused: someone else has just changed or signed this document, or your rights have changed. Note what you entered, switch to another tab, then come back to Sign-offs.",
         generic: "Saving failed. Try again.",
         offline: "No connection: keep this screen open and try again once you are back online.",
         tooLarge: "This sign-off is too long. Shorten the texts or signatures.",
@@ -5229,7 +5229,7 @@ export const translations = {
       },
       errors: {
         load: "Não foi possível carregar os autos. Verifique a ligação ou o acesso à obra.",
-        denied: "Gravação recusada: outra pessoa acabou de alterar ou assinar este documento, ou os seus direitos mudaram. Anote o que introduziu e volte a abri-lo.",
+        denied: "Gravação recusada: outra pessoa acabou de alterar ou assinar este documento, ou os seus direitos mudaram. Anote o que introduziu, mude de separador e volte a este.",
         generic: "A gravação falhou. Tente novamente.",
         offline: "Sem ligação: mantenha este ecrã aberto e tente de novo quando a rede voltar.",
         tooLarge: "Este auto é demasiado longo. Reduza os textos ou as assinaturas.",
@@ -7586,7 +7586,7 @@ export const translations = {
       },
       errors: {
         load: "Procesele-verbale nu au putut fi încărcate. Verificați conexiunea sau accesul la șantier.",
-        denied: "Salvare refuzată: altcineva tocmai a modificat sau a semnat acest document ori drepturile dvs. s-au schimbat. Notați ce ați introdus, apoi redeschideți-l.",
+        denied: "Salvare refuzată: altcineva tocmai a modificat sau a semnat acest document ori drepturile dvs. s-au schimbat. Notați ce ați introdus, treceți la altă filă, apoi reveniți la aceasta.",
         generic: "Salvarea a eșuat. Încercați din nou.",
         offline: "Fără conexiune: păstrați acest ecran deschis și încercați din nou când revine rețeaua.",
         tooLarge: "Acest proces-verbal este prea lung. Reduceți textele sau semnăturile.",

@@ -141,6 +141,30 @@ test('classement : le plus récemment créé d’abord à chaque niveau, l’ide
   assert.deepEqual(model.knownBuildings(archive), ['A', 'B']);
 });
 
+test('pages plus anciennes : ajoutées à la fin, rien ne s’insère au milieu', () => {
+  const all = Array.from({ length: 120 }, (_, index) => filed(`q${index}`, 1000 - index, `f${index % 3}`, index % 2 ? 'A' : 'B', String(index % 5), { updatedAt: (index * 37) % 120 }));
+  const shape = list => model.quitusByDocument(list).flatMap(folder => folder.buildings.flatMap(building => building.units.map(unit => [`${folder.key}/${building.key}/${unit.key}`, unit.items.map(item => item.id)])));
+  const first = shape(all.slice(0, model.PAGE_SIZE));
+  const second = new Map(shape(all.slice(0, 2 * model.PAGE_SIZE)));
+  for (const [key, ids] of first) assert.deepEqual(second.get(key).slice(0, ids.length), ids, key);
+  const units = list => model.quitusByUnit(list).map(unit => unit.key);
+  const before = units(all.slice(0, 7));
+  assert.deepEqual(units(all).slice(0, before.length), before);
+});
+
+test('enregistrement d’un quitus hors de la première page : liste à jour, fichier photo retiré', () => {
+  const fields = [{ id: 'pic', type: 'photo', label: 'P' }];
+  const old = { ...filed('a1', 100, 'f1', 'A', '12'), revision: 3, sections: [{ id: 's', title: 'S', fields }], answers: {} };
+  const list = new Map([['a1', old]]);
+  const edited = { ...old, title: ' Neuf ', answers: { pic: [{ id: 'p', path: 'x', blob: {} }] } };
+  const next = model.applySaved(list, model.savedQuitus(edited, 4, { status: 'signed' })).get('a1');
+  assert.deepEqual([next.title, next.revision, next.status, next.createdAt], ['Neuf', 4, 'signed', 100]);
+  assert.deepEqual(next.answers.pic, [{ id: 'p', path: 'x' }]);
+  assert.equal(list.get('a1'), old, 'liste d’origine intacte');
+  assert.equal(model.applySaved(list, model.savedQuitus(edited, 3)), list, 'version déjà reçue');
+  assert.equal(model.applySaved(new Map(), model.savedQuitus(edited, 4)).size, 0, 'nouveau quitus : reçu par la première page');
+});
+
 test('vue par document : dossiers, dossier ouvert, recherche dans tous les dossiers', () => {
   const show = props => render({ items: archive, grouping: 'document', ...props });
   const folders = show();

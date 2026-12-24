@@ -218,6 +218,18 @@ export function filterQuitus(items, { search = '', status = 'all' } = {}) {
   }).sort(byNewest);
 }
 
+// Contenu enregistré, tel qu'il est lu dans Firestore : photos sans leur fichier, sinon elles seraient renvoyées.
+export const savedQuitus = (quitus, revision, signed = {}) => ({
+  ...quitus, title: clean(quitus.title), answers: cleanAnswers(quitus.sections, quitus.answers), revision, updatedAt: new Date(), ...signed,
+});
+// Seule la première page est suivie en direct : un quitus plus ancien est remplacé ici après son enregistrement.
+// Une version déjà reçue de Firestore (même révision ou plus récente) est gardée.
+export function applySaved(items, saved) {
+  const current = items.get(saved.id);
+  if (!current || current.revision >= saved.revision) return items;
+  return new Map(items).set(saved.id, { ...current, ...saved });
+}
+
 // --- Classement -----------------------------------------------------------------------------------------------
 
 // Du plus récemment créé au plus ancien, puis par identifiant : ordre stable. Compléter ou signer un quitus ne le
