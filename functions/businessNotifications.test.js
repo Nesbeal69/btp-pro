@@ -40,14 +40,15 @@ test('material requests notify administrators and the team lead, then the reques
     { legacyUserIds: [301] });
 });
 
-test('reclamations notify the targeted teams with their dispatchers, or the site, and transfers only new teams', () => {
+test('reclamations notify the targeted teams with their dispatchers, or administrators and the office, and transfers only new teams', () => {
   const created = reclamationCreatedIntent({
     projectCode: 'SITE-1', apartment: '12', observation: 'Fuite', teamId: 'a', targetTeamIds: ['a', 'b'],
     hasRdv: true, rdvDate: '2026-12-18', rdvTime: '09:00', createdByUid: 'admin',
   }, 'c1', at);
   assert.deepEqual(created.include, { teamIds: ['a', 'b'], teamDispatchers: true });
   assert.equal(created.textParams.rdvTime, '09:00');
-  assert.deepEqual(reclamationCreatedIntent({ projectCode: 'SITE-1', observation: 'Fuite', scopeType: 'project' }, 'c2', at).include, { everyone: true });
+  assert.deepEqual(reclamationCreatedIntent({ projectCode: 'SITE-1', observation: 'Fuite', scopeType: 'project' }, 'c2', at).include,
+    { admins: true, officeDispatchers: true });
   assert.equal(reclamationCreatedIntent({ projectCode: 'SITE-1', observation: 'Fuite', scopeType: 'user' }, 'c3', at), null);
   const transfers = reclamationTransferIntents(
     { projectCode: 'SITE', teamId: 'a', targetTeamIds: ['a', 'c'] },

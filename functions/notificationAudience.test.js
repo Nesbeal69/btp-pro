@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { buildRecipientNotifications, notificationDocumentId, selectRecipients } = require('./notificationAudience');
+const { reclamationCreatedIntent } = require('./businessNotifications');
 const { mergeAssignedTool } = require('./notificationDispatch');
 const { renderNotification } = require('./notificationCopy');
 
@@ -50,6 +51,20 @@ test('role audiences: administrators, team leads, equipment managers and reclama
     ['dispatcher', 'lead-a', 'muted', 'noplanning', 'worker-a']);
   assert.deepEqual(uids(selectRecipients({ ...context, tabName: 'reclamations', include: { teamIds: ['b'], teamDispatchers: true } })),
     ['worker-b']);
+});
+
+test('a reclamation without team reaches only administrators and the dispatching office, never workers or leads', () => {
+  const office = member('office', null, { terrainRole: 'bureau_coordination', canDispatchReclamations: true });
+  const officeReader = member('office-reader', null, { terrainRole: 'bureau_coordination' });
+  const intent = reclamationCreatedIntent({
+    projectCode: 'SITE-1', observation: 'Fuite', scopeType: 'project', teamId: null, targetTeamIds: [], createdByUid: 'author',
+  }, 'c1', '2026-12-17T10:00:00.000Z');
+  const recipients = selectRecipients({
+    ...context, tabName: intent.tabName, include: intent.include, excludeUids: intent.excludeUids,
+    memberships: [...context.memberships, office, officeReader],
+    usersByUid: new Map([...context.usersByUid, ['office', user()], ['office-reader', user()]]),
+  });
+  assert.deepEqual(uids(recipients), ['admin', 'office']);
 });
 
 test('explicit recipients by UID or by legacy numeric ID resolve to the same single person', () => {

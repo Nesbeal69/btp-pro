@@ -30,17 +30,32 @@ service cloud.firestore {
     }
 
     function approvedMembership(uid, projectCode) {
-      return signedIn()
-        && projectCode is string
+      return projectCode is string
         && approvedMembershipDocument(get(membershipPath(uid, projectCode)), uid, projectCode);
     }
 
     // Une seule lecture et un seul chemin construit : ces contrôles sont répétés dans les règles les plus lourdes.
+    // endAt est testé ici même : sans date de fin (cas courant), presque rien n'est pris au budget d'expressions.
     function approvedMembershipDocument(membership, uid, projectCode) {
       return membership != null
-        && membership.data.userUid == uid
-        && membership.data.projectCode == projectCode
-        && membership.data.status == 'approved';
+        && approvedMember(membership.data, uid, projectCode);
+    }
+
+    function approvedMember(member, uid, projectCode) {
+      return member.userUid == uid
+        && member.projectCode == projectCode
+        && member.status == 'approved'
+        && (member.get('endAt', null) == null || externalAccessOpen(member));
+    }
+
+    // Externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la clôture nocturne. Le jour se
+    // termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la fin de la journée.
+    // Date illisible = accès refusé. Sans endAt, ou pour les autres types d'affectation : inchangé.
+    function externalAccessOpen(member) {
+      return member.get('assignmentType', '') != 'external'
+        || member.get('endAt', null) == null
+        || request.time < timestamp.date(int(member.endAt.split('-')[0]), int(member.endAt.split('-')[1]),
+          int(member.endAt.split('-')[2])) + duration.value(23, 'h');
     }
 
     // Chantier archivé : consultable, mais plus aucune écriture client (désarchivage via Cloud Function).
@@ -388,7 +403,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && externalAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -545,8 +561,11 @@ service cloud.firestore {
         && request.resource.data.firestoreId == uid
         && request.resource.data.projectCode is string
         && request.resource.data.activeChantierCode == request.resource.data.projectCode
+        // Ce numéro ouvre les anciens documents sans UID : il doit dater de l'inscription (ms, à 5 min près),
+        // donc ne peut pas être celui d'un compte existant. Il n'est plus modifiable ensuite.
         && request.resource.data.userIdNum is int
-        && request.resource.data.userIdNum > 0
+        && request.resource.data.userIdNum >= request.time.toMillis() - 300000
+        && request.resource.data.userIdNum <= request.time.toMillis() + 300000
         && request.resource.data.id == request.resource.data.userIdNum
         && request.resource.data.sharePhone is bool
         && request.resource.data.restModeEnabled is bool
@@ -700,7 +719,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && externalAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -2040,7 +2060,14 @@ service cloud.firestore {
           && membership.get('chantierRole', 'member') != 'admin';
         return (
             scopeType == 'team'
-            && (isLead ? currentUserTeamMatchesDocument(data) : planTargetsCurrentUser(data))
+            && (
+              isLead
+                ? currentUserTeamMatchesDocument(data)
+                // Feuille adressée à « tous » : seulement ceux de cette équipe. Feuille nominative : son destinataire.
+                : (data.get('teamId', null) is string && data.get('teamId', null) == membership.get('teamId', null)
+                  ? planTargetsCurrentUser(data)
+                  : planTargetsOnlyCurrentUser(data))
+            )
           )
           || (
             scopeType == 'project'
@@ -2619,7 +2646,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && externalAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'

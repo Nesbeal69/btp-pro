@@ -1,6 +1,16 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la clôture nocturne. Le jour se
+    // termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la fin de la journée.
+    // Date illisible = accès refusé. Sans endAt, ou pour les autres types d'affectation : inchangé.
+    function externalAccessOpen(member) {
+      return member.get('assignmentType', '') != 'external'
+        || member.get('endAt', null) == null
+        || request.time < timestamp.date(int(member.endAt.split('-')[0]), int(member.endAt.split('-')[1]),
+          int(member.endAt.split('-')[2])) + duration.value(23, 'h');
+    }
+
     function projectMember(projectCode) {
       return request.auth != null
         && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
@@ -8,7 +18,8 @@ service firebase.storage {
         && firestore.exists(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode))
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.status == 'approved'
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.userUid == request.auth.uid
-        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.projectCode == projectCode;
+        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.projectCode == projectCode
+        && externalAccessOpen(firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data);
     }
 
     // Documents du chantier : la fiche Firestore chantiers/{code}/documents/{id} porte le partage.
@@ -17,7 +28,8 @@ service firebase.storage {
       let membership = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
       return membership.status == 'approved'
         && membership.userUid == request.auth.uid
-        && membership.projectCode == projectCode;
+        && membership.projectCode == projectCode
+        && externalAccessOpen(membership);
     }
 
     function chantierDocManager(projectCode) {

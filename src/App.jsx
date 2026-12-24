@@ -108,6 +108,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { signupNumericId } from './utils/signupNumericId';
 import {
   COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
@@ -5464,7 +5465,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         regPassword
       );
       authUser = userCredential.user;
-      const userIdNum = Date.now();
+      const userIdNum = signupNumericId(authUser.metadata?.creationTime);
       const cleanFirstName = regFirstName.trim();
       const cleanLastName = regName.trim();
       const fullName = `${cleanFirstName} ${cleanLastName}`.trim();

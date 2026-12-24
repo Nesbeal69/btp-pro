@@ -812,12 +812,13 @@ test('profiles cannot self-assign privileged fields and missing module permissio
 
 test('new member profiles and private contact documents are created atomically without public contacts', async () => {
   const uid = 'new-member';
+  const signupId = Date.now();
   const db = testEnv.authenticatedContext(uid).firestore();
   const profile = {
     uid,
     firestoreId: uid,
-    id: 501,
-    userIdNum: 501,
+    id: signupId,
+    userIdNum: signupId,
     name: 'Member',
     firstName: 'New',
     sharePhone: true,
@@ -862,8 +863,8 @@ test('new member profiles and private contact documents are created atomically w
       ...fields,
       uid: invalidUid,
       firestoreId: invalidUid,
-      id: 600 + index,
-      userIdNum: 600 + index,
+      id: signupId + index,
+      userIdNum: signupId + index,
     });
     invalidBatch.set(doc(invalidDb, 'chantier_members', `${invalidUid}_${projectCode}`), {
       userUid: invalidUid,
@@ -1570,9 +1571,10 @@ test('only project admins set a valid chantier work schedule, and nothing else o
 // Inscription d'un compte créateur : profil, chantier et adhésion admin dans le même lot (comme handleRegister).
 function signupBatch(uid, code, chantierExtra = {}, userExtra = {}) {
   const db = testEnv.authenticatedContext(uid).firestore();
+  const signupId = Date.now();
   const batch = writeBatch(db);
   batch.set(doc(db, 'users', uid), {
-    uid, firestoreId: uid, id: 900, userIdNum: 900, name: 'Créateur', firstName: 'Test', sharePhone: false,
+    uid, firestoreId: uid, id: signupId, userIdNum: signupId, name: 'Créateur', firstName: 'Test', sharePhone: false,
     language: 'fr', createdProjectCode: code, role: 'Admin', team: 'Direction', status: 'approved',
     projectCode: code, activeChantierCode: code, canCreateChantiers: true, accountTier: 'creator',
     createdChantiersCount: 1, joinedAt: '2026-12-18', restModeEnabled: true,
@@ -3563,4 +3565,119 @@ test('outillage par personne : verrou d\'affectation côté navigateur, autres �
   await assertSucceeds(updateDoc(doc(admin, 'equipment', 'p-held'), reassign));
   await assertSucceeds(updateDoc(doc(admin, 'equipment', 'nodoc-held'), reassign));
   await assertSucceeds(updateDoc(doc(admin, 'equipment', 'legacy-held'), reassign));
+});
+
+// ---------- Étape 1 de l'audit : numéro de compte, feuilles d'équipe, externes ----------
+
+test('signup: the numeric id must date from the signup itself, so a colleague number cannot be taken', async () => {
+  const essentiel = { billingPlan: 'essentiel' };
+  const signup = (name, number, extra = {}) => signupBatch(`num-${name}`, `NUM-${name.toUpperCase()}`, essentiel,
+    { id: number, userIdNum: number, ...extra });
+  await assertFails(signup('stolen', 301));
+  await assertFails(signup('old', Date.now() - 10 * 60000));
+  await assertFails(signup('future', Date.now() + 10 * 60000));
+  await assertFails(signup('text', String(Date.now())));
+  await assertFails(signup('split', Date.now(), { id: 301 }));
+  await assertSucceeds(signup('ok', Date.now()));
+
+  const db = testEnv.authenticatedContext('num-ok').firestore();
+  await assertFails(updateDoc(doc(db, 'users', 'num-ok'), { userIdNum: 301 }));
+  await assertFails(updateDoc(doc(db, 'users', 'num-ok'), { id: 301 }));
+
+  // Même contrôle pour un compagnon qui rejoint un chantier (compte en attente).
+  const join = async (uid, number) => {
+    const memberDb = testEnv.authenticatedContext(uid).firestore();
+    const batch = writeBatch(memberDb);
+    batch.set(doc(memberDb, 'users', uid), {
+      uid, firestoreId: uid, id: number, userIdNum: number, name: 'M', firstName: 'N', sharePhone: true, role: 'Employé',
+      team: 'Ouvriers', status: 'pending', projectCode, activeChantierCode: projectCode, canCreateChantiers: false,
+      accountTier: 'member', createdChantiersCount: 0, joinedAt: '2026-03-01', restModeEnabled: true,
+      canViewPlanning: false, canViewRequests: false, canViewReclamations: false, canViewWorkers: false,
+      canViewTools: false, canViewPointage: false, canAddReclamation: false, canAddRequest: false,
+      notifTabs: { planning: false }, language: 'fr',
+    });
+    batch.set(doc(memberDb, 'chantier_members', `${uid}_${projectCode}`), {
+      userUid: uid, projectCode, status: 'pending', chantierRole: 'member',
+    });
+    return batch.commit();
+  };
+  await assertFails(join('join-stolen', 301));
+  await assertSucceeds(join('join-ok', Date.now()));
+});
+
+test('team plans sent to everyone stay inside their team; personal plans follow their recipient', async () => {
+  const plan = (teamId, targetUserId, extra = {}) => ({
+    projectCode, teamId, scopeType: 'team', isGlobalAdminBroadcast: false, createdByUid: 'admin-a',
+    date: '2026-03-01', tasksList: [], targetUserId, targetUserIds: [targetUserId], ...extra,
+  });
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'plans', 'all-a'), plan('team-a', 'all'));
+    await setDoc(doc(db, 'plans', 'all-b'), plan('team-b', 'all'));
+    await setDoc(doc(db, 'plans', 'named-b'), plan('team-b', 301));
+    await setDoc(doc(db, 'plans', 'all-no-team'), plan(null, 'all'));
+    await setDoc(doc(db, 'plans', 'site'), plan(null, 'all', { scopeType: 'project', isGlobalAdminBroadcast: true }));
+    await setDoc(doc(db, 'users', 'no-team'), { uid: 'no-team', status: 'approved', userIdNum: 777, canViewPlanning: true });
+    await setDoc(doc(db, 'chantier_members', `no-team_${projectCode}`), membership({ uid: 'no-team', userIdNum: 777 }));
+  });
+  const read = (uid, id) => getDoc(doc(testEnv.authenticatedContext(uid).firestore(), 'plans', id));
+  await assertSucceeds(read('worker-a', 'all-a'));
+  await assertFails(read('worker-a', 'all-b'));
+  await assertSucceeds(read('worker-b', 'all-b'));
+  // Personne changée d'équipe : sa feuille nominative lui reste ouverte.
+  await assertSucceeds(read('worker-a', 'named-b'));
+  await assertFails(read('worker-b', 'named-b'));
+  for (const id of ['all-a', 'all-b', 'all-no-team']) await assertFails(read('no-team', id));
+  for (const uid of ['worker-a', 'worker-b', 'no-team']) await assertSucceeds(read(uid, 'site'));
+  for (const uid of ['admin-a', 'direction-office']) await assertSucceeds(read(uid, 'all-b'));
+
+  const teamQuery = teamId => getDocs(query(collection(testEnv.authenticatedContext('worker-a').firestore(), 'plans'),
+    where('projectCode', '==', projectCode), where('scopeType', '==', 'team'), where('teamId', '==', teamId),
+    where('targetUserId', 'in', [301, 'all'])));
+  assert.ok((await assertSucceeds(teamQuery('team-a'))).docs.some(snapshot => snapshot.id === 'all-a'));
+  await assertFails(teamQuery('team-b'));
+});
+
+test('external members lose access after their end date, without waiting for the nightly closure', async () => {
+  const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const seed = (assignment) => testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'chantier_members', `worker-a_${projectCode}`), {
+      assignmentType: deleteField(), endAt: deleteField(), ...assignment,
+    });
+  });
+  const db = testEnv.authenticatedContext('worker-a').firestore();
+  const inProject = (name, ...constraints) => getDocs(query(collection(db, name), where('projectCode', '==', projectCode), ...constraints));
+  const reads = [
+    () => getDoc(doc(db, 'chantiers', projectCode)),
+    () => inProject('plans', where('scopeType', '==', 'team'), where('teamId', '==', 'team-a'), where('targetUserId', 'in', [301, 'all'])),
+    () => inProject('pointages', where('userId', '==', 301)),
+    () => inProject('requests', where('requesterUid', '==', 'worker-a')),
+    () => inProject('reclamations', where('teamId', '==', 'team-a')),
+    () => getDocs(query(collection(db, 'chantiers', projectCode, 'documents'),
+      where('shareMode', '==', 'chantier'), where('archived', '==', false))),
+    () => getDoc(doc(db, 'users', 'worker-b')),
+  ];
+  const request = () => addDoc(collection(db, 'requests'), {
+    projectCode, teamId: 'team-a', scopeType: 'team', requesterUid: 'worker-a', createdByUid: 'worker-a',
+    status: 'En attente', items: 'Vis', quantity: 1,
+  });
+
+  for (const open of [
+    { assignmentType: 'external', endAt: day(5) },
+    { assignmentType: 'external', endAt: day(1) },
+    { assignmentType: 'external', endAt: null },
+    { assignmentType: 'permanent', endAt: null },
+    {},
+  ]) {
+    await seed(open);
+    for (const read of reads) await assertSucceeds(read());
+    await assertSucceeds(request());
+  }
+  for (const endAt of [day(-2), '2001-01-31', 'illisible']) {
+    await seed({ assignmentType: 'external', endAt });
+    for (const read of reads) await assertFails(read());
+    await assertFails(request());
+  }
+  // Sa propre adhésion reste lisible : l'application sait qu'il est membre et peut afficher la suite.
+  await assertSucceeds(getDoc(doc(db, 'chantier_members', `worker-a_${projectCode}`)));
 });

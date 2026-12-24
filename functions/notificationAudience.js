@@ -21,7 +21,7 @@ const legacyUserId = user => user.userIdNum ?? user.id;
  * Destinataires d'une notification métier.
  * `include` décrit qui est concerné : tout le chantier, des équipes (avec leurs dispatchers de
  * réclamations si `teamDispatchers`), des UID, d'anciens identifiants numériques, les administrateurs,
- * les gestionnaires d'outillage ou les chefs de certaines équipes.
+ * les gestionnaires d'outillage, le bureau qui répartit les réclamations ou les chefs de certaines équipes.
  * Chaque destinataire doit aussi avoir accès à l'onglet et ne pas l'avoir coupé dans ses préférences.
  */
 function selectRecipients({
@@ -49,6 +49,8 @@ function selectRecipients({
       || (include.teamDispatchers === true && [...teamIds].some(id => canDispatchToTeam(membership, id)))
       || (leadTeamIds.has(membership.teamId) && isTeamLead(membership))
       || (include.admins === true && isProjectAdmin(project, membership, user))
+      || (include.officeDispatchers === true && membership.canDispatchReclamations === true
+        && membership.terrainRole === "bureau_coordination")
       || (include.equipmentManagers === true && membership.canManageEquipment === true);
     if (!concerned) return;
 
