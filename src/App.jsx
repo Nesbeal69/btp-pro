@@ -42,6 +42,7 @@ import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
 const CompanyWorkspace = React.lazy(() => import('./pages/CompanyWorkspace'));
+const QuitusPanel = React.lazy(() => import('./components/quitus/QuitusPanel'));
 const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
 import { supportedLanguages } from './i18n/translations';
@@ -250,6 +251,7 @@ import {
   Calendar as CalendarIcon,
   Phone,
   Search,
+  ClipboardSignature,
   FolderOpen,
   Archive,
   AlertTriangle,
@@ -6004,6 +6006,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, visible: hasAccess('pointage') },
     { tab: 'workers', label: t('nav.workers'), Icon: Users, visible: hasAccess('workers') },
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, visible: hasAccess('tools') },
+    { tab: 'quitus', label: t('nav.quitus'), Icon: ClipboardSignature, visible: hasAccess('quitus') },
     { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, visible: hasAccess('documents') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
     { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
@@ -7831,6 +7834,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               loanedIn={projectLoanedInEquipment}
             />
           </EquipmentModeGate>
+        )}
+
+        {/* Quitus : partagés entre les membres du chantier, sans lien avec Réhab. Lus seulement quand l'onglet est ouvert. */}
+        {activeTab === 'quitus' && hasAccess('quitus') && (
+          <Suspense fallback={null}>
+            <QuitusPanel
+              key={myProjectCode}
+              t={t}
+              locale={dateLocale}
+              db={db}
+              projectCode={myProjectCode}
+              projectName={activeChantierObj?.name || ''}
+              uid={authenticatedUserId}
+              userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
+              canManage={isAdmin}
+              readOnly={activeProjectArchived}
+              onNotify={showFeedbackToast}
+            />
+          </Suspense>
         )}
 
         {/* Documents : la lecture exige une adhésion approuvée (règles) ; révoqué = onglet masqué et abonnement coupé. */}

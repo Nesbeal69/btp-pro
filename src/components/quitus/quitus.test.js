@@ -1,0 +1,129 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+let server;
+let model;
+let tab;
+let pdf;
+let translations;
+before(async () => {
+  server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
+  model = await server.ssrLoadModule('/src/components/quitus/quitusModel.js');
+  tab = await server.ssrLoadModule('/src/components/quitus/QuitusTab.jsx');
+  pdf = await server.ssrLoadModule('/src/components/quitus/quitusPdf.js');
+  ({ translations } = await server.ssrLoadModule('/src/i18n/translations.js'));
+});
+after(async () => { await server.close(); });
+
+const t = (key, values) => (values ? `${key}:${JSON.stringify(values)}` : key);
+const noop = () => {};
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const lookup = language => key => key.split('.').reduce((value, part) => value?.[part], translations[language]);
+const sections = () => [
+  { id: 's1', title: 'A', fields: ['a', 'b', 'c'].map(id => ({ id, type: 'text', label: id, required: false })) },
+  { id: 's2', title: 'B', fields: [] },
+];
+const order = value => value.map(section => section.fields.map(item => item.id).join(''));
+
+test('traductions : mêmes clés dans les 4 langues, modèles et types compris', () => {
+  const keys = (value, prefix = '') => Object.entries(value).flatMap(([key, entry]) => (typeof entry === 'string' ? [prefix + key] : keys(entry, `${prefix}${key}.`)));
+  const expected = keys(translations.fr.quitus);
+  for (const language of ['fr', 'en', 'pt', 'ro']) {
+    assert.deepEqual(keys(translations[language].quitus), expected, language);
+    assert.ok(translations[language].nav.quitus);
+    for (const id of model.TEMPLATE_IDS) {
+      const form = model.formFromTemplate(id, lookup(language));
+      assert.equal(model.formError(form), '', `${language} ${id}`);
+      assert.ok(lookup(language)(`quitus.templateHints.${id}`));
+    }
+    for (const type of model.FIELD_TYPES) assert.ok(lookup(language)(`quitus.types.${type}`), type);
+  }
+});
+
+test('éditeur : déplacer un champ dans sa section, vers une autre, et par les flèches', () => {
+  assert.deepEqual(order(model.moveField(sections(), 'a', 's1', 3)), ['bca', '']);
+  assert.deepEqual(order(model.moveField(sections(), 'c', 's1', 0)), ['cab', '']);
+  assert.deepEqual(order(model.moveField(sections(), 'b', 's2', 0)), ['ac', 'b']);
+  const same = sections();
+  assert.equal(model.moveField(same, 'b', 's1', 1), same);
+  assert.equal(model.moveField(same, 'b', 's1', 2), same, 'juste après lui-même');
+  assert.deepEqual(order(model.stepField(sections(), 'a', 1)), ['bac', '']);
+  assert.deepEqual(order(model.stepField(sections(), 'c', 1)), ['ab', 'c']);
+  assert.deepEqual(order(model.stepField(model.stepField(sections(), 'c', 1), 'c', -1)), ['abc', '']);
+  assert.equal(model.stepField(same, 'a', -1), same);
+});
+
+test('éditeur : annuler et rétablir, une frappe continue ne compte qu’une fois', () => {
+  let history = model.startHistory('');
+  history = model.pushHistory(history, 'a', 'name');
+  history = model.pushHistory(history, 'ab', 'name');
+  history = model.pushHistory(history, 'x');
+  assert.equal(model.undo(history).present, 'ab');
+  assert.equal(model.undo(model.undo(history)).present, '');
+  assert.equal(model.redo(model.undo(history)).present, 'x');
+});
+
+test('formulaire : contrôles avant enregistrement', () => {
+  const form = { id: 'f', name: 'Nom', sections: [{ id: 's', title: 'S', fields: [{ id: 'a', type: 'choice', label: 'L', options: ['Oui', ' Non ', ''] }] }] };
+  assert.equal(model.formError(form), '');
+  assert.deepEqual(model.cleanForm(form).sections[0].fields[0].options, ['Oui', 'Non']);
+  assert.equal(model.formError({ ...form, name: ' ' }), 'formName');
+  assert.equal(model.formError({ ...form, sections: [{ id: 's', title: 'S', fields: [] }] }), 'noField');
+  assert.equal(model.formError({ ...form, sections: model.patchField(form.sections, 'a', { options: ['Oui', 'Oui'] }) }), 'fieldOptions');
+  assert.equal(model.formError({ ...form, sections: model.patchField(form.sections, 'a', { label: '' }) }), 'fieldLabel');
+});
+
+test('quitus : champs obligatoires, réponses nettoyées sans le fichier photo', () => {
+  const fields = [
+    { id: 'txt', type: 'text', label: 'T', required: true }, { id: 'ok', type: 'check', label: 'C', required: true },
+    { id: 'pic', type: 'photo', label: 'P', required: true }, { id: 'opt', type: 'number', label: 'N' },
+  ];
+  const quitus = model.createQuitus({ id: 'f', name: 'F', sections: [{ id: 's', title: 'S', fields }] });
+  assert.deepEqual(model.missingFields(quitus).map(item => item.id), ['txt', 'ok', 'pic']);
+  quitus.answers = { txt: ' x ', ok: true, pic: [{ id: 'p', path: 'chemin', blob: {} }], opt: '', inconnu: 'y' };
+  assert.equal(model.missingFields(quitus).length, 0);
+  assert.deepEqual(model.cleanAnswers(quitus.sections, quitus.answers), { txt: 'x', ok: true, pic: [{ id: 'p', path: 'chemin' }] });
+});
+
+const items = [
+  { id: 'q1', title: 'Chauffe-eau', formName: 'Réception', status: 'draft', createdBy: 'w1', createdByName: 'Ali', place: { client: 'Mme Éclair', apartment: '12' }, updatedAt: 1000, sections: [] },
+  { id: 'q2', title: '', formName: 'Bon', status: 'signed', createdBy: 'w1', signerName: 'M. Roy', place: {}, updatedAt: 3000, signedAt: 3000, sections: [] },
+];
+const render = (props = {}, context = {}) => renderToStaticMarkup(React.createElement(tab.QuitusView, {
+  t, locale: 'fr', items, forms: [{ id: 'f1', name: 'Mon formulaire', sections: [] }], loading: false, error: '', hasMore: false, loadingMore: false,
+  context: { uid: 'w1', canManage: false, readOnly: false, ...context }, view: 'quitus', search: '', status: 'all',
+  onMore: noop, onView: noop, onSearch: noop, onStatus: noop, onNew: noop, onOpen: noop, onDelete: noop, onNewForm: noop, onEditForm: noop, onCopyForm: noop, onDeleteForm: noop, ...props,
+}));
+
+test('recherche sans accents, par statut, du plus récent au plus ancien', () => {
+  assert.deepEqual(model.filterQuitus(items).map(item => item.id), ['q2', 'q1']);
+  assert.deepEqual(model.filterQuitus(items, { search: 'eclair 12' }).map(item => item.id), ['q1']);
+  assert.deepEqual(model.filterQuitus(items, { status: 'signed' }).map(item => item.id), ['q2']);
+});
+
+test('droits affichés : formulaires aux responsables, brouillon supprimable par son auteur, jamais un signé', () => {
+  const mine = render();
+  assert.match(mine, /quitus\.new</);
+  assert.doesNotMatch(mine, /quitus\.newForm/);
+  assert.equal(mine.match(/quitus\.deleteNamed/g).length, 1);
+  assert.doesNotMatch(render({}, { uid: 'w2' }), /quitus\.deleteNamed/);
+  assert.match(render({}, { canManage: true }), /quitus\.newForm/);
+  assert.match(render({ view: 'forms' }, { canManage: true }), /quitus\.editNamed/);
+  assert.doesNotMatch(render({ view: 'forms' }), /quitus\.editNamed/);
+  const archived = render({}, { canManage: true, readOnly: true });
+  assert.match(archived, /quitus\.readOnly/);
+  assert.doesNotMatch(archived, /quitus\.new<|quitus\.deleteNamed/);
+});
+
+test('PDF : signé et non signé, avec photo, signature et texte long', async () => {
+  const form = model.formFromTemplate('reception', lookup('ro'));
+  const quitus = { ...model.createQuitus(form), title: 'Înlocuire', place: { client: 'Ștefan', building: 'A', floor: '', apartment: '1' } };
+  const [text, state, , photos] = form.sections[0].fields;
+  quitus.answers = { [text.id]: 'mot '.repeat(3000), [state.id]: state.options[0], [photos.id]: [{ id: 'p', path: 'x' }] };
+  const build = value => pdf.buildQuitusPdf({ quitus: value, projectName: 'Chantier', t: lookup('ro'), locale: 'ro-RO', readImage: async () => PNG });
+  assert.ok((await build(quitus)).getNumberOfPages() > 2);
+  assert.ok((await build({ ...quitus, status: 'signed', signerName: 'Ștefan', signature: PNG, signedAt: new Date() })).output('arraybuffer').byteLength > 1000);
+});

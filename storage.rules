@@ -63,6 +63,22 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Photos d'un quitus : ajoutées ou retirées tant qu'il est en brouillon, figées dès la signature.
+    // Deux lectures Firestore par écriture (adhésion et quitus), une par lecture.
+    match /quitus/{projectCode}/{quitusId}/{fileName} {
+      function draftQuitus() {
+        return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitus/$(quitusId)).data.status == 'draft';
+      }
+
+      allow read: if request.auth != null && approvedChantierMember(projectCode);
+      allow create: if request.auth != null && resource == null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && approvedChantierMember(projectCode) && draftQuitus();
+      allow delete: if request.auth != null && approvedChantierMember(projectCode) && draftQuitus();
+      allow update: if false;
+    }
+
     match /rehab/{projectCode}/{uid}/{mediaId} {
       allow read: if request.auth != null && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2'
         && projectMember(projectCode);
