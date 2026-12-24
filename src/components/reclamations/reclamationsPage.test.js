@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { contrast, gradientStops } from '../../utils/wcagContrast.js';
+import { contrast } from '../../utils/wcagContrast.js';
 import { translations } from '../../i18n/translations.js';
 
 let server;
@@ -53,7 +53,7 @@ test('page : trois indicateurs, onglets, recherche et deux sélecteurs indépend
 });
 
 test('cartes : une par lieu, RDV et retard, historique replié, grille à une colonne sur mobile', () => {
-  const html = render();
+  const html = render({}, { grouping: 'unit', layout: 'cards' });
   assert.equal(count(html, /<article data-entry/g), 2);
   assert.ok(html.includes('Texte fuite') && !html.includes('Texte joint'));
   assert.ok(html.includes('complaints.more[1]'));
@@ -117,8 +117,7 @@ test('agenda et états vides', () => {
 
 test('WCAG AA : textes lisibles sur les indicateurs, les badges et les encarts RDV', () => {
   for (const { surface, icon } of Object.values(styles.KPI_STYLES)) {
-    assert.equal(gradientStops(surface).length, 2);
-    for (const background of gradientStops(surface)) for (const text of ['slate-950', 'slate-700']) assert.ok(contrast(text, background) >= 4.5, `${text} sur ${background}`);
+    assert.equal(surface, undefined); // indicateurs neutres : seule l'icône porte un statut
     assert.ok(contrast(icon.replace('text-', ''), 'white') >= 4.5, icon);
   }
   for (const { badge } of Object.values(styles.URGENCY_STYLES)) {

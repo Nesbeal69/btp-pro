@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, ChevronDown, Palette, Plus, Users } from 'lucide-react';
 import PlanAbsenceBadge from './PlanAbsenceBadge';
+import Segmented from './ui/Segmented';
 import { Sheet } from './ui/Sheet';
 import { MATRIX_FILTERS } from '../utils/planningMatrix';
 import UserAvatar from './UserAvatar';
@@ -30,7 +31,7 @@ function TaskChip({ task, onOpen, tone = 'member', slotLabel }) {
       title={[task.category, task.title, task.description, meta].filter(Boolean).join(' · ')}
       // Couleur de la catégorie (bordure gauche marquée + fond teinté) ; sans catégorie, surface grise à
       // bordure nette ; diffusion en pointillé.
-      className={`block w-full min-w-0 rounded-lg border px-2 py-1.5 text-left shadow-xs transition hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${taskColorStyle(task).cell} ${
+      className={`block w-full min-w-0 rounded-lg border px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${taskColorStyle(task).cell} ${
         tone === 'member' ? '' : 'border-dashed'
       }`}
     >
@@ -58,7 +59,7 @@ function TaskCell({ tasks, onOpen, onShowAll, tone, slotLabel, allLabel }) {
           title={tasks.slice(1).map(task => task.title || task.description).filter(Boolean).join(' · ')}
           aria-haspopup="dialog"
           aria-label={allLabel}
-          className="inline-block rounded-md bg-slate-900 px-2 py-0.5 text-xs font-black text-white transition hover:bg-blue-700"
+          className="inline-block rounded-md border border-slate-300 bg-white px-2 py-0.5 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-100"
         >
           +{tasks.length - 1}
         </button>
@@ -68,7 +69,7 @@ function TaskCell({ tasks, onOpen, onShowAll, tone, slotLabel, allLabel }) {
 }
 
 export default function PlanningMatrix({
-  t, locale, today, matrix, filter, onFilterChange, showSaturday, onToggleSaturday, isCurrentWeek, onToday,
+  t, locale, today, matrix, filter, onFilterChange, showSaturday, onToggleSaturday,
   canCreate, onCreate, onOpenTask, onOpenMember, slotLabel = value => value, renderCellDetail = null, teamTones = new Map(),
 }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -116,57 +117,42 @@ export default function PlanningMatrix({
   );
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-label={t('planning.matrix.title')}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-        <p className="text-sm font-semibold text-slate-700">
+    <section className="overflow-hidden app-panel" aria-label={t('planning.matrix.title')}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-3 py-2">
+        <p className="text-[13px] font-medium text-slate-700">
           {matrix.memberCount === 0
             ? t('planning.matrix.noMembers')
             : t('planning.matrix.summary', { empty: matrix.emptyCount, members: matrix.incompleteMembers, total: matrix.memberCount })}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-0.5 rounded-xl bg-slate-200 p-1" role="group" aria-label={t('planning.matrix.filterLabel')}>
-            {[MATRIX_FILTERS.ALL, MATRIX_FILTERS.INCOMPLETE].map(value => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={() => onFilterChange(value)}
-                className={`min-h-8 rounded-lg px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${filter === value ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-700 hover:text-slate-950'}`}
-              >
-                {t(`planning.matrix.filters.${value}`)}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label={t('planning.matrix.filterLabel')}
+            value={filter}
+            onChange={onFilterChange}
+            options={[MATRIX_FILTERS.ALL, MATRIX_FILTERS.INCOMPLETE].map(id => ({ id, text: t(`planning.matrix.filters.${id}`) }))}
+          />
           {!matrix.saturdayHasTasks && (
             <label className="flex items-center app-key min-h-10 cursor-pointer gap-2 px-3 text-sm font-semibold text-slate-700">
               <input type="checkbox" checked={showSaturday} onChange={event => onToggleSaturday(event.target.checked)} className="h-4 w-4 rounded accent-blue-600" />
               {t('planning.matrix.showSaturday')}
             </label>
           )}
-          <button
-            type="button"
-            onClick={onToday}
-            disabled={isCurrentWeek}
-            className="app-key min-h-10 px-3 text-sm font-bold text-slate-800 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-default disabled:opacity-50"
-          >
-            {t('planning.matrix.today')}
-          </button>
         </div>
       </div>
 
       <div className="overflow-x-auto">
         {/* Largeur minimale fixe : la semaine tient sur un écran d’ordinateur, quel que soit le texte des tâches. */}
         <div style={{ minWidth: `${12.5 + columns * 8.5}rem` }}>
-          <div className="app-rail grid" style={gridStyle}>
-            <div className="sticky left-0 z-10 flex items-center bg-(--app-rail) px-3 py-2 text-sm font-bold text-white">{t('planning.matrix.member')}</div>
+          <div className="grid border-b border-slate-200 bg-slate-50" style={gridStyle}>
+            <div className="sticky left-0 z-10 flex items-center bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">{t('planning.matrix.member')}</div>
             {headers.map(header => (
               <div
                 key={header.date}
                 aria-current={header.date === today ? 'date' : undefined}
-                className={`border-l border-white/10 px-2 py-2 text-center ${header.date === today ? 'bg-blue-600 text-white' : 'text-(--app-rail-ink)'}`}
+                className={`flex items-center justify-center gap-1.5 border-l border-slate-200 px-2 py-1.5 text-[13px] ${header.date === today ? 'bg-blue-50 text-blue-700 shadow-[inset_0_-2px_0_var(--color-blue-600)]' : 'text-slate-600'}`}
               >
-                <span className="block text-sm font-black text-white">{header.weekday}</span>
-                <span className="block text-xs font-semibold">{header.day}</span>
+                <span className={`font-bold ${header.date === today ? '' : 'text-slate-950'}`}>{header.weekday}</span>
+                <span className="text-xs">{header.day}</span>
               </div>
             ))}
           </div>
@@ -188,10 +174,10 @@ export default function PlanningMatrix({
                   type="button"
                   onClick={() => toggleGroup(group.id)}
                   aria-expanded={!isCollapsed}
-                  className="flex w-full items-center gap-2 border-b border-slate-200 bg-slate-100 px-3 py-2.5 text-left text-sm font-black text-slate-950 transition hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className="flex w-full items-center gap-2 border-b border-slate-200 bg-slate-100 px-3 py-1.5 text-left text-[13px] font-bold text-slate-950 transition hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <ChevronDown className={`h-4 w-4 text-slate-600 transition-transform ${isCollapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
-                  <span className={`h-3 w-3 shrink-0 rounded-full ${toneOf(group.members[0])}`} aria-hidden="true" />
+                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${toneOf(group.members[0])}`} aria-hidden="true" />
                   {group.label}
                   <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-700">{group.members.length}</span>
                 </button>
@@ -200,14 +186,14 @@ export default function PlanningMatrix({
                     {group.hasTeamTasks && broadcastRow(`${group.id}-team`, t('planning.matrix.teamRow'), group.teamCells)}
                     {group.members.map(row => (
                       <div key={row.key} className="grid border-b border-slate-200" style={gridStyle}>
-                        <div className="sticky left-0 z-10 flex min-w-0 items-center gap-2.5 bg-white px-3 py-2">
-                          <UserAvatar user={{ photoURL: row.member?.photoURL, initial: initials(row.member || { name: row.name }) }} size="h-8 w-8" shape="rounded-lg" text="text-[11px]" tone={toneOf(row)} />
+                        <div className="sticky left-0 z-10 flex min-w-0 items-center gap-2.5 bg-white px-3 py-1">
+                          <UserAvatar user={{ photoURL: row.member?.photoURL, initial: initials(row.member || { name: row.name }) }} size="h-7 w-7" text="text-[11px]" tone={toneOf(row)} />
                           <button
                             type="button"
                             onClick={() => onOpenMember(row)}
                             aria-haspopup="dialog"
                             title={t('planning.matrix.memberSheet.open', { name: row.name })}
-                            className="min-h-10 min-w-0 flex-1 truncate text-left text-sm font-bold text-slate-950 underline-offset-2 hover:text-blue-700 hover:underline"
+                            className="min-h-9 min-w-0 flex-1 truncate text-left text-sm font-bold text-slate-950 underline-offset-2 hover:text-blue-700 hover:underline"
                           >
                             {row.name}
                           </button>
@@ -221,7 +207,7 @@ export default function PlanningMatrix({
                           const header = headers.find(item => item.date === cell.date);
                           if (cell.tasks.length > 0) {
                             return (
-                              <div key={cell.date} className={`border-l border-slate-100 p-1.5 ${cell.date === today ? 'bg-blue-50/40' : ''}`}>
+                              <div key={cell.date} className={`border-l border-slate-100 p-1 ${cell.date === today ? 'bg-blue-50/40' : ''}`}>
                                 <TaskCell {...cellProps(cell.tasks, row, cell.date, `${row.name} · ${longDate(cell.date)}`)} />
                                 {cell.absence && (
                                   <PlanAbsenceBadge t={t} kind={cell.absence} className="mt-1" />
@@ -236,7 +222,7 @@ export default function PlanningMatrix({
                               </div>
                             );
                           }
-                          const emptyClass = `m-1.5 flex min-h-10 items-center justify-center rounded-lg border border-dashed ${cell.working ? 'border-slate-300 bg-slate-50' : 'border-slate-200 bg-transparent'}`;
+                          const emptyClass = `m-1 flex min-h-9 items-center justify-center rounded-lg border border-dashed ${cell.working ? 'border-slate-300 bg-slate-50' : 'border-slate-200 bg-transparent'}`;
                           return (
                             <div key={cell.date} className="border-l border-slate-100">
                               {canCreate ? (
@@ -244,9 +230,9 @@ export default function PlanningMatrix({
                                   type="button"
                                   onClick={() => onCreate(row, cell.date)}
                                   aria-label={t('planning.matrix.assignCell', { name: row.name, date: header?.long || cell.date })}
-                                  className={`group w-[calc(100%-0.75rem)] ${emptyClass} transition hover:border-blue-400 hover:bg-blue-50`}
+                                  className={`group w-[calc(100%-0.5rem)] ${emptyClass} transition hover:border-blue-400 hover:bg-blue-50`}
                                 >
-                                  <Plus className="h-4 w-4 text-slate-400 transition group-hover:text-blue-700 group-focus-visible:text-blue-700" aria-hidden="true" />
+                                  <Plus className="h-4 w-4 text-slate-500 transition group-hover:text-blue-700 group-focus-visible:text-blue-700" aria-hidden="true" />
                                 </button>
                               ) : (
                                 <div className={emptyClass} />
@@ -301,7 +287,7 @@ export default function PlanningMatrix({
                 <button
                   type="button"
                   onClick={() => { setCellList(null); onOpenTask(task, cellList.row, cellList.date); }}
-                  className={`flex w-full items-start justify-between gap-3 rounded-2xl border p-3 text-left transition hover:shadow-md ${taskColorStyle(task).cell}`}
+                  className={`flex w-full items-start justify-between gap-3 rounded-2xl border p-3 text-left transition-colors ${taskColorStyle(task).cell}`}
                 >
                   <span className="min-w-0">
                     <span className="block text-base font-extrabold text-slate-950">{task.title || task.description}</span>

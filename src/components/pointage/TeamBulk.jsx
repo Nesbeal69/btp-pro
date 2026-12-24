@@ -7,7 +7,7 @@ import { formatDayLabel, formatShortDay } from './dateLabels';
 import { missedDays, sentDays, splitByEntry } from './teamWeek';
 
 const BAR_BUTTON = 'inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9';
-const LIGHT = 'border-slate-300 bg-white text-slate-700 enabled:hover:border-emerald-400 enabled:hover:bg-emerald-50';
+const LIGHT = 'border-slate-300 bg-white text-slate-700 enabled:hover:border-blue-400 enabled:hover:bg-blue-50';
 
 // Actions groupées : en tête du tableau sur PC, fixées en bas d'écran sur mobile.
 export function BulkBar({ t, rows, onAction, onClear }) {
@@ -17,13 +17,13 @@ export function BulkBar({ t, rows, onAction, onClear }) {
     <div
       role="toolbar"
       aria-label={t('attendance.bulkActions')}
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 items-center gap-2 border-t border-emerald-300 bg-emerald-100 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgb(15_23_42/0.12)] md:sticky md:inset-x-auto md:bottom-auto md:top-16 md:z-10 md:flex md:min-h-13 md:rounded-t-2xl md:border-b md:border-t-0 md:border-emerald-200 md:py-2 md:shadow-none"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 items-center gap-2 border-t border-slate-300 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgb(15_23_42/0.12)] md:sticky md:inset-x-auto md:bottom-auto md:top-16 md:z-10 md:flex md:min-h-13 md:rounded-t-2xl md:border-b md:border-t-0 md:border-blue-200 md:py-2 md:shadow-none"
     >
-      <p className="text-sm font-bold tabular-nums text-emerald-950 md:mr-auto">{t('attendance.selectedWorkers', { count: rows.length })}</p>
+      <p className="text-sm font-bold tabular-nums text-slate-950 md:mr-auto">{t('attendance.selectedWorkers', { count: rows.length })}</p>
       <button type="button" onClick={onClear} aria-label={t('attendance.clearSelection')} className={`${BAR_BUTTON} ${LIGHT} justify-self-end md:order-last`}>
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
-      <button type="button" disabled={!sent} onClick={() => onAction('validate')} className={`${BAR_BUTTON} col-span-2 border-emerald-700 bg-emerald-700 text-white enabled:hover:bg-emerald-800`}>
+      <button type="button" disabled={!sent} onClick={() => onAction('validate')} className={`${BAR_BUTTON} col-span-2 border-blue-600 bg-blue-600 text-white enabled:hover:bg-blue-700`}>
         <CheckCheck className="h-4 w-4" aria-hidden="true" />{t('attendance.validateCount', { count: sent })}
       </button>
       <button type="button" disabled={!missed} onClick={() => onAction('missing')} className={`${BAR_BUTTON} ${LIGHT}`}>
@@ -123,7 +123,7 @@ function MissingSheet({ t, locale, rows, actions, workSchedule, ...frame }) {
             <li key={id} className="py-2.5 text-sm">
               <div className="flex items-center gap-3">
                 <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
-                  <input type="checkbox" checked={!skip} onChange={event => edit(id, { skip: !event.target.checked })} className="h-5 w-5 shrink-0 accent-emerald-700" />
+                  <input type="checkbox" checked={!skip} onChange={event => edit(id, { skip: !event.target.checked })} className="h-5 w-5 shrink-0 accent-blue-600" />
                   <span className="min-w-0 break-words font-semibold text-slate-900">{worker.name}<span className="block text-xs font-normal text-slate-600">{dayLabel}</span></span>
                 </label>
                 <input
@@ -148,7 +148,7 @@ function MissingSheet({ t, locale, rows, actions, workSchedule, ...frame }) {
   );
 }
 
-const chipClass = on => `min-h-11 rounded-xl border px-3 text-xs font-bold tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 ${on ? 'border-emerald-400 bg-emerald-100 text-emerald-900' : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-400'}`;
+const chipClass = on => `min-h-11 rounded-xl border px-3 text-xs font-bold tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 ${on ? 'border-blue-400 bg-blue-100 text-blue-900' : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400'}`;
 
 function AwaySheet({ t, locale, today, rows, columns, actions, ...frame }) {
   const [dayType, setDayType] = useState(DAY_TYPES.LEAVE);

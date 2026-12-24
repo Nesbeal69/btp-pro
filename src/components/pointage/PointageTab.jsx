@@ -31,13 +31,13 @@ export default function PointageTab({
   const normalized = useMemo(() => (records || []).map(normalizePointage), [records]);
   const currentWeek = isoWeekOf(today);
   const isCurrentWeek = currentWeek && currentWeek.year === week.year && currentWeek.week === week.week;
-  const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-bold text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-blue-600';
+  const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-bold text-slate-700 transition hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-600';
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('nav.attendance')}</h2>
+          <h2 className="text-xl font-bold text-slate-950">{t('nav.attendance')}</h2>
           <p className="text-sm text-slate-600">{mode === 'team' ? t('attendance.teamDescription') : t('attendance.description')}</p>
         </div>
         <nav className="order-last flex w-full flex-wrap items-center gap-2 md:order-none md:w-auto" aria-label={t('common.week')}>
@@ -67,7 +67,7 @@ export default function PointageTab({
       </div>
 
       {mode === 'none' && (
-        <p className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-semibold text-slate-600">
+        <p className="mx-auto max-w-3xl app-panel p-6 text-center text-sm font-semibold text-slate-600">
           {t('attendance.notFieldRole')}
         </p>
       )}

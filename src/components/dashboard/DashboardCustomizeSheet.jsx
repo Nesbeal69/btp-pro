@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpDown, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { SECONDARY_BUTTON } from '../ui/focus';
 import { Sheet } from '../ui/Sheet';
 import {
   PRESET_IDS, addWidget, availableWidgets, placeWidget, presetLayout, removeWidget, visibleWidgets,
@@ -7,8 +8,9 @@ import {
 import WidgetManager from './WidgetManager';
 
 // Les changements restent dans la fenêtre jusqu'à « Enregistrer » : une seule écriture Firestore.
+// `onReorder(layout)` : passe au mode « Réorganiser » en gardant les changements déjà faits ici.
 // `canAccess` : droits réels du rôle ; `labels` : noms propres à ce compte (« Mes actions »…).
-export default function DashboardCustomizeSheet({ t, layout, defaultPreset, canAccess, labels = {}, onSave, onClose }) {
+export default function DashboardCustomizeSheet({ t, layout, defaultPreset, canAccess, labels = {}, onSave, onReorder, onClose }) {
   const [draft, setDraft] = useState(layout);
   const [announcement, setAnnouncement] = useState('');
   const ids = visibleWidgets(draft, canAccess);
@@ -42,6 +44,11 @@ export default function DashboardCustomizeSheet({ t, layout, defaultPreset, canA
         </div>
       )}
     >
+      {onReorder && ids.length > 1 && (
+        <button type="button" onClick={() => onReorder(draft)} className={`${SECONDARY_BUTTON} w-full sm:w-auto`}>
+          <ArrowUpDown className="h-4 w-4" aria-hidden="true" /> {t('dashboard.customize.reorder')}
+        </button>
+      )}
       <fieldset>
         <legend className="text-sm font-bold text-slate-900">{t('dashboard.customize.presets')}</legend>
         <div className="mt-2 grid grid-cols-3 gap-2 md:max-w-lg">

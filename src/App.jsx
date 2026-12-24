@@ -26,7 +26,7 @@ import ReclamationsPage from './components/reclamations/ReclamationsPage';
 import RequestsPage from './components/requests/RequestsPage';
 import { placeName } from './utils/reclamationText';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
-import { buildFieldTeam, buildReclamationAppointments, buildWeekHours } from './utils/dashboardData';
+import { buildFieldTeam, buildWeekHours, countReclamationAppointments } from './utils/dashboardData';
 import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
 import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
@@ -189,6 +189,14 @@ import {
 import PlanningMatrix from './components/PlanningMatrix';
 import PlanningMemberSheet from './components/PlanningMemberSheet';
 import PlanningPlanCard from './components/PlanningPlanCard';
+import PlanningTable from './components/PlanningTable';
+import EmptyState from './components/ui/EmptyState';
+import PageHeader from './components/ui/PageHeader';
+import SearchField from './components/ui/SearchField';
+import Segmented from './components/ui/Segmented';
+import StatStrip from './components/ui/StatStrip';
+import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
+import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
 import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
@@ -247,6 +255,9 @@ import {
   PenLine,
   Eraser,
   Lock,
+  CheckCircle2,
+  Download,
+  FileText,
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -694,9 +705,9 @@ function AppContent() {
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showDashboardCustomize, setShowDashboardCustomize] = useState(false);
-  const [dashboardReordering, setDashboardReordering] = useState(false);
+  const [dashboardReordering, setDashboardReordering] = useState(null); // mise en page de départ, ou null
   // Quitter l'accueil abandonne la réorganisation en cours.
-  if (dashboardReordering && activeTab !== 'dashboard') setDashboardReordering(false);
+  if (dashboardReordering && activeTab !== 'dashboard') setDashboardReordering(null);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
@@ -743,6 +754,7 @@ function AppContent() {
   const [planningTeamFilter, setPlanningTeamFilter] = useState('all');
   // Planning : vue Liste (par défaut) ou Grille membres × jours (ordinateur uniquement).
   const [planningView, setPlanningView] = useState('list');
+  const [planningSearch, setPlanningSearch] = useState('');
   const [planningMatrixFilter, setPlanningMatrixFilter] = useState(MATRIX_FILTERS.ALL);
   const [planningMatrixSaturday, setPlanningMatrixSaturday] = useState(false);
   // Fiche « Assignations de [Nom] » ouverte depuis une ligne de la grille.
@@ -3726,7 +3738,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
 
   const dashboardAppointments = useMemo(
-    () => buildReclamationAppointments(projectActiveReclamations, { today }),
+    () => countReclamationAppointments(projectActiveReclamations, today),
     [projectActiveReclamations, today]
   );
   const reclamationAppointments = useMemo(() => {
@@ -3763,7 +3775,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const openReclamations = projectActiveReclamations.filter(item => item.status !== 'Fait');
     return {
       reclamationsOpen: openReclamations.length,
-      rdvToday: openReclamations.filter(item => item.hasRdv && item.rdvDate === today).length,
+      rdvToday: dashboardAppointments.today,
       rdvOverdue: dashboardAppointments.overdue,
       reclamationsUrgent: openReclamations.filter(urgent).length,
       requestsPending: pendingRequests.length,
@@ -3808,11 +3820,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     ...(pointageMode !== 'team' ? { hoursWeek: t('dashboard.widgets.hoursMine') } : {}),
   };
   const dashboardVisibleIds = visibleWidgets(dashboardLayout, canShowDashboardModule);
-  const canReorderDashboard = dashboardVisibleIds.length > 1;
-  const dashboardReorderActive = dashboardReordering && canReorderDashboard;
+  const dashboardReorderActive = Boolean(dashboardReordering);
   const closeDashboardReorder = () => {
-    setDashboardReordering(false);
-    requestAnimationFrame(() => document.getElementById('dashboard-reorder-button')?.focus({ preventScroll: true }));
+    setDashboardReordering(null);
+    requestAnimationFrame(() => document.getElementById('dashboard-customize-button')?.focus({ preventScroll: true }));
   };
   const handleSaveDashboardLayout = async layout => {
     setShowDashboardCustomize(false);
@@ -3835,12 +3846,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     setShowNotifPanel(false);
     setActiveTab('reclamations');
   };
-  const openDashboardAppointment = appointment => {
-    setReclamationSearch(''); // Une recherche en cours masquerait le RDV choisi.
-    openReclamationAgenda(appointment.date);
-  };
   const openDashboardTarget = target => {
     if (target === 'rdvOverdue' || target === 'rdvToday') {
+      setReclamationSearch(''); // Une recherche en cours masquerait les RDV.
       openReclamationAgenda(target === 'rdvOverdue' && overdueAppointments.length
         ? overdueAppointments[overdueAppointments.length - 1].rdvDate
         : today);
@@ -5662,7 +5670,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
         <div className="text-center space-y-3">
           <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-xs text-slate-400 font-medium">Chargement de votre session BÂTIR+ PRO...</p>
+          <p className="text-xs text-slate-500 font-medium">Chargement de votre session BÂTIR+ PRO...</p>
         </div>
       </div>
     );
@@ -5851,37 +5859,65 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return current.year === selectedYear && current.week === selectedWeek;
   })();
 
-  // Navigation du header : onglets prioritaires (toujours visibles) puis secondaires (« Plus » sous 1536px).
+  // Tableau du planning : feuilles déjà chargées et limitées au rôle, regroupées puis filtrées par la recherche.
+  const planningTeamNames = new Map(activeProjectTeams.flatMap(team => [team.firestoreId, team.teamId].filter(Boolean).map(id => [id, team.name])));
+  const planningAllRows = activeTab === 'planning'
+    ? groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
+      .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+      .map(plan => planRow(plan, { fallbackTime: date => fallbackPlanTimeLabel(workSchedule, date) }))
+    : [];
+  const planningRows = searchRows(planningAllRows, planningSearch, planningTeamNames);
+  const goToPlanningWeek = week => {
+    setSelectedYear(week.year);
+    setSelectedWeek(week.week);
+    setSelectedDayOfWeek(null);
+  };
+  const exportPlanning = async () => {
+    try {
+      const { downloadPlanningXlsx } = await import('./utils/planningXlsx');
+      downloadPlanningXlsx(planningRows, {
+        title: t('nav.planning'),
+        subtitle: `${activeChantierObj?.name || myProjectCode}, ${t('common.week')} ${selectedWeek} (${selectedYear})`,
+        columns: ['date', 'slotName', 'time', 'people', 'team', 'category', 'place', 'instruction', 'files'].map(key => t(`planning.table.${key}`)),
+        slotLabel: translatePlanSlot,
+        teamNames: planningTeamNames,
+      }, `planning-${myProjectCode}-${selectedYear}-S${String(selectedWeek).padStart(2, '0')}.xlsx`);
+    } catch (error) {
+      console.error('Erreur export du planning :', error);
+      showFeedbackToast(t('attendance.report.failed'), 'error');
+    }
+  };
+
+  // Modules accessibles à ce compte : barre latérale (ordinateur) ou menu (mobile).
   const headerNavItems = [
-    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, activeClass: 'text-slate-900', visible: true, group: 'home' },
-    { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, activeClass: 'text-cyan-700', visible: hasAccess('planning') },
-    { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, activeClass: 'text-red-700', visible: hasAccess('reclamations') },
-    { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, activeClass: 'text-amber-700', visible: hasAccess('requests') },
-    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, activeClass: 'text-blue-700', visible: hasAccess('pointage') },
-    { tab: 'workers', label: t('nav.workers'), Icon: Users, activeClass: 'text-emerald-700', visible: hasAccess('workers') },
-    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
-    { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, activeClass: 'text-amber-700', visible: hasAccess('documents') },
-    { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
-    { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length, group: 'management' },
-    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, activeClass: 'text-indigo-700', visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
-    { tab: 'rehab', label: 'Réhab', Icon: Layers, activeClass: 'text-slate-900', visible: rehabEnabled },
+    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, visible: true, group: 'home' },
+    { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, visible: hasAccess('planning') },
+    { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, visible: hasAccess('reclamations') },
+    { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, visible: hasAccess('requests') },
+    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, visible: hasAccess('pointage') },
+    { tab: 'workers', label: t('nav.workers'), Icon: Users, visible: hasAccess('workers') },
+    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, visible: hasAccess('tools') },
+    { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, visible: hasAccess('documents') },
+    { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
+    { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
+    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
+    { tab: 'rehab', label: 'Réhab', Icon: Layers, visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
   const showSidebar = headerNavItems.length > 1;
-  const renderDashboardPlanning = () => {
-    const task = todayPlanTasks[0];
-    return (
-      <DashboardPlanning
-        t={t}
-        dateLabel={new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
-        task={task}
-        taskCount={todayPlanTasks.length}
-        slotLabel={task ? `${translatePlanSlot(task.slotType || PLAN_SLOT_TYPES.FULL_DAY)} · ${task.timeLabel || fallbackPlanTimeLabel(workSchedule, task.plan.date)}` : ''}
-        onOpenFile={handleDownloadSinglePdf}
-        onOpenPlanning={() => navigateToTab('planning')}
-      />
-    );
-  };
+  const renderDashboardPlanning = () => (
+    <DashboardPlanning
+      t={t}
+      tasks={todayPlanTasks}
+      timeOf={task => task.timeLabel || fallbackPlanTimeLabel(workSchedule, task.plan.date)}
+      onOpenFile={handleDownloadSinglePdf}
+      onOpenPlanning={() => navigateToTab('planning')}
+    />
+  );
+  // Appel direct depuis l'accueil : mêmes numéros visibles que dans les Effectifs.
+  const dashboardPhones = new Map(projectRoster
+    .filter(member => member.phone && hasAccessToPhone(member))
+    .map(member => [String(member.uid || member.firestoreId || ''), String(member.phone)]));
   // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
   const openDashboardActivity = async (notification) => {
     await markNotificationsAsRead([notification]);
@@ -5986,7 +6022,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       <AppHeader
         t={t}
         navItems={headerNavItems}
-        sidebar={showSidebar}
         activeTab={activeTab}
         onNavigate={navigateToTab}
         project={headerProject}
@@ -6019,17 +6054,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           panel: (
               <div
                 id="notification-popover"
-                className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:bg-white animate-fadeIn sm:w-96"
+                className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-fadeIn sm:w-96"
               >
-                <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
+                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 text-slate-950">
                   <div className="flex items-center gap-2">
-                    <Bell className="w-4 h-4 text-blue-400" />
-                    <span className="text-xs font-bold uppercase tracking-wider">{t('notifications.title')}</span>
+                    <Bell className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                    <span className="text-sm font-bold">{t('notifications.title')}</span>
                   </div>
                   {unreadNotifCount > 0 && (
                     <button 
                       onClick={markAllNotificationsAsRead}
-                      className="text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded-lg font-bold transition-colors"
+                      className="min-h-9 rounded-lg px-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50"
                     >
                       {t('notifications.markAllRead')}
                     </button>
@@ -6037,7 +6072,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
       
                 <div className="space-y-2 border-b border-slate-100 bg-white p-3">
-                  <p className="text-[10px] leading-4 text-slate-500">
+                  <p className="text-[11px] leading-4 text-slate-500">
                     {!quietHoursEnabled(workSchedule)
                       ? t('workSchedule.restModeProjectOff')
                       : restModeEnabled
@@ -6065,9 +6100,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         onChange={event => handleToggleRestMode(event.target.checked)}
                         className="h-4 w-4 cursor-pointer rounded text-blue-600 focus:ring-blue-500"
                       />
-                      <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
                         {t('notifications.restMode')}
-                        <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${restModeEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'}`}>
+                        <span className={`rounded-full px-1.5 py-0.5 text-[11px] ${restModeEnabled ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600'}`}>
                           {restModeEnabled ? t('notifications.on') : t('notifications.off')}
                         </span>
                       </span>
@@ -6088,12 +6123,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           }
                         }}
                         className={`p-3 rounded-2xl transition-colors cursor-pointer text-xs space-y-1 ${
-                          isNotificationRead(n, authUserUid) ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-4 border-blue-600'
+                          isNotificationRead(n, authUserUid) ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-2 border-blue-600'
                         }`}
                       >
                         <div className="flex justify-between items-start">
                           <span className="font-bold text-slate-900">{n.title}</span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-[11px] text-slate-500 font-mono">
                             {n.createdAt ? new Date(n.createdAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
                         </div>
@@ -6101,7 +6136,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       </div>
                     ))
                   ) : (
-                    <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                    <div className="py-12 text-center text-xs text-slate-500 space-y-2">
                       <BellOff className="w-8 h-8 mx-auto text-slate-300" />
                       <p>{t('notifications.none')}</p>
                     </div>
@@ -6224,6 +6259,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           canAccess={canShowDashboardModule}
           labels={dashboardWidgetLabels}
           onSave={handleSaveDashboardLayout}
+          onReorder={layout => { setShowDashboardCustomize(false); setDashboardReordering(layout); }}
           onClose={() => setShowDashboardCustomize(false)}
         />
       )}
@@ -6242,7 +6278,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       <div className="flex min-w-0 flex-1">
-      <main className={`min-w-0 flex-1 w-full md:p-6 lg:px-8 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
+      <main className="w-full min-w-0 flex-1 space-y-4 p-3 sm:p-4 lg:px-6 lg:py-5">
         {activeProjectArchived && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
@@ -6253,7 +6289,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <button
                 type="button"
                 onClick={() => setArchiveDialog({ kind: 'project', archived: false })}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                className="app-key px-3 py-1.5 text-xs font-bold text-slate-800"
               >
                 {t('billing.archive.unarchive')}
               </button>
@@ -6270,25 +6306,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </Suspense>
         )}
         {activeTab === 'chat' && hasProjectAccess && (
-          <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-5 py-4 text-slate-950">
-              <div className="rounded-xl bg-blue-50 p-2 text-blue-700">
-                <MessageCircle className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h1 className="text-base font-black">{t('chat.title')}</h1>
-                <p className="text-xs text-slate-600">{t('chat.description')}</p>
-              </div>
-            </div>
+          <div className="space-y-3 md:space-y-4">
+          <PageHeader title={t('chat.title')} description={t('chat.description')} />
+          <section className="app-panel overflow-hidden">
             <div className="grid min-h-[420px] md:grid-cols-[260px_minmax(0,1fr)]">
               <nav aria-label={t('chat.channels')} className="border-b border-slate-200 p-3 md:border-b-0 md:border-r">
-                <p className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-wider text-slate-400">{t('chat.channels')}</p>
+                <p className="px-3 pb-2 pt-1 text-[11px] font-black text-slate-500">{t('chat.channels')}</p>
                 <button
                   type="button"
                   onClick={() => handleChatChannelSelect('general')}
                   aria-current={currentChatChannelId === 'general' ? 'page' : undefined}
                   className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-bold ${
-                    currentChatChannelId === 'general' ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                    currentChatChannelId === 'general' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
@@ -6301,7 +6330,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     onClick={() => handleChatChannelSelect(team.firestoreId)}
                     aria-current={currentChatChannelId === team.firestoreId ? 'page' : undefined}
                     className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
-                      currentChatChannelId === team.firestoreId ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                      currentChatChannelId === team.firestoreId ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -6335,11 +6364,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           isOwnMessage ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'
                         }`}>
                           <div className="mb-1 flex items-center gap-3">
-                            <p className={`text-[10px] font-bold ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
+                            <p className={`text-[11px] font-bold ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
                               {authorDisplayName}
                             </p>
                             {message.createdAt && (
-                              <time className={`text-[9px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-400'}`}>
+                              <time className={`text-[11px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
                                 {message.createdAt.toLocaleString(dateLocale, {
                                   day: 'numeric',
                                   month: 'short',
@@ -6374,7 +6403,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <button
                     type="submit"
                     disabled={chatLoading || chatSending || !chatDraft.trim()}
-                    className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={PRIMARY_BUTTON}
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
                     <span className="hidden sm:inline">{chatSending ? t('chat.sending') : t('chat.send')}</span>
@@ -6383,6 +6412,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
             </div>
           </section>
+          </div>
         )}
         {firebaseError && (
           <section role="alert" className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -6401,7 +6431,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
         {currentUser && membershipsLoaded && !hasProjectAccess && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-2xl">🔒</div>
+            <Lock className="mx-auto h-6 w-6 text-amber-700" aria-hidden="true" />
             <h2 className="mt-4 text-lg font-black text-slate-900">
               {membershipVerificationFailed ? "Impossible de vérifier votre accès" : t('dashboard.accessUnavailable')}
             </h2>
@@ -6411,22 +6441,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 : t('dashboard.accessPendingOrRevoked')}
             </p>
             {membershipVerificationFailed ? (
-              <button onClick={handleLogout} className="mt-5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700">
+              <button onClick={handleLogout} className={PRIMARY_BUTTON}>
                 Se reconnecter
               </button>
             ) : (
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">
+                <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className={PRIMARY_BUTTON}>
                   {t('dashboard.requestJoin')}
                 </button>
-                <button onClick={() => setShowJoinChantierModal(true)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">
+                <button onClick={() => setShowJoinChantierModal(true)} className={SECONDARY_BUTTON}>
                   {t('dashboard.enterAnotherCode')}
                 </button>
               </div>
             )}
             {myApprovedChantiers.length > 0 && (
               <div className="mt-6 pt-5 border-t border-slate-100">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-3">{t('dashboard.accessibleProjects')}</p>
+                <p className="text-[11px] font-bold text-slate-500 mb-3">{t('dashboard.accessibleProjects')}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {myApprovedChantiers.map(chantier => (
                     <button key={chantier.code || chantier.firestoreId} onClick={() => handleSwitchChantier(chantier.code || chantier.firestoreId)} className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold rounded-xl">
@@ -6440,42 +6470,23 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'security' && hasAccess('security') && (
-          <section className="space-y-4 md:space-y-5">
-            <header className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('security.title')}</h1>
-                <p className="text-sm text-slate-600">{t('security.description')}</p>
-              </div>
-              <span className="w-fit rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
-                {activeChantierObj?.name || myProjectCode}
-              </span>
-            </header>
+          <section className="space-y-3 md:space-y-4">
+            <PageHeader title={t('security.title')} description={t('security.description')} />
 
             <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-              <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
+              <section className="min-w-0 app-panel p-4 md:p-5">
                 <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-sm font-black text-slate-900">{t('security.filters')}</h2>
-                  <div className="flex w-full gap-0.5 rounded-xl bg-slate-200 p-1 sm:w-auto" role="group" aria-label={t('security.filters')}>
-                    {[
-                      ['all', t('security.filterAll')],
-                      ['everyone', t('security.filterProject')],
-                      ['team', t('security.filterTeam')],
-                    ].map(([filter, label]) => (
-                      <button
-                        key={filter}
-                        type="button"
-                        aria-pressed={securityTalkFilter === filter}
-                        onClick={() => setSecurityTalkFilter(filter)}
-                        className={`inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-bold transition md:min-h-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                          securityTalkFilter === filter
-                            ? 'bg-white text-blue-800 shadow-xs'
-                            : 'text-slate-700 hover:text-slate-950'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented
+                    label={t('security.filters')}
+                    value={securityTalkFilter}
+                    onChange={setSecurityTalkFilter}
+                    options={[
+                      { id: 'all', text: t('security.filterAll') },
+                      { id: 'everyone', text: t('security.filterProject') },
+                      { id: 'team', text: t('security.filterTeam') },
+                    ]}
+                  />
                 </div>
 
                 {securityTalkFilter === 'team' && (
@@ -6510,7 +6521,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 ) : visibleSecurityTalks.length === 0 ? (
                   <p className="py-12 text-center text-sm text-slate-600">{t('security.empty')}</p>
                 ) : (
-                  <div className="mt-4 space-y-3">
+                  <div className="divide-y divide-slate-200">
                     {visibleSecurityTalks.map(talk => {
                       const team = securityTalkTeamOptions.find(option => option.firestoreId === talk.teamId);
                       const meetingDate = new Date(`${talk.meetingDate}T00:00:00`);
@@ -6527,7 +6538,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           : attendee?.name || attendee?.uid)
                         .filter(Boolean);
                       return (
-                        <article key={talk.firestoreId} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                        <article key={talk.firestoreId} className="py-4 last:pb-0">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <h3 className="break-words text-sm font-black text-slate-900">{talk.title}</h3>
@@ -6537,7 +6548,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                   : meetingDate.toLocaleDateString(dateLocale, { dateStyle: 'long' })}
                               </p>
                             </div>
-                            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                               talk.shareScope === 'team'
                                 ? 'bg-blue-100 text-blue-800'
                                 : 'bg-emerald-100 text-emerald-800'
@@ -6551,7 +6562,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             {talk.summary}
                           </p>
                           <div className="mt-3 border-t border-slate-200 pt-3">
-                            <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                            <p className="text-[11px] font-black text-slate-500">
                               {t('security.attendeeList')} · {attendeeNames.length}
                             </p>
                             <p className="mt-1 break-words text-xs text-slate-700">
@@ -6560,11 +6571,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           </div>
                           <div className="mt-3 border-t border-slate-200 pt-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                              <p className="text-[11px] font-black text-slate-500">
                                 {t('security.signatures')} · {signatures.length}
                               </p>
                               {currentUserCanSign && (
-                                <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                                   currentUserSignature
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-amber-100 text-amber-800'
@@ -6596,7 +6607,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                         {signedAt && (
                                           <time
                                             dateTime={signedAt.toISOString()}
-                                            className="block text-[9px] text-slate-500"
+                                            className="block text-[11px] text-slate-500"
                                           >
                                             {signedAt.toLocaleString(dateLocale)}
                                           </time>
@@ -6709,7 +6720,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                         type="button"
                                         disabled={!securitySignatureHasInk || securitySignatureSavingTalkId === talk.firestoreId}
                                         onClick={() => handleSecuritySignatureSubmit(talk)}
-                                        className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                        className={PRIMARY_BUTTON}
                                       >
                                         {securitySignatureSavingTalkId === talk.firestoreId
                                           ? t('common.saving')
@@ -6721,7 +6732,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               </div>
                             )}
                           </div>
-                          <p className="mt-3 text-[10px] text-slate-500">
+                          <p className="mt-3 text-[11px] text-slate-500">
                             {t('security.author')} {talk.authorName || talk.authorUid}
                             {createdAt && ` · ${createdAt.toLocaleString(dateLocale)}`}
                           </p>
@@ -6732,7 +6743,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
               </section>
 
-              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
+              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 app-panel p-4 md:p-5">
                 <h2 className="text-sm font-black text-slate-900">{t('security.createTitle')}</h2>
                 <div>
                   <label htmlFor="security-talk-title" className="mb-1 block text-xs font-semibold text-slate-700">
@@ -6860,22 +6871,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'dashboard' && hasProjectAccess && (
-          <div className="min-w-0 space-y-4 md:space-y-6">
+          <div className="min-w-0 space-y-3 md:space-y-4">
             <DashboardHeader
               t={t}
               locale={dateLocale}
+              today={today}
               firstName={currentUser?.firstName || currentUser?.name || ''}
-              roleLabel={activeRoleLabel}
-              project={activeChantierObj}
-              projectName={activeChantierObj?.name || myProjectCode}
               projectCode={canManageActiveProject ? myProjectCode : ''}
               codeVisible={showProjectCode}
               onToggleCode={() => setShowProjectCode(previous => !previous)}
-              onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
               onCustomize={() => setShowDashboardCustomize(true)}
-              onReorder={canReorderDashboard ? () => setDashboardReordering(true) : null}
               reordering={dashboardReorderActive}
-              archived={activeProjectArchived}
             />
 
             <DashboardWidgets
@@ -6884,6 +6890,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               ids={dashboardVisibleIds}
               reorder={dashboardReorderActive ? {
                 layout: dashboardLayout,
+                initial: dashboardReordering,
                 canAccess: canShowDashboardModule,
                 labels: dashboardWidgetLabels,
                 onSave: layout => { closeDashboardReorder(); handleSaveDashboardLayout(layout); },
@@ -6908,11 +6915,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               }}
               counts={dashboardCounts}
               appointments={dashboardAppointments}
-              onOpenAppointment={openDashboardAppointment}
               hours={dashboardHours}
               hoursPersonal={pointageMode !== 'team'}
               team={dashboardTeam}
               teamTones={workerTeamTones}
+              phones={dashboardPhones}
               roleLabels={{ ...roleLabels, admin: t('dashboard.widgets.adminRole') }}
               onNavigate={openDashboardTarget}
               onCustomize={() => setShowDashboardCustomize(true)}
@@ -7036,60 +7043,66 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'planning' && hasAccess('planning') && (
-          <div className="space-y-4 md:space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-2xl font-black tracking-tight text-slate-950 md:text-3xl">{t('planning.title')}</h2>
-                <p className="text-sm text-slate-600">{t('planning.description')}</p>
-              </div>
-              {(isAdmin || (isTeamLead && activeTeamId)) && (
-                <button type="button" onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="app-cta inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:w-auto">
-                  <Plus className="h-4 w-4" aria-hidden="true" /> {t('planning.assignDay')}
-                </button>
+          <div className="space-y-3 md:space-y-4">
+            <PageHeader
+              title={t('planning.title')}
+              description={t('planning.description')}
+              actions={(
+                <>
+                  {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
+                  <Segmented
+                    className="hidden! lg:flex!"
+                    label={t('planning.matrix.viewLabel')}
+                    value={planningView}
+                    onChange={setPlanningView}
+                    options={['list', 'grid'].map(id => ({ id, text: t(`planning.matrix.views.${id}`) }))}
+                  />
+                  {canCreatePlans && (
+                    <button type="button" onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className={PRIMARY_BUTTON}>
+                      <Plus className="h-4 w-4" aria-hidden="true" /> {t('planning.assignDay')}
+                    </button>
+                  )}
+                </>
               )}
+            />
+
+            <div className={planningView === 'grid' ? 'lg:hidden' : ''}>
+              <StatStrip
+                label={t('planning.table.summary')}
+                items={Object.entries(rowCounts(planningRows)).map(([id, value]) => ({
+                  id, value, label: t(`planning.table.${id}`), Icon: { sheets: ClipboardList, tasks: CheckCircle2, days: CalendarIcon, files: FileText }[id],
+                }))}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="app-rail flex w-full items-center justify-between gap-1 rounded-xl p-1 shadow-md sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const previousWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, -1);
-                    setSelectedYear(previousWeek.year);
-                    setSelectedWeek(previousWeek.week);
-                    setSelectedDayOfWeek(null);
-                  }}
-                  aria-label={t('common.previousWeek')}
-                  title={t('common.previousWeek')}
-                  className="app-key-dark flex h-11 w-11 shrink-0 items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 md:h-10 md:w-10"
-                >
-                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                </button>
-                <div className="px-2 text-center tabular-nums" aria-live="polite">
-                  <p className="text-base font-black leading-tight text-white">{t('common.week')} {selectedWeek} · {selectedYear}</p>
-                  <p className="text-xs leading-tight text-(--app-rail-ink)">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, 1);
-                    setSelectedYear(nextWeek.year);
-                    setSelectedWeek(nextWeek.week);
-                    setSelectedDayOfWeek(null);
-                  }}
-                  aria-label={t('common.nextWeek')}
-                  title={t('common.nextWeek')}
-                  className="app-key-dark flex h-11 w-11 shrink-0 items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 md:h-10 md:w-10"
-                >
-                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                </button>
+              <div className="app-field flex w-full items-stretch overflow-hidden sm:w-auto">
+                {[-1, 1].map(step => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => goToPlanningWeek(shiftIsoWeek({ year: selectedYear, week: selectedWeek }, step))}
+                    aria-label={t(step < 0 ? 'common.previousWeek' : 'common.nextWeek')}
+                    title={t(step < 0 ? 'common.previousWeek' : 'common.nextWeek')}
+                    className={`flex w-11 shrink-0 items-center justify-center text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-950 focus-visible:-outline-offset-2! md:w-9 ${FOCUS} ${step < 0 ? 'border-r' : 'order-last border-l'} border-slate-300`}
+                  >
+                    {step < 0 ? <ChevronLeft className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+                  </button>
+                ))}
+                <p className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[13px]" aria-live="polite">
+                  <span className="font-bold text-slate-950">{t('common.week')} {selectedWeek}</span>
+                  <span className="text-slate-600">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort} {selectedYear}</span>
+                </p>
               </div>
+              <button type="button" onClick={() => goToPlanningWeek(isoWeekOf(today))} disabled={planningIsCurrentWeek} className={SECONDARY_BUTTON}>
+                {t('planning.matrix.today')}
+              </button>
 
               <select
                 value={selectedWorkerFilter}
                 onChange={e => setSelectedWorkerFilter(e.target.value)}
                 aria-label={t('planning.allPlanning')}
-                className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:w-44 sm:flex-none lg:w-auto md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-44 sm:flex-none ${FOCUS}`}
               >
                 <option value="all">{t('planning.allPlanning')}</option>
                 {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
@@ -7104,7 +7117,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   value={planningTeamFilter}
                   onChange={e => setPlanningTeamFilter(e.target.value)}
                   aria-label={t('planning.teamFilter')}
-                  className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 sm:w-44 sm:flex-none lg:w-auto md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-40 sm:flex-none ${FOCUS}`}
                 >
                   <option value="all">{t('planning.allTeams')}</option>
                   {activeProjectTeams.map(team => (
@@ -7115,54 +7128,38 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </select>
               )}
 
-              {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
-              <div className="ml-auto hidden gap-0.5 rounded-xl bg-slate-200 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
-                {['list', 'grid'].map(view => (
-                  <button
-                    key={view}
-                    type="button"
-                    aria-pressed={planningView === view}
-                    onClick={() => setPlanningView(view)}
-                    className={`inline-flex min-h-9 items-center justify-center rounded-lg px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${planningView === view ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-700 hover:text-slate-950'}`}
-                  >
-                    {t(`planning.matrix.views.${view}`)}
-                  </button>
-                ))}
-              </div>
+              <SearchField
+                value={planningSearch}
+                onChange={setPlanningSearch}
+                label={t('planning.table.search')}
+                className={`flex-[1_1_12rem] ${planningView === 'grid' ? 'lg:hidden' : ''}`}
+              />
+              <button type="button" onClick={exportPlanning} disabled={planningRows.length === 0} title={t('planning.table.exportExcel')} className={`${SECONDARY_BUTTON} ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+                <Download className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t('planning.table.exportExcel')}</span>
+              </button>
             </div>
 
-            <div className={`grid grid-cols-4 gap-2 sm:flex sm:flex-wrap ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
-              <button
-                type="button"
-                aria-pressed={selectedDayOfWeek === null}
-                onClick={() => setSelectedDayOfWeek(null)}
-                className={`min-h-12 px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                  selectedDayOfWeek === null ? 'app-cta' : 'app-key text-slate-800'
-                }`}
-              >
-                {t('planning.weekView')}
-              </button>
-
-              {currentWeekDays.map(day => {
-                const isToday = day.dateStr === getTodayDateString();
-                const isSelected = selectedDayOfWeek === day.dayIndex;
+            <div className={`app-panel grid grid-cols-4 gap-px overflow-hidden bg-slate-200 sm:grid-cols-8 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+              {[null, ...currentWeekDays].map(day => {
+                const isToday = day?.dateStr === today;
+                const isSelected = selectedDayOfWeek === (day ? day.dayIndex : null);
                 return (
                   <button
-                    key={day.dayIndex}
+                    key={day ? day.dayIndex : 'week'}
                     type="button"
                     aria-pressed={isSelected}
                     aria-current={isToday ? 'date' : undefined}
-                    onClick={() => setSelectedDayOfWeek(day.dayIndex)}
-                    className={`flex min-h-12 flex-col items-center justify-center leading-tight tabular-nums px-3 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                      isSelected
-                        ? 'app-cta'
-                        : isToday
-                          ? 'app-key border-blue-600 text-blue-800'
-                          : 'app-key text-slate-800'
+                    onClick={() => setSelectedDayOfWeek(day ? day.dayIndex : null)}
+                    className={`flex min-h-11 flex-col items-center justify-center px-1 text-[13px] leading-tight transition-colors focus-visible:-outline-offset-2! md:min-h-10 md:flex-row md:gap-1.5 ${FOCUS} ${
+                      isSelected ? 'bg-blue-50 font-bold text-blue-700 shadow-[inset_0_-2px_0_var(--color-blue-600)]' : 'bg-white font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-950'
                     }`}
                   >
-                    <span>{day.name.substring(0, 3)}</span>
-                    <span className="text-xs font-semibold">{day.formattedShort}</span>
+                    {day ? (
+                      <>
+                        <span className={isToday && !isSelected ? 'font-bold text-blue-700' : ''}>{day.name.substring(0, 3)}</span>
+                        <span className={`text-xs ${isSelected || isToday ? 'text-blue-700' : 'text-slate-600'}`}>{day.formattedShort}</span>
+                      </>
+                    ) : t('planning.weekView')}
                   </button>
                 );
               })}
@@ -7179,13 +7176,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   onFilterChange={setPlanningMatrixFilter}
                   showSaturday={planningMatrixSaturday}
                   onToggleSaturday={setPlanningMatrixSaturday}
-                  isCurrentWeek={planningIsCurrentWeek}
-                  onToday={() => {
-                    const current = isoWeekOf(today);
-                    setSelectedYear(current.year);
-                    setSelectedWeek(current.week);
-                    setSelectedDayOfWeek(null);
-                  }}
                   canCreate={canCreatePlans}
                   onCreate={openMatrixCreate}
                   onOpenTask={openMatrixTask}
@@ -7214,65 +7204,59 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             )}
 
-            <div className={`space-y-4 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
-              {(() => {
-                const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
-                  .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
-
-                if (mergedPlans.length === 0) {
-                  return (
-                    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
-                      <p className="text-base font-black text-slate-950">{t('planning.noTask')}</p>
-                      <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
-                    </div>
-                  );
-                }
-
-                return mergedPlans.map(plan => {
-                  const isToday = plan.date === getTodayDateString();
-                  return (
-                    <PlanningPlanCard
-                      key={plan.firestoreId || plan.assignmentGroupId}
-                      t={t}
-                      plan={plan}
-                      isToday={isToday}
-                      dateLabel={planningDateLabel}
-                      slotLabel={translatePlanSlot}
-                      fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
-                      canManage={canManagePlan(plan, planManagementContext)}
-                      onOpenPdf={handleDownloadSinglePdf}
-                      onEdit={handleOpenEditPlan}
-                      onDuplicate={canCreatePlans ? handleDuplicatePlan : undefined}
-                      onDelete={handleDeletePlan}
-                    />
-                  );
-                });
-              })()}
+            <div className={planningView === 'grid' ? 'lg:hidden' : ''}>
+              {planningRows.length > 0 ? (
+                <PlanningTable
+                  t={t}
+                  locale={dateLocale}
+                  rows={planningRows}
+                  today={today}
+                  slotLabel={translatePlanSlot}
+                  teamNames={planningTeamNames}
+                  teamTones={workerTeamTones}
+                  canManage={row => canManagePlan(row.source, planManagementContext)}
+                  onOpenPdf={handleDownloadSinglePdf}
+                  onEdit={handleOpenEditPlan}
+                  onDuplicate={canCreatePlans ? handleDuplicatePlan : null}
+                  onDelete={handleDeletePlan}
+                />
+              ) : planningAllRows.length > 0 ? (
+                <EmptyState
+                  title={t('planning.table.noMatch')}
+                  description={t('planning.table.noMatchHint')}
+                  action={<button type="button" onClick={() => setPlanningSearch('')} className={SECONDARY_BUTTON}>{t('planning.table.clearSearch')}</button>}
+                />
+              ) : (
+                <EmptyState
+                  title={t('planning.noTask')}
+                  description={`${t('planning.noTaskDescription', { week: selectedWeek })}${selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.`}
+                />
+              )}
             </div>
           </div>
         )}
 
         {activeTab === 'workers' && hasAccess('workers') && (
-          <div className="space-y-4 md:space-y-5">
-            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-              <div className="min-w-0">
-                <h2 className="text-2xl font-black leading-tight tracking-tight text-slate-950 md:text-3xl">{t('workers.title')}</h2>
-                <p className="mt-0.5 text-sm text-slate-600">{t('workers.description')}</p>
-              </div>
-              <p className="flex flex-wrap gap-2 text-sm font-bold text-slate-900">
-                <span className="rounded-lg bg-slate-900 px-2.5 py-1 text-white">{t('workers.activeMembers', { count: projectRoster.length })}</span>
-                <span className="rounded-lg bg-orange-100 px-2.5 py-1 text-orange-800">{t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}</span>
-              </p>
-            </div>
+          <div className="space-y-3 md:space-y-4">
+            <PageHeader
+              title={t('workers.title')}
+              description={t('workers.description')}
+              actions={(
+                <p className="flex flex-wrap gap-x-4 text-[13px] text-slate-700">
+                  <span>{t('workers.activeMembers', { count: projectRoster.length })}</span>
+                  <span>{t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}</span>
+                </p>
+              )}
+            />
 
             {isAdmin && (
-              <section className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-4">
+              <section className="app-panel space-y-3 p-3 md:px-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 basis-full sm:flex-1 sm:basis-64">
-                  <h3 className="text-base font-extrabold text-slate-950">Équipes du chantier</h3>
+                  <h3 className="text-[15px] font-bold text-slate-950">Équipes du chantier</h3>
                   <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
                 </div>
-                <div className="grid w-full grid-cols-2 items-center gap-2 *:first:col-span-2 sm:flex sm:w-auto sm:flex-wrap">
+                <div className="grid w-full grid-cols-2 items-center gap-2 *:first:col-span-2 sm:flex sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     disabled={activeProjectArchived}
@@ -7281,7 +7265,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       resetProjectTeamDraft();
                       setShowCreateProjectTeamModal(true);
                     }}
-                    className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
+                    className={PRIMARY_BUTTON}
                   >
                     Créer une équipe
                     {!checkBillingLimit({
@@ -7289,7 +7273,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       plan: resolveBillingPlan({ project: activeChantierObj }),
                       used: countActiveTeams(projectTeams, myProjectCode),
                     }).allowed && (
-                      <span title={t('billing.locked')} className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">
+                      <span title={t('billing.locked')} className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px]">
                         <Lock className="h-3 w-3" aria-hidden="true" /> {t('billing.proOnly')}
                       </span>
                     )}
@@ -7298,7 +7282,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <button
                       type="button"
                       onClick={() => setArchiveDialog({ kind: 'project', archived: true })}
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 app-key px-2 text-[13px] font-bold text-slate-700 sm:px-3.5 sm:text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                      className={SECONDARY_BUTTON}
                     >
                       <Archive className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.archive.action')}
                     </button>
@@ -7318,7 +7302,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 {projectTeams.length > 0 && (
                   <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                     {projectTeams.map(team => (
-                      <div key={team.firestoreId} className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+                      <div key={team.firestoreId} className="flex shrink-0 items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1">
                         {renamingProjectTeamId === team.firestoreId ? (
                           <form onSubmit={event => handleRenameProjectTeam(event, team)} className="flex min-w-0 items-center gap-2">
                             <input
@@ -7329,15 +7313,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               autoFocus
                               className="w-32 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-900"
                             />
-                            <button type="submit" className="text-[10px] font-bold text-emerald-700">OK</button>
-                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="text-[10px] text-slate-500">Annuler</button>
+                            <button type="submit" className="min-h-9 px-1 text-xs font-bold text-blue-700">OK</button>
+                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="min-h-9 px-1 text-xs font-semibold text-slate-600">Annuler</button>
                           </form>
                         ) : (
                           <div className="flex min-w-0 items-center gap-2">
                             <span className={`h-3 w-3 shrink-0 rounded-full ${team.status === 'active' ? workerTeamTones.get(team.firestoreId) : 'bg-slate-300'}`} aria-hidden="true" />
                             <span className={`max-w-40 truncate text-sm font-bold ${team.status === 'active' ? 'text-slate-900' : 'text-slate-500'}`}>{team.name}</span>
                             {team.status !== 'active' && (
-                              <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{t('billing.teamArchive.badge')}</span>
+                              <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{t('billing.teamArchive.badge')}</span>
                             )}
                             <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-800">
                               {projectRoster.filter(member => member.teamId === team.teamId).length}
@@ -7370,16 +7354,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </section>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2">
-              <label className="relative min-w-0 basis-full sm:flex-1 sm:basis-56">
-                <span className="sr-only">{t('workers.searchPlaceholder')}</span>
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-                <input type="search" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="min-h-11 rounded-xl border border-slate-300 bg-slate-50 text-base text-slate-950 shadow-[inset_0_1px_2px_rgb(18_26_44/0.1)] md:min-h-10 md:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full pl-9 pr-3 placeholder:text-slate-500" />
-              </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchField value={workerSearch} onChange={setWorkerSearch} label={t('workers.searchPlaceholder')} className="min-w-0 basis-full sm:basis-0 sm:grow" />
               {projectSpecialties.length > 0 && (
                 <label className="min-w-0 flex-1 sm:flex-none">
                   <span className="sr-only">{t('scope.specialtyFilter')}</span>
-                  <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-h-11 app-key text-[13px] text-slate-900 sm:text-sm md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full min-w-0 px-2 font-bold sm:min-w-48 sm:px-3">
+                  <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className={`app-field w-full min-w-0 px-2.5 text-[13px] sm:min-w-44 ${FOCUS}`}>
                     <option value="all">{t('scope.allSpecialties')}</option>
                     {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
                   </select>
@@ -7387,7 +7367,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               )}
               <label className="min-w-0 flex-1 sm:flex-none">
                 <span className="sr-only">{t('workers.filterRole')}</span>
-                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-h-11 app-key text-[13px] text-slate-900 sm:text-sm md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full min-w-0 px-2 font-bold sm:min-w-48 sm:px-3">
+                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className={`app-field w-full min-w-0 px-2.5 text-[13px] sm:min-w-44 ${FOCUS}`}>
                   <option value="all">{t('workers.allRoles')}</option>
                   {workerRoles.map(role => (
                     <option key={role} value={role}>
@@ -7401,9 +7381,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </select>
               </label>
             </div>
-            <p className="text-sm font-semibold text-slate-600" aria-live="polite">{t('workers.results', { count: filteredWorkers.length })}</p>
+            <p className="text-[13px] text-slate-600" aria-live="polite">{t('workers.results', { count: filteredWorkers.length })}</p>
 
-            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+            <div className={filteredWorkers.length ? 'app-panel divide-y divide-slate-200' : ''}>
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
                 const membership = memberships.find(record => record.firestoreId === user.membershipId);
@@ -7510,7 +7490,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 </label>
                               </div>
 
-                              <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                              <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
                                 <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
                                     type="checkbox"
@@ -7532,7 +7512,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                   Peut dispatcher les réclamations
                                 </label>
                                 {getDispatchDraft(membership).enabled && (
-                                  <fieldset className="space-y-1 border-t border-indigo-100 pt-2">
+                                  <fieldset className="space-y-1 border-t border-blue-100 pt-2">
                                     <legend className="mb-1 text-xs font-bold text-slate-600">
                                       Équipes autorisées
                                     </legend>
@@ -7567,7 +7547,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       type="button"
                                       disabled={getDispatchDraft(membership).enabled && getDispatchDraft(membership).teamIds.length === 0}
                                       onClick={() => handleSaveDispatchDraft(membership)}
-                                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                      className={PRIMARY_BUTTON}
                                     >
                                       {t('accounts.dispatchSave')}
                                     </button>
@@ -7605,10 +7585,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               })}
 
               {filteredWorkers.length === 0 && (
-                <div className="col-span-full rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center">
-                  <p className="text-sm font-bold text-slate-900">{t('workers.noWorkers')}</p>
-                  <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('workers.noWorkersDescription')}</p>
-                </div>
+                <EmptyState title={t('workers.noWorkers')} description={t('workers.noWorkersDescription')} />
               )}
             </div>
 
@@ -7618,7 +7595,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <Archive className="w-5 h-5 text-slate-500" />
                   <h3 className="text-base font-bold">{t('workers.accessHistory')}</h3>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                   <div className="divide-y divide-slate-100">
                     {projectArchivedUsers.map((arch, idx) => (
                       <div key={arch.historyKey || arch.firestoreId || `${arch.userUid || arch.email}-${idx}`} className="p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 text-xs">
@@ -7746,7 +7723,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
             // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
             equipmentDepot={depotCompanyId ? (
-              <section aria-labelledby="company-depot-title" data-company-depot className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <section aria-labelledby="company-depot-title" data-company-depot className="space-y-3 app-panel p-4">
                 <div>
                   <h3 id="company-depot-title" className="text-sm font-black text-slate-900">{t('dataScope.depot')}</h3>
                   <p className="text-xs text-slate-500">{t('dataScope.depotHint')}</p>
@@ -7792,56 +7769,42 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
         {activeTab === 'accounts' && isAdmin && (
           <div className="space-y-6">
-            <div className="bg-white p-4 md:p-6 rounded-3xl border border-slate-200 flex items-center gap-4">
-              <div className="p-3 bg-purple-50 rounded-full">
-                <UserCheck className="w-6 h-6 text-purple-700" />
-              </div>
-              <div>
-                <h2 className="text-xl font-black tracking-tight text-slate-950">{t('accounts.title')}</h2>
-                <p className="text-xs text-slate-600 mt-0.5">{t('accounts.description')} <strong className="font-mono text-slate-950">{myProjectCode}</strong></p>
-              </div>
-            </div>
+            <PageHeader title={t('accounts.title')} description={<>{t('accounts.description')} <strong className="font-mono text-slate-950">{myProjectCode}</strong></>} />
 
-            <div className="space-y-4">
+            <div className={pendingUsers.length + standalonePendingMemberships.length ? 'app-panel divide-y divide-slate-200 overflow-hidden' : ''}>
               {pendingUsers.map(user => {
                 const linkedMembership = pendingMembershipsByUserUid.get(String(user.uid || user.firestoreId || '').trim());
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white dark:border-slate-200">
+                  <div key={user.firestoreId} className="flex flex-col items-start justify-between gap-3 px-3 py-3 sm:flex-row sm:items-center md:px-4">
                     <div>
                       <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name} <span className="text-xs font-normal text-slate-500">({user.email})</span></h3>
                       <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-emerald-600" /> <span className="font-mono">{formatPhoneFr(user.phone)}</span></p>
                       <p className="text-xs text-slate-500 mt-1">{t('access.origin')} <span className="font-mono text-slate-700">{myProjectCode}</span> · {t('accounts.requestedOn')} {String(linkedMembership?.requestedAt || user.createdAt || '').slice(0, 10) || t('common.unknownDate')}</p>
-                      {linkedMembership && <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.pendingAccount')}</p>}
+                      {linkedMembership && <p className="mt-2 text-[11px] font-bold text-amber-700">{t('accounts.pendingAccount')}</p>}
                     </div>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('accounts.approveAssign')}</button>
-                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
+                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className={`${PRIMARY_BUTTON} flex-1 sm:flex-none`}>{t('accounts.approveAssign')}</button>
+                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className={`${SECONDARY_BUTTON} flex-1 text-red-700! sm:flex-none`}>{t('common.reject')}</button>
                     </div>
                   </div>
                 );
               })}
 
               {standalonePendingMemberships.map(membership => (
-                <div key={membership.firestoreId} className="bg-white border border-amber-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white">
+                <div key={membership.firestoreId} className="flex flex-col items-start justify-between gap-3 px-3 py-3 sm:flex-row sm:items-center md:px-4">
                   <div>
-                    <h3 className="text-base font-bold text-slate-900">{membership.userName || t('common.worker')} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.projectAccessRequest')}</span></h3>
+                    <h3 className="text-base font-bold text-slate-900">{membership.userName || t('common.worker')} <span className="ml-2 text-[11px] font-bold text-amber-700">{t('accounts.projectAccessRequest')}</span></h3>
                     <p className="text-xs text-slate-500 mt-1">{t('access.origin')} <span className="font-mono text-slate-700">{membership.projectCode}</span> · {t('accounts.requestedOn')} {(membership.requestedAt || '').slice(0, 10) || t('common.unknownDate')}</p>
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button onClick={() => setAccessDecisionFor(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('access.decide')}</button>
-                    <button onClick={() => handleRejectMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
+                    <button onClick={() => setAccessDecisionFor(membership)} className={`${PRIMARY_BUTTON} flex-1 sm:flex-none`}>{t('access.decide')}</button>
+                    <button onClick={() => handleRejectMembership(membership)} className={`${SECONDARY_BUTTON} flex-1 text-red-700! sm:flex-none`}>{t('common.reject')}</button>
                   </div>
                 </div>
               ))}
 
               {pendingUsers.length === 0 && standalonePendingMemberships.length === 0 && (
-                <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <UserCheck className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('accounts.noPending')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('accounts.noPendingDescription')}</p>
-                </div>
+                <EmptyState title={t('accounts.noPending')} description={t('accounts.noPendingDescription')} />
               )}
             </div>
           </div>
@@ -7856,7 +7819,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleCreateProjectTeam}
-            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-project-team-title"
@@ -7871,7 +7834,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 onClick={closeCreateProjectTeamModal}
                 disabled={isCreatingProjectTeam}
                 aria-label="Fermer"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50"
+                className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -7942,7 +7905,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <span className="text-[11px] text-slate-500">{selectedProjectTeamCandidates.length} sélectionné(s)</span>
                 </div>
                 <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
                   <input
                     type="search"
                     value={projectTeamMemberSearch}
@@ -7975,10 +7938,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             <span className="min-w-0">
                               <span className="block truncate text-xs font-semibold text-slate-800">{fullName}</span>
                               {member.specialty && (
-                                <span className="block truncate text-[10px] text-slate-500">{member.specialty}</span>
+                                <span className="block truncate text-[11px] text-slate-500">{member.specialty}</span>
                               )}
                             </span>
-                            <span className={`shrink-0 text-[10px] font-semibold ${isSelected ? 'text-emerald-700' : 'text-slate-500'}`}>
+                            <span className={`shrink-0 text-[11px] font-semibold ${isSelected ? 'text-emerald-700' : 'text-slate-500'}`}>
                               {isSelected ? 'Sélectionné' : 'Ajouter'}
                             </span>
                           </button>
@@ -7994,7 +7957,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
                     const isTeamLead = member.membershipId === newProjectTeamLeadId;
                     return (
-                      <span key={member.membershipId} className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1 text-[10px] font-semibold text-emerald-800">
+                      <span key={member.membershipId} className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1 text-[11px] font-semibold text-emerald-800">
                         <span className="max-w-40 truncate">{fullName}{isTeamLead ? ' · Chef' : ''}</span>
                         <button
                           type="button"
@@ -8011,7 +7974,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     );
                   })}
                   {selectedProjectTeamCandidates.length === 0 && (
-                    <span className="text-[11px] text-slate-400">Aucun membre sélectionné.</span>
+                    <span className="text-[11px] text-slate-500">Aucun membre sélectionné.</span>
                   )}
                 </div>
               </div>
@@ -8029,7 +7992,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <button
                 type="submit"
                 disabled={isCreatingProjectTeam || !newProjectTeamName.trim()}
-                className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className={PRIMARY_BUTTON}
               >
                 {isCreatingProjectTeam ? "Création..." : "Créer l'équipe"}
               </button>
@@ -8039,16 +8002,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showPhoneRequestModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-amber-500 text-slate-950 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 text-slate-950 justify-between items-center">
               <h3 className="text-base font-bold flex items-center gap-2">
                 <Phone className="w-4 h-4" /> {t('accounts.phoneRequestTitle')}
               </h3>
-              <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="w-8 h-8 rounded-full bg-black/10 hover:bg-black/20 flex items-center justify-center text-xs font-bold">✕</button>
+              <button type="button" onClick={() => setShowPhoneRequestModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="space-y-4 p-4 md:p-5">
               {myIncomingPhoneRequests.length > 0 ? (
                 myIncomingPhoneRequests.map(req => (
                   <div key={req.firestoreId} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
@@ -8058,13 +8021,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <div className="flex gap-2 justify-end">
                       <button 
                         onClick={() => handleAnswerPhoneRequest(req.firestoreId, false)}
-                        className="px-3 py-1.5 bg-red-100 text-red-700 text-xs font-bold rounded-xl hover:bg-red-200"
+                        className={`${SECONDARY_BUTTON} text-red-700!`}
                       >
                         {t('common.reject')}
                       </button>
                       <button 
                         onClick={() => handleAnswerPhoneRequest(req.firestoreId, true)}
-                        className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-500"
+                        className={PRIMARY_BUTTON}
                       >
                         {t('accounts.acceptPhoneRequest')}
                       </button>
@@ -8076,7 +8039,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               )}
 
               <div className="flex justify-end pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">{t('common.close')}</button>
+                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className={SECONDARY_BUTTON}>{t('common.close')}</button>
               </div>
             </div>
           </div>
@@ -8084,26 +8047,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {resolvingReclamation && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleConfirmResolveReclamation} className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <form onSubmit={handleConfirmResolveReclamation} className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Mettre à jour le signalement</h3>
                 <p className="text-xs text-slate-500 truncate max-w-[280px]">"{resolvingReclamation.observation}"</p>
               </div>
-              <button type="button" onClick={() => setResolvingReclamation(null)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
+              <button type="button" onClick={() => setResolvingReclamation(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="space-y-4 p-4 md:p-5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Statut de l'intervention *</label>
                 <select 
                   id="interventionStatus"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 >
-                  <option value="Fait">🟢 Résolu / Fait</option>
-                  <option value="Occupant absent">🚨 Client / Occupant Absent</option>
-                  <option value="Réintervenir">⚠️ À réintervenir</option>
+                  <option value="Fait">Résolu / Fait</option>
+                  <option value="Occupant absent">Client / Occupant Absent</option>
+                  <option value="Réintervenir">À réintervenir</option>
                 </select>
               </div>
 
@@ -8120,8 +8083,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setResolvingReclamation(null)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Annuler</button>
-                <button type="submit" className="px-5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-lg shadow-emerald-600/20 transition-all">Enregistrer l'intervention</button>
+                <button type="button" onClick={() => setResolvingReclamation(null)} className={SECONDARY_BUTTON}>Annuler</button>
+                <button type="submit" className={PRIMARY_BUTTON}>Enregistrer l'intervention</button>
               </div>
             </div>
           </form>
@@ -8129,17 +8092,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {editingSignalement && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSaveEditSignalement} className="bg-white rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100 dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <form onSubmit={handleSaveEditSignalement} className="bg-white rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le signalement</h3>
                 <p className="text-xs text-slate-500">{placeName(editingSignalement)}</p>
               </div>
-              <button type="button" onClick={() => setEditingSignalement(null)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
+              <button type="button" onClick={() => setEditingSignalement(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="space-y-4 p-4 md:p-5">
               {canTransferReclamation(editingSignalement) && (
                 <fieldset className="p-3.5 border border-slate-200 rounded-xl space-y-2">
                   <legend className="text-xs font-bold text-slate-800">Équipes affectées (5 maximum)</legend>
@@ -8174,7 +8137,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
               <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <span className="text-xs font-bold text-slate-800">📅 Prévoir un rendez-vous</span>
+                  <span className="text-xs font-bold text-slate-800">Prévoir un rendez-vous</span>
                   <input
                     type="checkbox"
                     checked={Boolean(editingSignalement.hasRdv)}
@@ -8214,8 +8177,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setEditingSignalement(null)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Annuler</button>
-                <button type="submit" className="px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-lg shadow-blue-600/20 transition-all">Enregistrer les modifications</button>
+                <button type="button" onClick={() => setEditingSignalement(null)} className={SECONDARY_BUTTON}>Annuler</button>
+                <button type="submit" className={PRIMARY_BUTTON}>Enregistrer les modifications</button>
               </div>
             </div>
           </form>
@@ -8223,11 +8186,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showAddReclamationModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateReclamation} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl dark:bg-white">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <form onSubmit={handleCreateReclamation} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md space-y-4 shadow-xl">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">Nouvelle Réclamation</h3>
-              <button type="button" onClick={() => setShowAddReclamationModal(false)}>✕</button>
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
             <ProjectField
@@ -8248,7 +8211,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 placeholder="ex : A, Hall nord"
                 value={newReclamation.building}
                 onChange={e => setNewReclamation({ ...newReclamation, building: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
               />
             </div>
 
@@ -8260,7 +8223,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 placeholder="ex : 102, Bureau 3, Parking"
                 value={newReclamation.apartment}
                 onChange={e => setNewReclamation({ ...newReclamation, apartment: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
               />
             </div>
 
@@ -8272,7 +8235,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   placeholder="ex: 2ème"
                   value={newReclamation.floor}
                   onChange={e => setNewReclamation({ ...newReclamation, floor: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
               </div>
 
@@ -8283,7 +8246,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   placeholder="ex: Dupont"
                   value={newReclamation.clientName}
                   onChange={e => setNewReclamation({ ...newReclamation, clientName: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
               </div>
             </div>
@@ -8293,16 +8256,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <select
                 value={newReclamation.urgency}
                 onChange={e => setNewReclamation({ ...newReclamation, urgency: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
               >
-                <option value="Normal">🟢 Normal</option>
-                <option value="Urgent">⚠️ Urgent</option>
-                <option value="Critique">🚨 Critique</option>
+                <option value="Normal">Normal</option>
+                <option value="Urgent">Urgent</option>
+                <option value="Critique">Critique</option>
               </select>
             </div>
 
             {(isAdmin || canDispatchReclamations) && (
-              <fieldset className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+              <fieldset className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3">
                 <legend className="px-1 text-xs font-bold text-slate-800">
                   Équipes destinataires {isAdmin ? '(optionnel)' : '*'}
                 </legend>
@@ -8330,7 +8293,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
             <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
   <label className="flex items-center justify-between cursor-pointer">
-    <span className="text-xs font-bold text-slate-800">📅 Y a-t-il un RDV prévu pour cette réclamation ?</span>
+    <span className="text-xs font-bold text-slate-800">Y a-t-il un RDV prévu pour cette réclamation ?</span>
     <input
       type="checkbox"
       checked={!!newReclamation.hasRdv}
@@ -8383,33 +8346,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">Annuler</button>
-              <button type="submit" className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-500 rounded-xl shadow-md shadow-red-600/20">Enregistrer</button>
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={SECONDARY_BUTTON}>Annuler</button>
+              <button type="submit" className={PRIMARY_BUTTON}>Enregistrer</button>
             </div>
           </form>
         </div>
       )}
 
       {showUserModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50 animate-fadeIn">
+          <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-sm">
-                  ⚙️
-                </div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le profil</h3>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowUserModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors text-sm font-bold"
-              >
-                ✕
-              </button>
+              <button type="button" onClick={() => setShowUserModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <form onSubmit={handleSaveUserModal} className="p-6 space-y-4">
+            <form onSubmit={handleSaveUserModal} className="space-y-4 p-4 md:p-5">
               <div className="flex flex-col items-center justify-center space-y-3 pb-2 border-b border-slate-100">
                 <div className="relative group">
                   {userModalData.photoURL ? (
@@ -8419,7 +8373,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       className="w-20 h-20 rounded-2xl object-cover border-2 border-slate-200 shadow-md" 
                     />
                   ) : (
-                    <div className="w-20 h-20 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-2xl shadow-md">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-700 text-xl font-bold text-white">
                       {userModalData.name ? userModalData.name.charAt(0).toUpperCase() : 'U'}
                     </div>
                   )}
@@ -8427,7 +8381,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
                 <div className="flex flex-col items-center">
                   <label className="cursor-pointer px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all border border-slate-200 shadow-xs flex items-center gap-2">
-                    <span>📷 Choisir une photo</span>
+                    <span>Choisir une photo</span>
                     <input 
                       type="file" 
                       accept="image/*" 
@@ -8453,7 +8407,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   type="text" 
                   value={userModalData.name} 
                   onChange={e => setUserModalData({...userModalData, name: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all font-medium" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   required 
                 />
               </div>
@@ -8464,7 +8418,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   type="text" 
                   value={userModalData.firstName} 
                   onChange={e => setUserModalData({...userModalData, firstName: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all font-medium" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   required 
                 />
               </div>
@@ -8475,7 +8429,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   type="tel" 
                   value={userModalData.phone} 
                   onChange={e => setUserModalData({...userModalData, phone: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all font-medium" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   required 
                 />
               </div>
@@ -8483,7 +8437,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
                 <div>
                   <span className="text-xs font-bold text-slate-800 block">Partager mon numéro</span>
-                  <span className="text-[10px] text-slate-500">Autoriser son affichage public dans l'onglet Effectifs.</span>
+                  <span className="text-[11px] text-slate-500">Autoriser son affichage public dans l'onglet Effectifs.</span>
                 </div>
                 <input 
                   type="checkbox" 
@@ -8496,7 +8450,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
                 <div>
                   <span className="text-xs font-bold text-slate-800 block">Mode Repos (Horaires de travail)</span>
-                  <span className="text-[10px] text-slate-500">Suspendre les alertes hors horaires chantier.</span>
+                  <span className="text-[11px] text-slate-500">Suspendre les alertes hors horaires chantier.</span>
                 </div>
                 <input 
                   type="checkbox" 
@@ -8512,15 +8466,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <select 
                     value={userModalData.role} 
                     onChange={e => setUserModalData({...userModalData, role: e.target.value})}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
+                    className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] mb-2 ${FOCUS}`}
                   >
                     {APPROVAL_ROLES.map(role => (
                       <option key={role.value} value={role.value}>{t(role.label)}</option>
                     ))}
-                    <option value="Employé">👷‍♂️ Employé</option>
-                    <option value="Intérimaire">⚡ Intérimaire</option>
-                    <option value="Apprenti">📘 Apprenti</option>
-                    <option value="Autre">✍️ Autre (Personnalisé)</option>
+                    <option value="Employé">Employé</option>
+                    <option value="Intérimaire">Intérimaire</option>
+                    <option value="Apprenti">Apprenti</option>
+                    <option value="Autre">Autre (Personnalisé)</option>
                   </select>
 
                   {userModalData.role === 'Autre' && (
@@ -8530,7 +8484,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       value={userModalData.customRole} 
                       onChange={e => setUserModalData({...userModalData, customRole: e.target.value})}
                       placeholder="Tapez le rôle personnalisé..."
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold"
+                      className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                     />
                   )}
                 </div>
@@ -8554,7 +8508,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>📅 Planning</span>
+                      <span>Planning</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -8566,7 +8520,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>📦 Matériel</span>
+                      <span>Matériel</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -8578,7 +8532,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>⚠️ Réclamations</span>
+                      <span>Réclamations</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -8590,7 +8544,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>👥 Effectifs</span>
+                      <span>Effectifs</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -8602,7 +8556,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>🔧 Outillage</span>
+                      <span>Outillage</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -8614,7 +8568,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>⏱️ Pointage</span>
+                      <span>Pointage</span>
                     </label>
                   </div>
                 </div>
@@ -8629,34 +8583,34 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewPlanning} onChange={e => setUserModalData({...userModalData, canViewPlanning: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>📅 Planning</span>
+                      <span>Planning</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewRequests} onChange={e => setUserModalData({...userModalData, canViewRequests: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>📦 Matériel</span>
+                      <span>Matériel</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewReclamations} onChange={e => setUserModalData({...userModalData, canViewReclamations: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>⚠️ Réclamations (Voir)</span>
+                      <span>Réclamations (Voir)</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewWorkers} onChange={e => setUserModalData({...userModalData, canViewWorkers: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>👥 Effectifs</span>
+                      <span>Effectifs</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewTools} onChange={e => setUserModalData({...userModalData, canViewTools: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>🔧 Outillage</span>
+                      <span>Outillage</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewPointage} onChange={e => setUserModalData({...userModalData, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>⏱️ Pointage</span>
+                      <span>Pointage</span>
                     </label>
                   </div>
 
                   <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                     <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                       <input type="checkbox" checked={userModalData.canAddReclamation} onChange={e => setUserModalData({...userModalData, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
-                      <span>➕ Autoriser à créer des réclamations</span>
+                      <span>Autoriser à créer des réclamations</span>
                     </label>
                   </div>
                 </div>
@@ -8669,7 +8623,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   placeholder="Laisser vide pour ne pas changer" 
                   value={userModalData.password} 
                   onChange={e => setUserModalData({...userModalData, password: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
               </div>
 
@@ -8677,13 +8631,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button 
                   type="button" 
                   onClick={() => setShowUserModal(false)} 
-                  className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+                  className={SECONDARY_BUTTON}
                 >
                   Annuler
                 </button>
                 <button 
                   type="submit" 
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-lg shadow-emerald-600/20 transition-all"
+                  className={PRIMARY_BUTTON}
                 >
                   Enregistrer
                 </button>
@@ -8694,8 +8648,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showApproveModal && userToApprove && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center overflow-x-clip p-4 z-50">
-          <form onSubmit={handleConfirmApprove} className="bg-white p-6 rounded-3xl w-full max-w-md min-w-0 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto overflow-x-clip dark:bg-white">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center overflow-x-clip p-4 z-50">
+          <form onSubmit={handleConfirmApprove} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md min-w-0 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto overflow-x-clip">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Approuver {userToApprove.firstName} {userToApprove.name}</h3>
               <p className="text-xs text-slate-500 mt-0.5">Définissez son rôle, ses accès et ses notifications par onglet.</p>
@@ -8711,7 +8665,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   setApprovePermissions(current => ({ ...current, ...approvalAccessPreset(role) }));
                   setApproveDecision(current => ({ ...current, terrainRole: approvalTerrainRole(role) }));
                 }}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] mb-2 ${FOCUS}`}
               >
                 {accessRoleOptions.map(role => <AccessRoleOption key={role.value} t={t} role={role} value={role.value} />)}
               </select>
@@ -8736,27 +8690,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.planning} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, planning: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📅 Planning</span>
+                  <span>Planning</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.requests} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, requests: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📦 Matériel</span>
+                  <span>Matériel</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.reclamations} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, reclamations: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⚠️ Réclamations</span>
+                  <span>Réclamations</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.workers} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, workers: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>👥 Effectifs</span>
+                  <span>Effectifs</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.tools} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, tools: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>🔧 Outillage</span>
+                  <span>Outillage</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.pointage} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, pointage: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⏱️ Pointage</span>
+                  <span>Pointage</span>
                 </label>
               </div>
             </div>
@@ -8766,66 +8720,57 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewPlanning} onChange={e => setApprovePermissions({...approvePermissions, canViewPlanning: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📅 Planning</span>
+                  <span>Planning</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewRequests} onChange={e => setApprovePermissions({...approvePermissions, canViewRequests: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📦 Matériel</span>
+                  <span>Matériel</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewReclamations} onChange={e => setApprovePermissions({...approvePermissions, canViewReclamations: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⚠️ Réclamations (Voir)</span>
+                  <span>Réclamations (Voir)</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewWorkers} onChange={e => setApprovePermissions({...approvePermissions, canViewWorkers: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>👥 Effectifs</span>
+                  <span>Effectifs</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewTools} onChange={e => setApprovePermissions({...approvePermissions, canViewTools: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>🔧 Outillage</span>
+                  <span>Outillage</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewPointage} onChange={e => setApprovePermissions({...approvePermissions, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⏱️ Pointage</span>
+                  <span>Pointage</span>
                 </label>
               </div>
 
               <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                 <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                   <input type="checkbox" checked={approvePermissions.canAddReclamation} onChange={e => setApprovePermissions({...approvePermissions, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
-                  <span>➕ Autoriser à créer des réclamations</span>
+                  <span>Autoriser à créer des réclamations</span>
                 </label>
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-bold rounded-xl transition-colors">Annuler</button>
-              <button type="submit" className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold rounded-xl shadow-md transition-all">Valider l'accès</button>
+              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={SECONDARY_BUTTON}>Annuler</button>
+              <button type="submit" className={PRIMARY_BUTTON}>Valider l'accès</button>
             </div>
           </form>
         </div>
       )}
 
       {showAddRequestModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl w-full max-w-lg shadow-xl overflow-hidden">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center font-bold text-sm">
-                  📦
-                </div>
                 <h3 className="text-base font-bold text-slate-900">Demande de Matériel & Fournitures</h3>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowAddRequestModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors text-sm font-bold"
-              >
-                ✕
-              </button>
+              <button type="button" onClick={() => setShowAddRequestModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <form onSubmit={handleCreateRequest} className="p-6 space-y-4">
+            <form onSubmit={handleCreateRequest} className="space-y-4 p-4 md:p-5">
               <ProjectField
                 t={t}
                 activeCode={myProjectCode}
@@ -8844,7 +8789,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     placeholder="ex: Coudes Ø20, Multicouche..."
                     value={newRequestData.items}
                     onChange={e => setNewRequestData({ ...newRequestData, items: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all"
+                    className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   />
                 </div>
 
@@ -8857,7 +8802,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     required
                     value={newRequestData.quantity}
                     onChange={e => setNewRequestData({ ...newRequestData, quantity: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all"
+                    className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   />
                 </div>
               </div>
@@ -8867,7 +8812,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <select
                   value={newRequestData.urgency}
                   onChange={e => setNewRequestData({ ...newRequestData, urgency: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 >
                   <option value="Normal">Normal (Standard chantier)</option>
                   <option value="Urgent">Urgent (Besoin rapide)</option>
@@ -8908,11 +8853,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       };
                       reader.readAsDataURL(file);
                     }}
-                    className="text-xs text-slate-500 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100 cursor-pointer"
+                    className="text-xs text-slate-500 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200 cursor-pointer"
                   />
                   {newRequestData.attachmentName && (
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-700 font-semibold truncate">📎 {newRequestData.attachmentName}</span>
+                      <span className="text-slate-700 font-semibold truncate">{newRequestData.attachmentName}</span>
                       <button
                         type="button"
                         onClick={() => setNewRequestData(prev => ({ ...prev, attachmentName: '', attachmentData: '' }))}
@@ -8939,13 +8884,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="button"
                   onClick={() => setShowAddRequestModal(false)}
-                  className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+                  className={SECONDARY_BUTTON}
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-orange-600 hover:bg-orange-500 rounded-xl shadow-lg shadow-orange-600/20 transition-all"
+                  className={PRIMARY_BUTTON}
                 >
                   Envoyer la demande
                 </button>
@@ -8956,7 +8901,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showAddPlanModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
           <form onSubmit={async (e) => {
             e.preventDefault();
             if (!myProjectCode || (!isAdmin && (!isTeamLead || !activeTeamId))) return;
@@ -9357,7 +9302,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {editingPlan && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
           <form onSubmit={async (e) => {
             e.preventDefault();
             if (!editingPlan.firestoreId || !canManagePlan(editingPlan, planManagementContext)) return;
@@ -9633,13 +9578,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <h3 className="text-lg font-bold text-slate-900">
             SMS demandes en attente
           </h3>
-          <button
-            type="button"
-            onClick={() => setShowSmsModal(false)}
-            className="text-slate-500 hover:text-slate-800"
-          >
-            ✕
-          </button>
+          <button type="button" onClick={() => setShowSmsModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
         </div>
 
         {smsText ? (
@@ -9665,7 +9604,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
               <a
                 href={smsHref}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700"
+                className={PRIMARY_BUTTON}
               >
                 Ouvrir dans SMS
               </a>
@@ -9714,7 +9653,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="submit"
           form="join-chantier-form"
-          className="min-h-11 rounded-xl bg-slate-900 px-5 py-2 text-sm font-bold text-white hover:bg-slate-800"
+          className={PRIMARY_BUTTON}
         >
           {t('joinForm.submit')}
         </button>
@@ -9722,7 +9661,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     )}
   >
     <form id="join-chantier-form" onSubmit={handleJoinAdditionalChantier}>
-      <label htmlFor="join-chantier-code" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <label htmlFor="join-chantier-code" className="mb-1 block text-xs font-semibold text-slate-500">
         {t('joinForm.codeLabel')} <span aria-hidden="true">*</span>
       </label>
       <input
@@ -9736,7 +9675,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         placeholder={t('joinForm.codePlaceholder')}
         value={joinChantierCodeInput}
         onChange={(e) => setJoinChantierCodeInput(e.target.value.toUpperCase())}
-        className="block min-h-11 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-base uppercase tracking-wider focus:border-slate-900 focus:outline-none sm:text-sm"
+        className="block min-h-11 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-base focus:border-slate-900 focus:outline-none sm:text-sm"
       />
     </form>
   </Sheet>
@@ -9789,7 +9728,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="button"
                 onClick={handleEnablePushPrompt}
                 disabled={pushPromptBusy}
-                className="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                className={`${PRIMARY_BUTTON} flex-1`}
               >
                 {t('pushPrompt.enable')}
               </button>
@@ -9828,19 +9767,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
       {activeToast && hasProjectAccess && (
-        <div className={`fixed ${feedbackToast ? 'bottom-36 sm:bottom-28' : 'bottom-6'} right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3`}>
-          <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
-            🔔
-          </div>
+        <div className={`fixed ${feedbackToast ? 'bottom-36 sm:bottom-28' : 'bottom-6'} right-6 z-50 flex max-w-[calc(100vw-3rem)] items-start gap-3 rounded-lg border border-slate-200 border-l-2 border-l-blue-600 bg-white p-3.5 shadow-lg sm:max-w-sm`}>
+          <Bell className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
           <div className="space-y-1 flex-1">
-            <h4 className="text-xs font-bold text-blue-400">{activeToast.title}</h4>
-            <p className="text-xs text-slate-200">{activeToast.message}</p>
+            <h4 className="text-sm font-bold text-slate-950">{activeToast.title}</h4>
+            <p className="text-[13px] text-slate-700">{activeToast.message}</p>
           </div>
-          <button 
-            onClick={() => setActiveToast(null)} 
-            className="text-slate-400 hover:text-white text-xs font-bold"
-          >
-            ✕
+          <button type="button" onClick={() => setActiveToast(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 -mt-1.5 transition-colors ${FOCUS}`}>
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -9860,7 +9794,7 @@ export default function App() {
 function FullPageSkeleton() {
   return (
     <div className="min-h-screen bg-slate-100" aria-busy="true">
-      <div className="h-28 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900" />
+      <div className="h-14 border-b border-slate-200 bg-white" />
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
         <div className="h-8 w-2/3 animate-pulse rounded-lg bg-slate-200" />
         <div className="grid gap-4 md:grid-cols-2">

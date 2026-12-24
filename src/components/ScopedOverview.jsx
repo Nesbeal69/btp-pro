@@ -17,14 +17,14 @@ export function ScopeBar({ t, kind, choices, value, onChange }) {
   if (!choices.length) return null;
   const id = `scope-${kind}`;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+    <div className="flex flex-wrap items-center gap-2">
       <Building2 className="h-4 w-4 text-slate-500" aria-hidden="true" />
-      <label htmlFor={id} className="text-xs font-bold text-slate-700">{t('dataScope.label')}</label>
+      <label htmlFor={id} className="text-[13px] text-slate-700">{t('dataScope.label')}</label>
       <select
         id={id}
         value={value}
         onChange={event => onChange(event.target.value)}
-        className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+        className="app-field min-w-0 px-2.5 text-[13px] font-semibold"
       >
         {choices.map(choice => <option key={choice.value} value={choice.value}>{choiceLabel(t, choice)}</option>)}
       </select>
@@ -36,7 +36,7 @@ export function ScopeBar({ t, kind, choices, value, onChange }) {
 function Badge({ t, row }) {
   return (
     <span className={`inline-flex max-w-[14rem] items-center gap-1 truncate rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
-      row.depot ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-indigo-200 bg-indigo-50 text-indigo-700'
+      row.depot ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-blue-200 bg-blue-50 text-blue-700'
     }`}>
       {row.depot ? <Warehouse className="h-3 w-3" aria-hidden="true" /> : <MapPin className="h-3 w-3" aria-hidden="true" />}
       <span className="truncate">{row.depot ? t('dataScope.depot') : row.badge}</span>
@@ -65,14 +65,14 @@ function TransferControl({ t, row, targets, busy, onTransfer }) {
         type="button"
         disabled={!target || busy}
         onClick={() => onTransfer(row, target, canKeep && keepAssignee)}
-        className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-bold text-white disabled:opacity-50"
+        className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white disabled:opacity-50"
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />}
         {t('dataScope.transfer')}
       </button>
       {canKeep && (
         <label className="flex basis-full items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-          <input type="checkbox" checked={keepAssignee} onChange={event => setKeepAssignee(event.target.checked)} className="h-3.5 w-3.5 accent-indigo-600" />
+          <input type="checkbox" checked={keepAssignee} onChange={event => setKeepAssignee(event.target.checked)} className="h-3.5 w-3.5 accent-blue-600" />
           {t('dataScope.keepAssignee')}
         </label>
       )}
@@ -92,7 +92,7 @@ export default function ScopedOverview({
   if (error) return <p className="rounded-2xl bg-red-50 p-6 text-sm font-semibold text-red-700" role="alert">{t('dataScope.error')}</p>;
   if (!rows.length) return <p className="rounded-2xl bg-white p-6 text-sm text-slate-500 shadow-sm">{t(`dataScope.empty.${kind}`)}</p>;
   return (
-    <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <ul className="divide-y divide-slate-100 overflow-hidden app-panel">
       {rows.map(row => (
         <li key={row.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">

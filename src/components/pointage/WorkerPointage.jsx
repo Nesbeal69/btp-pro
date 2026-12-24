@@ -134,7 +134,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('attendance.myWeek')}</p>
+            <p className="text-[11px] font-bold text-slate-500">{t('attendance.myWeek')}</p>
             <p className="mt-1 text-2xl font-black text-slate-950">
               {t('attendance.weekTotal', {
                 hours: formatHours(summary.totalHours, locale),
@@ -169,7 +169,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
 
           let action = null;
           if (isFuture) {
-            action = <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />{t('attendance.availableOnDay')}</span>;
+            action = <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />{t('attendance.availableOnDay')}</span>;
           } else if (!record || state === STATES.SUBMITTED || state === STATES.REJECTED) {
             if (editable) {
               const label = draft ? t('attendance.resume') : !record ? t('attendance.enterDay') : state === STATES.REJECTED ? t('attendance.fix') : t('common.edit');
@@ -210,7 +210,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
                   <span className={`text-sm font-black ${isToday ? 'text-blue-700' : 'text-slate-900'}`}>
                     {formatDayLabel(date, locale)}
                   </span>
-                  {isToday && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">{t('common.today')}</span>}
+                  {isToday && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white">{t('common.today')}</span>}
                   {!isFuture && (record || draft || showMissing) && <StateBadge t={t} state={state} />}
                   {change && <StateBadge t={t} state={state} change />}
                   {state === STATES.VALIDATED && <Lock className="h-3.5 w-3.5 text-emerald-600" aria-label={t('attendance.state.validated')} />}

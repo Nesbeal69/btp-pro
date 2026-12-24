@@ -2,7 +2,7 @@
 
 // Une couleur par équipe (avatar et pastille), comme les casques d'un chantier. Le nom de l'équipe reste toujours écrit.
 export const TEAM_TONES = Object.freeze([
-  'bg-blue-600', 'bg-orange-700', 'bg-emerald-700', 'bg-violet-700', 'bg-cyan-700', 'bg-fuchsia-700', 'bg-lime-800',
+  'bg-blue-600', 'bg-orange-700', 'bg-emerald-700', 'bg-violet-700', 'bg-teal-700', 'bg-fuchsia-700', 'bg-lime-800',
 ]);
 export const NO_TEAM_TONE = 'bg-slate-500';
 
@@ -22,7 +22,7 @@ export function teamTones(teams) {
 
 // Étiquette du rôle sur le chantier (clés de getProjectMembershipRoleKey).
 export const ROLE_BADGES = Object.freeze({
-  admin: 'bg-slate-900 text-white',
+  admin: 'bg-slate-700 text-white',
   direction_chantier: 'bg-indigo-100 text-indigo-800',
   bureau_coordination: 'bg-indigo-100 text-indigo-800',
   chef_equipe: 'bg-blue-100 text-blue-800',

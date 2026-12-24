@@ -4,8 +4,8 @@ import { Place, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
 import { PRIMARY, SECONDARY, URGENCY_STYLES } from './reclamationStyle';
 
 const WEEKDAYS = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1)); // du lundi au dimanche
-const PANEL = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 md:p-5';
-const ICON_BUTTON = 'flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600 md:h-9 md:w-9';
+const PANEL = 'min-w-0 app-panel p-4 md:p-5';
+const ICON_BUTTON = 'app-key flex h-11 w-11 items-center justify-center text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600 md:h-9 md:w-9';
 
 // `agenda` : { month, counts, appointments (triés), overdue (triés), selectedDate, dateLabel, onSelect, onMonth, onGoTo }.
 export default function ReclamationAgenda({ t, locale, today, agenda, actions }) {
@@ -93,7 +93,7 @@ export default function ReclamationAgenda({ t, locale, today, agenda, actions })
           </article>
         )) : (
           <div className="rounded-2xl bg-slate-50 px-4 py-10 text-center">
-            <Calendar className="mx-auto mb-2 h-7 w-7 text-slate-400" aria-hidden="true" />
+            <Calendar className="mx-auto mb-2 h-7 w-7 text-slate-500" aria-hidden="true" />
             <p className="text-sm font-bold text-slate-700">{t('complaints.noAppointmentsToday')}</p>
             <p className="mt-1 text-xs text-slate-600">{t('complaints.pickDay')}</p>
           </div>

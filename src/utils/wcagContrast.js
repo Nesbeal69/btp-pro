@@ -29,4 +29,3 @@ export const contrast = (one, two) => {
   const [dark, light] = [luminance(one), luminance(two)].sort((a, b) => a - b);
   return (light + 0.05) / (dark + 0.05);
 };
-export const gradientStops = classes => [...classes.matchAll(/(?:from|to)-((?:[a-z]+-\d+)|white)(?= |$)/g)].map(match => match[1]);

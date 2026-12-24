@@ -7,7 +7,7 @@ export const STATE_STYLES = {
   [STATES.VALIDATED]: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   [STATES.REJECTED]: 'border-red-200 bg-red-50 text-red-700',
   change: 'border-violet-200 bg-violet-50 text-violet-800',
-  future: 'border-slate-200 bg-white text-slate-400',
+  future: 'border-slate-200 bg-white text-slate-500',
 };
 
 export function dayTypeLabel(t, dayType) {

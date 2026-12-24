@@ -7,17 +7,20 @@ import { createServer } from 'vite';
 let server;
 let Sheet;
 let Widgets;
+let Planning;
 let layoutModule;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: Sheet } = await server.ssrLoadModule('/src/components/dashboard/DashboardCustomizeSheet.jsx'));
   ({ default: Widgets } = await server.ssrLoadModule('/src/components/dashboard/DashboardWidgets.jsx'));
+  ({ default: Planning } = await server.ssrLoadModule('/src/components/dashboard/DashboardPlanning.jsx'));
   layoutModule = await server.ssrLoadModule('/src/utils/dashboardLayout.js');
 });
 after(async () => { await server.close(); });
 
 const t = (key, params) => (params?.name ? `${key}[${params.name}]` : key);
 const noop = () => {};
+const plan = { targetName: 'Karim', files: [{ name: 'plan.pdf', data: 'x' }] };
 const renderSheet = (canAccess, layout = layoutModule.presetLayout('admin'), labels) => renderToStaticMarkup(React.createElement(Sheet, {
   t, layout, defaultPreset: 'admin', canAccess, labels, onSave: noop, onClose: noop,
 }));
@@ -57,8 +60,8 @@ test('accueil : ordre choisi respecté, panneau sans contenu sans trou, une colo
   const panel = id => React.createElement('section', null, `panel-${id}`);
   const html = renderWidgets(['planning', 'today', 'activity', 'reclamationsOpen', 'requestsPending'], { planning: panel('planning'), today: null, activity: panel('activity') });
   assert.ok(html.indexOf('panel-planning') < html.indexOf('panel-activity'));
-  assert.ok(html.indexOf('panel-activity') < html.indexOf('dashboard.widgets.reclamationsOpen'));
-  assert.match(html, /md:grid-cols-2"/); // planning et activité partagent la rangée
+  assert.ok(html.indexOf('panel-activity') < html.indexOf('data-kpi="reclamationsOpen"'));
+  assert.match(html, /md:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]"/); // planning (large) et activité partagent la rangée
   assert.ok(!/[" ]grid-cols-[2-9]/.test(html));
   assert.match(renderWidgets([], {}), /dashboard\.customize\.allHidden/);
   assert.ok(!renderWidgets(['today'], { today: null }).includes('allHidden'));
@@ -68,7 +71,7 @@ test('fenêtre : icône, aperçu, catégorie et format pour chaque widget permis
   const html = renderSheet(() => true);
   const cards = html.split('<li ').slice(1);
   assert.equal(cards.length, layoutModule.DASHBOARD_WIDGETS.length);
-  layoutModule.DASHBOARD_WIDGETS.forEach((widget, index) => {
+  layoutModule.presetLayout('admin').order.map(layoutModule.dashboardWidget).forEach((widget, index) => {
     assert.match(cards[index], /<svg/, widget.id);
     assert.ok(cards[index].includes(`dashboard.customize.category.${widget.category}<`), widget.id);
     assert.ok(cards[index].includes(`>${layoutModule.widgetFormat(widget.id)}<`), widget.id);
@@ -76,41 +79,53 @@ test('fenêtre : icône, aperçu, catégorie et format pour chaque widget permis
   assert.ok(!html.includes('<img'));
 });
 
-test('accueil : indicateurs sur fond pastel de leur module, disque blanc, chiffres tabulaires ; liseré sur les grandes cartes', () => {
+test('accueil : chiffre clé d’abord dans les indicateurs ; icône du module devant le nom des autres cartes', () => {
   const html = renderWidgets(['reclamationsOpen', 'requestsPending', 'hoursWeek', 'fieldTeam'], {});
-  const kpi = id => new RegExp(`data-kpi="${id}".*?</(button|section)>`).exec(html)?.[0] || '';
-  for (const [id, tone] of [['reclamationsOpen', 'from-blue-100'], ['requestsPending', 'from-orange-100']]) {
-    assert.ok(kpi(id).includes(tone), id);
-    assert.match(kpi(id), /rounded-full bg-white/, id);
-    assert.match(kpi(id), /tabular-nums/, id);
-    assert.ok(kpi(id).indexOf(`dashboard.widgets.${id}`) < kpi(id).indexOf('tabular-nums'), id);
+  const kpi = id => new RegExp(`<(button|section)[^>]*data-kpi="${id}".*?</\\1>`).exec(html)?.[0] || '';
+  for (const id of ['reclamationsOpen', 'requestsPending']) {
+    assert.match(kpi(id), /app-panel/, id);
+    assert.ok(kpi(id).indexOf('tabular-nums') < kpi(id).indexOf('dashboard.widgets.'), id); // le chiffre d'abord
   }
-  assert.match(html, /data-widget-mark="hoursWeek" class="[^"]*bg-indigo-500/);
-  assert.match(html, /data-widget-mark="fieldTeam" class="[^"]*bg-emerald-600/);
-  for (const id of ['dashboard-hours-title', 'dashboard-team-title']) assert.match(html, new RegExp(`aria-labelledby="${id}" class="[^"]*bg-white`), id);
+  for (const id of ['hoursWeek', 'fieldTeam']) assert.match(html, new RegExp(`data-widget-mark="${id}"`));
+  for (const id of ['dashboard-hours-title', 'dashboard-team-title']) assert.match(html, new RegExp(`aria-labelledby="${id}" class="[^"]*app-panel`), id);
+  assert.doesNotMatch(html, /linear-to|gradient/);
 });
 
-const appointment = (id, extra = {}) => ({ id, date: '2026-12-24', isToday: false, time: '09:30', building: 'B', apartment: '12', summary: `résumé ${id}`, ...extra });
-
-test('réclamations : chiffre d’abord, puis heure, logement et résumé des RDV', () => {
-  const html = renderWidgets(['reclamationsOpen'], {}, null, {
-    counts: { reclamationsOpen: 4 },
-    appointments: { items: [appointment('a', { isToday: true }), appointment('b', { time: '', building: '' })], more: 2, overdue: 1 },
-  });
-  assert.match(html, /tabular-nums[^>]*>4</);
-  assert.ok(html.indexOf('>4<') < html.indexOf('09:30'));
-  for (const text of ['09:30', 'rdvDayToday', '>B - 12<', 'résumé a', 'rdvNoTime', '24 déc.', '>12<', 'rdvMore', 'rdvOverdue']) assert.ok(html.includes(text), text);
-  assert.ok(!html.includes('rdvNone'));
-  assert.ok(!/<button(?:(?!<\/button>).)*<button/.test(html)); // aucun bouton imbriqué
+test('réclamations : total et nombre de RDV, bouton à part pour ceux du jour seulement', () => {
+  const card = appointments => renderWidgets(['reclamationsOpen'], {}, null, { counts: { reclamationsOpen: 14 }, appointments });
+  const html = card({ total: 11, today: 5 });
+  assert.match(html, /tabular-nums[^>]*>14</);
+  for (const text of ['rdvIncluded', 'rdvTodayCount']) assert.ok(html.includes(text), text);
+  assert.equal((html.match(/<button/g) || []).length, 2);
+  const later = card({ total: 6, today: 0 });
+  assert.ok(later.includes('rdvNoneToday') && !later.includes('rdvTodayCount'));
+  assert.equal((later.match(/<button/g) || []).length, 1);
+  const none = card({ total: 0, today: 0 });
+  assert.ok(none.includes('rdvNone<') && !none.includes('rdvIncluded') && !none.includes('rdvNoneToday'));
 });
 
-test('réclamations : sans RDV, une ligne sobre ; en réorganisation, un seul RDV', () => {
-  const empty = renderWidgets(['reclamationsOpen'], {});
-  assert.equal((empty.match(/rdvNone/g) || []).length, 1);
-  assert.ok(!empty.includes('<ul'));
-  const html = renderWidgets(['reclamationsOpen'], {}, reorderProps(), { appointments: { items: [appointment('a'), appointment('b')], more: 1, overdue: 1 } });
-  assert.ok(html.includes('résumé a'));
-  for (const text of ['résumé b', 'rdvMore', 'rdvOverdue']) assert.ok(!html.includes(text), text);
+test('chaque carte ouvre son onglet ; aucun bouton imbriqué, les actions internes passent au-dessus', () => {
+  const planning = React.createElement(Planning, { t, tasks: [{ title: 'Pose', plan }, { title: 'Essais', plan }], timeOf: () => '08:00 - 12:00', onOpenFile: noop, onOpenPlanning: noop });
+  const html = renderWidgets(['reclamationsOpen', 'requestsPending', 'hoursWeek', 'fieldTeam', 'planning'], { planning }, null, { appointments: { total: 2, today: 1 } });
+  assert.equal((html.match(/data-panel-open/g) || []).length, 4); // la carte Matériel est elle-même un bouton
+  assert.equal((html.match(/app-panel-action/g) || []).length, 5);
+  assert.ok(!/<button(?:(?!<\/button>).)*<button/.test(html));
+  for (const tag of html.match(/<(?:button|a) [^>]*app-(?:key|cta|icon)[^>]*>/g)) assert.match(tag, /relative z-1/);
+  assert.equal((html.match(/plan\.pdf/g) || []).length, 2); // document proposé une seule fois (title et aria-label)
+});
+
+test('équipe terrain : appel proposé seulement pour les numéros transmis', () => {
+  const team = [{ uid: 'a', name: 'Karim', initials: 'K' }, { uid: 'b', name: 'Inès', initials: 'I' }];
+  const html = renderWidgets(['fieldTeam'], {}, null, { team, phones: new Map([['a', '06 00 00 00 01']]) });
+  assert.equal((html.match(/href="tel:/g) || []).length, 1);
+  assert.ok(html.includes('tel:0600000001'));
+  assert.ok(!renderWidgets(['fieldTeam'], {}, null, { team }).includes('tel:'));
+});
+
+test('« Réorganiser » est dans « Personnaliser », seulement s’il y a de quoi déplacer', () => {
+  const sheet = canAccess => renderToStaticMarkup(React.createElement(Sheet, { t, layout: layoutModule.presetLayout('admin'), defaultPreset: 'admin', canAccess, onSave: noop, onReorder: noop, onClose: noop }));
+  assert.match(sheet(() => true), /customize\.reorder</);
+  assert.ok(!sheet(module => module === 'planning').includes('customize.reorder<'));
 });
 
 const reorderProps = (canAccess = () => true) => ({ layout: layoutModule.presetLayout('admin'), canAccess, onSave: noop, onClose: noop });

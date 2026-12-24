@@ -68,7 +68,6 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
   return (
     <Sheet
       placement="wide"
-      tone="brand"
       icon={CreditCard}
       title={t('billing.subscription.title')}
       subtitle={t('billing.subscription.subtitle')}
@@ -92,7 +91,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
       )}
     >
       {welcome && !view?.paid && (
-        <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900">{t('billing.subscription.welcome')}</p>
+        <p className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs leading-relaxed text-blue-900">{t('billing.subscription.welcome')}</p>
       )}
       {reason && (
         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{reason}</p>
@@ -102,10 +101,10 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
       )}
 
       {view && (
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="space-y-3 app-panel p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{t('billing.subscription.current')}</p>
+              <p className="text-[11px] font-semibold text-slate-500">{t('billing.subscription.current')}</p>
               <p className="mt-0.5 text-base font-black text-slate-900">
                 {view.plan ? t(`billing.plans.${view.plan}.name`) : '—'}
                 {view.interval && (
@@ -141,13 +140,13 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                 onClick={() => redirect('portal', 'createPortalSession', {})}
                 className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition disabled:opacity-60 ${
                   view.open
-                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700'
+                    ? 'bg-blue-600 text-white hover:bg-blue-700'
                     : 'border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50'
                 }`}
               >
                 {busy === 'portal'
                   ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  : view.open ? <ArrowUpRight className="h-4 w-4" aria-hidden="true" /> : <Receipt className="h-4 w-4 text-indigo-600" aria-hidden="true" />}
+                  : view.open ? <ArrowUpRight className="h-4 w-4" aria-hidden="true" /> : <Receipt className="h-4 w-4 text-blue-600" aria-hidden="true" />}
                 {busy === 'portal' ? t('billing.subscription.redirecting') : t(view.open ? 'billing.subscription.manage' : 'billing.subscription.invoices')}
               </button>
               {view.open && <p className="min-w-0 flex-1 basis-56 text-[11px] leading-snug text-slate-500">{t('billing.subscription.changeHint')}</p>}
@@ -200,7 +199,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                 <article
                   key={plan.id}
                   className={`flex flex-col rounded-2xl border p-4 transition-colors ${
-                    highlighted ? 'border-indigo-300 bg-indigo-50/40 ring-2 ring-indigo-500/20' : 'border-slate-200 bg-white'
+                    highlighted ? 'border-blue-300 bg-blue-50/40 ring-2 ring-blue-500/20' : 'border-slate-200 bg-white'
                   }`}
                 >
                   <h5 className="text-sm font-black text-slate-900">{planName}</h5>
@@ -214,7 +213,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                           {t(interval === 'year' ? 'billing.subscription.perYear' : 'billing.subscription.perMonth')}
                         </span>
                       </>
-                    ) : <span className="text-sm text-slate-400">—</span>}
+                    ) : <span className="text-sm text-slate-500">—</span>}
                   </p>
                   <p className="min-h-4 text-[11px] font-bold text-emerald-700">
                     {!plan.paid ? '' : saving ? t('billing.subscription.savings', { amount: formatAmount(saving.amount, saving.currency, locale) }) : ''}
@@ -238,8 +237,8 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                     onClick={() => redirect(plan.id, 'createCheckoutSession', { plan: plan.id, interval })}
                     className={`mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                       plan.id === 'pro'
-                        ? 'bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/25 hover:from-emerald-700 hover:to-emerald-600'
-                        : 'border border-slate-200 bg-white text-slate-800 shadow-sm hover:bg-slate-50'
+                        ? 'app-cta'
+                        : 'app-key text-slate-800'
                     }`}
                   >
                     {busy === plan.id && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
@@ -268,7 +267,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
             href={QUOTE_URL}
             target={QUOTE_URL.startsWith('mailto:') ? undefined : '_blank'}
             rel="noreferrer"
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            className="app-key inline-flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 text-sm font-semibold text-slate-700"
           >
             {t('billing.subscription.quoteCta')}
           </a>

@@ -3,15 +3,15 @@
 // rien n'est lu ici et rien n'est montré que la cloche n'affiche déjà. Sans notification, le panneau n'existe pas.
 
 import WidgetMark from './dashboard/WidgetMark';
-import { panelClass } from './dashboard/widgetStyle';
+import { PANEL, PANEL_TITLE } from './dashboard/widgetStyle';
 
 export const DASHBOARD_ACTIVITY_LIMIT = 6;
 
 export default function DashboardActivity({ t, items, locale, isRead, onOpen }) {
   if (!items?.length) return null;
   return (
-    <section aria-labelledby="dashboard-activity-title" className={panelClass('activity')}>
-      <h2 id="dashboard-activity-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg"><WidgetMark id="activity" /> {t('dashboard.today.activityTitle')}</h2>
+    <section aria-labelledby="dashboard-activity-title" className={PANEL}>
+      <h2 id="dashboard-activity-title" className={PANEL_TITLE}><WidgetMark id="activity" /> {t('dashboard.today.activityTitle')}</h2>
       <ul className="mt-3 divide-y divide-slate-100">
         {items.slice(0, DASHBOARD_ACTIVITY_LIMIT).map(item => {
           const unread = !isRead(item);

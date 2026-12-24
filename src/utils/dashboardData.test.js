@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildFieldTeam, buildReclamationAppointments, buildWeekHours } from './dashboardData.js';
+import { buildFieldTeam, buildWeekHours, countReclamationAppointments } from './dashboardData.js';
 
 const today = '2026-12-24'; // jeudi
 const day = (userId, date, hours, extra = {}) => ({ userId, date, hours, status: 'Présent', state: 'submitted', ...extra });
@@ -26,19 +26,13 @@ test('heures : samedi affiché seulement s’il est pointé ; effectif limité c
   assert.equal(buildWeekHours([], { today }).total, 0);
 });
 
-test('RDV réclamation : du jour et à venir, triés, limités ; terminés et sans date exclus, retards comptés à part', () => {
-  const rdv = (firestoreId, rdvDate, rdvTime, extra = {}) => ({ firestoreId, hasRdv: true, rdvDate, rdvTime, status: 'En cours', ...extra });
-  const { items, more, overdue } = buildReclamationAppointments([
-    rdv('d', '2026-12-28', '08:00'), rdv('b', today, '14:00'), rdv('c', '2026-12-26', ''),
-    rdv('a', today, '09:30', { building: 'B', apartment: 12, observation: ' Fuite\n  évier ' }),
-    rdv('retard', '2026-12-20', '10:00'), rdv('fait', today, '08:00', { status: 'Fait' }),
-    rdv('sans', today, '08:00', { hasRdv: false }), rdv('vide', '', ''),
-  ], { today });
-  assert.deepEqual(items.map(item => item.id), ['a', 'b', 'c']);
-  assert.deepEqual(items[0], { id: 'a', date: today, isToday: true, time: '09:30', building: 'B', apartment: '12', summary: 'Fuite évier' });
-  assert.equal(items[2].isToday, false);
-  assert.deepEqual([more, overdue], [1, 1]);
-  assert.deepEqual(buildReclamationAppointments(undefined, { today }), { items: [], more: 0, overdue: 0 });
+test('RDV réclamation : du jour, au total et en retard ; terminés et sans date exclus', () => {
+  const rdv = (rdvDate, extra = {}) => ({ hasRdv: true, rdvDate, status: 'En cours', ...extra });
+  assert.deepEqual(countReclamationAppointments([
+    rdv('2026-12-28'), rdv(today), rdv('2026-12-26'), rdv(today), rdv('2026-12-20'),
+    rdv(today, { status: 'Fait' }), rdv(today, { hasRdv: false }), rdv(''),
+  ], today), { total: 4, today: 2, overdue: 1 });
+  assert.deepEqual(countReclamationAppointments(undefined, today), { total: 0, today: 0, overdue: 0 });
 });
 
 test('équipe terrain : rôles hors terrain exclus, responsables d’abord, équipe du chef seulement', () => {

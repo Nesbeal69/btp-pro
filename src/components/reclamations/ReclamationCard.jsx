@@ -24,7 +24,7 @@ export function ReclamationCard({ t, locale, entry, archived, actions }) {
   const { lead, others, passages } = entry;
   const occupant = [entry.floor && t('complaints.floor', { name: entry.floor }), entry.clientName].filter(Boolean).join(' · ');
   return (
-    <article data-entry={entry.key} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
+    <article data-entry={entry.key} className="flex min-w-0 flex-col gap-3 app-panel p-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-base"><Place item={entry} /></h3>

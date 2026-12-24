@@ -1,14 +1,16 @@
 Projet BÂTIR+ PRO (btp-pro) :
 - Coûts Firestore : aucune lecture supplémentaire ; persistance des préférences dans users/{uid} avec repli localStorage.
 - RBAC : l'affichage et les presets ne changent jamais les permissions réelles du rôle.
-- UI : thème « Chantier Tactile Pro », défini par `.app-theme` dans `src/index.css` (application connectée seulement ; vitrine, connexion et onboarding gardent leurs couleurs) :
-  - plein écran sans cadre, un seul défilement (celui de la page) ; barre latérale ardoise sombre collée au bord (`app-rail`), reprise par la barre du haut sous 1024 px ; fond `#e8edf6`, cartes blanches en relief (`--app-relief`), élévation au survol avec `app-lift` ;
-  - action principale : touche cobalt `app-cta` ; action secondaire : touche blanche `app-key` (épaisseur, enfoncement à l’appui) ;
-  - sens des couleurs : cobalt = action et sélection, orange / ambre = alertes et chantier actif, vert = validé et appel, rouge = blocage ou suppression ;
-  - accueil : bandeau ardoise `app-rail`, rubalise `app-tape` seulement si le chantier est actif, orange vif = urgent ;
-  - modules sur l’accueil : orange = matériel, bleu = réclamations, violet = heures pointées, vert = équipe terrain ;
-  - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l’équipe toujours écrit ;
-  - Planning : horaire toujours en premier, créneau neutre ; la couleur d’une tâche vient seulement de sa catégorie, celle d’un avatar de son équipe ;
-  - police Mulish hébergée avec l’application, titres en `font-black` ; textes en contraste AA (testé) ; cibles tactiles d’au moins 40 px sur mobile.
+- UI : thème « Régulation », défini par `.app-theme` dans `src/index.css` et décrit dans `docs/design-system.md` (application connectée seulement ; vitrine, connexion et onboarding gardent leurs couleurs) :
+  - outil dense de régulation : fond `#f4f5f7`, surfaces blanches `app-panel` à trait de 1 px et ombre nette (`--app-panel-shadow`), sans dégradé ni effet 3D, rayons de 8 px au plus ; pas de cyan ;
+  - micro-relief : au survol et au focus clavier, `app-key` et `app-icon` prennent un contour bleu de 1,5 px, la teinte `--app-tint` et montent de 1 px ; `app-cta` reste bleu plein ; seul un bloc cliquable réagit au survol (`app-panel-action` : contour et reflet bleus, montée de 2 px) ;
+  - accueil : chaque carte ouvre son onglet (`PanelTitle`), les boutons internes passent au-dessus ; Réclamations ne montre que le nombre de RDV, ceux du jour en orange ; « Réorganiser » est dans « Personnaliser » ;
+  - page : `PageHeader`, `StatStrip`, barre de filtres, puis tableau pleine largeur ou liste (composants dans `src/components/ui`) ;
+  - barre latérale blanche repliable en rail d'icônes, fil d'Ariane dans l'en-tête, un seul défilement (celui de la page) ;
+  - action principale `app-cta`, action secondaire `app-key`, action de ligne `app-icon`, champ `app-field` ;
+  - sens des couleurs : bleu de plan = action et sélection, orange / ambre = alertes, vert = validé, rouge = retard, blocage ou suppression ; les modules n'ont pas de couleur ;
+  - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l'équipe toujours écrit ;
+  - Planning : tableau par défaut (accordéon sur mobile et tablette), horaire toujours en premier ; la couleur d'une tâche vient seulement de sa catégorie, celle d'un avatar de son équipe ;
+  - police Mulish hébergée avec l'application ; textes en contraste AA (testé) ; cibles tactiles d'au moins 40 px sur mobile.
 - UI : chiffres tabulaires, responsive desktop/tablette/mobile (1 colonne sous mobile).
 - Workflow : travailler sur branche dédiée depuis main, garder les tests applicatifs et règles Firestore au vert, ne pas déployer/fusionner sans validation explicite.

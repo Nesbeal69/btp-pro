@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
+import { SECONDARY_BUTTON } from './ui/focus';
 import {
   DAY_KEYS,
   MAX_BREAK_MINUTES,
@@ -24,11 +25,11 @@ export default function WorkScheduleSettings({ t, locale, schedule, isCustom, on
         type="button"
         onClick={() => setDraft(workScheduleDraft(schedule))}
         aria-haspopup="dialog"
-        className="app-key inline-flex min-h-11 items-center justify-center gap-1.5 px-2 text-[13px] font-bold text-slate-700 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-3.5 sm:text-sm"
+        className={SECONDARY_BUTTON}
       >
-        <CalendarClock className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+        <CalendarClock className="h-4 w-4 text-slate-500" aria-hidden="true" />
         {t('workSchedule.button')}
-        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${isCustom ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+        <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${isCustom ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
           {t('workSchedule.weeklyShort', { hours: formatHours(weeklyTargetHours(schedule)) })}
         </span>
       </button>
@@ -140,7 +141,7 @@ function WorkScheduleDialog({ t, formatHours, draft, setDraft, isCustom, onClose
                         className="h-4 w-4 shrink-0 rounded text-emerald-600"
                         aria-label={`${dayLabel} · ${t('workSchedule.worked')}`}
                       />
-                      <span className={`truncate ${day.worked ? '' : 'text-slate-400'}`}>{dayLabel}</span>
+                      <span className={`truncate ${day.worked ? '' : 'text-slate-500'}`}>{dayLabel}</span>
                     </label>
                     <input
                       type="time"
