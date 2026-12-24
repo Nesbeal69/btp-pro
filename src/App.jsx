@@ -192,6 +192,8 @@ import PlanningPlanCard from './components/PlanningPlanCard';
 import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
+import { selectPlanFiles } from './utils/planAttachments';
+import PlanAttachedFiles from './components/PlanAttachedFiles';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
@@ -1642,9 +1644,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   };
 
   // « Lundi 21 décembre 2026 », dans la langue de l'utilisateur.
+  const planningDateText = date => (date
+    ? new Date(`${date}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    : '');
   const planningDateLabel = date => {
-    if (!date) return '';
-    const label = new Date(`${date}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const label = planningDateText(date);
     return label.charAt(0).toLocaleUpperCase(dateLocale) + label.slice(1);
   };
 
@@ -5082,17 +5086,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return !!acceptedReq;
   };
 
-  const handleMultipleFilesChange = (e, updatePlanData = setNewPlanData) => {
+  const handleMultipleFilesChange = (e, currentFiles, updatePlanData) => {
     const selectedFiles = Array.from(e.target.files || []);
+    // La liste affichée fait foi : le champ est vidé pour pouvoir reprendre un fichier retiré.
+    e.target.value = '';
     if (selectedFiles.length === 0) return;
 
     let processedFiles = [];
     let loadedCount = 0;
-    const acceptedFiles = selectedFiles.filter(file => {
-      if (file.size <= 600 * 1024) return true;
-      showFeedbackToast(t('common.fileTooLarge', { name: file.name }), 'error');
-      return false;
-    });
+    const { accepted: acceptedFiles, tooLarge, overTotal } = selectPlanFiles(selectedFiles, currentFiles);
+    if (tooLarge.length > 0) {
+      showFeedbackToast(t('common.fileTooLarge', { name: tooLarge.map(file => file.name).join(', ') }), 'error');
+    } else if (overTotal.length > 0) {
+      showFeedbackToast(t('planning.filesTotalTooLarge', { name: overTotal.map(file => file.name).join(', ') }), 'error');
+    }
 
     if (acceptedFiles.length === 0) return;
 
@@ -9114,9 +9121,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <button type="button" onClick={() => setShowAddPlanModal(false)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
             </div>
             {newPlanData.duplicatedFrom && (
-              <p className="flex items-start gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
-                <Copy className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {t('planning.duplicate.banner', { date: formatDateFr(newPlanData.duplicatedFrom) })}
+              <p className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-950">
+                <Copy className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                {t('planning.duplicate.banner', { date: planningDateText(newPlanData.duplicatedFrom) })}
               </p>
             )}
 
@@ -9330,8 +9337,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="file" 
                 accept=".pdf" 
                 multiple 
-                onChange={handleMultipleFilesChange} 
-                className="w-full text-sm text-slate-700 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200" 
+                onChange={e => handleMultipleFilesChange(e, newPlanData.files, setNewPlanData)}
+                aria-label="Documents PDF joints"
+                className="w-full text-sm text-transparent file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200"
+              />
+              <PlanAttachedFiles
+                t={t}
+                files={newPlanData.files}
+                onRemove={index => setNewPlanData(prev => ({ ...prev, files: prev.files.filter((_, fileIndex) => fileIndex !== index) }))}
               />
             </div>
 
@@ -9590,29 +9603,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="file"
                 accept=".pdf"
                 multiple
-                onChange={e => handleMultipleFilesChange(e, setEditingPlan)}
-                className="w-full text-sm text-slate-700 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200"
+                onChange={e => handleMultipleFilesChange(e, editingPlan.files, setEditingPlan)}
+                aria-label="Documents PDF joints"
+                className="w-full text-sm text-transparent file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200"
               />
-              {(editingPlan.files || []).length > 0 && (
-                <div className="space-y-1.5">
-                  {editingPlan.files.map((file, idx) => (
-                    <div key={`${file.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl">
-                      <span className="truncate text-sm font-semibold text-slate-800">{file.name || 'Document.pdf'}</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingPlan({
-                          ...editingPlan,
-                          files: editingPlan.files.filter((_, fileIdx) => fileIdx !== idx)
-                        })}
-                        className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-bold text-red-700 hover:bg-red-50"
-                        title="Retirer ce document"
-                      >
-                        Retirer
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <PlanAttachedFiles
+                t={t}
+                files={editingPlan.files}
+                onRemove={index => setEditingPlan(prev => ({ ...prev, files: prev.files.filter((_, fileIndex) => fileIndex !== index) }))}
+              />
             </div>
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">

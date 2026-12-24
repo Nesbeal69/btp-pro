@@ -821,6 +821,9 @@ export const translations = {
         suggestion: "Suggestion :",
         applySuggestion: "Appliquer la catégorie « {{name}} »",
       },
+      filesTotalTooLarge: "Le total des PDF joints dépasse la place disponible. Non ajouté : {{name}}. Retirez un document ou réduisez sa taille.",
+      removeFile: "Retirer {{name}}",
+      removeFileShort: "Retirer",
       duplicate: {
         action: "Dupliquer",
         title: "Copier cette feuille vers une nouvelle date",
@@ -2885,6 +2888,9 @@ export const translations = {
         suggestion: "Suggestion:",
         applySuggestion: "Apply the “{{name}}” category",
       },
+      filesTotalTooLarge: "The attached PDFs exceed the available space. Not added: {{name}}. Remove a document or reduce its size.",
+      removeFile: "Remove {{name}}",
+      removeFileShort: "Remove",
       duplicate: {
         action: "Duplicate",
         title: "Copy this sheet to a new date",
@@ -4950,6 +4956,9 @@ export const translations = {
         suggestion: "Sugestão:",
         applySuggestion: "Aplicar a categoria «{{name}}»",
       },
+      filesTotalTooLarge: "O total dos PDF anexados excede o espaço disponível. Não adicionado: {{name}}. Retire um documento ou reduza o seu tamanho.",
+      removeFile: "Retirar {{name}}",
+      removeFileShort: "Retirar",
       duplicate: {
         action: "Duplicar",
         title: "Copiar esta folha para uma nova data",
@@ -7017,6 +7026,9 @@ export const translations = {
         suggestion: "Sugestie:",
         applySuggestion: "Aplică categoria „{{name}}”",
       },
+      filesTotalTooLarge: "Totalul fișierelor PDF atașate depășește spațiul disponibil. Neadăugat: {{name}}. Eliminați un document sau reduceți-i dimensiunea.",
+      removeFile: "Elimină {{name}}",
+      removeFileShort: "Elimină",
       duplicate: {
         action: "Duplică",
         title: "Copiază această fișă la o nouă dată",
