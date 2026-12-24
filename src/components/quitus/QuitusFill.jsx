@@ -192,6 +192,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
               <label className="block text-sm font-semibold text-slate-800">{t('quitus.sign.name')}
                 <input className={`${INPUT} mt-1 font-normal`} maxLength={LIMITS.signerName} value={signerName} onChange={event => { setSignerTouched(true); setSignerName(event.target.value); }} />
               </label>
+              <p className="text-[13px] text-slate-600">{t('quitus.sign.privacy')}</p>
               <SignatureInput t={t} label={t('quitus.sign.title')} onChange={setSignature} />
             </>
           )}

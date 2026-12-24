@@ -418,6 +418,7 @@ export const translations = {
       },
       sign: {
         title: "Signature du client",
+        privacy: "Votre nom et votre signature sont enregistrés par l’entreprise chargée des travaux pour prouver leur réception. Pour exercer vos droits, adressez-vous à elle.",
         name: "Nom du signataire",
         action: "Valider la signature",
         attestation: "Je confirme avoir pris connaissance des travaux et des éventuelles réserves indiqués dans ce document.",
@@ -2772,6 +2773,7 @@ export const translations = {
       },
       sign: {
         title: "Client signature",
+        privacy: "Your name and signature are recorded by the company carrying out the work as proof of its acceptance. To exercise your rights, contact that company.",
         name: "Signer’s name",
         action: "Confirm signature",
         attestation: "I confirm that I have read the work and any reservations stated in this document.",
@@ -5127,6 +5129,7 @@ export const translations = {
       },
       sign: {
         title: "Assinatura do cliente",
+        privacy: "O seu nome e a sua assinatura são registados pela empresa responsável pelos trabalhos para comprovar a sua receção. Para exercer os seus direitos, contacte essa empresa.",
         name: "Nome do signatário",
         action: "Validar a assinatura",
         attestation: "Confirmo que tomei conhecimento dos trabalhos e das eventuais reservas indicados neste documento.",
@@ -7484,6 +7487,7 @@ export const translations = {
       },
       sign: {
         title: "Semnătura clientului",
+        privacy: "Numele și semnătura dvs. sunt înregistrate de firma care execută lucrările, ca dovadă a recepției acestora. Pentru a vă exercita drepturile, adresați-vă acesteia.",
         name: "Numele semnatarului",
         action: "Confirmați semnătura",
         attestation: "Confirm că am luat la cunoștință lucrările și eventualele rezerve indicate în acest document.",

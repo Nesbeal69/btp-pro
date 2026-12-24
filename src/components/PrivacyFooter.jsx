@@ -212,8 +212,8 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       responsable est <strong>BÂTIR+ PRO</strong> (voir les mentions légales).
                     </p>
                     <p>
-                      Pour les données de chantier (planning, pointage, absences, réclamations, causeries sécurité,
-                      tchat), le responsable est <strong>l&apos;entreprise qui administre le chantier</strong>.
+                      Pour les données de chantier (planning, pointage, absences, réclamations, quitus, causeries
+                      sécurité, tchat), le responsable est <strong>l&apos;entreprise qui administre le chantier</strong>.
                       BÂTIR+ PRO les traite uniquement pour son compte et selon ses instructions, en tant que
                       sous-traitant.
                     </p>
@@ -230,6 +230,12 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         <strong>Activité de chantier :</strong> tâches et fichiers du planning, demandes de matériel et
                         pièces jointes, réclamations (zone et lieu, observation, nom de l&apos;occupant, rendez-vous),
                         heures et absences, signatures des causeries sécurité, messages du tchat, outillage affecté.
+                      </li>
+                      <li>
+                        <strong>Quitus :</strong> nom du client ou de l&apos;occupant, bâtiment, étage et logement,
+                        description des travaux, réponses au formulaire, photos, nom et signature manuscrite du
+                        signataire, date de signature, et nom du membre qui a créé le quitus. Évitez de photographier
+                        des personnes ou des objets personnels.
                       </li>
                       <li>
                         <strong>Abonnement payant :</strong> nom et adresse de facturation de l&apos;entreprise, e-mail
@@ -254,6 +260,10 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       <li>
                         Permettre à l&apos;entreprise de coordonner ses chantiers, de suivre les heures et la sécurité
                         (obligations et intérêt légitime de l&apos;employeur).
+                      </li>
+                      <li>
+                        Faire constater la fin des travaux et en conserver la preuve (intérêt légitime de
+                        l&apos;entreprise ou exécution de son contrat avec le client).
                       </li>
                       <li>
                         Gérer l&apos;abonnement et la facturation (exécution du contrat et obligations comptables).
@@ -305,6 +315,12 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       <li>
                         <strong>Données de chantier :</strong> durée fixée par l&apos;entreprise cliente, dans la limite
                         de ses obligations légales, puis suppression ou restitution à la fin du contrat.
+                      </li>
+                      <li>
+                        <strong>Quitus :</strong> durée fixée par l&apos;entreprise cliente selon ses obligations et les
+                        garanties applicables. Un quitus signé ne peut être ni modifié ni supprimé depuis
+                        l&apos;application ; toute demande d&apos;effacement est examinée avec l&apos;entreprise
+                        concernée.
                       </li>
                       <li>
                         <strong>Factures :</strong> 10 ans, durée légale de conservation des pièces comptables.
