@@ -180,7 +180,7 @@ test("valider comme salarié : place comptée, vivier actif, autres chantiers af
   const db = world();
   await syncMembershipRequest(db, `w1_${A}`, { now: NOW });
   const result = await approveMember(db, ADMIN, { membershipId: `w1_${A}`, extraProjectCodes: [B] }, { now: NOW });
-  assert.deepEqual(result, { membershipId: `w1_${A}`, projectCode: A, type: "permanent", terrainRole: "compagnon", teamId: null, members: 1, limit: 5, extraProjectCodes: [B] });
+  assert.deepEqual(result, { membershipId: `w1_${A}`, projectCode: A, type: "permanent", terrainRole: "compagnon", teamId: null, members: 1, limit: 5, extraProjectCodes: [B], accounts: { limit: 6, used: 2 } });
   for (const code of [A, B]) {
     const assigned = member(db, `w1_${code}`);
     assert.equal(assigned.status, "approved");

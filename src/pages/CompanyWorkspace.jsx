@@ -6,6 +6,7 @@ import {
 import ChantierAdminsPanel from '../components/company/ChantierAdminsPanel';
 import CompanyAccounts from '../components/company/CompanyAccounts';
 import ConfirmSheet from '../components/ConfirmSheet';
+import { billingPlanId, hasFullPlan } from '../utils/billingPlans';
 import { CHANTIER_FILTERS, companyAccounts, companyErrorKey, delegationNotice, filterChantiers, initials, workspaceStats } from '../utils/companyWorkspace';
 
 function Skeleton({ className = '' }) {
@@ -74,8 +75,8 @@ export function ChantierCard({ t, chantier, selected, onToggle, opening, onOpen,
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${archived ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'}`}>
           {t(`companyView.status.${chantier.status}`)}
         </span>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${chantier.billingPlan === 'pro' ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-600/20' : 'bg-slate-100 text-slate-600'}`}>
-          {t(`billing.plans.${chantier.billingPlan === 'pro' ? 'pro' : 'essentiel'}.name`)}
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${chantier.billingPlan !== 'essentiel' ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-600/20' : 'bg-slate-100 text-slate-600'}`}>
+          {t(`billing.plans.${billingPlanId(chantier.billingPlan) || 'essentiel'}.name`)}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
           <Users className="h-3 w-3" aria-hidden="true" /> {t('companyView.members', { count: chantier.memberCount })}
@@ -140,7 +141,7 @@ export default function CompanyWorkspace({ t, locale, company, callFunction, onO
   const isOwner = data?.me?.isOwner === true;
   const companyAdmins = (data?.people || []).filter(person => person.companyAdmin);
   const accounts = companyAccounts(data);
-  const plan = data?.company?.plan === 'pro' ? 'pro' : 'essentiel';
+  const plan = billingPlanId(data?.company?.plan) || 'essentiel';
   const name = data?.company?.name || company?.name || '';
 
   const delegate = async payload => {
@@ -331,7 +332,7 @@ export default function CompanyWorkspace({ t, locale, company, callFunction, onO
                   </button>
                 )}
               </div>
-              {data && plan !== 'pro' && (
+              {data && !hasFullPlan(plan) && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 ring-1 ring-inset ring-blue-200">
                   <p className="min-w-0 flex-1">{t('companyView.delegationPro')}</p>
                   {onOpenBilling && (

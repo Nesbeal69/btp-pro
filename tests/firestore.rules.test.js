@@ -3690,3 +3690,15 @@ test('interim and external members lose access after their end date, without wai
   // Sa propre adhésion reste lisible : l'application sait qu'il est membre et peut afficher la suite.
   await assertSucceeds(getDoc(doc(db, 'chantier_members', `worker-a_${projectCode}`)));
 });
+
+test('Équipe keeps the Essentiel role and team limits; Entreprise opens them like Pro', async () => {
+  const setPlan = billingPlan => testEnv.withSecurityRulesDisabled(context => (
+    updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan })
+  ));
+  const member = doc(testEnv.authenticatedContext('admin-a').firestore(), 'chantier_members', `worker-a_${projectCode}`);
+  await setPlan('equipe');
+  await assertFails(updateDoc(member, { terrainRole: 'direction_chantier' }));
+  await assertFails(updateDoc(member, { terrainRole: 'chef_equipe' }));
+  await setPlan('entreprise');
+  await assertSucceeds(updateDoc(member, { terrainRole: 'direction_chantier' }));
+});

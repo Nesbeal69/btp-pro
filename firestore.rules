@@ -74,10 +74,10 @@ service cloud.firestore {
       return get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
     }
 
-    // Formule du chantier : sans billingPlan (chantiers antérieurs) = Pro.
+    // Formule complète (Pro, Entreprise) ; sans billingPlan (chantiers antérieurs) = Pro.
     function projectIsPro(projectCode) {
       return !exists(chantierPath(projectCode))
-        || get(chantierPath(projectCode)).data.get('billingPlan', 'pro') != 'essentiel';
+        || !(get(chantierPath(projectCode)).data.get('billingPlan', 'pro') in ['essentiel', 'equipe']);
     }
 
     function hasProjectAccess(projectCode) {
@@ -1119,7 +1119,7 @@ service cloud.firestore {
           || canDispatchReclamationToTeam(resource.data.projectCode, teamId)
         );
 
-      // Création directe réservée aux chantiers Pro ; en Essentiel, Cloud Function createProjectTeam (quota).
+      // Création directe réservée aux formules complètes ; en Essentiel et Équipe, Cloud Function createProjectTeam (quota).
       // L'archivage d'une équipe passe par archiveProjectTeam (membres détachés dans la même transaction).
       allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (signedIn()
         && request.resource.data.projectCode is string

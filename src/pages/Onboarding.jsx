@@ -20,7 +20,7 @@ const PATHS = Object.freeze([
 const COMPARISON = Object.freeze([
   { key: 'projects', solo: 'one', company: 'unlimitedPro' },
   { key: 'teams', solo: 'one', company: 'unlimitedPro' },
-  { key: 'members', solo: 'five', company: 'unlimitedPro' },
+  { key: 'members', solo: 'five', company: 'thirtyPro' },
   { key: 'tools', solo: 'included', company: 'included' },
   { key: 'workspace', solo: null, company: 'included' },
   { key: 'delegation', solo: null, company: 'withPro' },

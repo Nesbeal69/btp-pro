@@ -64,3 +64,12 @@ test('errors and return from Stripe', () => {
   assert.equal(billingReturnState('?billing=hack'), null);
   assert.equal(billingReturnState(''), null);
 });
+
+test('late payment during the grace period stays paid, with its end date', () => {
+  const end = Date.now() + 60_000;
+  const view = subscriptionView({ plan: 'pro', subscriptionStatus: 'past_due', graceUntil: { toMillis: () => end } });
+  assert.equal(view.paid, true);
+  assert.equal(view.failing, true);
+  assert.equal(view.tone, 'warning');
+  assert.equal(view.graceUntil.getTime(), end);
+});

@@ -5,10 +5,13 @@ import {
   BILLING_INTERVALS, annualSavings, billingErrorKey, findOffer, formatAmount, subscriptionView,
 } from '../utils/billingSubscription';
 
-// Essentiel : gratuit, sans abonnement (aucun prix ni bouton). Pro : seule formule payante.
+// Essentiel : gratuit, sans abonnement (aucun prix ni bouton). Une formule payante sans tarif Stripe n'est
+// pas affichée, sauf Pro (tarif indispensable au paiement en ligne).
 const PLANS = Object.freeze([
   { id: 'essentiel', paid: false, scope: ['s1', 's2', 's3', 's4'] },
-  { id: 'pro', paid: true, scope: ['s1', 's2', 's3'] },
+  { id: 'equipe', paid: true, scope: ['s1', 's2', 's3'] },
+  { id: 'pro', paid: true, scope: ['s1', 's2', 's3', 's4'] },
+  { id: 'entreprise', paid: true, scope: ['s1', 's2', 's3'] },
 ]);
 
 const TONES = {
@@ -63,6 +66,8 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
   };
 
   const dateText = date => (date ? date.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+  // Formule conseillée pas encore en vente : Pro à la place.
+  const suggested = highlightPlan && !findOffer(offers.list, highlightPlan, interval) ? 'pro' : highlightPlan;
   const canSubscribe = offers.configured && !offers.failed && !offers.loading;
 
   return (
@@ -113,7 +118,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                   </span>
                 )}
               </p>
-              {view.paid && view.periodEnd && (
+              {view.paid && !view.failing && view.periodEnd && (
                 <p className="mt-0.5 text-xs text-slate-500">
                   {t(view.cancelAtPeriodEnd ? 'billing.subscription.endsOn' : 'billing.subscription.renewsOn', { date: dateText(view.periodEnd) })}
                 </p>
@@ -125,7 +130,11 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
           </div>
 
           {view.failing && (
-            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">{t('billing.subscription.failingHint')}</p>
+            <p role="alert" className={`rounded-xl px-3 py-2 text-xs font-semibold ${view.graceUntil ? 'bg-amber-50 text-amber-900' : 'bg-red-50 text-red-800'}`}>
+              {view.graceUntil
+                ? t('billing.subscription.graceHint', { date: dateText(view.graceUntil) })
+                : t('billing.subscription.failingHint')}
+            </p>
           )}
           {view.status === 'incomplete' && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{t('billing.subscription.pendingHint')}</p>
@@ -190,10 +199,10 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {PLANS.map(plan => {
+            {PLANS.filter(plan => !plan.paid || plan.id === 'pro' || findOffer(offers.list, plan.id, interval)).map(plan => {
               const offer = findOffer(offers.list, plan.id, interval);
               const saving = interval === 'year' ? annualSavings(offers.list, plan.id) : null;
-              const highlighted = highlightPlan === plan.id;
+              const highlighted = suggested === plan.id;
               const planName = t(`billing.plans.${plan.id}.name`);
               return (
                 <article
@@ -208,7 +217,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                       <span className="text-2xl font-black tracking-tight">{t('billing.subscription.free')}</span>
                     ) : offer ? (
                       <>
-                        <span className="text-2xl font-black tracking-tight">{formatAmount(offer.amount, offer.currency, locale)}</span>
+                        <span className="text-2xl font-black tracking-tight tabular-nums">{formatAmount(offer.amount, offer.currency, locale)}</span>
                         <span className="ml-1 text-xs font-semibold text-slate-500">
                           {t(interval === 'year' ? 'billing.subscription.perYear' : 'billing.subscription.perMonth')}
                         </span>
@@ -236,7 +245,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
                     disabled={!canSubscribe || !offer || Boolean(busy)}
                     onClick={() => redirect(plan.id, 'createCheckoutSession', { plan: plan.id, interval })}
                     className={`mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                      plan.id === 'pro'
+                      plan.id === (suggested || 'pro')
                         ? 'app-cta'
                         : 'app-key'
                     }`}
@@ -249,7 +258,7 @@ export default function BillingPanel({ t, locale, language, company, reason = ''
               );
             })}
           </div>
-          <p className="text-[11px] text-slate-500">{t('billing.plans.allTools')}</p>
+          <p className="text-[11px] text-slate-500">{t('billing.plans.allTools')} {t('billing.subscription.vatNote')}</p>
         </section>
       )}
 

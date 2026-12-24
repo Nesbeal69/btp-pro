@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
-const { createCheckoutSession, createPortalSession, processStripeEvent } = require("./stripeBilling");
+const { createCheckoutSession, createPortalSession, expirePaymentGrace, processStripeEvent } = require("./stripeBilling");
 const { createChantier } = require("./projectAdmin");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -16,6 +16,7 @@ const nextCode = () => `CHT-${run}${(counter += 1)}`;
 const prices = {
   essentiel: { month: "price_ess_m", year: "price_ess_y" },
   pro: { month: "price_pro_m", year: "price_pro_y" },
+  entreprise: { month: "price_en_m", year: "price_en_y" },
 };
 
 // Faux Stripe : enregistre les appels, renvoie les abonnements définis par le test.
@@ -74,6 +75,7 @@ test("checkout creates the company once, reuses the Stripe customer and refuses 
   assert.equal(session.get("line_items[0][price]"), "price_pro_y");
   assert.equal(session.get("customer"), company.stripeCustomerId);
   assert.equal(session.get("subscription_data[metadata][companyId]"), user.companyId);
+  assert.equal(session.get("subscription_data[metadata][offersVersion]"), "2", "new caps apply to new subscriptions only");
   assert.equal(session.get("success_url"), "https://app.example.test/?billing=success", "unknown origin falls back");
 
   await assert.rejects(createCheckoutSession(db, { uid, token: {} }, { plan: "essentiel", interval: "month" }, stripe.config),
@@ -140,10 +142,25 @@ test("webhook: subscription drives the company and its chantiers; duplicates, fo
   assert.equal(createdDoc.billingCompanyId, companyId);
   assert.equal(createdDoc.companyId, undefined, "administration scope unchanged");
 
-  // Paiement échoué : retour aux limites Essentiel sur tous les chantiers de l'entreprise.
+  // Paiement échoué : Pro conservé 15 jours, puis limites Essentiel sur tous les chantiers de l'entreprise.
   stripe.config.fetch = fakeStripe({ sub_1: subscription("sub_1", customer, companyId, "past_due", "price_pro_m") }).config.fetch;
   const failed = event("2", "invoice.payment_failed", { parent: { subscription_details: { subscription: "sub_1" } } });
-  assert.equal(await processStripeEvent(db, failed, stripe.config), "processed");
+  const failedAt = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  const plansOf = async () => Promise.all([before, created].map(async code => (await db.doc(`chantiers/${code}`).get()).data().billingPlan));
+  assert.equal(await processStripeEvent(db, failed, stripe.config, { now: failedAt }), "processed");
+  company = (await db.doc(`companies/${companyId}`).get()).data();
+  assert.equal(company.effectivePlan, "pro", "grace period");
+  assert.equal(company.graceUntil.toMillis(), failedAt + 15 * day);
+  assert.deepEqual(await plansOf(), ["pro", "pro"]);
+  // Une relance 10 jours plus tard ne prolonge pas le délai.
+  assert.equal(await processStripeEvent(db, event("2b", "invoice.payment_failed", { subscription: "sub_1" }), stripe.config, { now: failedAt + 10 * day }), "processed");
+  assert.equal((await db.doc(`companies/${companyId}`).get()).data().graceUntil.toMillis(), failedAt + 15 * day);
+  await expirePaymentGrace(db, { now: failedAt + 14 * day });
+  assert.deepEqual(await plansOf(), ["pro", "pro"], "not expired yet");
+  await expirePaymentGrace(db, { now: failedAt + 15 * day });
+  // Relance après la fin du délai : il ne repart pas.
+  assert.equal(await processStripeEvent(db, event("2c", "invoice.payment_failed", { subscription: "sub_1" }), stripe.config, { now: failedAt + 16 * day }), "processed");
   company = (await db.doc(`companies/${companyId}`).get()).data();
   assert.equal(company.subscriptionStatus, "past_due");
   assert.equal(company.effectivePlan, "essentiel");
@@ -173,4 +190,16 @@ test("webhook: subscription drives the company and its chantiers; duplicates, fo
   assert.equal((await db.doc(`companies/${companyId}`).get()).data().effectivePlan, "essentiel");
   assert.equal((await db.doc(`stripeEvents/evt_${run}_1`).get()).data().outcome, "processed");
   assert.equal(await processStripeEvent(db, event("7", "invoice.paid", {}), stripe.config), "ignored");
+});
+
+test("purchase order: a subscription created in Stripe activates Entreprise", { skip }, async () => {
+  const companyId = `co-bc-${run}`;
+  const code = nextCode();
+  await db.doc(`companies/${companyId}`).set({ name: "BC", scope: "account", ownerUid: `bc-${run}` });
+  await db.doc(`chantiers/${code}`).set({ code, status: "active", billingCompanyId: companyId, billingPlan: "essentiel" });
+  const sub = { ...subscription(`sub_bc_${run}`, `cus_bc_${run}`, companyId, "active", "price_en_y"), collection_method: "send_invoice" };
+  const stripe = fakeStripe({ [sub.id]: sub });
+  assert.equal(await processStripeEvent(db, event("bc", "customer.subscription.created", { id: sub.id }), stripe.config), "processed");
+  assert.equal((await db.doc(`companies/${companyId}`).get()).data().effectivePlan, "entreprise");
+  assert.equal((await db.doc(`chantiers/${code}`).get()).data().billingPlan, "entreprise");
 });

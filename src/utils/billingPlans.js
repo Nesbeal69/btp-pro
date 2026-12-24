@@ -1,4 +1,4 @@
-// Formules Essentiel / Pro — copie navigateur des règles appliquées par le serveur.
+// Formules Essentiel / Équipe / Pro / Entreprise — copie navigateur des règles appliquées par le serveur.
 //
 // La source de vérité est côté serveur : Cloud Functions (functions/billingPlans.js,
 // functions/projectAdmin.js) et règles Firestore. Ce module sert seulement à prévenir
@@ -9,11 +9,16 @@
 
 import { countsAsMission, countsAsSeat } from './projectAssignments.js';
 
-export const BILLING_PLAN_IDS = Object.freeze({ ESSENTIEL: 'essentiel', PRO: 'pro' });
-// Essentiel est gratuit (sans abonnement) ; Pro est la seule formule payante.
-export const PAID_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.PRO]);
+export const BILLING_PLAN_IDS = Object.freeze({
+  ESSENTIEL: 'essentiel', EQUIPE: 'equipe', PRO: 'pro', ENTREPRISE: 'entreprise',
+});
+// Essentiel est gratuit (sans abonnement) ; les autres formules sont payantes. Du plus petit au plus grand.
+export const PAID_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.EQUIPE, BILLING_PLAN_IDS.PRO, BILLING_PLAN_IDS.ENTREPRISE]);
+const PLAN_ORDER = Object.freeze([BILLING_PLAN_IDS.ESSENTIEL, ...PAID_BILLING_PLAN_IDS]);
+// Formules complètes : multi-équipes, rôles de pilotage et de bureau, délégation d'administrateurs.
+export const FULL_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.PRO, BILLING_PLAN_IDS.ENTREPRISE]);
 
-// Outils terrain inclus dans les deux formules, sans retrait de fonctionnalité.
+// Outils terrain inclus dans toutes les formules, sans retrait de fonctionnalité.
 export const FIELD_FEATURES = Object.freeze([
   'planning', 'pointage', 'reclamations', 'requests', 'tools', 'security', 'chat', 'help',
 ]);
@@ -29,8 +34,21 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: 5,
     // Intérimaires / externes en cours (sans place de membre) : garde-fou contre le contournement.
     maxMissionsPerProject: 3,
+    // Personnes de l'entreprise, administrateurs compris (compté par le serveur seulement).
+    maxAccounts: 6,
     features: FIELD_FEATURES,
   }),
+  equipe: Object.freeze({
+    id: 'equipe',
+    maxActiveProjects: 3,
+    maxTeamsPerProject: 1,
+    maxTeamLeadsPerProject: 1,
+    maxMembersPerProject: null,
+    maxMissionsPerProject: null,
+    maxAccounts: 12,
+    features: FIELD_FEATURES,
+  }),
+  // Pro souscrit avant les plafonds de comptes : sans limite (décidé par le serveur, accountLimit).
   pro: Object.freeze({
     id: 'pro',
     maxActiveProjects: null,
@@ -38,11 +56,22 @@ export const BILLING_PLANS = Object.freeze({
     maxTeamLeadsPerProject: null,
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
+    maxAccounts: 30,
+    features: FIELD_FEATURES,
+  }),
+  entreprise: Object.freeze({
+    id: 'entreprise',
+    maxActiveProjects: null,
+    maxTeamsPerProject: null,
+    maxTeamLeadsPerProject: null,
+    maxMembersPerProject: null,
+    maxMissionsPerProject: null,
+    maxAccounts: 75,
     features: FIELD_FEATURES,
   }),
 });
 
-// Rôles terrain attribuables. Essentiel : ni direction de chantier ni bureau de coordination.
+// Rôles terrain attribuables. Essentiel et Équipe : ni direction de chantier ni bureau de coordination.
 export const ALL_TERRAIN_ROLES = Object.freeze([
   'chef_equipe', 'compagnon', 'compagnon_interimaire', 'intervenant', 'direction_chantier', 'bureau_coordination',
 ]);
@@ -56,6 +85,8 @@ export const BILLING_ACTIONS = Object.freeze({
   ADD_MEMBER: 'addMember',
   ADD_MISSION: 'addMission',
   DELEGATE_ADMIN: 'delegateAdmin',
+  ADD_ACCOUNT: 'addAccount',
+  ADD_COMPANY_MISSION: 'addCompanyMission',
 });
 
 const LIMIT_BY_ACTION = {
@@ -75,6 +106,8 @@ export const LIMIT_REASON_ACTIONS = Object.freeze({
   'limit-members': BILLING_ACTIONS.ADD_MEMBER,
   'limit-missions': BILLING_ACTIONS.ADD_MISSION,
   'delegation-requires-pro': BILLING_ACTIONS.DELEGATE_ADMIN,
+  'limit-accounts': BILLING_ACTIONS.ADD_ACCOUNT,
+  'limit-company-missions': BILLING_ACTIONS.ADD_COMPANY_MISSION,
 });
 
 // Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro pour eux-mêmes, sans rien
@@ -117,7 +150,20 @@ export function isFeatureIncluded(plan, feature) {
 }
 
 export function allowedTerrainRoles(planId) {
-  return billingPlanId(planId) === BILLING_PLAN_IDS.ESSENTIEL ? ESSENTIEL_TERRAIN_ROLES : ALL_TERRAIN_ROLES;
+  return hasFullPlan(planId) ? ALL_TERRAIN_ROLES : ESSENTIEL_TERRAIN_ROLES;
+}
+
+// Sans formule connue (chantier historique, chargement) : comme Pro, le serveur décide.
+export function hasFullPlan(planId) {
+  return FULL_BILLING_PLAN_IDS.includes(billingPlanId(planId) || BILLING_PLAN_IDS.PRO);
+}
+
+// Formule à mettre en avant quand une limite est atteinte : la plus petite qui la lève.
+const NEEDS_FULL_PLAN = [BILLING_ACTIONS.CREATE_TEAM, BILLING_ACTIONS.ASSIGN_TEAM_LEAD, BILLING_ACTIONS.ASSIGN_PRO_ROLE, BILLING_ACTIONS.DELEGATE_ADMIN];
+export function suggestedPlanId(action, currentPlanId) {
+  const current = billingPlanId(currentPlanId) || BILLING_PLAN_IDS.ESSENTIEL;
+  if (NEEDS_FULL_PLAN.includes(action) && !hasFullPlan(current)) return BILLING_PLAN_IDS.PRO;
+  return PLAN_ORDER[Math.min(PLAN_ORDER.indexOf(current) + 1, PLAN_ORDER.length - 1)];
 }
 
 export function isTerrainRoleAllowed(planId, role) {
@@ -138,12 +184,11 @@ export function countActiveProjects(projects, scope = {}) {
   return ownedProjects(projects, scope).filter(project => !isArchivedProject(project) && !isLegacyProject(project)).length;
 }
 
-// Formule du compte : Pro si l'un de ses chantiers (hors historiques) l'est, Essentiel sinon,
+// Formule du compte : la plus grande de ses chantiers (hors historiques),
 // null s'il n'en a créé aucun.
 export function accountBillingPlanId(projects, scope = {}) {
   const ids = ownedProjects(projects, scope).filter(project => !isLegacyProject(project)).map(projectBillingPlanId);
-  if (ids.includes(BILLING_PLAN_IDS.PRO)) return BILLING_PLAN_IDS.PRO;
-  return ids.length ? BILLING_PLAN_IDS.ESSENTIEL : null;
+  return [...PLAN_ORDER].reverse().find(id => ids.includes(id)) || null;
 }
 
 export function countActiveTeams(teams, projectCode) {
@@ -193,6 +238,12 @@ export function checkBillingLimit({ action, plan, used = 0, adding = 1 } = {}) {
   return { action, planId: plan?.id ?? null, limit, used: Number(used), allowed: !exceeded };
 }
 
+// Comptes renvoyés par le serveur après un ajout : { used, limit } à signaler dès 80 %, sinon null.
+export function accountsNearLimit(accounts) {
+  const { used, limit } = accounts || {};
+  return limit > 0 && used >= limit * 0.8 ? { used, limit } : null;
+}
+
 // Erreur d'une Cloud Function → action de formule concernée (ou null si ce n'est pas une limite).
 export function billingActionFromError(error) {
   const reason = clean(error?.details?.reason);
@@ -202,13 +253,23 @@ export function billingActionFromError(error) {
 // ---- Formule réelle du compte (même ordre que le serveur, functions/projectAdmin.js accountPlan) ----
 
 // Statuts Stripe qui appliquent la formule payée (copie de functions/billingPlans.js).
+// Jours de grâce en cas de retard de paiement (affichés dans les CGU), alignés sur le serveur.
+export const PAYMENT_GRACE_DAYS = Object.freeze({ charge_automatically: 15, send_invoice: 30 });
+
 export const PAID_SUBSCRIPTION_STATUSES = Object.freeze(['active', 'trialing']);
 
 // Entreprise déjà passée par Stripe : formule de l'abonnement (Essentiel si impayé / résilié), sinon null.
+// Paiement en retard : la formule payée reste appliquée jusqu'à la fin du délai de grâce (graceUntil).
+export function paymentGraceEnd(company, now = Date.now()) {
+  const value = company?.graceUntil;
+  const end = typeof value?.toMillis === 'function' ? value.toMillis() : Number(value?.seconds) * 1000;
+  return clean(company?.subscriptionStatus) === 'past_due' && end > now ? new Date(end) : null;
+}
+
 export function companyBillingPlanId(company) {
   const status = clean(company?.subscriptionStatus);
   if (!status) return null;
-  return PAID_SUBSCRIPTION_STATUSES.includes(status) ? (billingPlanId(company.plan) || BILLING_PLAN_IDS.ESSENTIEL) : BILLING_PLAN_IDS.ESSENTIEL;
+  return PAID_SUBSCRIPTION_STATUSES.includes(status) || paymentGraceEnd(company) ? (billingPlanId(company.plan) || BILLING_PLAN_IDS.ESSENTIEL) : BILLING_PLAN_IDS.ESSENTIEL;
 }
 
 // Source unique pour l'affichage et le quota de création : abonnement de l'entreprise, sinon formule
