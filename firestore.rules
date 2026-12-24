@@ -1461,7 +1461,8 @@ service cloud.firestore {
       match /quitusForms/{formId} {
         allow read: if hasProjectAccess(projectCode);
         allow create, update: if projectOpen(projectCode) && isQuitusManager()
-          && request.resource.data.keys().hasOnly(['name', 'sections', 'header', 'archived', 'updatedAt', 'updatedBy'])
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'header', 'archived', 'forReclamations', 'updatedAt', 'updatedBy'])
+          && request.resource.data.get('forReclamations', false) is bool
           && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
           && request.resource.data.get('archived', false) is bool
           && request.resource.data.name is string
@@ -1501,6 +1502,24 @@ service cloud.firestore {
             && data.signedBy == request.auth.uid;
         }
 
+        // Réclamation liée : le lien est écrit des deux côtés dans la même écriture (voir /reclamations).
+        function reclamationAfter(id) {
+          return getAfter(/databases/$(database)/documents/reclamations/$(id)).data;
+        }
+
+        function validReclamationLink(data) {
+          return !('reclamationId' in data)
+            || (shortText(data.reclamationId, 128)
+              && reclamationAfter(data.reclamationId).projectCode == projectCode
+              && reclamationAfter(data.reclamationId).get('quitusId', '') == quitusId);
+        }
+
+        function reclamationReleased(data) {
+          return !('reclamationId' in data)
+            || !existsAfter(/databases/$(database)/documents/reclamations/$(data.reclamationId))
+            || reclamationAfter(data.reclamationId).get('quitusId', '') != quitusId;
+        }
+
         // Dossier obligatoire : existant et non archivé (une lecture par création).
         function openFolder(formId) {
           return get(/databases/$(database)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data.get('archived', false) == false;
@@ -1511,8 +1530,9 @@ service cloud.firestore {
         allow create: if projectOpen(projectCode) && hasProjectAccess(projectCode)
           && request.resource.data.keys().hasOnly([
             'title', 'place', 'answers', 'sections', 'formId', 'formName', 'status', 'revision',
-            'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'updatedBy'
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'updatedBy', 'reclamationId'
           ])
+          && validReclamationLink(request.resource.data)
           && validQuitusContent(request.resource.data)
           && request.resource.data.status == 'draft'
           && request.resource.data.revision == 1
@@ -1545,7 +1565,8 @@ service cloud.firestore {
           );
         allow delete: if projectOpen(projectCode) && hasProjectAccess(projectCode)
           && resource.data.status == 'draft'
-          && (resource.data.createdBy == request.auth.uid || isQuitusManager());
+          && (resource.data.createdBy == request.auth.uid || isQuitusManager())
+          && reclamationReleased(resource.data);
       }
 
       match /rehabQuitusModels/{modelId} {
@@ -2321,6 +2342,80 @@ service cloud.firestore {
           );
       }
 
+      // Quitus lié : trois champs légers, toujours conformes au quitus après l'écriture.
+      // Premier lien : par qui peut mettre à jour la réclamation. Ensuite, tout membre qui signe ou supprime le quitus
+      // met à jour ces champs, même sans voir la réclamation. Le dossier choisi reste noté après une suppression.
+      function quitusLinkOnly(before, after) {
+        return after.diff(before).affectedKeys().hasOnly(['quitusId', 'quitusFolderId', 'quitusStatus'])
+          && after.diff(before).affectedKeys().size() > 0;
+      }
+
+      function linkedQuitusPath(data) {
+        return /databases/$(database)/documents/chantiers/$(data.projectCode)/quitus/$(data.quitusId);
+      }
+
+      // Chaque document n'est lu et parcouru qu'une fois : cette règle doit rester sous la limite de 1 000 expressions.
+      function validQuitusLink(before, after) {
+        let profile = get(userPath(request.auth.uid)).data;
+        let membership = get(membershipPath(request.auth.uid, before.projectCode));
+        return profile.status == 'approved'
+          && approvedMembershipDocument(membership, request.auth.uid, before.projectCode)
+          && (
+            (
+              'quitusId' in after
+              && matchesQuitus(after, getAfter(linkedQuitusPath(after)).data)
+              && (
+                before.get('quitusId', '') == after.quitusId
+                || (!('quitusId' in before) && canLinkQuitus(before, profile, membership.data))
+              )
+            )
+            || (
+              'quitusId' in before
+              && !after.keys().hasAny(['quitusId', 'quitusStatus'])
+              && after.quitusFolderId == before.quitusFolderId
+              && !existsAfter(linkedQuitusPath(before))
+            )
+          );
+      }
+
+      function matchesQuitus(data, quitus) {
+        return quitus.get('reclamationId', '') == documentId
+          && quitus.status == data.quitusStatus
+          && quitus.formId == data.quitusFolderId;
+      }
+
+      // Même droit que canReadTab + canUpdateReclamation, à partir des documents déjà lus (limite d'expressions).
+      // Toute évolution de ces deux fonctions est à reporter ici.
+      function canLinkQuitus(data, profile, membership) {
+        let role = membership.get('terrainRole', '');
+        let teamId = membership.get('teamId', null);
+        return membership.get('chantierRole', '') == 'admin'
+          || role == 'direction_chantier'
+          || (
+            role == 'chef_equipe'
+            && teamId is string
+            && (data.get('teamId', null) == teamId || data.get('targetTeamIds', []).hasAny([teamId]))
+            && validProjectTeamId(data.projectCode, teamId)
+          )
+          || (
+            role != 'chef_equipe'
+            && (profile.get('canViewReclamations', false) == true || membership.get('canDispatchReclamations', false) == true)
+            && (
+              data.get('createdByUid', '') == request.auth.uid
+              || isUnassignedLegacyReclamation(data)
+              || (
+                profile.get('canAddReclamation', false) == true
+                && data.get('scopeType', '') == 'team'
+                && teamId is string
+                && data.get('teamId', null) == teamId
+                && validProjectTeamId(data.projectCode, teamId)
+              )
+              || canDispatchReclamationToTeams(data.projectCode, data)
+            )
+          )
+          || canManageScopedProjectData(get(chantierPath(data.projectCode)).data, profile, membership);
+      }
+
       // Direction/coordination: toute équipe active du chantier (max 5 cibles), sans liste allowedTeamIds.
       function validAllTeamsDispatchTargets(projectCode, targetTeamIds) {
         return targetTeamIds.size() <= 5
@@ -2496,7 +2591,9 @@ service cloud.firestore {
             )
           )
         );
-      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdBy is string
+      allow create: if projectNotArchived(request.resource.data.projectCode)
+        && !request.resource.data.keys().hasAny(['quitusId', 'quitusFolderId', 'quitusStatus'])
+        && (request.resource.data.createdBy is string
         && request.resource.data.createdByUid == request.auth.uid
         && (
           (
@@ -2521,6 +2618,9 @@ service cloud.firestore {
             )
           )
         ));
+      allow update: if quitusLinkOnly(resource.data, request.resource.data)
+        && projectNotArchived(resource.data.projectCode)
+        && validQuitusLink(resource.data, request.resource.data);
       allow update: if projectNotArchived(resource.data.projectCode) && (canReadTab(resource.data.projectCode, 'canViewReclamations')
         && request.resource.data.projectCode == resource.data.projectCode
         && (

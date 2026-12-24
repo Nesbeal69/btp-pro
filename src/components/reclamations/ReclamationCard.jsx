@@ -1,5 +1,5 @@
 import { placeName } from '../../utils/reclamationText';
-import { PassageList, Place, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
+import { PassageList, Place, QuitusBadge, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
 import { SECONDARY } from './reclamationStyle';
 
 // `actions` : { canUpdate, onUpdate, canRestore, onRestore, onOpen }, déjà limitées aux droits réels.
@@ -33,6 +33,7 @@ export function ReclamationCard({ t, locale, entry, archived, actions }) {
         <UrgencyBadge t={t} item={lead} />
       </div>
       <p className="line-clamp-2 break-words text-sm font-semibold text-slate-950"><Title t={t} item={lead} /></p>
+      <div className="flex empty:hidden"><QuitusBadge t={t} item={lead} /></div>
       {others > 0 && <p className="text-xs tabular-nums text-slate-600">{t('complaints.more', { count: others })}</p>}
       {!archived && <RdvBox t={t} locale={locale} rdv={entry.rdv} other={entry.rdvOther} />}
       <details className="border-t border-slate-200 pt-1">

@@ -4,7 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc,
+  collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, deleteField, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
 
@@ -185,4 +185,164 @@ test('photos : modifiables en brouillon, figées une fois le quitus signé', asy
   await assertFails(deleteObject(at('adm', 'd1/a.jpg')));
   await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), base, 'd1'), { status: 'draft' }));
   await assertSucceeds(deleteObject(at('w2', 'd1/a.jpg')));
+});
+
+// --- Réclamation liée -------------------------------------------------------------------------------------------
+const claimAt = db => doc(db, 'reclamations', 'r1');
+const linkOf = (status, extra = {}) => ({ quitusId: 'q1', quitusFolderId: 'f', quitusStatus: status, ...extra });
+const seedClaim = (extra = {}) => env.withSecurityRulesDisabled(async context => {
+  const db = context.firestore();
+  // w1 : auteur de la réclamation ; w2 : membre du chantier qui ne la voit pas.
+  await setDoc(claimAt(db), { projectCode: CODE, status: 'À faire', observation: 'Fuite', passages: [], teamId: 'team-x', targetTeamIds: ['team-x'], scopeType: 'team', createdBy: 'W1', createdByUid: 'w1', ...extra });
+  for (const uid of ['w1', 'w2']) await updateDoc(doc(db, 'users', uid), { canViewReclamations: uid === 'w1' });
+});
+const createLinked = (uid, { quitus = {}, link = linkOf('draft') } = {}) => {
+  const db = as(uid);
+  const batch = writeBatch(db);
+  batch.set(doc(db, base, 'q1'), draft(uid, { reclamationId: 'r1', ...quitus }));
+  if (link) batch.update(claimAt(db), link);
+  return batch.commit();
+};
+const signLinked = (uid, link = linkOf('signed')) => {
+  const db = as(uid);
+  const batch = writeBatch(db);
+  batch.update(doc(db, base, 'q1'), sign(uid));
+  batch.update(claimAt(db), link);
+  return batch.commit();
+};
+
+test('réclamation : liée des deux côtés à la fois, par qui peut la mettre à jour', async () => {
+  await seedClaim();
+  await assertFails(createLinked('w1', { link: null }));
+  await assertFails(createLinked('w2'));
+  await assertFails(createLinked('w1', { quitus: { reclamationId: 'autre' } }));
+  await assertFails(createLinked('w1', { link: linkOf('signed') }));
+  await assertFails(createLinked('w1', { link: linkOf('draft', { quitusFolderId: 'autre' }) }));
+  await assertFails(createLinked('w1', { link: linkOf('draft', { status: 'Fait' }) }));
+  await assertFails(updateDoc(claimAt(as('w1')), linkOf('draft', { quitusId: 'd1' })));
+  await assertSucceeds(createLinked('w1'));
+  // Déjà liée : ni second quitus, ni statut inventé, ni lien effacé tant que le quitus existe.
+  const db = as('w1');
+  const second = writeBatch(db);
+  second.set(doc(db, base, 'q2'), draft('w1', { reclamationId: 'r1' }));
+  second.update(claimAt(db), linkOf('draft', { quitusId: 'q2' }));
+  await assertFails(second.commit());
+  await assertFails(updateDoc(claimAt(as('adm')), { quitusStatus: 'signed' }));
+  await assertFails(updateDoc(claimAt(as('adm')), { quitusId: deleteField(), quitusStatus: deleteField() }));
+  await assertFails(updateDoc(doc(as('w1'), base, 'q1'), edit('w1', { reclamationId: 'autre' })));
+});
+
+test('réclamation : la signature met le statut à jour, même par un membre qui ne la voit pas, puis tout est figé', async () => {
+  await seedClaim();
+  await assertSucceeds(createLinked('w1'));
+  await assertFails(getDoc(claimAt(as('w2'))));
+  await assertFails(signLinked('gone'));
+  await assertFails(signLinked('w2', linkOf('signed', { status: 'Fait' })));
+  await assertSucceeds(signLinked('w2'));
+  await assertFails(updateDoc(claimAt(as('adm')), { quitusStatus: 'draft' }));
+  await assertFails(updateDoc(claimAt(as('adm')), { quitusId: deleteField(), quitusStatus: deleteField() }));
+  await assertFails(deleteDoc(doc(as('adm'), base, 'q1')));
+  // La mise à jour habituelle reste possible, avec ou sans quitus signé.
+  await assertSucceeds(updateDoc(claimAt(as('w1')), { status: 'Fait', passages: [{ status: 'Fait', details: 'ok', photoPath: 'x' }] }));
+});
+
+test('réclamation : brouillon supprimé et lien retiré ensemble, dossier gardé', async () => {
+  await seedClaim();
+  await assertSucceeds(createLinked('w1'));
+  await assertFails(deleteDoc(doc(as('w1'), base, 'q1')));
+  const remove = (uid, changes) => {
+    const db = as(uid);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, base, 'q1'));
+    batch.update(claimAt(db), changes);
+    return batch.commit();
+  };
+  const released = { quitusId: deleteField(), quitusStatus: deleteField() };
+  await assertFails(remove('w1', { ...released, quitusFolderId: deleteField() }));
+  await assertFails(remove('w2', released));
+  await assertSucceeds(remove('del', released));
+  await assertSucceeds(createLinked('w1'));
+  // Réclamation purgée : le brouillon reste supprimable et signable seul.
+  await env.withSecurityRulesDisabled(context => deleteDoc(claimAt(context.firestore())));
+  await assertSucceeds(deleteDoc(doc(as('w1'), base, 'q1')));
+});
+
+test('réclamation : aucun lien à la création, rien sur un chantier archivé', async () => {
+  await seedClaim();
+  const claim = { projectCode: CODE, status: 'À faire', observation: 'x', createdBy: 'A', createdByUid: 'adm', teamId: null, targetTeamIds: [], scopeType: 'project' };
+  await assertSucceeds(setDoc(doc(as('adm'), 'reclamations', 'n1'), claim));
+  await assertFails(setDoc(doc(as('adm'), 'reclamations', 'n2'), { ...claim, ...linkOf('signed') }));
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', CODE), { status: 'archived' }));
+  await assertFails(createLinked('w1'));
+});
+
+test('dossier des réclamations : réglé par un responsable', async () => {
+  const flag = (uid, value) => updateDoc(doc(as(uid), forms, 'f'), { forReclamations: value, updatedAt: serverTimestamp(), updatedBy: uid });
+  await assertFails(flag('w1', true));
+  await assertFails(flag('del', 'oui'));
+  await assertSucceeds(flag('del', true));
+});
+
+test('photo de réclamation : vue et envoyée par qui voit la réclamation, jamais remplacée ni supprimée', async () => {
+  await seedClaim();
+  const jpeg = { contentType: 'image/jpeg' };
+  const bytes = new Uint8Array([1, 2, 3]);
+  const at = (uid, name = 'a.jpg', id = 'r1', code = CODE) => ref(files(uid), `reclamations/${code}/${id}/${name}`);
+  for (const uid of ['w2', 'gone', 'other']) await assertFails(uploadBytes(at(uid), bytes, jpeg));
+  await assertFails(uploadBytes(at('w1'), bytes, { contentType: 'text/html' }));
+  await assertFails(uploadBytes(at('w1'), new Uint8Array(5 * 1024 * 1024), jpeg));
+  await assertFails(uploadBytes(at('w1', 'a.jpg', 'absente'), bytes, jpeg));
+  await assertFails(uploadBytes(at('adm', 'a.jpg', 'r1', 'AUTRE'), bytes, jpeg));
+  await assertSucceeds(uploadBytes(at('w1'), bytes, jpeg));
+  await assertFails(uploadBytes(at('w1'), bytes, jpeg));
+  await assertFails(deleteObject(at('adm')));
+  await assertSucceeds(getBytes(at('adm')));
+  for (const uid of ['w2', 'gone', 'other']) await assertFails(getBytes(at(uid)));
+  const member = extra => env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantier_members', `w2_${CODE}`), extra));
+  await member({ teamId: 'team-x' });
+  await assertSucceeds(getBytes(at('w2')));
+  await member({ teamId: 'team-y', canDispatchReclamations: true, allowedTeamIds: ['team-z'] });
+  await assertFails(getBytes(at('w2')));
+  await member({ allowedTeamIds: ['team-x'] });
+  await assertSucceeds(getBytes(at('w2')));
+});
+
+test('réclamation : chef d’équipe, équipier autorisé et répartiteur lient un quitus ; un simple équipier non', async () => {
+  const setup = async (member, user = {}) => {
+    await seedClaim({ createdByUid: 'autre' });
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await deleteDoc(doc(db, base, 'q1'));
+      for (const id of ['team-x', 'team-y']) await setDoc(doc(db, 'chantier_teams', id), { projectCode: CODE, name: id, status: 'active' });
+      await setDoc(doc(db, 'chantier_members', `w2_${CODE}`), { userUid: 'w2', projectCode: CODE, status: 'approved', chantierRole: 'member', terrainRole: 'compagnon', ...member });
+      await updateDoc(doc(db, 'users', 'w2'), { canViewReclamations: false, canAddReclamation: false, ...user });
+    });
+  };
+  await setup({ teamId: 'team-x' }, { canViewReclamations: true });
+  await assertFails(createLinked('w2'));
+  await setup({ teamId: 'team-y', terrainRole: 'chef_equipe' });
+  await assertFails(createLinked('w2'));
+  await setup({ teamId: 'team-x', terrainRole: 'chef_equipe' });
+  await assertSucceeds(createLinked('w2'));
+  await setup({ teamId: 'team-x' }, { canViewReclamations: true, canAddReclamation: true });
+  await assertSucceeds(createLinked('w2'));
+  await setup({ canDispatchReclamations: true, allowedTeamIds: ['team-x'] });
+  await assertSucceeds(createLinked('w2'));
+  await setup({ canDispatchReclamations: true, allowedTeamIds: ['team-y'] });
+  await assertFails(createLinked('w2'));
+  await setup({ terrainRole: 'direction_chantier' });
+  await assertSucceeds(createLinked('w2'));
+  // Cas le plus lourd : coordination, cinq équipes ciblées, sans liste d'équipes permises.
+  const five = ['team-x', 'team-y', 'team-1', 'team-2', 'team-3'];
+  await setup({ canDispatchReclamations: true, terrainRole: 'bureau_coordination' });
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const id of five) await setDoc(doc(db, 'chantier_teams', id), { projectCode: CODE, name: id, status: 'active' });
+    await updateDoc(claimAt(db), { targetTeamIds: five });
+  });
+  await assertSucceeds(createLinked('w2'));
+  // Conducteur de travaux affecté au chantier de son entreprise, sans adhésion administrateur.
+  await setup({}, { companyId: 'c1', companyRole: 'conducteur_travaux' });
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', CODE), { mode: 'company', companyId: 'c1', conductorId: 'w2' }));
+  await assertSucceeds(createLinked('w2'));
 });

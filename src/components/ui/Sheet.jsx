@@ -6,11 +6,11 @@ import { FOCUS } from './focus';
 const PLACEMENTS = {
   side: {
     overlay: 'items-end justify-center md:items-stretch md:justify-end',
-    panel: 'max-h-[92vh] w-full rounded-t-xl md:max-h-none md:h-full md:max-w-md md:rounded-none md:border-l md:border-slate-200',
+    panel: 'max-h-[92dvh] w-full rounded-t-xl md:max-h-none md:h-full md:max-w-md md:rounded-none md:border-l md:border-slate-200',
   },
   center: {
     overlay: 'items-end justify-center md:items-center md:p-6',
-    panel: 'max-h-[92vh] w-full rounded-t-xl md:max-h-[85vh] md:max-w-lg md:rounded-xl',
+    panel: 'max-h-[92dvh] w-full rounded-t-xl md:max-h-[85dvh] md:max-w-lg md:rounded-xl',
   },
   // Grande fenêtre centrée (listes à gérer) ; sur mobile, panneau en bas d'écran. Le contenu défile dedans.
   large: {
@@ -20,7 +20,7 @@ const PLACEMENTS = {
   // Fenêtre centrée plus large et plus haute sur PC (formulaires) : moins de défilement.
   wide: {
     overlay: 'items-end justify-center md:items-center md:p-6',
-    panel: 'max-h-[92vh] w-full rounded-t-xl md:max-h-[90vh] md:max-w-xl md:rounded-xl',
+    panel: 'max-h-[92dvh] w-full rounded-t-xl md:max-h-[90dvh] md:max-w-xl md:rounded-xl',
   },
 };
 

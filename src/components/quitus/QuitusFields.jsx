@@ -1,41 +1,14 @@
 // Champs d'un quitus : saisie (remplissage et aperçu de l'éditeur) et lecture (quitus signé).
-import { useEffect, useId, useRef, useState } from 'react';
-import { Camera, Check, Loader2, X } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { Camera, Check, Loader2 } from 'lucide-react';
 import SignaturePad from '../../modules/rehab/SignaturePad';
 import { CANCEL_BUTTON, FOCUS, SECONDARY_BUTTON } from '../ui/focus';
+import StoredPhoto from '../ui/StoredPhoto';
 import { photoToJpeg, shrinkSignature } from './quitusImages';
 import { LIMITS, newId } from './quitusModel';
 import { answerText } from './quitusPdf';
 
 export const INPUT = `app-field min-h-11 w-full px-3 py-2 text-base md:min-h-10 md:text-sm ${FOCUS}`;
-
-function Photo({ photo, api, label, onRemove, removeLabel }) {
-  const [url, setUrl] = useState('');
-  const [failed, setFailed] = useState(false);
-  const { blob, path } = photo;
-  useEffect(() => {
-    let current = true;
-    let created = '';
-    (blob ? Promise.resolve(blob) : api.readPhoto(path)).then(data => {
-      if (!current) return;
-      created = URL.createObjectURL(data);
-      setUrl(created);
-    }).catch(error => { console.error('Photo de quitus illisible :', error); if (current) setFailed(true); });
-    return () => { current = false; if (created) URL.revokeObjectURL(created); };
-  }, [api, blob, path]);
-  return (
-    <div className="relative h-28 w-28 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-      {url
-        ? <a href={url} target="_blank" rel="noreferrer" className={FOCUS}><img src={url} alt={label} className="h-full w-full object-cover" /></a>
-        : <span className="flex h-full items-center justify-center text-slate-500">{failed ? <X className="h-5 w-5" aria-label={label} /> : <Loader2 className="h-5 w-5 animate-spin" aria-label={label} />}</span>}
-      {onRemove && (
-        <button type="button" onClick={onRemove} aria-label={removeLabel} title={removeLabel} className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center rounded-bl-lg bg-white/90 text-red-700 ${FOCUS}`}>
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
 
 function PhotoInput({ t, item, value = [], api, onChange, labelId, disabled }) {
   const inputRef = useRef(null);
@@ -59,7 +32,7 @@ function PhotoInput({ t, item, value = [], api, onChange, labelId, disabled }) {
       {value.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {value.map((photo, index) => (
-            <Photo key={photo.id} photo={photo} api={api} label={`${item.label} ${index + 1}`} removeLabel={t('quitus.removePhoto')} onRemove={() => onChange(current => current.filter(entry => entry.id !== photo.id))} />
+            <StoredPhoto key={photo.id} blob={photo.blob} path={photo.path} read={api?.readPhoto} label={`${item.label} ${index + 1}`} removeLabel={t('quitus.removePhoto')} onRemove={() => onChange(current => current.filter(entry => entry.id !== photo.id))} />
           ))}
         </div>
       )}
@@ -140,7 +113,7 @@ export function FieldAnswer({ t, locale, item, value, api }) {
       <dt className="text-[13px] text-slate-600">{item.label}</dt>
       <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold text-slate-950">
         {item.type === 'photo'
-          ? (value?.length ? <span className="flex flex-wrap gap-2">{value.map((photo, index) => <Photo key={photo.id} photo={photo} api={api} label={`${item.label} ${index + 1}`} />)}</span> : empty)
+          ? (value?.length ? <span className="flex flex-wrap gap-2">{value.map((photo, index) => <StoredPhoto key={photo.id} blob={photo.blob} path={photo.path} read={api.readPhoto} label={`${item.label} ${index + 1}`} />)}</span> : empty)
           : item.type === 'signature'
             ? (value ? <img src={value} alt={item.label} className="h-24 max-w-full object-contain" /> : empty)
             : answerText(item, value, t, locale)}

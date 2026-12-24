@@ -96,6 +96,41 @@ service firebase.storage {
       allow update: if false;
     }
 
+    // Photo d'une mise à jour de réclamation : lue et envoyée par qui voit cette réclamation (administrateur, équipe
+    // visée, auteur, répartiteur ; même définition que firestore.rules). Jamais remplacée ni supprimée : elle fait
+    // partie de l'historique. Deux lectures Firestore par requête : l'adhésion et la réclamation.
+    match /reclamations/{projectCode}/{reclamationId}/{fileName} {
+      function seesReclamation() {
+        let member = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
+        let item = firestore.get(/databases/(default)/documents/reclamations/$(reclamationId)).data;
+        let teamId = member.get('teamId', null);
+        let targets = item.get('targetTeamIds', []);
+        let allowed = member.get('allowedTeamIds', []);
+        let role = member.get('terrainRole', '');
+        return item.projectCode == projectCode
+          && (
+            member.get('chantierRole', '') == 'admin'
+            || role == 'direction_chantier'
+            || (teamId is string && teamId != '' && (item.get('teamId', null) == teamId || (targets is list && teamId in targets)))
+            || (role != 'chef_equipe' && (
+              item.get('createdByUid', '') == request.auth.uid
+              || (item.get('teamId', null) in [null, ''] && targets in [null, []] && item.get('scopeType', null) == null)
+              || (member.get('canDispatchReclamations', false) == true && (
+                role == 'bureau_coordination'
+                || (allowed is list && (item.get('teamId', null) in allowed || (targets is list && targets.hasAny(allowed))))
+              ))
+            ))
+          );
+      }
+
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && seesReclamation();
+      allow create: if request.auth != null && resource == null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && approvedChantierMember(projectCode) && seesReclamation();
+      allow update, delete: if false;
+    }
+
     match /rehab/{projectCode}/{uid}/{mediaId} {
       allow read: if request.auth != null && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2'
         && projectMember(projectCode);

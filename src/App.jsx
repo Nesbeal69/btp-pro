@@ -28,6 +28,9 @@ import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
 import DashboardPlanning from './components/dashboard/DashboardPlanning';
 import DashboardWidgets from './components/dashboard/DashboardWidgets';
 import ReclamationsPage from './components/reclamations/ReclamationsPage';
+import ReclamationUpdateSheet from './components/reclamations/ReclamationUpdateSheet';
+import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
+import { reclamationOrigin } from './utils/reclamationQuitus';
 import RequestsPage from './components/requests/RequestsPage';
 import { placeName } from './utils/reclamationText';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
@@ -768,7 +771,9 @@ function AppContent() {
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
   
   const [resolvingReclamation, setResolvingReclamation] = useState(null);
-  const [resolutionText, setResolutionText] = useState('');
+  // Saisie en cours ({ id, status, details, photo }) : gardée pendant la signature du quitus.
+  const [resolutionDraft, setResolutionDraft] = useState(null);
+  const [quitusOrigin, setQuitusOrigin] = useState(null); // réclamation d'où l'onglet Quitus a été ouvert
   
   const [editingSignalement, setEditingSignalement] = useState(null);
   const [editReclamationTeamIds, setEditReclamationTeamIds] = useState([]);
@@ -3996,32 +4001,58 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   }
 };
 
-  const handleConfirmResolveReclamation = async (e) => {
-    e.preventDefault();
-    if (!canUpdateReclamationStatus(resolvingReclamation)) return;
-    const statusEl = document.getElementById('interventionStatus');
-    const newStatus = statusEl ? statusEl.value : 'Fait';
+  // Version en direct : le statut du quitus et l'historique ont pu changer depuis l'ouverture.
+  const liveReclamation = resolvingReclamation
+    && (projectActiveReclamations.find(item => item.firestoreId === resolvingReclamation.firestoreId) || resolvingReclamation);
+  const openReclamationUpdate = item => {
+    setResolutionDraft(draft => (draft?.id === item.firestoreId ? draft : { id: item.firestoreId, status: 'Fait', details: '', photo: null }));
+    setResolvingReclamation(item);
+  };
+  const reclamationQuitusAction = item => {
+    if (!hasAccess('quitus')) return 'none';
+    if (item.quitusId) return 'open';
+    return !activeProjectArchived && !item.archivedAt && !item.isArchived && canUpdateReclamationStatus(item) ? 'create' : 'none';
+  };
+  const openReclamationQuitus = item => {
+    setQuitusOrigin(reclamationOrigin(item, { t, photoBlob: resolutionDraft?.id === item.firestoreId ? resolutionDraft.photo?.blob : null }));
+    setResolvingReclamation(null);
+    setActiveTab('quitus');
+    window.scrollTo(0, 0);
+  };
+  // Retour du quitus : la mise à jour commencée reprend là où elle en était.
+  const closeReclamationQuitus = () => {
+    const item = projectActiveReclamations.find(entry => entry.firestoreId === quitusOrigin?.id);
+    if (item && resolutionDraft?.id === item.firestoreId) setResolvingReclamation(item);
+    setQuitusOrigin(null);
+    setActiveTab('reclamations');
+  };
+  useEffect(() => { if (activeTab !== 'quitus') setQuitusOrigin(null); }, [activeTab]);
 
-    const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const newPassage = {
-      date: new Date().toISOString(),
-      status: newStatus,
-      details: resolutionText,
-      author: authorFullName
-    };
-
+  // Renvoie un message d'erreur, ou rien si la mise à jour est enregistrée.
+  const handleSaveReclamationUpdate = async () => {
+    const item = liveReclamation;
+    if (!canUpdateReclamationStatus(item)) return t('complaints.resolveError');
+    const { status, details, photo } = resolutionDraft;
+    if (photo && window.navigator.onLine === false) return t('complaints.photoOffline');
     try {
-      const recRef = doc(db, "reclamations", resolvingReclamation.firestoreId);
-      const updatedPassages = [newPassage, ...(resolvingReclamation.passages || [])];
-      await updateDoc(recRef, {
-        status: newStatus === 'Fait' ? 'Fait' : 'À faire',
-        passages: updatedPassages
+      const photoPath = photo && reclamationPhotoPath(item.projectCode, item.firestoreId, photo.id);
+      if (photo) await uploadReclamationPhoto(photoPath, photo.blob);
+      await updateDoc(doc(db, 'reclamations', item.firestoreId), {
+        status: status === 'Fait' ? 'Fait' : 'À faire',
+        passages: [{
+          date: new Date().toISOString(),
+          status,
+          details: details.trim(),
+          author: `${currentUser.firstName || ''} ${currentUser.name}`.trim(),
+          ...(photoPath ? { photoPath } : {}),
+        }, ...(item.passages || [])],
       });
       setResolvingReclamation(null);
-      setResolutionText('');
+      setResolutionDraft(null);
+      return '';
     } catch (e) {
-      console.error('Erreur résolution réclamation :', e);
-      showFeedbackToast(t('complaints.resolveError'), 'error');
+      console.error('Erreur mise à jour réclamation :', e);
+      return t('complaints.resolveError');
     }
   };
 
@@ -7194,7 +7225,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onAdd={() => setShowAddReclamationModal(true)}
             actions={{
               canUpdate: canUpdateReclamationStatus,
-              onUpdate: item => { setResolvingReclamation(item); setResolutionText(''); },
+              onUpdate: openReclamationUpdate,
+              quitusAction: reclamationQuitusAction,
+              onQuitus: openReclamationQuitus,
               canEdit: canUpdateReclamation,
               onEdit: openReclamationEditor,
               canArchive: Boolean(isAdmin),
@@ -7864,11 +7897,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </EquipmentModeGate>
         )}
 
-        {/* Quitus : partagés entre les membres du chantier, sans lien avec Réhab. Lus seulement quand l'onglet est ouvert. */}
+        {/* Quitus : partagés entre les membres du chantier, sans lien avec Réhab. Lus seulement quand l'onglet est ouvert.
+            `origin` : ouvert depuis une réclamation, le retour y ramène. */}
         {activeTab === 'quitus' && hasAccess('quitus') && (
           <Suspense fallback={null}>
             <QuitusPanel
-              key={myProjectCode}
+              key={`${myProjectCode}:${quitusOrigin?.id || ''}`}
+              origin={quitusOrigin?.projectCode === myProjectCode ? quitusOrigin : null}
+              onExit={closeReclamationQuitus}
               t={t}
               locale={dateLocale}
               db={db}
@@ -8256,49 +8292,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
 
-      {resolvingReclamation && (
-        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleConfirmResolveReclamation} className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden">
-            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Mettre à jour le signalement</h3>
-                <p className="text-xs text-slate-500 truncate max-w-[280px]">"{resolvingReclamation.observation}"</p>
-              </div>
-              <button type="button" onClick={() => setResolvingReclamation(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
-            </div>
-
-            <div className="space-y-4 p-4 md:p-5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Statut de l'intervention *</label>
-                <select 
-                  id="interventionStatus"
-                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
-                >
-                  <option value="Fait">Résolu / Fait</option>
-                  <option value="Occupant absent">Client / Occupant Absent</option>
-                  <option value="Réintervenir">À réintervenir</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Note de suivi des équipes *</label>
-                <textarea
-                  id="resolutionText"
-                  required
-                  value={resolutionText}
-                  onChange={e => setResolutionText(e.target.value)}
-                  placeholder="Ex : Personne ne répond à l'interphone / Changement du siphon effectué / Fuite persistante..."
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-28 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setResolvingReclamation(null)} className={CANCEL_BUTTON}>Annuler</button>
-                <button type="submit" className={PRIMARY_BUTTON}>Enregistrer l'intervention</button>
-              </div>
-            </div>
-          </form>
-        </div>
+      {resolvingReclamation && resolutionDraft && (
+        <ReclamationUpdateSheet
+          key={resolvingReclamation.firestoreId}
+          t={t}
+          item={liveReclamation}
+          draft={resolutionDraft}
+          onChange={changes => setResolutionDraft(draft => (draft ? { ...draft, ...changes } : draft))}
+          quitusAction={reclamationQuitusAction(liveReclamation)}
+          onSave={handleSaveReclamationUpdate}
+          onQuitus={() => openReclamationQuitus(liveReclamation)}
+          onCancel={() => { setResolvingReclamation(null); setResolutionDraft(null); }}
+          onClose={() => setResolvingReclamation(null)}
+        />
       )}
 
       {editingSignalement && (
@@ -8396,13 +8402,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showAddReclamationModal && (
-        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateReclamation} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md space-y-4 shadow-xl">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Nouvelle Réclamation</h3>
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
+        <Sheet
+          placement="center"
+          title="Nouvelle Réclamation"
+          closeLabel={t('common.close')}
+          onClose={() => setShowAddReclamationModal(false)}
+          footer={(
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
+              <button type="submit" form="new-reclamation-form" className={PRIMARY_BUTTON}>Enregistrer</button>
             </div>
-
+          )}
+        >
+          <form id="new-reclamation-form" onSubmit={handleCreateReclamation} className="space-y-4">
             <ProjectField
               t={t}
               activeCode={myProjectCode}
@@ -8554,13 +8566,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs h-24"
               />
             </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
-              <button type="submit" className={PRIMARY_BUTTON}>Enregistrer</button>
-            </div>
           </form>
-        </div>
+        </Sheet>
       )}
 
       {showUserModal && (
@@ -8972,7 +8979,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       {showAddRequestModal && (
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl w-full max-w-lg shadow-xl overflow-hidden">
+          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-xl">
             <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
                 <h3 className="text-base font-bold text-slate-900">Demande de Matériel & Fournitures</h3>

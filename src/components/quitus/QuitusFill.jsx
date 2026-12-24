@@ -1,11 +1,11 @@
 // Remplir, faire signer ou consulter un quitus. Quitter l'écran enregistre le brouillon s'il a changé.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, Download, Loader2, PenLine, Save } from 'lucide-react';
+import { ArrowLeft, Camera, Download, Loader2, PenLine, Save } from 'lucide-react';
 import ConfirmSheet from '../ConfirmSheet';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import { FieldAnswer, FieldInput, INPUT, SignatureInput } from './QuitusFields';
 import { blobToDataUrl, readAppLogo } from './quitusImages';
-import { cleanHeader, LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, shortId, toMillis } from './quitusModel';
+import { cleanHeader, LIMITS, missingFields, newId, photoField, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, shortId, toMillis } from './quitusModel';
 import { buildQuitusPdf } from './quitusPdf';
 
 export const errorKey = error => (error?.quitusCode ? `quitus.errors.${error.quitusCode}` : error?.code === 'permission-denied' ? 'quitus.errors.denied' : 'quitus.errors.generic');
@@ -15,7 +15,7 @@ export function StatusBadge({ t, status }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${signed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{t(`quitus.status.${signed ? 'signed' : 'draft'}`)}</span>;
 }
 
-export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, header = null, headerKnown = true, buildings = [], readOnly, onClose, onSaved, onNotify }) {
+export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, header = null, headerKnown = true, buildings = [], readOnly, origin = null, onClose, onSaved, onNotify }) {
   const [quitus, setQuitus] = useState(initial);
   const [signerName, setSignerName] = useState(initial.place?.client || '');
   const [signerTouched, setSignerTouched] = useState(false);
@@ -24,6 +24,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [photoTaken, setPhotoTaken] = useState(false);
   const buildingsId = useId();
   const latest = useRef(initial);
   const dirty = useRef(false);
@@ -92,7 +93,8 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
       setError(t(errorKey(failure)));
     } finally { setBusy(''); }
   };
-  const saveDraft = () => act('save', async () => { await save(null); onNotify(t('quitus.draftSaved'), 'success'); });
+  // Jamais enregistré (pré-rempli ou vierge) : le bouton l'enregistre même sans modification.
+  const saveDraft = () => act('save', async () => { if (!progress.current.revision) dirty.current = true; await save(null); onNotify(t('quitus.draftSaved'), 'success'); });
   const close = () => {
     if (locked || !dirty.current) { onClose(); return; }
     act('save', async () => { await save(null); onNotify(t('quitus.draftSaved'), 'success'); onClose(); });
@@ -131,6 +133,14 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
     doc.save(`quitus-${name || 'document'}.pdf`);
   });
 
+  // Copie de la photo de la réclamation dans ce quitus : elle est figée avec lui à la signature.
+  const photoTarget = !locked && origin?.photo ? photoField(quitus) : null;
+  const takePhoto = () => act('photo', async () => {
+    const blob = origin.photo.blob || await api.readPhoto(origin.photo.path);
+    setAnswer(photoTarget.id, current => [...(current || []), { id: newId(), blob }].slice(0, LIMITS.photos));
+    setPhotoTaken(true);
+  });
+
   const missing = new Set(showMissing && !locked ? missingFields(quitus).map(item => item.id) : []);
   const spinner = <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />;
   const pdfButton = (
@@ -141,7 +151,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
   return (
     <section className="mx-auto max-w-3xl space-y-4" data-quitus-fill={quitus.status}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" disabled={Boolean(busy)} onClick={close} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.back')}</button>
+        <button type="button" disabled={Boolean(busy)} onClick={close} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t(origin ? 'quitus.backToComplaint' : 'quitus.back')}</button>
         {pdfButton}
       </div>
       <div>
@@ -149,6 +159,16 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
         <p className="mt-0.5 text-[13px] tabular-nums text-slate-600" title={quitus.id}>{t('quitus.columns.id')} {shortId(quitus.id)}</p>
         {quitus.status === 'signed' && <p className="mt-1 text-sm text-slate-600">{t('quitus.signedLocked')}</p>}
       </div>
+
+      {origin && !locked && (
+        <div data-quitus-origin className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+          <p className="font-bold">{origin.label}</p>
+          {origin.observation && <p className="line-clamp-4 whitespace-pre-wrap break-words">{origin.observation}</p>}
+          {photoTarget && (photoTaken
+            ? <p role="status" className="font-semibold">{t('quitus.photoTaken', { name: photoTarget.label })}</p>
+            : <button type="button" disabled={Boolean(busy)} onClick={takePhoto} className={CANCEL_BUTTON}>{busy === 'photo' ? spinner : <Camera className="h-4 w-4" aria-hidden="true" />}{t('quitus.takePhoto')}</button>)}
+        </div>
+      )}
 
       <div className="app-panel space-y-3 p-4">
         <h3 className="text-base font-bold text-slate-950">{t('quitus.placeTitle')}</h3>
