@@ -2,14 +2,6 @@
 @import "@fontsource-variable/mulish/wght.css";
 
 /* Vitrine : animations légères, désactivées si l'utilisateur réduit les mouvements. */
-@keyframes vitrine-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
-}
-
-.vitrine-float { animation: vitrine-float 6s ease-in-out infinite; }
-.vitrine-float-slow { animation: vitrine-float 8s ease-in-out -3s infinite; }
-
 /* Le masquage initial n'est actif que si le script d'apparition est chargé (.vitrine-reveal-ready). */
 .vitrine-reveal-ready [data-reveal] {
   opacity: 0;
@@ -23,9 +15,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vitrine-float,
-  .vitrine-float-slow { animation: none; }
-
   .vitrine-reveal-ready [data-reveal] {
     opacity: 1;
     transform: none;
