@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -1176,6 +1176,8 @@ const myApprovedChantiers = useMemo(() => {
     && activeMembership.canManageEquipment === true
     && (isAdmin || activeTerrainRole !== 'chef_equipe')
   );
+  // Droit délégué par l'administrateur, pour ce chantier seulement (dossiers, formulaires et suivi des quitus).
+  const hasQuitusManagementCapability = Boolean(activeMembershipIsCanonical && hasProjectAccess && activeMembership.canManageQuitus === true);
   const isTeamLead = Boolean(
     activeMembershipIsCanonical
     && !isAdmin
@@ -3853,6 +3855,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     preferences => updateDoc(doc(db, 'users', authUserUid), { dashboardPrefs: preferences }),
     [authUserUid]
   );
+  const saveQuitusColumns = useCallback(
+    columns => updateDoc(doc(db, 'users', authUserUid), { quitusColumns: columns }),
+    [authUserUid]
+  );
+  // Un seul modèle écrit à la fois : ceux enregistrés depuis un autre appareil sont gardés.
+  const saveQuitusTemplate = useCallback(async (id, template) => {
+    await updateDoc(doc(db, 'users', authUserUid), new FieldPath('quitusTemplates', id), template || deleteField());
+    setCurrentUser(previous => {
+      if (!previous) return previous;
+      const { [id]: _replaced, ...others } = previous.quitusTemplates || {};
+      return { ...previous, quitusTemplates: template ? { ...others, [id]: template } : others };
+    });
+  }, [authUserUid]);
   const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
     uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
     fieldFirst: dashboardTodayProfile === 'terrain',
@@ -4790,6 +4805,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const payload = {};
     if (typeof updates.canManageEquipment === 'boolean') {
       payload.canManageEquipment = updates.canManageEquipment;
+    }
+    if (typeof updates.canManageQuitus === 'boolean') {
+      payload.canManageQuitus = updates.canManageQuitus;
     }
     if (typeof updates.canDispatchReclamations === 'boolean') {
       payload.canDispatchReclamations = updates.canDispatchReclamations;
@@ -7663,6 +7681,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
                                     type="checkbox"
+                                    checked={membership.canManageQuitus === true}
+                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                      canManageQuitus: event.target.checked,
+                                    })}
+                                  />
+                                  {t('quitus.capability')}
+                                </label>
+                                <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
+                                  <input
+                                    type="checkbox"
                                     checked={getDispatchDraft(membership).enabled}
                                     onChange={event => updateDispatchDraft(membership, {
                                       enabled: event.target.checked,
@@ -7848,8 +7876,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               projectName={activeChantierObj?.name || ''}
               uid={authenticatedUserId}
               userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
-              canManage={isAdmin}
+              canManage={isAdmin || hasQuitusManagementCapability}
               readOnly={activeProjectArchived}
+              savedColumns={currentUser?.quitusColumns}
+              saveColumns={saveQuitusColumns}
+              savedTemplates={currentUser?.quitusTemplates}
+              saveTemplate={saveQuitusTemplate}
               onNotify={showFeedbackToast}
             />
           </Suspense>

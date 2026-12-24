@@ -4,8 +4,8 @@ import { ArrowLeft, Download, Loader2, PenLine, Save } from 'lucide-react';
 import ConfirmSheet from '../ConfirmSheet';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import { FieldAnswer, FieldInput, INPUT, SignatureInput } from './QuitusFields';
-import { blobToDataUrl } from './quitusImages';
-import { LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, toMillis } from './quitusModel';
+import { blobToDataUrl, readAppLogo } from './quitusImages';
+import { cleanHeader, LIMITS, missingFields, photoPath, photosOf, PLACE_FIELDS, quitusTitle, savedQuitus, shortId, toMillis } from './quitusModel';
 import { buildQuitusPdf } from './quitusPdf';
 
 export const errorKey = error => (error?.quitusCode ? `quitus.errors.${error.quitusCode}` : error?.code === 'permission-denied' ? 'quitus.errors.denied' : 'quitus.errors.generic');
@@ -15,7 +15,7 @@ export function StatusBadge({ t, status }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${signed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{t(`quitus.status.${signed ? 'signed' : 'draft'}`)}</span>;
 }
 
-export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, buildings = [], readOnly, onClose, onSaved, onNotify }) {
+export default function QuitusFill({ t, locale, api, db, projectCode, projectName, uid, userName, initial, header = null, headerKnown = true, buildings = [], readOnly, onClose, onSaved, onNotify }) {
   const [quitus, setQuitus] = useState(initial);
   const [signerName, setSignerName] = useState(initial.place?.client || '');
   const [signerTouched, setSignerTouched] = useState(false);
@@ -55,7 +55,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
       const before = progress.current.revision;
       try {
         await api.saveQuitus(db, { projectCode, quitus: sent, progress: progress.current, uid, userName, signing });
-        onSaved(savedQuitus(sent, progress.current.revision, signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: new Date(), signedBy: uid } : {}));
+        onSaved(savedQuitus(sent, progress.current.revision, signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: new Date(), signedBy: uid, ...(signing.header ? { header: signing.header } : {}) } : {}));
       } catch (failure) {
         dirty.current = true;
         // Coupure en cours d'envoi : la première étape a pu être enregistrée.
@@ -107,20 +107,25 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
     }
     if (!signerName.trim()) { setError(t('quitus.errors.signerName')); return; }
     if (!signature) { setError(t('quitus.errors.signature')); return; }
+    // Dossier non chargé : l'en-tête à figer est inconnu.
+    if (!headerKnown) { setError(t('quitus.errors.load')); return; }
     setError('');
     setConfirming(true);
   };
   const sign = () => act('sign', async () => {
     try {
-      await save({ signerName, signature });
+      const snapshot = cleanHeader(header);
+      await save({ signerName, signature, header: snapshot });
       onNotify(t('quitus.signedDone'), 'success');
-      setQuitus({ ...latest.current, status: 'signed', signerName: signerName.trim(), signature, signedAt: new Date() });
+      setQuitus({ ...latest.current, status: 'signed', signerName: signerName.trim(), signature, signedAt: new Date(), ...(snapshot ? { header: snapshot } : {}) });
       window.scrollTo(0, 0);
     } finally { setConfirming(false); }
   });
   const download = () => act('pdf', async () => {
+    // Signé : en-tête figé à la signature. Brouillon : en-tête actuel du dossier.
+    const pdfHeader = quitus.status === 'signed' ? quitus.header : header;
     const doc = await buildQuitusPdf({
-      quitus, projectName, t, locale, readImage: async photo => blobToDataUrl(photo.blob || await api.readPhoto(photo.path)),
+      quitus, header: pdfHeader, logo: pdfHeader?.logo ? await api.readLogo(pdfHeader.logo) : null, appLogo: pdfHeader?.hideFooter === true ? null : await readAppLogo(), projectName, t, locale, readImage: async photo => blobToDataUrl(photo.blob || await api.readPhoto(photo.path)),
     });
     const name = quitusTitle(quitus).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60);
     doc.save(`quitus-${name || 'document'}.pdf`);
@@ -141,6 +146,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
       </div>
       <div>
         <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 break-words text-xl font-bold text-slate-950">{locked ? quitusTitle(quitus) : quitus.formName}</h2><StatusBadge t={t} status={quitus.status} /></div>
+        <p className="mt-0.5 text-[13px] tabular-nums text-slate-600" title={quitus.id}>{t('quitus.columns.id')} {shortId(quitus.id)}</p>
         {quitus.status === 'signed' && <p className="mt-1 text-sm text-slate-600">{t('quitus.signedLocked')}</p>}
       </div>
 
@@ -181,7 +187,6 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
       {(!locked || quitus.status === 'signed') && (
         <div className="app-panel space-y-3 p-4">
           <h3 className="text-base font-bold text-slate-950">{t('quitus.sign.title')}</h3>
-          <p className="text-sm text-slate-700">{t('quitus.sign.attestation')}</p>
           {quitus.status === 'signed' ? (
             <>
               <img src={quitus.signature} alt={t('quitus.sign.title')} className="h-32 max-w-full object-contain" />

@@ -37,7 +37,7 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
     await setDoc(doc(db, 'chantiers', CODE), { code: CODE, status: 'active', mode: 'company', companyId: 'co-1' });
-    const members = { adm: { chantierRole: 'admin' }, w1: {}, w2: {}, gone: { status: 'revoked' } };
+    const members = { adm: { chantierRole: 'admin' }, w1: {}, w2: {}, del: { canManageQuitus: true }, gone: { status: 'revoked', canManageQuitus: true } };
     for (const [uid, extra] of Object.entries(members)) {
       await setDoc(doc(db, 'users', uid), { status: 'approved', companyId: 'co-1', companyRole: 'member' });
       await setDoc(doc(db, 'chantier_members', `${uid}_${CODE}`), { userUid: uid, projectCode: CODE, status: 'approved', chantierRole: 'member', terrainRole: 'compagnon', ...extra });
@@ -57,7 +57,36 @@ test('formulaires : lus par les membres, écrits par les administrateurs', async
   await assertFails(deleteDoc(doc(as('w1'), forms, 'f')));
   await assertSucceeds(setDoc(doc(as('adm'), forms, 'n'), formData('adm')));
   await assertFails(setDoc(doc(as('adm'), forms, 'n'), { ...formData('adm'), extra: 1 }));
-  await assertSucceeds(deleteDoc(doc(as('adm'), forms, 'f')));
+  await assertFails(deleteDoc(doc(as('adm'), forms, 'f')));
+  await assertFails(updateDoc(doc(as('w1'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'w1' }));
+  await assertFails(updateDoc(doc(as('adm'), forms, 'f'), { archived: 'oui', updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+});
+
+test('droit délégué : donné par un administrateur, dossiers et brouillons gérés, jamais un quitus signé', async () => {
+  const member = (uid, of = uid) => doc(as(uid), 'chantier_members', `${of}_${CODE}`);
+  await assertSucceeds(setDoc(doc(as('del'), forms, 'n'), formData('del')));
+  await assertSucceeds(updateDoc(doc(as('del'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'del' }));
+  await assertSucceeds(deleteDoc(doc(as('del'), base, 'd1')));
+  await assertFails(deleteDoc(doc(as('del'), base, 's1')));
+  await assertFails(setDoc(doc(as('gone'), forms, 'x'), formData('gone')));
+  await assertFails(updateDoc(member('w1'), { canManageQuitus: true }));
+  await assertFails(updateDoc(member('del', 'w1'), { canManageQuitus: true }));
+  await assertFails(updateDoc(member('adm', 'w1'), { canManageQuitus: 'oui' }));
+  await assertSucceeds(updateDoc(member('adm', 'w1'), { canManageQuitus: true }));
+  await assertSucceeds(setDoc(doc(as('w1'), forms, 'w'), formData('w1')));
+  await assertSucceeds(updateDoc(member('adm', 'del'), { canManageQuitus: false }));
+  await assertFails(setDoc(doc(as('del'), forms, 'z'), formData('del')));
+});
+
+test('dossier obligatoire : existant et non archivé ; un brouillon déjà créé reste modifiable', async () => {
+  for (const formId of ['absent', 'template-reception', '']) await assertFails(setDoc(doc(as('w1'), base, 'n'), draft('w1', { formId })));
+  await assertFails(updateDoc(doc(as('w1'), base, 'd1'), edit('w1', { formId: 'autre' })));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertFails(setDoc(doc(as('w1'), base, 'n'), draft('w1')));
+  await assertSucceeds(updateDoc(doc(as('w1'), base, 'd1'), edit('w1')));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'f'), { archived: false, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertSucceeds(setDoc(doc(as('w1'), base, 'n'), draft('w1')));
 });
 
 test('lecture : membres approuvés seulement, 50 quitus par requête au plus', async () => {
@@ -106,6 +135,38 @@ test('suppression : brouillon, par son auteur ou un administrateur ; rien sur un
   await assertFails(deleteDoc(doc(as('adm'), base, 'd2')));
   await assertFails(updateDoc(doc(as('w1'), base, 'd2'), edit('w1')));
   await assertFails(setDoc(doc(as('adm'), forms, 'n'), formData('adm')));
+});
+
+test('en-tête : réglé par un responsable, valeurs et logo contrôlés, copié à la signature puis figé', async () => {
+  const logo = `quitusLogos/${CODE}/f/a.jpg`;
+  const header = { logo, company: 'Martel', address: 'A', phone: '1', email: 'e', siret: 's', extra: 'x', title: 't', intro: 'i', footer: 'f', hideFooter: true };
+  await assertSucceeds(setDoc(doc(as('adm'), forms, 'f'), { ...formData('adm'), header }));
+  await assertFails(setDoc(doc(as('w1'), forms, 'f'), { ...formData('w1'), header }));
+  const wrong = [{ autre: 'x' }, { company: 'x'.repeat(121) }, { company: 1 }, { hideFooter: 'oui' }, { logo: 'quitusLogos/AUTRE/f/a.jpg' }, { logo: 'https://exemple.test/a.jpg' }, 'x'];
+  for (const value of wrong) {
+    await assertFails(setDoc(doc(as('adm'), forms, 'f'), { ...formData('adm'), header: value }));
+    await assertFails(updateDoc(doc(as('w2'), base, 'd1'), sign('w2', { header: value })));
+  }
+  await assertFails(updateDoc(doc(as('w2'), base, 'd1'), edit('w2', { header })));
+  await assertSucceeds(updateDoc(doc(as('w2'), base, 'd1'), sign('w2', { header })));
+  await assertFails(updateDoc(doc(as('adm'), base, 'd1'), { header: { company: 'Autre' } }));
+});
+
+test('logo : envoyé une fois par la personne qui l’a enregistré dans le dossier, jamais remplacé ni supprimé', async () => {
+  const jpeg = { contentType: 'image/jpeg' };
+  const bytes = new Uint8Array([1, 2, 3]);
+  const at = (uid, name = 'a.jpg', folder = 'f') => ref(files(uid), `quitusLogos/${CODE}/${folder}/${name}`);
+  await assertFails(uploadBytes(at('adm'), bytes, jpeg));
+  await assertSucceeds(setDoc(doc(as('del'), forms, 'f'), { ...formData('del'), header: { logo: `quitusLogos/${CODE}/f/a.jpg` } }));
+  await assertFails(uploadBytes(at('w1'), bytes, jpeg));
+  await assertFails(uploadBytes(at('del', 'b.jpg'), bytes, jpeg));
+  await assertFails(uploadBytes(at('del'), bytes, { contentType: 'image/svg+xml' }));
+  await assertFails(uploadBytes(at('del'), new Uint8Array(1024 * 1024), jpeg));
+  await assertSucceeds(uploadBytes(at('del'), bytes, jpeg));
+  await assertFails(uploadBytes(at('del'), bytes, jpeg));
+  await assertFails(deleteObject(at('adm')));
+  await assertSucceeds(getBytes(at('w1')));
+  for (const uid of ['gone', 'other']) await assertFails(getBytes(at(uid)));
 });
 
 test('photos : modifiables en brouillon, figées une fois le quitus signé', async () => {

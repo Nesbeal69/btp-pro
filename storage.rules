@@ -63,6 +63,23 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Logo d'un en-tête de quitus : envoyé une fois, par la personne qui vient de l'enregistrer dans le dossier (droit
+    // contrôlé par firestore.rules). Jamais remplacé ni supprimé : un quitus signé peut y faire référence.
+    match /quitusLogos/{projectCode}/{formId}/{fileName} {
+      function logoForm() {
+        return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data;
+      }
+
+      allow read: if request.auth != null && approvedChantierMember(projectCode);
+      allow create: if request.auth != null && resource == null
+        && request.resource.size < 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && approvedChantierMember(projectCode)
+        && logoForm().header.logo == 'quitusLogos/' + projectCode + '/' + formId + '/' + fileName
+        && logoForm().updatedBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // Photos d'un quitus : ajoutées ou retirées tant qu'il est en brouillon, figées dès la signature.
     // Deux lectures Firestore par écriture (adhésion et quitus), une par lecture.
     match /quitus/{projectCode}/{quitusId}/{fileName} {

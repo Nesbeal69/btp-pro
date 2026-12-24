@@ -482,6 +482,20 @@ service cloud.firestore {
           && prefs.updatedAt is int;
       }
 
+      // Colonnes affichées par dossier de quitus : affichage seulement.
+      function validQuitusColumns(prefs) {
+        return prefs is map
+          && prefs.keys().hasOnly(['version', 'updatedAt', 'folders'])
+          && prefs.version is int
+          && prefs.updatedAt is int
+          && prefs.folders is map && prefs.folders.size() <= 100;
+      }
+
+      // Modèles de quitus personnels, au nombre de 20 au plus.
+      function validQuitusTemplates(templates) {
+        return templates is map && templates.size() <= 20;
+      }
+
       function validProfileRole(role) {
         return role is string
           && role.matches('(?s).*\\S.*')
@@ -624,10 +638,14 @@ service cloud.firestore {
             || validNotificationPreferences(request.resource.data.notifTabs))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dashboardPrefs'])
             || validDashboardPrefs(request.resource.data.dashboardPrefs))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quitusColumns'])
+            || validQuitusColumns(request.resource.data.quitusColumns))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quitusTemplates'])
+            || validQuitusTemplates(request.resource.data.quitusTemplates))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'language', 'activeChantierCode',
-            'projectCode', 'adminProjectCode', 'dashboardPrefs'
+            'projectCode', 'adminProjectCode', 'dashboardPrefs', 'quitusColumns', 'quitusTemplates'
           ])
           && (
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -857,7 +875,7 @@ service cloud.firestore {
           && data.status == 'pending'
           && data.chantierRole == 'member'
           && !data.keys().hasAny([
-            'teamId', 'terrainRole', 'canManageEquipment',
+            'teamId', 'terrainRole', 'canManageEquipment', 'canManageQuitus',
             'canDispatchReclamations', 'allowedTeamIds'
           ])
           && exists(chantierPath(data.projectCode))
@@ -963,7 +981,7 @@ service cloud.firestore {
               'rejectedAt', 'rejectedBy', 'removedAt', 'removedBy',
               'removedByName', 'removedHistory', 'userIdNum', 'userName',
               'firstName', 'name', 'role', 'teamId', 'terrainRole',
-              'canManageEquipment', 'canDispatchReclamations', 'allowedTeamIds'
+              'canManageEquipment', 'canManageQuitus', 'canDispatchReclamations', 'allowedTeamIds'
             ])
             && (
               request.resource.data.status != 'approved'
@@ -978,6 +996,7 @@ service cloud.firestore {
                 && request.resource.data.get('teamId', null) == null
                 && request.resource.data.get('terrainRole', 'compagnon') == 'compagnon'
                 && request.resource.data.get('canManageEquipment', false) == false
+                && request.resource.data.get('canManageQuitus', false) == false
                 && request.resource.data.get('canDispatchReclamations', false) == false
                 && request.resource.data.get('allowedTeamIds', []) == []
               )
@@ -992,7 +1011,7 @@ service cloud.firestore {
             && request.resource.data.status == resource.data.status
             && request.resource.data.chantierRole == resource.data.chantierRole
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'teamId', 'terrainRole', 'canManageEquipment',
+              'teamId', 'terrainRole', 'canManageEquipment', 'canManageQuitus',
               'canDispatchReclamations', 'allowedTeamIds'
             ])
             && (
@@ -1022,6 +1041,7 @@ service cloud.firestore {
               !request.resource.data.keys().hasAny(['canManageEquipment'])
               || request.resource.data.canManageEquipment is bool
             )
+            && request.resource.data.get('canManageQuitus', false) is bool
             && (
               !request.resource.data.keys().hasAny(['canDispatchReclamations'])
               || request.resource.data.canDispatchReclamations is bool
@@ -1409,19 +1429,48 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Onglet Quitus : formulaires écrits par les administrateurs du chantier, utilisables par tous ses membres.
+      // Onglet Quitus : un dossier = un formulaire, écrit par les responsables et utilisable par tous les membres.
+      // Jamais supprimé, car ses quitus y restent classés : `archived` le retire des choix.
       // Voir src/components/quitus/quitusModel.js. Sans rapport avec les collections rehab*.
+      // Responsable : administrateur du chantier, ou membre à qui il a délégué ce droit pour ce chantier.
+      function isQuitusManager() {
+        return hasProjectAccess(projectCode)
+          && (get(membershipPath(request.auth.uid, projectCode)).data.get('canManageQuitus', false) == true
+            || isProjectAdmin(projectCode));
+      }
+
+      // En-tête du PDF : réglé dans le dossier, copié dans le quitus à la signature. Logo : image de ce chantier.
+      function validQuitusHeader(header) {
+        return header is map
+          && header.keys().hasOnly(['logo', 'company', 'address', 'phone', 'email', 'siret', 'extra', 'title', 'intro', 'footer', 'hideFooter'])
+          && headerText(header, 'company', 120) && headerText(header, 'address', 300) && headerText(header, 'phone', 40)
+          && headerText(header, 'email', 120) && headerText(header, 'siret', 40) && headerText(header, 'extra', 500)
+          && headerText(header, 'title', 120) && headerText(header, 'intro', 500) && headerText(header, 'footer', 300)
+          && header.get('hideFooter', false) is bool
+          && (!('logo' in header) || (
+            header.logo is string && header.logo.size() <= 300
+            && header.logo.matches('^quitusLogos/[^/]+/[^/]+/[^/]+[.]jpg$')
+            && header.logo.split('/')[1] == projectCode
+          ));
+      }
+
+      function headerText(header, key, max) {
+        return header.get(key, '') is string && header.get(key, '').size() <= max;
+      }
+
       match /quitusForms/{formId} {
         allow read: if hasProjectAccess(projectCode);
-        allow create, update: if projectOpen(projectCode) && isProjectAdmin(projectCode)
-          && request.resource.data.keys().hasOnly(['name', 'sections', 'updatedAt', 'updatedBy'])
+        allow create, update: if projectOpen(projectCode) && isQuitusManager()
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'header', 'archived', 'updatedAt', 'updatedBy'])
+          && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
+          && request.resource.data.get('archived', false) is bool
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
           && request.resource.data.sections is list
           && request.resource.data.sections.size() > 0 && request.resource.data.sections.size() <= 20
           && request.resource.data.updatedAt == request.time
           && request.resource.data.updatedBy == request.auth.uid;
-        allow delete: if projectOpen(projectCode) && isProjectAdmin(projectCode);
+        allow delete: if false;
       }
 
       // Quitus remplis : tout membre du chantier remplit et fait signer un brouillon ; une fois signé, plus personne ne
@@ -1452,6 +1501,11 @@ service cloud.firestore {
             && data.signedBy == request.auth.uid;
         }
 
+        // Dossier obligatoire : existant et non archivé (une lecture par création).
+        function openFolder(formId) {
+          return get(/databases/$(database)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data.get('archived', false) == false;
+        }
+
         allow get: if hasProjectAccess(projectCode);
         allow list: if hasProjectAccess(projectCode) && request.query.limit <= 50;
         allow create: if projectOpen(projectCode) && hasProjectAccess(projectCode)
@@ -1465,6 +1519,7 @@ service cloud.firestore {
           && request.resource.data.sections is list
           && request.resource.data.sections.size() > 0 && request.resource.data.sections.size() <= 20
           && shortText(request.resource.data.formId, 128)
+          && openFolder(request.resource.data.formId)
           && shortText(request.resource.data.formName, 120)
           && request.resource.data.createdBy == request.auth.uid
           && shortText(request.resource.data.createdByName, 120)
@@ -1482,14 +1537,15 @@ service cloud.firestore {
               request.resource.data.status == 'signed'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'title', 'place', 'answers', 'revision', 'updatedAt', 'updatedBy',
-                'status', 'signerName', 'signature', 'signedAt', 'signedBy'
+                'status', 'signerName', 'signature', 'signedAt', 'signedBy', 'header'
               ])
+              && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
               && validQuitusSignature(request.resource.data)
             )
           );
         allow delete: if projectOpen(projectCode) && hasProjectAccess(projectCode)
           && resource.data.status == 'draft'
-          && (resource.data.createdBy == request.auth.uid || isProjectAdmin(projectCode));
+          && (resource.data.createdBy == request.auth.uid || isQuitusManager());
       }
 
       match /rehabQuitusModels/{modelId} {

@@ -3,6 +3,7 @@
 import {
   collection, deleteDoc, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc,
 } from 'firebase/firestore';
+import { blobToDataUrl } from './quitusImages';
 import { cleanAnswers, cleanForm, LIMITS, PAGE_SIZE, photoPath, photosOf } from './quitusModel';
 
 let storagePromise = null;
@@ -21,7 +22,7 @@ const formsRef = (db, code) => collection(db, 'chantiers', code, 'quitusForms');
 const quitusRef = (db, code) => collection(db, 'chantiers', code, 'quitus');
 const read = entry => ({ id: entry.id, ...entry.data({ serverTimestamps: 'estimate' }) });
 const coded = code => Object.assign(new Error(code), { quitusCode: code });
-const requireNetwork = () => { if (globalThis.navigator?.onLine === false) throw coded('offline'); };
+export const requireNetwork = () => { if (globalThis.navigator?.onLine === false) throw coded('offline'); };
 
 export function subscribeForms(db, projectCode, onItems, onError) {
   return onSnapshot(query(formsRef(db, projectCode), limit(100)), snapshot => onItems(snapshot.docs.map(read)), onError);
@@ -49,12 +50,45 @@ export async function readOlderQuitus(db, projectCode, cursor) {
 
 export async function saveForm(db, { projectCode, form, uid }) {
   requireNetwork();
-  await setDoc(doc(formsRef(db, projectCode), form.id), { ...cleanForm(form), updatedAt: serverTimestamp(), updatedBy: uid });
+  const stored = cleanForm(form);
+  await setDoc(doc(formsRef(db, projectCode), form.id), { ...stored, updatedAt: serverTimestamp(), updatedBy: uid });
+  // Après la fiche : c'est elle qui autorise l'envoi de ce logo (règles Storage).
+  if (stored.header?.logo && form.header.logoBlob) await uploadLogo(stored.header.logo, form.header.logoBlob);
+  return { id: form.id, ...stored };
 }
 
-export async function deleteForm(db, { projectCode, id }) {
+// Logos lus une seule fois par session : un chemin désigne toujours la même image.
+const logos = new Map();
+async function uploadLogo(path, blob) {
+  const { storage, sdk } = await loadStorage();
+  const target = sdk.ref(storage, path);
+  try {
+    await sdk.uploadBytes(target, blob, { contentType: 'image/jpeg', cacheControl: 'private, max-age=31536000, immutable' });
+  } catch (error) {
+    // Nouvel essai après une réponse perdue : l'image est peut-être déjà enregistrée.
+    await sdk.getMetadata(target).catch(() => { throw error; });
+  }
+}
+
+// Data URL du logo, ou null s'il n'existe pas (envoi interrompu). Une coupure réseau est signalée, pas ignorée.
+export async function readLogo(path) {
+  if (!logos.has(path)) {
+    const reading = readPhoto(path).then(blobToDataUrl);
+    logos.set(path, reading);
+    reading.catch(() => logos.delete(path));
+  }
+  try {
+    return await logos.get(path);
+  } catch (error) {
+    if (error?.code === 'storage/object-not-found') return null;
+    throw error;
+  }
+}
+
+// Un dossier n'est jamais supprimé : archivé, il n'est plus proposé mais ses quitus restent classés.
+export async function archiveForm(db, { projectCode, id, archived, uid }) {
   requireNetwork();
-  await deleteDoc(doc(formsRef(db, projectCode), id));
+  await updateDoc(doc(formsRef(db, projectCode), id), { archived, updatedAt: serverTimestamp(), updatedBy: uid });
 }
 
 // Enregistre un brouillon, ou signe si `signing` = { signerName, signature }.
@@ -99,7 +133,7 @@ export async function saveQuitus(db, { projectCode, quitus, progress, uid, userN
   }
   await updateDoc(target, {
     ...base, answers, revision: progress.revision + 1, updatedAt: serverTimestamp(), updatedBy: uid,
-    ...(signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: serverTimestamp(), signedBy: uid } : {}),
+    ...(signing ? { status: 'signed', signerName: signing.signerName.trim(), signature: signing.signature, signedAt: serverTimestamp(), signedBy: uid, ...(signing.header ? { header: signing.header } : {}) } : {}),
   });
   progress.revision += 1;
   progress.photos = [...kept];
