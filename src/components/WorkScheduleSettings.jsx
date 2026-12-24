@@ -24,11 +24,11 @@ export default function WorkScheduleSettings({ t, locale, schedule, isCustom, on
         type="button"
         onClick={() => setDraft(workScheduleDraft(schedule))}
         aria-haspopup="dialog"
-        className="inline-flex items-center gap-1.5 min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold md:min-h-9 md:text-xs text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
+        className="app-key inline-flex min-h-11 items-center justify-center gap-1.5 px-2 text-[13px] font-bold text-slate-700 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-3.5 sm:text-sm"
       >
         <CalendarClock className="h-4 w-4 text-emerald-600" aria-hidden="true" />
         {t('workSchedule.button')}
-        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${isCustom ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${isCustom ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
           {t('workSchedule.weeklyShort', { hours: formatHours(weeklyTargetHours(schedule)) })}
         </span>
       </button>

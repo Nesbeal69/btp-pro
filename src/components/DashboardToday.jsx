@@ -20,10 +20,11 @@ const ACTION_ICONS = Object.freeze({
   workers: Users,
 });
 
+// Orange = urgent, ambre = à suivre, ardoise = le reste.
 const SEVERITY_STYLES = Object.freeze({
-  high: 'bg-blue-700 text-white ring-blue-700',
-  mid: 'bg-blue-100 text-blue-900 ring-blue-200',
-  low: 'bg-slate-100 text-slate-700 ring-slate-200',
+  high: 'bg-orange-500 text-slate-950 ring-orange-600',
+  mid: 'bg-amber-100 text-amber-900 ring-amber-300',
+  low: 'bg-slate-100 text-slate-800 ring-slate-300',
 });
 
 // Ordinateur : seules les premières priorités sont visibles, le reste derrière « Voir tout (N) ».
@@ -65,8 +66,8 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
       </div>
 
       {view.calm ? (
-        <div className="mt-3 rounded-2xl bg-slate-50 px-4 py-5 text-center">
-          <CheckCircle2 className="mx-auto h-7 w-7 text-blue-700" aria-hidden="true" />
+        <div className="app-well mt-3 px-4 py-5 text-center">
+          <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" aria-hidden="true" />
           <p className="mt-2 text-sm font-black text-slate-950">{t('dashboard.today.calmTitle')}</p>
           <p className="mt-0.5 text-xs text-slate-600">{t('dashboard.today.calmText')}</p>
           {view.shortcuts.length > 0 && (
@@ -76,7 +77,7 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
                   key={shortcut.id}
                   type="button"
                   onClick={() => onNavigate(shortcut.target)}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-blue-700 ring-1 ring-inset ring-slate-200 transition hover:bg-blue-50"
+                  className="app-key inline-flex min-h-11 items-center gap-1.5 px-3.5 text-sm font-bold text-blue-700 transition"
                 >
                   {t(SHORTCUT_LABELS[shortcut.id])} <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -94,20 +95,20 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
                 key={action.id}
                 className={`flex items-center gap-3 py-2.5 md:py-2 ${!expanded && index >= DESKTOP_VISIBLE_ACTIONS ? 'md:hidden' : ''}`}
               >
-                <span className={`flex h-9 min-w-9 shrink-0 md:h-8 md:min-w-8 md:rounded-lg md:text-xs items-center justify-center rounded-xl px-2 text-sm font-black tabular-nums ring-1 ring-inset ${SEVERITY_STYLES[action.severity]}`}>
+                <span className={`flex h-10 min-w-10 shrink-0 items-center justify-center rounded-xl px-2 text-base font-black tabular-nums ring-1 ring-inset ${SEVERITY_STYLES[action.severity]}`}>
                   {action.count}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                    <span className="truncate">{t(`dashboard.today.actions.${action.id}`, { count: action.count })}</span>
+                  <span className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                    <span className="line-clamp-2 md:line-clamp-1">{t(`dashboard.today.actions.${action.id}`, { count: action.count })}</span>
                   </span>
-                  {hint && <span className="block truncate text-[11px] text-slate-500">{hint}</span>}
+                  {hint && <span className="block truncate text-xs text-slate-600">{hint}</span>}
                 </span>
                 <button
                   type="button"
                   onClick={() => onNavigate(action.target)}
-                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-blue-800 md:min-h-8 md:rounded-lg md:bg-transparent md:px-2.5 md:py-1 md:text-blue-700 md:hover:bg-blue-50"
+                  className="app-key inline-flex min-h-11 shrink-0 items-center gap-1 px-3 text-sm font-bold text-blue-700 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9"
                 >
                   {t(`dashboard.today.verbs.${action.verb}`)}
                   <ArrowUpRight className="hidden h-3.5 w-3.5 md:block" aria-hidden="true" />

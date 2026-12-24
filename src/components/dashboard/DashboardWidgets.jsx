@@ -3,6 +3,8 @@ import { ArrowUpRight, SlidersHorizontal } from 'lucide-react';
 import { dashboardWidget, layoutRows } from '../../utils/dashboardLayout';
 import { formatHours } from '../pointage/pointageModel';
 import { formatDayLabel, formatShortDay, formatWeekRange } from '../pointage/dateLabels';
+import UserAvatar from '../UserAvatar';
+import { NO_TEAM_TONE } from '../workers/workerStyle';
 import DashboardReorder from './DashboardReorder';
 import ReclamationsCard from './ReclamationsCard';
 import WidgetMark from './WidgetMark';
@@ -29,14 +31,14 @@ function KpiCard({ t, id, value, onOpen }) {
       type="button"
       data-kpi={id}
       onClick={onOpen}
-      className={`flex min-w-0 items-center gap-3 rounded-2xl border p-3 text-left transition hover:border-blue-400 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:gap-4 md:rounded-3xl md:p-5 ${surface}`}
+      className={`app-lift flex min-w-0 items-center gap-3 rounded-2xl border p-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:gap-4 md:rounded-3xl md:p-5 ${surface}`}
     >
-      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white shadow-xs sm:max-md:h-10 sm:max-md:w-10 md:h-14 md:w-14 ${icon}`}>
+      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white shadow-[inset_0_-2px_0_rgb(18_26_44/0.1),0_2px_5px_rgb(18_26_44/0.18)] sm:max-md:h-10 sm:max-md:w-10 md:h-14 md:w-14 ${icon}`}>
         <Icon className="h-5 w-5 md:h-6 md:w-6" aria-hidden="true" />
       </span>
       <span className="min-w-0">
-        <span className="block text-xs font-medium leading-tight text-slate-700 md:text-sm">{t(`dashboard.widgets.${id}`)}</span>
-        <span className="mt-1 block text-2xl font-black leading-none tabular-nums text-slate-950 md:text-3xl">{value}</span>
+        <span className="block text-sm font-bold leading-tight text-slate-800">{t(`dashboard.widgets.${id}`)}</span>
+        <span className="mt-1 block text-3xl font-black leading-none tabular-nums text-slate-950 md:text-4xl">{value}</span>
       </span>
     </button>
   );
@@ -56,55 +58,56 @@ function HoursCard({ t, locale, data, personal, onOpen }) {
           </h2>
           <p className="text-xs text-slate-600 md:text-sm">{formatWeekRange(days.map(day => day.date), locale)}</p>
         </div>
-        <p className="shrink-0 text-2xl font-black leading-none tabular-nums text-slate-950 md:text-3xl">{label(total)}</p>
+        <p className="shrink-0 text-3xl font-black leading-none tabular-nums text-slate-950 md:text-4xl">{label(total)}</p>
       </div>
       {max > 0 ? (
         <ul className="mt-5 flex flex-1">
           {days.map(day => (
             <li key={day.date} title={`${formatDayLabel(day.date, locale)} : ${label(day.hours)}`} className="flex min-w-0 flex-1 flex-col text-center">
               <span className="sr-only">{`${formatDayLabel(day.date, locale)} : ${label(day.hours)}`}</span>
-              <span aria-hidden="true" className="flex h-44 flex-col justify-end border-b border-slate-200 px-1 sm:px-2 md:h-60 md:px-3">
-                <span className={`mb-1.5 whitespace-nowrap text-[11px] font-bold tabular-nums sm:text-sm ${day.isToday && day.hours > 0 ? 'self-center rounded-full bg-blue-600 px-1.5 text-white sm:px-2.5' : 'text-slate-700'}`}>
+              <span aria-hidden="true" className="flex h-44 flex-col justify-end border-b-2 border-slate-300 px-1 sm:px-2 md:h-60 md:px-3">
+                <span className={`mb-1.5 whitespace-nowrap text-[11px] font-bold tabular-nums sm:text-sm ${day.isToday && day.hours > 0 ? 'self-center rounded-md bg-indigo-600 px-1.5 text-white sm:px-2.5' : 'text-slate-700'}`}>
                   {day.hours > 0 ? label(day.hours) : '–'}
                 </span>
                 {day.hours > 0 && (
                   <span
-                    className={`mx-auto w-full max-w-20 rounded-t-lg ${day.isToday ? 'bg-linear-to-b from-indigo-300 to-indigo-100' : 'bg-slate-200'}`}
+                    className={`mx-auto w-full max-w-20 rounded-t-lg shadow-[inset_0_1px_0_rgb(255_255_255/0.5)] ${day.isToday ? 'bg-linear-to-b from-indigo-500 to-indigo-600' : 'bg-linear-to-b from-indigo-200 to-indigo-300'}`}
                     // 82 % : place gardée pour la valeur au-dessus de la barre la plus haute.
                     style={{ height: `${Math.max(2, (day.hours / max) * 82)}%` }}
                   />
                 )}
               </span>
-              <span aria-hidden="true" className={`mt-2 truncate text-xs sm:text-sm ${day.isToday ? 'font-bold text-blue-800' : 'text-slate-600'}`}>
+              <span aria-hidden="true" className={`mt-2 truncate text-xs sm:text-sm ${day.isToday ? 'font-extrabold text-indigo-800' : 'text-slate-600'}`}>
                 {formatShortDay(day.date, locale).weekday}
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-4 flex flex-1 items-center justify-center rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-600">
+        <p className="mt-4 flex flex-1 items-center justify-center app-well px-4 py-8 text-center text-sm text-slate-600">
           {t('dashboard.widgets.hoursEmpty')}
         </p>
       )}
-      <button type="button" onClick={onOpen} className="mt-4 inline-flex min-h-10 items-center gap-1 self-start text-sm font-bold text-blue-700 hover:underline">
+      <button type="button" onClick={onOpen} className="app-key mt-4 inline-flex min-h-11 w-full items-center justify-center gap-1.5 px-4 text-sm font-bold text-blue-700 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:w-auto sm:self-start">
         {t('dashboard.widgets.openHours')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
       </button>
     </section>
   );
 }
 
-function TeamCard({ t, members, roleLabels, wide, onOpen }) {
+function TeamCard({ t, members, roleLabels, teamTones, wide, onOpen }) {
+  const teamToneOf = teamId => teamTones?.get(teamId) || NO_TEAM_TONE;
   return (
     <section aria-labelledby="dashboard-team-title" className={`${panelClass('fieldTeam')} flex flex-col`}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="dashboard-team-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg"><WidgetMark id="fieldTeam" /> {t('dashboard.widgets.fieldTeam')}</h2>
-        <span className="text-sm font-bold tabular-nums text-slate-600">{members.length}</span>
+        <span className="rounded-lg bg-emerald-100 px-2 py-0.5 text-sm font-extrabold tabular-nums text-emerald-800">{members.length}</span>
       </div>
       {members.length > 0 ? (
         <ul className={`mt-2 ${wide ? 'grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3' : 'divide-y divide-slate-100'}`}>
           {members.slice(0, wide ? 6 : TEAM_VISIBLE).map(member => (
             <li key={member.uid} className="flex min-w-0 items-center gap-3 py-2.5">
-              <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-black text-emerald-800">{member.initials}</span>
+              <UserAvatar user={{ initial: member.initials }} size="h-10 w-10" shape="rounded-xl" tone={teamToneOf(member.teamId)} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-bold text-slate-950">{member.name}</span>
                 <span className="block truncate text-xs text-slate-600">{roleLabels[member.role] || t('common.worker')}</span>
@@ -113,10 +116,10 @@ function TeamCard({ t, members, roleLabels, wide, onOpen }) {
           ))}
         </ul>
       ) : (
-        <p className="mt-3 rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-600">{t('dashboard.widgets.teamEmpty')}</p>
+        <p className="app-well mt-3 px-4 py-6 text-center text-sm text-slate-600">{t('dashboard.widgets.teamEmpty')}</p>
       )}
       <div className="mt-auto pt-4">
-        <button type="button" onClick={onOpen} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50">
+        <button type="button" onClick={onOpen} className="app-key min-h-11 w-full px-4 text-sm font-bold text-blue-700 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
           {t('dashboard.widgets.openTeam')}
         </button>
       </div>
@@ -129,8 +132,9 @@ const NO_APPOINTMENTS = { items: [], more: 0, overdue: 0 };
 // `ids` : widgets visibles dans l'ordre choisi, déjà limités aux droits. Aucune lecture ici.
 // `reorder` : mode « Réorganiser » actif (réglages de DashboardReorder) ; sinon null, aucun geste sur les cartes.
 // `appointments` : résultat de buildReclamationAppointments.
+// `teamTones` : couleur de chaque équipe, la même que sur l'écran Effectifs.
 // `panels` : widgets rendus par l'accueil (id → élément) ; null = rien à montrer, la place est rendue aux autres.
-export default function DashboardWidgets({ t, locale, ids, panels = {}, counts, appointments = NO_APPOINTMENTS, onOpenAppointment, hours, hoursPersonal, team, roleLabels, onNavigate, onCustomize, reorder = null }) {
+export default function DashboardWidgets({ t, locale, ids, panels = {}, counts, appointments = NO_APPOINTMENTS, onOpenAppointment, hours, hoursPersonal, team, roleLabels, teamTones = null, onNavigate, onCustomize, reorder = null }) {
   if (ids.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center">
@@ -147,7 +151,7 @@ export default function DashboardWidgets({ t, locale, ids, panels = {}, counts, 
     const open = () => onNavigate(dashboardWidget(id).target);
     return id === 'hoursWeek'
       ? <HoursCard key={id} t={t} locale={locale} data={hours} personal={hoursPersonal} onOpen={open} />
-      : <TeamCard key={id} t={t} members={team} roleLabels={roleLabels} wide={alone} onOpen={open} />;
+      : <TeamCard key={id} t={t} members={team} roleLabels={roleLabels} teamTones={teamTones} wide={alone} onOpen={open} />;
   };
 
   const renderKpi = (id, compact) => {

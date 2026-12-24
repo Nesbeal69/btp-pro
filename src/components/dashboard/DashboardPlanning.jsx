@@ -10,23 +10,23 @@ export default function DashboardPlanning({ t, dateLabel, task, taskCount, slotL
     <section aria-labelledby="dashboard-planning-title" className={panelClass('planning')}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="dashboard-planning-title" className="flex items-center gap-2 text-base font-black text-slate-950 md:text-lg"><WidgetMark id="planning" /> {t('dashboard.todayPlanning')}</h2>
-        <span className="shrink-0 text-xs text-slate-600">{dateLabel}</span>
+        <span className="shrink-0 text-sm font-bold text-slate-700">{dateLabel}</span>
       </div>
       {task ? (
-        <div className="mt-3 rounded-2xl bg-slate-50 p-3.5">
+        <div className="app-well mt-3 p-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-semibold tabular-nums text-blue-800">{slotLabel}</p>
+            <p className="rounded-md bg-blue-600 px-2 py-0.5 text-xs font-bold tabular-nums text-white">{slotLabel}</p>
             {isTeamWidePlan(task.plan) && (
               <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900">{t('planning.team')}</span>
             )}
           </div>
-          <h3 className="mt-1 text-sm font-black text-slate-950">{task.title || t('planning.untitled')}</h3>
+          <h3 className="mt-2 text-base font-extrabold text-slate-950">{task.title || t('planning.untitled')}</h3>
           {task.description && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-600">{task.description}</p>}
           <p className="mt-2 text-xs text-slate-600">{t('planning.for')} <strong className="text-slate-900">{planRecipientName(task.plan) || t('planning.team')}</strong></p>
           {taskCount > 1 && <p className="mt-1 text-xs font-semibold text-slate-600">{t('planning.tasksToday', { count: taskCount })}</p>}
         </div>
       ) : (
-        <p className="mt-3 rounded-2xl bg-slate-50 p-3.5 text-sm text-slate-600">{t('dashboard.noTask')}</p>
+        <p className="app-well mt-3 p-3.5 text-sm text-slate-600">{t('dashboard.noTask')}</p>
       )}
       {files.length > 0 && (
         <div className="mt-3">
@@ -47,7 +47,7 @@ export default function DashboardPlanning({ t, dateLabel, task, taskCount, slotL
           {files.length > 2 && <p className="text-xs text-slate-500">{t('planning.moreDocuments', { count: files.length - 2 })}</p>}
         </div>
       )}
-      <button type="button" onClick={onOpenPlanning} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-bold text-white hover:bg-blue-800 md:w-auto">
+      <button type="button" onClick={onOpenPlanning} className="app-cta mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
         {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
       </button>
     </section>

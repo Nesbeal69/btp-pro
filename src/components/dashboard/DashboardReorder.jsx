@@ -94,7 +94,7 @@ export default function DashboardReorder({ t, layout, canAccess, labels = {}, re
           {t('common.cancel')}
         </button>
         {/* Ordre inchangé : rien à écrire. */}
-        <button type="button" onClick={() => (draft.order.join() === layout.order.join() ? onClose() : onSave(draft))} className="min-h-11 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800">
+        <button type="button" onClick={() => (draft.order.join() === layout.order.join() ? onClose() : onSave(draft))} className="app-cta min-h-11 px-5 text-sm font-bold transition">
           {t('dashboard.customize.save')}
         </button>
       </div>

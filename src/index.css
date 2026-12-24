@@ -45,59 +45,103 @@
   .onboarding-step-in { animation: none; }
 }
 
-/* Application connectée (tous les onglets) : palette lilas / ardoise, typo et relief.
+/* Application connectée (tous les onglets) : thème « Chantier Tactile Pro ».
+   Ardoise profonde pour la navigation, cobalt pour l'action, orange sécurité pour les alertes et chantiers actifs,
+   vert pour validé, rouge (Tailwind) pour les blocages. Les boutons principaux sont des touches : ils ont une épaisseur et s'enfoncent.
    Les classes Tailwind lisent ces variables ; hors de .app-theme (vitrine, connexion, onboarding), rien ne change.
-   Contrastes testés avec ces valeurs (src/utils/wcagContrast.js). */
+   Contrastes testés avec ces valeurs (src/utils/wcagContrast.js) : garder les couleurs en hexadécimal. */
 .app-theme {
-  --app-surface: #f5f5fb;
-  --app-ink: #151a29;
+  --app-surface: #e8edf6;
+  --app-ink: #121a2c;
 
-  --color-slate-50: #f8f8fc;
-  --color-slate-100: #f1f1f8;
-  --color-slate-200: #e3e4ee;
-  --color-slate-300: #cdd0de;
-  --color-slate-400: #858aa0;
-  --color-slate-500: #5f6377;
-  --color-slate-600: #4d5166;
-  --color-slate-700: #3d4157;
-  --color-slate-800: #282b3d;
-  --color-slate-900: #151a29;
-  --color-slate-950: #14151f;
+  /* Barre latérale (et barre du haut sous 1024 px). */
+  --app-rail: #16213a;
+  --app-rail-deep: #0c1426;
+  --app-rail-ink: #d3dcec;
+  --app-rail-muted: #93a2bf;
 
-  --color-blue-50: #edf2fe;
-  --color-blue-100: #e3ebfd;
-  --color-blue-200: #cfdcf8;
-  --color-blue-300: #a9c0f3;
-  --color-blue-400: #8f9fe6;
-  --color-blue-500: #6b78dc;
-  --color-blue-600: #5560cc;
-  --color-blue-700: #454db5;
-  --color-blue-800: #3a429f;
-  --color-blue-900: #2f367f;
+  /* Touches : face éclairée, face, tranche. */
+  --app-key-top: #3565ef;
+  --app-key: #1f4fe0;
+  --app-key-edge: #14338f;
 
-  --color-indigo-50: #f5f2fe;
-  --color-indigo-100: #ece8fc;
-  --color-indigo-200: #ddd6f6;
-  --color-indigo-300: #c3baf0;
-  --color-indigo-400: #a197e4;
-  --color-indigo-500: #7d73d3;
-  --color-indigo-600: #5f57bd;
-  --color-indigo-700: #5046a8;
-  --color-indigo-800: #41398a;
-  --color-indigo-900: #332d6b;
+  --color-slate-50: #f5f7fb;
+  --color-slate-100: #ebeff6;
+  --color-slate-200: #dbe2ee;
+  --color-slate-300: #bcc7d9;
+  --color-slate-400: #7d8aa3;
+  --color-slate-500: #56627a;
+  --color-slate-600: #414d65;
+  --color-slate-700: #2f3a51;
+  --color-slate-800: #1e283d;
+  --color-slate-900: #121a2c;
+  --color-slate-950: #0b1120;
 
-  --color-orange-50: #fef0e6;
-  --color-orange-100: #fde4de;
-  --color-orange-200: #f7d5ca;
-  --color-orange-700: #a94a25;
+  --color-blue-50: #eaf0ff;
+  --color-blue-100: #dbe5ff;
+  --color-blue-200: #bccfff;
+  --color-blue-300: #8eacff;
+  --color-blue-400: #5c85fb;
+  --color-blue-500: #3566f2;
+  --color-blue-600: #1f4fe0;
+  --color-blue-700: #1a41bf;
+  --color-blue-800: #173696;
+  --color-blue-900: #142c75;
+
+  --color-indigo-50: #f1efff;
+  --color-indigo-100: #e5e1ff;
+  --color-indigo-200: #cdc6ff;
+  --color-indigo-300: #aca1ff;
+  --color-indigo-400: #8a7bf8;
+  --color-indigo-500: #6b5aed;
+  --color-indigo-600: #5443d6;
+  --color-indigo-700: #4535b3;
+  --color-indigo-800: #382b8f;
+  --color-indigo-900: #2b2270;
+
+  --color-orange-50: #fff3e8;
+  --color-orange-100: #ffe4cc;
+  --color-orange-200: #ffc999;
+  --color-orange-300: #ffad66;
+  --color-orange-400: #ff9240;
+  --color-orange-500: #f97000;
+  --color-orange-600: #d05400;
+  --color-orange-700: #a84300;
+  --color-orange-800: #873600;
+
+  --color-amber-50: #fff8e1;
+  --color-amber-100: #ffedb8;
+  --color-amber-200: #ffdc80;
+  --color-amber-300: #ffc845;
+  --color-amber-400: #ffb31a;
+  --color-amber-500: #f59e00;
+  --color-amber-600: #c77700;
+  --color-amber-700: #955200;
+  --color-amber-800: #7a4200;
+  --color-amber-900: #633600;
+
+  --color-emerald-50: #e6faf0;
+  --color-emerald-100: #c9f3de;
+  --color-emerald-200: #97e6bf;
+  --color-emerald-300: #5bd39b;
+  --color-emerald-400: #25ba78;
+  --color-emerald-500: #0ea763;
+  --color-emerald-600: #098049;
+  --color-emerald-700: #08683c;
+  --color-emerald-800: #08522f;
+  --color-emerald-900: #074327;
+
+  /* Relief : trait de lumière en haut, contact, ombre proche, ombre portée. */
+  --app-relief: inset 0 1px 0 #fff, 0 1px 1px rgb(18 26 44 / 0.07), 0 3px 6px -2px rgb(18 26 44 / 0.1), 0 12px 24px -12px rgb(18 26 44 / 0.22);
+  --app-relief-up: inset 0 1px 0 #fff, 0 2px 3px rgb(18 26 44 / 0.08), 0 8px 14px -4px rgb(18 26 44 / 0.14), 0 22px 36px -14px rgb(18 26 44 / 0.32);
 
   --font-sans: "Mulish Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-weight-semibold: 580;
-  --font-weight-bold: 620;
-  --font-weight-extrabold: 650;
-  --font-weight-black: 650;
-  --radius-2xl: 0.75rem;
-  --radius-3xl: 0.875rem;
+  --font-weight-semibold: 650;
+  --font-weight-bold: 750;
+  --font-weight-extrabold: 850;
+  --font-weight-black: 900;
+  --radius-2xl: 0.875rem;
+  --radius-3xl: 1rem;
 
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
@@ -109,17 +153,84 @@
 .app-page { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 
 @layer components {
-  /* Relief léger des cartes ; une classe shadow-* de l'élément garde la priorité. */
+  /* Relief des cartes ; une classe shadow-* de l'élément garde la priorité. */
   .app-theme main :where(.rounded-2xl, .rounded-3xl):where(.border):where(.bg-white, [data-kpi]) {
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 2px rgb(30 42 94 / 0.05), 0 6px 18px -8px rgb(30 42 94 / 0.12);
+    box-shadow: var(--app-relief);
+  }
+
+  /* Boutons pleins des autres écrans : même épaisseur que l'action principale, dans leur propre couleur. */
+  .app-theme button:where(.bg-blue-600, .bg-blue-700, .bg-indigo-600, .bg-indigo-700, .bg-emerald-600, .bg-emerald-700, .bg-amber-700, .bg-red-600, .bg-red-700):where(.rounded-lg, .rounded-xl):where(:not(:disabled)) {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -2px 0 rgb(11 17 32 / 0.28), 0 2px 4px rgb(18 26 44 / 0.2);
+  }
+  .app-theme button:where(.bg-blue-600, .bg-blue-700, .bg-indigo-600, .bg-indigo-700, .bg-emerald-600, .bg-emerald-700, .bg-amber-700, .bg-red-600, .bg-red-700):where(.rounded-lg, .rounded-xl):where(:not(:disabled)):active {
+    box-shadow: inset 0 2px 3px rgb(11 17 32 / 0.35);
   }
 }
 
-/* Action principale d'un écran : pilule sombre. */
+/* Action principale d'un écran : touche cobalt, qui s'enfonce à l'appui. */
 @utility app-cta {
-  border-radius: 9999px;
-  background-color: var(--app-ink);
+  border-radius: 0.75rem;
+  background: linear-gradient(var(--app-key-top), var(--app-key));
   color: #fff;
-  box-shadow: 0 4px 10px rgb(21 26 41 / 0.2);
-  &:hover { background-color: #262d42; }
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 3px 0 var(--app-key-edge), 0 8px 16px -4px rgb(31 79 224 / 0.45);
+  &:hover:not(:disabled) { background: var(--app-key); }
+  &:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 0 var(--app-key-edge), 0 2px 4px rgb(31 79 224 / 0.4);
+  }
+}
+
+/* Action secondaire : touche blanche (options, appel, icônes de la barre du haut). */
+@utility app-key {
+  border: 1px solid var(--color-slate-300);
+  border-radius: 0.75rem;
+  background-color: #fff;
+  box-shadow: inset 0 1px 0 #fff, 0 2px 0 var(--color-slate-300), 0 4px 8px -3px rgb(18 26 44 / 0.2);
+  &:hover:not(:disabled) { background-color: var(--color-blue-50); }
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: 0 1px 0 var(--color-slate-300);
+  }
+}
+
+/* Carte cliquable : s'élève au survol (souris seulement, jamais au toucher). */
+@utility app-lift {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  @media (hover: hover) {
+    &:hover { transform: translateY(-2px); box-shadow: var(--app-relief-up); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:hover { transform: none; }
+  }
+}
+
+/* Creux dans une carte : contenu vide ou secondaire. */
+@utility app-well {
+  border-radius: 0.75rem;
+  background-color: var(--color-slate-100);
+  box-shadow: inset 0 1px 3px rgb(18 26 44 / 0.12);
+}
+
+/* Bouton posé sur une surface ardoise. */
+@utility app-key-dark {
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 0.75rem;
+  background-color: rgb(255 255 255 / 0.1);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 2px 0 rgb(0 0 0 / 0.35);
+  &:hover { background-color: rgb(255 255 255 / 0.18); }
+  &:active { transform: translateY(1px); box-shadow: none; }
+}
+
+/* Rubalise de chantier : bord du bandeau de l'accueil, chantier actif seulement. */
+@utility app-tape {
+  height: 6px;
+  background: repeating-linear-gradient(-45deg, var(--color-orange-500) 0 12px, var(--app-ink) 12px 24px);
+}
+
+/* Barre latérale, et barre du haut sous 1024 px. */
+@utility app-rail {
+  background: linear-gradient(var(--app-rail), var(--app-rail-deep));
+  color: var(--app-rail-ink);
 }

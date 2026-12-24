@@ -50,5 +50,6 @@ test('équipe terrain : rôles hors terrain exclus, responsables d’abord, équ
   ];
   assert.deepEqual(buildFieldTeam(roster).map(member => [member.initials, member.role]), [['CM', 'admin'], ['SL', 'chef_equipe'], ['JF', 'compagnon']]);
   assert.deepEqual(buildFieldTeam(roster, { teamId: 't1' }).map(member => member.uid), ['c']);
+  assert.equal(buildFieldTeam(roster, { teamId: 't1' })[0].teamId, 't1');
   assert.equal(buildFieldTeam([{ uid: 'z', isFieldWorker: true }])[0].name, '—');
 });

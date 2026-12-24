@@ -18,14 +18,14 @@ export default function ReclamationsCard({ t, locale, count, appointments, compa
     <section aria-labelledby="dashboard-reclamations-title" data-kpi="reclamationsOpen" className={`@container min-w-0 rounded-2xl border p-3 md:rounded-3xl md:p-5 ${surface}`}>
       <div className="flex h-full flex-col gap-3 @md:flex-row @md:items-center @md:gap-5">
         <button type="button" onClick={onOpen} className={`flex shrink-0 items-center gap-3 rounded-2xl text-left md:gap-4 ${FOCUS}`}>
-          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white shadow-xs md:h-14 md:w-14 ${icon}`}>
+          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white shadow-[inset_0_-2px_0_rgb(18_26_44/0.1),0_2px_5px_rgb(18_26_44/0.18)] md:h-14 md:w-14 ${icon}`}>
             <Icon className="h-5 w-5 md:h-6 md:w-6" aria-hidden="true" />
           </span>
           <span className="min-w-0">
-            <span id="dashboard-reclamations-title" className="block text-xs font-medium leading-tight text-slate-700 md:text-sm">{t('dashboard.widgets.reclamationsOpen')}</span>
+            <span id="dashboard-reclamations-title" className="block text-sm font-bold leading-tight text-slate-800">{t('dashboard.widgets.reclamationsOpen')}</span>
             <span className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-2xl font-black leading-none tabular-nums text-slate-950 md:text-3xl">{count}</span>
-              <span className="text-xs text-slate-700">{t('dashboard.inProgress')}</span>
+              <span className="text-3xl font-black leading-none tabular-nums text-slate-950 md:text-4xl">{count}</span>
+              <span className="text-sm font-semibold text-slate-700">{t('dashboard.inProgress')}</span>
             </span>
           </span>
         </button>
@@ -48,7 +48,7 @@ export default function ReclamationsCard({ t, locale, count, appointments, compa
               ))}
             </ul>
           ) : (
-            <p className="flex items-center gap-2 px-1.5 text-xs text-slate-600 md:text-sm">
+            <p className="flex items-center gap-2 px-1.5 text-sm text-slate-700">
               <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" /> {t('dashboard.widgets.rdvNone')}
             </p>
           )}
@@ -56,7 +56,7 @@ export default function ReclamationsCard({ t, locale, count, appointments, compa
             <p className="mt-1 flex flex-wrap items-center gap-x-3 px-1.5 text-xs tabular-nums text-slate-700">
               {more > 0 && <span>{t('dashboard.widgets.rdvMore', { count: more })}</span>}
               {overdue > 0 && (
-                <button type="button" onClick={onOpenOverdue} className={`min-h-11 rounded font-bold text-slate-900 underline underline-offset-2 md:min-h-6 ${FOCUS}`}>
+                <button type="button" onClick={onOpenOverdue} className={`min-h-11 rounded font-bold text-red-700 underline underline-offset-2 md:min-h-6 ${FOCUS}`}>
                   {t('dashboard.widgets.rdvOverdue', { count: overdue })}
                 </button>
               )}

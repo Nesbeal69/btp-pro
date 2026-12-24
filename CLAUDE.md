@@ -1,10 +1,14 @@
 Projet BÂTIR+ PRO (btp-pro) :
 - Coûts Firestore : aucune lecture supplémentaire ; persistance des préférences dans users/{uid} avec repli localStorage.
 - RBAC : l'affichage et les presets ne changent jamais les permissions réelles du rôle.
-- UI : palette lilas/ardoise de l'aperçu validé, définie par `.app-theme` dans `src/index.css` (application connectée seulement ; vitrine, connexion et onboarding gardent leurs couleurs) :
-  - plein écran sans cadre, un seul défilement (celui de la page), barre latérale collée au bord ; fond lilas clair `#f5f5fb`, cartes blanches à bordure fine et ombre douce ;
-  - texte `#14151f` / `#4d5166`, liens et sélection pervenche `#454db5`, action principale en pilule sombre `#151a29` (`app-cta`) ;
-  - modules sur l'accueil : pêche = matériel, bleu = réclamations, lilas = heures pointées, vert = équipe terrain ;
-  - police Mulish hébergée avec l'application ; textes en contraste AA (testé).
+- UI : thème « Chantier Tactile Pro », défini par `.app-theme` dans `src/index.css` (application connectée seulement ; vitrine, connexion et onboarding gardent leurs couleurs) :
+  - plein écran sans cadre, un seul défilement (celui de la page) ; barre latérale ardoise sombre collée au bord (`app-rail`), reprise par la barre du haut sous 1024 px ; fond `#e8edf6`, cartes blanches en relief (`--app-relief`), élévation au survol avec `app-lift` ;
+  - action principale : touche cobalt `app-cta` ; action secondaire : touche blanche `app-key` (épaisseur, enfoncement à l’appui) ;
+  - sens des couleurs : cobalt = action et sélection, orange / ambre = alertes et chantier actif, vert = validé et appel, rouge = blocage ou suppression ;
+  - accueil : bandeau ardoise `app-rail`, rubalise `app-tape` seulement si le chantier est actif, orange vif = urgent ;
+  - modules sur l’accueil : orange = matériel, bleu = réclamations, violet = heures pointées, vert = équipe terrain ;
+  - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l’équipe toujours écrit ;
+  - Planning : horaire toujours en premier, créneau neutre ; la couleur d’une tâche vient seulement de sa catégorie, celle d’un avatar de son équipe ;
+  - police Mulish hébergée avec l’application, titres en `font-black` ; textes en contraste AA (testé) ; cibles tactiles d’au moins 40 px sur mobile.
 - UI : chiffres tabulaires, responsive desktop/tablette/mobile (1 colonne sous mobile).
 - Workflow : travailler sur branche dédiée depuis main, garder les tests applicatifs et règles Firestore au vert, ne pas déployer/fusionner sans validation explicite.
