@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale, Database, Cookie, Clock } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
 import { LEGAL_TABS, OPEN_LEGAL_EVENT } from './legalDocuments';
@@ -26,7 +26,8 @@ function Section({ title, icon: Icon, highlighted = false, children }) {
 }
 
 // `inApp` : pied de page de l'application connectée, sur toute la largeur et sans pictogramme.
-export default function PrivacyFooter({ showLogo = false, inApp = false }) {
+// `slim` : pied de page fin de l'écran de connexion, avec cadenas et liens séparés par des points.
+export default function PrivacyFooter({ showLogo = false, inApp = false, slim = false }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('privacy');
@@ -62,6 +63,7 @@ export default function PrivacyFooter({ showLogo = false, inApp = false }) {
     },
   };
 
+  const wide = inApp || slim;
   const CurrentIcon = tabMeta[activeTab]?.icon || ShieldCheck;
   const tabClass = tab => `px-3.5 py-2 text-xs sm:text-sm font-medium rounded-t-lg transition-colors cursor-pointer ${
     activeTab === tab
@@ -72,29 +74,33 @@ export default function PrivacyFooter({ showLogo = false, inApp = false }) {
   return (
     <>
       {/* Pied de page discret */}
-      <footer className={`w-full border-t border-slate-200 bg-slate-50 mt-auto ${inApp ? 'px-4 py-3.5 lg:px-6' : 'py-4 px-4'}`}>
-        <div className={`flex flex-col sm:flex-row items-center justify-between gap-2 text-xs ${inApp ? 'text-slate-600' : 'max-w-5xl mx-auto text-slate-500'}`}>
+      <footer className={`w-full border-t border-slate-200 bg-slate-50 mt-auto ${inApp ? 'px-4 py-3.5 lg:px-6' : slim ? 'px-4 py-2 sm:px-8' : 'py-4 px-4'}`}>
+        <div className={`flex flex-col sm:flex-row items-center justify-between gap-2 text-xs ${wide ? 'text-slate-600' : 'max-w-5xl mx-auto text-slate-500'}`}>
           <div className="flex items-center gap-2">
             {showLogo ? (
               <img src="/logo-off.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
+            ) : slim ? (
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             ) : !inApp && (
               <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
             )}
             <span>
-              <strong>BÂTIR+ PRO</strong> — {t('footer.tagline')}
+              {slim ? 'BÂTIR+ PRO' : <strong>BÂTIR+ PRO</strong>} — {t('footer.tagline')}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            {LEGAL_TABS.map(tab => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => openModalWithTab(tab)}
-                className={`text-slate-600 hover:text-blue-600 underline-offset-2 font-medium transition-colors cursor-pointer ${inApp ? 'min-h-10 hover:underline sm:min-h-0' : 'underline'}`}
-              >
-                {t(tab === 'mentions' ? 'footer.legal' : tab === 'privacy' ? 'footer.privacy' : 'footer.terms')}
-              </button>
+          <div className={`flex flex-wrap items-center justify-center gap-y-1 ${slim ? 'gap-x-2' : 'gap-x-4'}`}>
+            {LEGAL_TABS.map((tab, index) => (
+              <Fragment key={tab}>
+                {slim && index > 0 && <span aria-hidden="true">•</span>}
+                <button
+                  type="button"
+                  onClick={() => openModalWithTab(tab)}
+                  className={`text-slate-600 hover:text-blue-600 underline-offset-2 font-medium transition-colors cursor-pointer ${wide ? 'min-h-10 hover:underline sm:min-h-0' : 'underline'}`}
+                >
+                  {t(tab === 'mentions' ? 'footer.legal' : tab === 'privacy' ? 'footer.privacy' : 'footer.terms')}
+                </button>
+              </Fragment>
             ))}
           </div>
         </div>

@@ -8,6 +8,9 @@ import {
   signOut,
   onAuthStateChanged,
   updatePassword,
+  setPersistence,
+  browserSessionPersistence,
+  indexedDBLocalPersistence,
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
@@ -113,9 +116,9 @@ import {
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
 import {
-  COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
+  COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, isLoginPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
-import { onboardingPending } from './utils/onboarding';
+import { emptyDraft, onboardingPending, onboardingSteps, saveDraft } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, isoWeekday, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
@@ -149,6 +152,11 @@ import {
 } from './utils/billingPlans';
 import { callProjectAdmin } from './utils/projectAdminApi';
 import { generateChantierCode } from './utils/chantierCode';
+import { parseChantierDetails } from './utils/chantierDetails';
+import {
+  EMPTY_SIGNUP, normalizeSignupCode, reachableSignupStep, signupSearch, signupSpecialty, signupStepErrors,
+  signupStepFromSearch, signupSteps, stepForSignupError,
+} from './utils/signupWizard';
 import { billingReturnState } from './utils/billingSubscription';
 import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
@@ -383,6 +391,16 @@ const pushAppPath = path => {
   window.history.pushState(null, '', pathUrl(path, { search: window.location.search }));
 };
 
+// Étape de l'inscription guidée dans l'URL (« ?inscription=2 ») : jamais les réponses. `push` : nouvelle
+// entrée d'historique, pour que le bouton Précédent du navigateur revienne à la question d'avant.
+const writeSignupStep = (step, { push = false } = {}) => {
+  if (typeof window === 'undefined') return;
+  const { pathname, search, hash } = window.location;
+  const url = pathUrl(pathname, { search: signupSearch(search, step), hash });
+  if (push) window.history.pushState({ signupStep: step }, '', url);
+  else if (signupStepFromSearch(search) !== step) window.history.replaceState(window.history.state, '', url);
+};
+
 const subscribeToSnapshot = (reference, onNext, onError) => {
   const reportError = error => {
     if (onError) {
@@ -479,7 +497,17 @@ function AppContent() {
       landingEnabled: SHOW_LANDING_PAGE,
     })
   );
-  const [authMode, setAuthMode] = useState('login'); 
+  const [authMode, setAuthMode] = useState(() => (
+    typeof window !== 'undefined' && isLoginPath(currentPathname()) && signupStepFromSearch(window.location.search) ? 'register' : 'login'
+  ));
+  // Inscription guidée : réponses et étape gardées ici, pour l'envoi, l'URL et le retour sur l'étape à corriger.
+  const [signup, setSignup] = useState(EMPTY_SIGNUP);
+  const [signupStep, setSignupStep] = useState(1);
+  const [signupBusy, setSignupBusy] = useState(false);
+  const signupBusyRef = useRef(false);
+  const signupRef = useRef(signup);
+  const [stayConnected, setStayConnected] = useState(true);
+  const sessionOnlyRef = useRef(false);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
@@ -565,16 +593,8 @@ function AppContent() {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   
-  const [regName, setRegName] = useState('');
-  const [regFirstName, setRegFirstName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPhone, setRegPhone] = useState('');
-  const [regSharePhone, setRegSharePhone] = useState(true);
-  const [regPassword, setRegPassword] = useState('');
-  const [regAcceptTerms, setRegAcceptTerms] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   
-  const [registrationType, setRegistrationType] = useState('join');
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
   // Panneau d'abonnement Stripe de l'entreprise : { reason, highlight } quand il est ouvert.
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
@@ -595,7 +615,6 @@ function AppContent() {
   // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
   const [archiveDialog, setArchiveDialog] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
-  const [regProjectCode, setRegProjectCode] = useState('');
   const [authError, setAuthError] = useState('');
 
   const [showSmsModal, setShowSmsModal] = useState(false);
@@ -1734,6 +1753,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     try {
       unsubscribeAuth = onAuthStateChanged(auth, async user => {
+        // Inscription en cours : handleRegister décide seul de la suite. Lire le profil ici renverrait l'écriture
+        // locale pas encore acceptée, et annoncerait « compte en attente » même si le serveur la refuse ensuite.
+        if (signupBusyRef.current) return;
         const callbackGeneration = ++authGeneration;
         setCurrentUser(null);
         setLoadingUser(true);
@@ -1810,12 +1832,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }));
   }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, showCompanyView, companyViewPending]);
 
+  // L'étape d'inscription n'est dans l'URL que lorsque le parcours est à l'écran.
+  useEffect(() => {
+    if (loadingUser) return;
+    writeSignupStep(!isAuthenticatedView && !showVitrine && authMode === 'register' ? signupStep : 0);
+  }, [loadingUser, isAuthenticatedView, showVitrine, authMode, signupStep]);
+  useEffect(() => { signupRef.current = signup; }, [signup]);
+
   // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
   useEffect(() => {
     const handlePopState = () => {
       setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
       setCompanyViewOpen(isCompanyPath(currentPathname()));
       setCompanySwitchTarget('');
+      if (!isLoginPath(currentPathname()) || signupBusyRef.current) return;
+      const step = signupStepFromSearch(window.location.search);
+      setAuthError('');
+      setAuthMode(step ? 'register' : 'login');
+      if (step) setSignupStep(reachableSignupStep(step, signupRef.current));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -5397,6 +5431,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return;
     }
     try {
+      // « Rester connecté » décoché : la session s'arrête à la fermeture de l'onglet. Coché, Firebase garde
+      // son réglage par défaut ; on ne le rétablit que s'il a été changé depuis le chargement de la page.
+      if (!stayConnected || sessionOnlyRef.current) {
+        await setPersistence(auth, stayConnected ? indexedDBLocalPersistence : browserSessionPersistence);
+        sessionOnlyRef.current = !stayConnected;
+      }
       const userCredential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       const authUser = userCredential.user;
 
@@ -5465,47 +5505,84 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const handleRegister = async (e) => {
-    e.preventDefault();
+  const goToSignupStep = step => {
+    setAuthError('');
+    setSignupStep(step);
+    writeSignupStep(step, { push: true });
+  };
+
+  // Retour : même effet que le bouton Précédent du navigateur, sauf si l'étape a été ouverte directement.
+  const goBackInSignup = () => {
+    if (window.history.state?.signupStep === signupStep) {
+      window.history.back();
+      return;
+    }
+    setAuthError('');
+    setSignupStep(Math.max(signupStep - 1, 1));
+  };
+
+  // Refus : message affiché sur l'étape à corriger.
+  const failSignup = key => {
+    setAuthError(key);
+    setSignupStep(stepForSignupError(key, signup.type));
+  };
+
+  // Fin de l'accueil d'un compte créateur. En cas d'échec, le compte et le chantier existent déjà : la page
+  // /onboarding prend le relais à sa dernière étape, avec les réponses déjà données.
+  const finishSignupOnboarding = async (uid, chantier) => {
+    const isCompany = signup.usage === 'company';
+    const company = isCompany ? { legalName: signup.legalName.trim(), siret: signup.siret.trim() } : { legalName: '', siret: '' };
+    try {
+      const result = await callProjectAdmin('startOnboarding', { path: signup.usage, company, chantier });
+      return {
+        companyId: result.companyId,
+        companyRole: 'company_admin',
+        onboarding: { status: result.status, path: result.scope === 'company' ? 'company' : 'solo' },
+      };
+    } catch (error) {
+      console.error("Accueil non terminé à l'inscription :", error);
+      saveDraft(window.localStorage, uid, {
+        ...emptyDraft(chantier), ...company, path: signup.usage, step: onboardingSteps(signup.usage).at(-1),
+      });
+      return {};
+    }
+  };
+
+  const handleRegister = async () => {
+    if (signupBusyRef.current) return;
     setAuthError('');
 
     if (!firebaseReady || !auth || !db) {
       setAuthError(firebaseError || 'auth.errors.signupNotReady');
       return;
     }
-
-    const isCreateMode = registrationType === 'create';
-    if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
-      setAuthError('auth.errors.missingFields');
-      return;
-    }
-    if (!regAcceptTerms) {
-      setAuthError('auth.termsRequired');
+    const lastStep = signupSteps(signup.type).length;
+    const step = reachableSignupStep(lastStep, signup);
+    if (step < lastStep || Object.keys(signupStepErrors(step, signup)).length) {
+      setSignupStep(step);
       return;
     }
 
+    const isCreateMode = signup.type === 'create';
     const assignedProjectCode = isCreateMode
       ? generateChantierCode()
-      : normalizeProjectCode(regProjectCode);
+      : normalizeSignupCode(signup.projectCode);
 
-    if (!assignedProjectCode) {
-      setAuthError('auth.errors.invalidProjectCode');
-      return;
-    }
-
+    signupBusyRef.current = true;
+    setSignupBusy(true);
     let authUser = null;
     let registrationCommitted = false;
     try {
       removeLocalStorage('loginTimestamp');
       const userCredential = await createUserWithEmailAndPassword(
         auth,
-        regEmail.trim(),
-        regPassword
+        signup.email.trim(),
+        signup.password
       );
       authUser = userCredential.user;
       const userIdNum = Date.now();
-      const cleanFirstName = regFirstName.trim();
-      const cleanLastName = regName.trim();
+      const cleanFirstName = signup.firstName.trim();
+      const cleanLastName = signup.lastName.trim();
       const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
       const registeredAt = new Date().toISOString();
       const membershipId = canonicalMembershipId(authUser.uid, assignedProjectCode);
@@ -5517,7 +5594,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         userIdNum,
         name: cleanLastName,
         firstName: cleanFirstName,
-        sharePhone: regSharePhone,
+        // Sans numéro, rien n'est partagé d'office : un numéro ajouté plus tard reste masqué.
+        sharePhone: Boolean(signup.phone.trim()) && signup.sharePhone,
         language,
         ...(isCreateMode ? { createdProjectCode: assignedProjectCode, onboarding: { status: 'pending' } } : {}),
         role: isCreateMode ? 'Admin' : 'Employé',
@@ -5548,20 +5626,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         }
       };
 
+      const chantier = parseChantierDetails({
+        name: signup.siteName, city: signup.siteCity, projectType: signup.siteType,
+      }).values;
       const registrationBatch = writeBatch(db);
       registrationBatch.set(doc(db, "users", authUser.uid), newUser);
       registrationBatch.set(doc(db, "userPrivateContacts", authUser.uid), {
-        phone: regPhone.trim(),
+        phone: signup.phone.trim(),
         updatedAt: serverTimestamp(),
       });
       registrationBatch.set(doc(db, "userPrivateEmails", authUser.uid), {
-        email: regEmail.toLowerCase().trim(),
+        email: signup.email.toLowerCase().trim(),
       });
 
       if (isCreateMode) {
         registrationBatch.set(doc(db, "chantiers", assignedProjectCode), {
           code: assignedProjectCode,
-          name: `Chantier de ${fullName}`,
+          name: chantier.name,
+          ...(chantier.city ? { city: chantier.city } : {}),
+          ...(chantier.projectType ? { projectType: chantier.projectType } : {}),
           createdBy: authUser.uid,
           createdByUid: authUser.uid,
           createdAt: registeredAt,
@@ -5580,7 +5663,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         projectCode: assignedProjectCode,
         chantierRole: isCreateMode ? 'admin' : 'member',
          ...(isCreateMode
-           ? buildProjectMembershipFields()
+           ? buildProjectMembershipFields({ specialty: signupSpecialty(signup.siteRole) })
            : { specialty: 'intervenant' }),
         status: isCreateMode ? 'approved' : 'pending',
         approvedAt: isCreateMode ? registeredAt : null,
@@ -5591,14 +5674,23 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       registrationCommitted = true;
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
+      // Accueil terminé dans la foulée : entreprise créée côté serveur avec les réponses de l'inscription.
+      const accountSetup = isCreateMode ? await finishSignupOnboarding(authUser.uid, chantier) : {};
+      // Mot de passe et coordonnées effacés de la mémoire dès que le compte existe.
+      setSignup(EMPTY_SIGNUP);
+      setSignupStep(1);
+      setShowRegPassword(false);
       if (isCreateMode) {
         writeLocalStorage('loginTimestamp', Date.now().toString());
         setAuthError('');
-        setCurrentUser({ ...newUser, email: authUser.email || '' });
+        setCurrentUser({ ...newUser, ...accountSetup, email: authUser.email || '' });
         setActiveTab('dashboard');
         setLoadingUser(false);
-        // L'accueil (/onboarding) suit : parcours solo ou entreprise et 1er chantier. L'abonnement se
-        // choisit ensuite dans l'application (modale Abonnement ouverte à la fin de l'accueil).
+        if (accountSetup.companyId) {
+          showFeedbackToast(t('onboarding.done'), 'success');
+          // Choix de l'abonnement : modale ouverte une fois, refermable ; ensuite menu « Abonnement ».
+          openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO, welcome: true });
+        }
       } else {
         await signOut(auth);
         setCurrentUser(null);
@@ -5616,20 +5708,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           } catch (signOutError) {
             console.error("Erreur déconnexion après échec du nettoyage Auth :", signOutError);
           }
-          setAuthError('auth.errors.signupCleanupFailed');
+          failSignup('auth.errors.signupCleanupFailed');
           return;
         }
       }
 
       if (error.code === 'auth/email-already-in-use') {
-        setAuthError('auth.errors.emailInUse');
+        failSignup('auth.errors.emailInUse');
+      } else if (error.code === 'auth/invalid-email') {
+        failSignup('auth.errors.invalidEmail');
       } else if (error.code === 'auth/weak-password') {
-        setAuthError('auth.errors.weakPassword');
+        failSignup('auth.errors.weakPassword');
+      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+        failSignup('auth.appCheckBlocked');
       } else if (error.code === 'permission-denied') {
-        setAuthError(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
+        failSignup(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
       } else {
-        setAuthError('auth.errors.signupFailed');
+        failSignup('auth.errors.signupFailed');
       }
+    } finally {
+      signupBusyRef.current = false;
+      setSignupBusy(false);
     }
   };
 
@@ -5688,7 +5787,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           onOpenAuth={(mode, type) => {
             pushAppPath(LOGIN_PATH);
             setAuthMode(mode);
-            if (type === 'create' || type === 'join') setRegistrationType(type);
+            if (type === 'create' || type === 'join') setSignup(current => ({ ...current, type }));
+            setSignupStep(1);
             setAuthError('');
             setShowVitrine(false);
           }}
@@ -5704,6 +5804,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           setAuthMode(mode);
           setAuthError('');
           if (mode === 'login') setResetSent(false);
+          else setSignupStep(1);
         }}
         error={authError ? t(authError) : ''}
         resetSent={resetSent}
@@ -5714,30 +5815,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           onPassword: setLoginPassword,
           showPassword: showLoginPassword,
           onTogglePassword: () => setShowLoginPassword(value => !value),
+          stayConnected,
+          onStayConnected: setStayConnected,
           onSubmit: handleLogin,
           onForgot: handleForgotPassword,
         }}
         register={{
-          type: registrationType,
-          onType: type => { setRegistrationType(type); setAuthError(''); },
-          projectCode: regProjectCode,
-          onProjectCode: setRegProjectCode,
-          lastName: regName,
-          onLastName: setRegName,
-          firstName: regFirstName,
-          onFirstName: setRegFirstName,
-          email: regEmail,
-          onEmail: setRegEmail,
-          phone: regPhone,
-          onPhone: setRegPhone,
-          sharePhone: regSharePhone,
-          onSharePhone: setRegSharePhone,
-          password: regPassword,
-          onPassword: setRegPassword,
+          form: signup,
+          onChange: patch => { setSignup(current => ({ ...current, ...patch })); setAuthError(''); },
+          step: signupStep,
+          onStep: goToSignupStep,
+          onBack: goBackInSignup,
+          submitting: signupBusy,
           showPassword: showRegPassword,
           onTogglePassword: () => setShowRegPassword(value => !value),
-          acceptTerms: regAcceptTerms,
-          onAcceptTerms: setRegAcceptTerms,
           onSubmit: handleRegister,
         }}
         onOpenLegal={openLegalDocument}
