@@ -22,7 +22,7 @@ const formsRef = (db, code) => collection(db, 'chantiers', code, 'quitusForms');
 const quitusRef = (db, code) => collection(db, 'chantiers', code, 'quitus');
 const read = entry => ({ id: entry.id, ...entry.data({ serverTimestamps: 'estimate' }) });
 const coded = code => Object.assign(new Error(code), { quitusCode: code });
-const requireNetwork = () => { if (globalThis.navigator?.onLine === false) throw coded('offline'); };
+export const requireNetwork = () => { if (globalThis.navigator?.onLine === false) throw coded('offline'); };
 
 export function subscribeForms(db, projectCode, onItems, onError) {
   return onSnapshot(query(formsRef(db, projectCode), limit(100)), snapshot => onItems(snapshot.docs.map(read)), onError);

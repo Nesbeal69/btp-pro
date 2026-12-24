@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArrowLeft, CheckCircle2, ChevronRight, ClipboardSignature, Columns3, Copy, FileText, Folder, Loader2, Pencil, Plus, RotateCcw } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCircle2, ChevronRight, ClipboardSignature, Columns3, Copy, Eye, FileText, Folder, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import ConfirmSheet from '../ConfirmSheet';
 import EmptyState from '../ui/EmptyState';
@@ -11,11 +11,11 @@ import { Sheet } from '../ui/Sheet';
 import StatStrip from '../ui/StatStrip';
 import QuitusField from './QuitusField';
 import QuitusFill, { errorKey } from './QuitusFill';
-import QuitusFormEditor from './QuitusFormEditor';
+import QuitusFormEditor, { FormPreview } from './QuitusFormEditor';
 import { ColumnSheet, QuitusTable } from './QuitusTable';
 import {
-  activeForms, allFields, applySaved, companyHeader, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
-  formFromTemplate, isColumnShown, knownBuildings, newId, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS,
+  activeForms, allFields, applySaved, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
+  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed,
 } from './quitusModel';
 
 const ICON_BUTTON = `app-icon ${FOCUS}`;
@@ -165,14 +165,40 @@ export function FolderSheet({ t, forms, onPick, onCreate, onClose }) {
   );
 }
 
-// Nouveau dossier : page blanche ou modèle, puis éditeur.
-function TemplateSheet({ t, onPick, onClose }) {
+// Nouveau dossier : page blanche, modèle personnel ou modèle prêt à l'emploi, puis éditeur. L'œil montre le modèle avant de le choisir.
+export function TemplateSheet({ t, api, templates, onPick, onUseOwn, onDelete, onClose }) {
+  const [viewing, setViewing] = useState(null); // { form, use }
+  const row = (key, name, detail, form, use, remove) => (
+    <div key={key} className="flex items-center gap-1" data-quitus-template={key}>
+      <div className="min-w-0 flex-1"><PickOption Icon={FileText} name={name} detail={detail} onClick={use} /></div>
+      <button type="button" onClick={() => setViewing({ form: form(), use })} aria-label={t('quitus.ownTemplates.preview', { name })} title={t('quitus.ownTemplates.preview', { name })} className={ICON_BUTTON}><Eye className="h-4 w-4" aria-hidden="true" /></button>
+      {remove && <button type="button" onClick={remove} aria-label={t('quitus.deleteNamed', { name })} title={t('quitus.deleteNamed', { name })} className={ICON_BUTTON}><Trash2 className="h-4 w-4 text-red-700" aria-hidden="true" /></button>}
+    </div>
+  );
+  if (viewing) {
+    return (
+      <Sheet key="preview" placement="center" title={t('quitus.ownTemplates.preview', { name: viewing.form.name })} closeLabel={t('common.close')} onClose={onClose}>
+        <FormPreview t={t} api={api} form={viewing.form} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setViewing(null)} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.back')}</button>
+          <button type="button" onClick={viewing.use} className={PRIMARY_BUTTON}>{t('quitus.ownTemplates.use')}</button>
+        </div>
+      </Sheet>
+    );
+  }
   return (
-    <Sheet placement="center" title={t('quitus.pickFormTitle')} closeLabel={t('common.close')} onClose={onClose}>
+    <Sheet key="list" placement="center" title={t('quitus.pickFormTitle')} closeLabel={t('common.close')} onClose={onClose}>
       <PickOption Icon={FileText} name={t('quitus.blankForm')} detail={t('quitus.blankFormHint')} onClick={() => onPick(createForm(t))} />
+      {templates.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-[13px] font-semibold text-slate-600">{t('quitus.ownTemplates.mine')}</h4>
+          <p className="text-[13px] text-slate-600">{t('quitus.ownTemplates.mineHint')}</p>
+          {templates.map(item => row(item.id, item.name, t('quitus.fieldCount', { count: allFields(item.sections).length }), () => item, () => onUseOwn(item), () => onDelete(item)))}
+        </div>
+      )}
       <div className="space-y-2">
         <h4 className="text-[13px] font-semibold text-slate-600">{t('quitus.readyForms')}</h4>
-        {TEMPLATE_IDS.map(id => <PickOption key={id} Icon={FileText} name={t(`quitus.templates.${id}`)} detail={t(`quitus.templateHints.${id}`)} onClick={() => onPick({ ...formFromTemplate(id, t), id: newId() })} />)}
+        {TEMPLATE_IDS.map(id => row(id, t(`quitus.templates.${id}`), t(`quitus.templateHints.${id}`), () => formFromTemplate(id, t), () => onPick({ ...formFromTemplate(id, t), id: newId() })))}
       </div>
     </Sheet>
   );
@@ -183,7 +209,7 @@ let keptEditor = null;
 
 // Gestion (dossiers, formulaires, colonnes, suivi) : responsables, sur ordinateur. Sinon, parcours terrain.
 // La taille d'écran ne change que l'affichage : les règles Firestore contrôlent le droit, quel que soit l'appareil.
-export default function QuitusTab({ t, locale, api, db, projectCode, projectName, uid, userName, canManage, readOnly, columns, onSaveColumns, onNotify }) {
+export default function QuitusTab({ t, locale, api, db, projectCode, projectName, uid, userName, canManage, readOnly, columns, onSaveColumns, savedTemplates, onSaveTemplate, onNotify }) {
   const [page, setPage] = useState({ items: new Map(), cursor: null, full: false, loading: true });
   const [loadedForms, setForms] = useState(null);
   const [error, setError] = useState('');
@@ -195,13 +221,14 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const [picking, setPicking] = useState(''); // 'folder' : nouveau quitus ; 'form' : nouveau dossier ; 'form-fill' : nouveau dossier, puis quitus
   const [open, setOpen] = useState(null);
   const [editing, setEditing] = useState(() => (canManage && !readOnly && keptEditor?.projectCode === projectCode ? { form: keptEditor.form, thenFill: keptEditor.thenFill } : null));
-  const [asking, setAsking] = useState(null); // { kind: 'delete' | 'archive', item }
+  const [asking, setAsking] = useState(null); // { kind: 'delete' | 'archive' | 'template' | 'replace', item }
   const [choosing, setChoosing] = useState(null); // dossier dont on règle les colonnes
   const [busy, setBusy] = useState(false);
   const paged = useRef(false); // pages suivantes chargées : le curseur n'est plus celui de la première page
   const managing = useMediaQuery('(min-width: 64rem)') && canManage;
   const context = { uid, canManage, readOnly };
   const forms = loadedForms || EMPTY;
+  const templates = useMemo(() => ownTemplates(savedTemplates), [savedTemplates]);
 
   useEffect(() => {
     const fail = failure => {
@@ -254,7 +281,17 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     } finally { setBusy(false); }
   };
   const archive = (form, archived) => run(() => api.archiveForm(db, { projectCode, id: form.id, archived, uid }), archived ? 'quitus.folders.archived' : 'quitus.folders.restored');
-  const confirm = () => (asking.kind === 'archive' ? archive(asking.item, true) : run(async () => {
+  const storeTemplate = (id, form) => run(() => onSaveTemplate(id, ownTemplate(form)), 'quitus.ownTemplates.saved');
+  // Même nom qu'un modèle existant : on demande avant de le remplacer.
+  const saveTemplate = async form => {
+    const same = templateNamed(templates, form.name);
+    if (same) { setAsking({ kind: 'replace', item: { id: same.id, name: same.name, form } }); return; }
+    if (templates.length >= MAX_TEMPLATES) throw Object.assign(new Error('templateLimit'), { quitusCode: 'templateLimit' });
+    await storeTemplate(newId(), form);
+  };
+  const confirm = () => (asking.kind === 'archive' ? archive(asking.item, true)
+    : asking.kind === 'replace' ? storeTemplate(asking.item.id, asking.item.form)
+    : asking.kind === 'template' ? run(() => onSaveTemplate(asking.item.id, null), 'quitus.ownTemplates.deleted') : run(async () => {
     await api.deleteQuitus(db, { projectCode, quitus: asking.item });
     setPage(current => { const next = new Map(current.items); next.delete(asking.item.id); return { ...current, items: next }; });
   }, 'quitus.deleted'));
@@ -262,15 +299,28 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const keepDraft = useCallback(form => { keptEditor = form ? { projectCode, form, thenFill } : null; }, [projectCode, thenFill]);
   const show = action => { setPicking(''); action(); window.scrollTo(0, 0); };
   const fill = form => show(() => { setFolderId(form.id); setOpen(createQuitus(form)); });
-  // Nouveau dossier : en-tête prérempli avec les informations d'entreprise déjà saisies sur ce chantier.
-  const withCompany = form => { const header = companyHeader(forms); return header ? { ...form, header } : form; };
   const edit = (form, options = {}) => show(() => setEditing({ form, ...options }));
+
+  const askedName = asking && (asking.kind === 'delete' ? `${quitusTitle(asking.item)} (${shortId(asking.item.id)})` : asking.item.name);
+  const [askTitle, askBody, askLabel] = {
+    archive: ['quitus.folders.archiveTitle', 'quitus.folders.archiveBody', 'quitus.folders.archive'],
+    delete: ['quitus.deleteTitle', 'quitus.deleteBody', 'quitus.delete'],
+    template: ['quitus.deleteTitle', 'quitus.ownTemplates.deleteBody', 'quitus.delete'],
+    replace: ['quitus.ownTemplates.replaceTitle', 'quitus.ownTemplates.replaceBody', 'quitus.ownTemplates.replace'],
+  }[asking?.kind] || [];
+  const confirmation = asking && (
+    <ConfirmSheet
+      t={t} danger={asking.kind === 'delete' || asking.kind === 'template'} busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)}
+      title={t(askTitle, { name: askedName })} body={t(askBody)} confirmLabel={t(askLabel)}
+    />
+  );
 
   // Éditeur ouvert : gardé si la fenêtre rétrécit, pour ne pas perdre la saisie.
   if (editing) {
     return (
+      <>
       <QuitusFormEditor
-        key={editing.form.id} t={t} api={api} projectCode={projectCode} forms={forms} initial={editing.form} restored={keptEditor?.form === editing.form} onDraft={keepDraft} onClose={() => setEditing(null)}
+        key={editing.form.id} t={t} api={api} projectCode={projectCode} forms={forms} initial={editing.form} restored={keptEditor?.form === editing.form} onDraft={keepDraft} onClose={() => setEditing(null)} onSaveTemplate={saveTemplate}
         onSave={async form => {
           if (folderNameTaken(forms, form)) throw Object.assign(new Error('folderExists'), { quitusCode: 'folderExists' });
           const stored = await api.saveForm(db, { projectCode, form, uid });
@@ -283,12 +333,13 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
           else setFolderId(form.id);
         }}
       />
+      {confirmation}
+      </>
     );
   }
   if (open) {
     return <QuitusFill key={open.id} t={t} locale={locale} api={api} db={db} projectCode={projectCode} projectName={projectName} uid={uid} userName={userName} initial={open} header={quitusHeader(open, forms)} headerKnown={formsReady} buildings={buildings} readOnly={readOnly} onClose={() => setOpen(null)} onSaved={saved} onNotify={onNotify} />;
   }
-  const askedName = asking && (asking.kind === 'archive' ? asking.item.name : `${quitusTitle(asking.item)} (${shortId(asking.item.id)})`);
   const shared = {
     t, locale, items, forms, loading: page.loading || !loadedForms, error, hasMore: page.full, loadingMore, onMore: more, context,
     onOpen: item => show(() => setOpen(item)), onDelete: item => setAsking({ kind: 'delete', item }),
@@ -304,7 +355,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
         onArchiveForm={(form, archived) => (archived ? setAsking({ kind: 'archive', item: form }) : archive(form, false))}
       />}
       {managing && picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={() => setPicking('form-fill')} onClose={() => setPicking('')} />}
-      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} onPick={form => edit(withCompany(form), { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
+      {managing && (picking === 'form' || picking === 'form-fill') && <TemplateSheet t={t} api={api} templates={templates} onUseOwn={item => edit(formFromOwnTemplate(item, forms), { thenFill: picking === 'form-fill' })} onDelete={item => { setPicking(''); setAsking({ kind: 'template', item }); }} onPick={form => edit(form, { thenFill: picking === 'form-fill' })} onClose={() => setPicking('')} />}
       {managing && choosing && (
         <ColumnSheet
           t={t} columns={folderColumns(choosing)} toggled={columns?.[choosing.id] || EMPTY} onClose={() => setChoosing(null)}
@@ -314,14 +365,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
           }}
         />
       )}
-      {asking && (
-        <ConfirmSheet
-          t={t} danger={asking.kind === 'delete'} busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)}
-          title={t(asking.kind === 'archive' ? 'quitus.folders.archiveTitle' : 'quitus.deleteTitle', { name: askedName })}
-          body={t(asking.kind === 'archive' ? 'quitus.folders.archiveBody' : 'quitus.deleteBody')}
-          confirmLabel={t(asking.kind === 'archive' ? 'quitus.folders.archive' : 'quitus.delete')}
-        />
-      )}
+      {confirmation}
     </>
   );
 }

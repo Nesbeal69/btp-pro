@@ -28,6 +28,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  FieldPath,
 } from 'firebase/firestore';
 import { presetLayout, toStoredPreferences } from '../src/utils/dashboardLayout.js';
 import { securityAuthorName } from '../src/utils/securityTalks.js';
@@ -924,6 +925,15 @@ test('dashboard preferences: only the account itself writes a bounded, well-form
     await assertFails(updateDoc(ref, { quitusColumns: invalid }));
   }
   await assertFails(updateDoc(ref, { quitusColumns, role: 'Admin' }));
+  // Modèles de quitus personnels : ajoutés et supprimés un par un, 20 au plus, par leur propriétaire.
+  const template = { name: 'Mon modèle', sections: [] };
+  await assertSucceeds(updateDoc(ref, new FieldPath('quitusTemplates', 'a-1'), template));
+  await assertSucceeds(updateDoc(ref, new FieldPath('quitusTemplates', 'b-2'), template));
+  await assertSucceeds(updateDoc(ref, new FieldPath('quitusTemplates', 'a-1'), deleteField()));
+  assert.deepEqual(Object.keys((await getDoc(ref)).data().quitusTemplates), ['b-2']);
+  await assertFails(updateDoc(ref, { quitusTemplates: 'x' }));
+  await assertFails(updateDoc(ref, { quitusTemplates: Object.fromEntries(Array.from({ length: 21 }, (_, index) => [`m${index}`, template])) }));
+  await assertFails(updateDoc(doc(testEnv.authenticatedContext('admin-a').firestore(), 'users', 'worker-a'), { quitusTemplates: {} }));
   for (const uid of ['worker-b', 'admin-a']) {
     const otherDb = testEnv.authenticatedContext(uid).firestore();
     await assertFails(updateDoc(doc(otherDb, 'users', 'worker-a'), { dashboardPrefs: { ...prefs, updatedAt: 1766448000001 } }));

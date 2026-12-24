@@ -2,7 +2,7 @@
 // Un champ s'ajoute au clic ou par glisser (souris) ; il se déplace par sa poignée (souris ou doigt) ou par ses flèches.
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlignLeft, ArrowDown, ArrowLeft, ArrowUp, CalendarClock, Camera, CircleDot, Copy, GripVertical, Hash, Loader2, PenLine, Plus, Redo2,
+  AlignLeft, ArrowDown, ArrowLeft, ArrowUp, CalendarClock, Camera, CircleDot, Copy, GripVertical, Hash, LayoutTemplate, Loader2, PanelTop, PenLine, Plus, Redo2,
   Smartphone, SquareCheck, Trash2, Type, Undo2, X,
 } from 'lucide-react';
 import ConfirmSheet from '../ConfirmSheet';
@@ -12,7 +12,7 @@ import { FieldInput, INPUT } from './QuitusFields';
 import { errorKey } from './QuitusFill';
 import { HeaderEditor, HeaderPreview } from './QuitusHeader';
 import {
-  allFields, companyHeader, createField, createSection, duplicateField, FIELD_TYPES, formError, hasCompanyInfo, insertField, LIMITS, logoPath, moveField,
+  allFields, companyHeader, createField, createSection, duplicateField, FIELD_TYPES, formError, insertField, LIMITS, logoPath, moveField,
   newId, patchField, patchSection,
   pushHistory, redo, removeField, startHistory, stepField, stepSection, undo,
 } from './quitusModel';
@@ -20,7 +20,7 @@ import {
 const ICONS = { text: Type, textarea: AlignLeft, choice: CircleDot, check: SquareCheck, number: Hash, datetime: CalendarClock, photo: Camera, signature: PenLine };
 const ICON_BUTTON = `app-icon ${FOCUS}`;
 
-function Palette({ t, onAdd, dragProps, columns = 'grid-cols-2' }) {
+function Palette({ t, onAdd, dragProps, columns = 'grid-cols-2', children }) {
   return (
     <div className={`grid gap-2 ${columns}`}>
       {FIELD_TYPES.map(type => {
@@ -31,6 +31,7 @@ function Palette({ t, onAdd, dragProps, columns = 'grid-cols-2' }) {
           </button>
         );
       })}
+      {children}
     </div>
   );
 }
@@ -141,7 +142,7 @@ function FieldCard({ t, item, number, first, last, dragging, handleProps, onPatc
   );
 }
 
-function Preview({ t, api, form }) {
+export function FormPreview({ t, api, form }) {
   return (
     <div className="mx-auto max-w-80 rounded-xl border-4 border-slate-800 bg-(--app-surface) p-2.5" data-quitus-preview>
       <div className="space-y-2.5">
@@ -164,7 +165,7 @@ function Preview({ t, api, form }) {
 }
 
 // `onDraft(form | null)` : formulaire non enregistré, gardé en mémoire si l'on change d'onglet ; `restored` : on le reprend.
-export default function QuitusFormEditor({ t, api, projectCode, forms = [], initial, restored = false, onSave, onClose, onDraft }) {
+export default function QuitusFormEditor({ t, api, projectCode, forms = [], initial, restored = false, onSave, onSaveTemplate, onClose, onDraft }) {
   const [history, setHistory] = useState(() => startHistory(initial));
   const form = history.present;
   const [side, setSide] = useState('fields');
@@ -211,18 +212,24 @@ export default function QuitusFormEditor({ t, api, projectCode, forms = [], init
   // Au doigt, la palette garde son défilement : on touche un champ pour l'ajouter.
   const paletteDrag = type => ({ onPointerDown: event => { if (event.pointerType === 'mouse') start(event, { type }, t(`quitus.types.${type}`)); } });
 
-  const save = async () => {
+  const submit = async action => {
     const code = formError(form);
     if (code) { setError(t(`quitus.errors.${code}`)); return; }
     setBusy(true);
     setError('');
-    try { await onSave(form); } catch (failure) {
+    try { await action(form); } catch (failure) {
       console.error('Formulaire de quitus non enregistré :', failure);
       setError(t(errorKey(failure)));
       setBusy(false);
     }
   };
-  const suggestion = hasCompanyInfo(form.header) ? null : companyHeader(forms, form.id);
+  // Un modèle est une copie : on reste dans l'éditeur pour créer aussi le dossier si besoin.
+  const saveTemplate = () => submit(async current => { await onSaveTemplate(current); setBusy(false); });
+  // En-tête au choix : ajouté, il reprend les informations d'entreprise déjà saisies sur ce chantier.
+  const addHeader = () => {
+    update(current => ({ ...current, header: companyHeader(forms, current.id) || {} }));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const removeSection = id => { updateSections(sections => sections.filter(section => section.id !== id)); setRemoving(null); };
   const marker = (sectionId, index) => drag?.target?.sectionId === sectionId && drag.target.index === index
     && <div className="h-1 rounded-full bg-blue-600" data-drop-marker />;
@@ -236,7 +243,8 @@ export default function QuitusFormEditor({ t, api, projectCode, forms = [], init
           <button type="button" disabled={!history.past.length} onClick={() => setHistory(undo)} aria-label={t('quitus.editor.undo')} title={t('quitus.editor.undo')} className={`${ICON_BUTTON} disabled:opacity-40`}><Undo2 className="h-4 w-4" aria-hidden="true" /></button>
           <button type="button" disabled={!history.future.length} onClick={() => setHistory(redo)} aria-label={t('quitus.editor.redo')} title={t('quitus.editor.redo')} className={`${ICON_BUTTON} disabled:opacity-40`}><Redo2 className="h-4 w-4" aria-hidden="true" /></button>
         </div>
-        <button type="button" disabled={busy} onClick={save} className={`${PRIMARY_BUTTON} ml-auto`}>{busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{t('quitus.editor.save')}</button>
+        <button type="button" disabled={busy} onClick={saveTemplate} className={`${CANCEL_BUTTON} ml-auto`}><LayoutTemplate className="h-4 w-4" aria-hidden="true" />{t('quitus.ownTemplates.save')}</button>
+        <button type="button" disabled={busy} onClick={() => submit(onSave)} className={PRIMARY_BUTTON}>{busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{t('quitus.editor.save')}</button>
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
 
@@ -245,10 +253,11 @@ export default function QuitusFormEditor({ t, api, projectCode, forms = [], init
           <label className="app-panel block p-4 text-sm font-semibold text-slate-800">{t('quitus.editor.name')}
             <input maxLength={LIMITS.formName} value={form.name} placeholder={t('quitus.editor.namePlaceholder')} onChange={event => { const { value } = event.target; update(current => ({ ...current, name: value }), 'name'); }} className={`${INPUT} mt-1 font-normal`} />
           </label>
-          <HeaderEditor
-            t={t} api={api} header={form.header} folderName={form.name} suggestion={suggestion} makeLogoPath={() => logoPath(projectCode, form.id, newId())}
+          {form.header && <HeaderEditor
+            t={t} api={api} header={form.header} folderName={form.name} makeLogoPath={() => logoPath(projectCode, form.id, newId())}
             onChange={(changes, key) => update(current => ({ ...current, header: { ...current.header, ...changes } }), key ? `header-${key}` : '')}
-          />
+            onRemove={() => update(({ header: _header, ...current }) => current)}
+          />}
           <div ref={canvasRef} className="space-y-4">
             {form.sections.map((section, at) => (
               <div key={section.id} data-section={section.id} className="app-panel space-y-2.5 p-3 md:p-4">
@@ -294,9 +303,15 @@ export default function QuitusFormEditor({ t, api, projectCode, forms = [], init
           <h3 className="text-base font-bold text-slate-950 lg:hidden">{t('quitus.editor.preview')}</h3>
           <div className={side === 'fields' ? 'hidden space-y-2 lg:block' : 'hidden'}>
             <p className="text-[13px] text-slate-600">{t('quitus.editor.fieldsHint')}</p>
-            <Palette t={t} onAdd={addToLast} dragProps={paletteDrag} />
+            <Palette t={t} onAdd={addToLast} dragProps={paletteDrag}>
+              {!form.header && (
+                <button type="button" data-add-header onClick={addHeader} className={`app-choice col-span-2 flex min-h-11 items-center gap-2 px-2.5 text-left text-[13px] font-semibold text-slate-800 ${FOCUS}`}>
+                  <PanelTop className="h-4 w-4 shrink-0 text-blue-600" aria-hidden="true" />{t('quitus.header.card')}
+                </button>
+              )}
+            </Palette>
           </div>
-          <div className={side === 'preview' ? '' : 'lg:hidden'}><Preview t={t} api={api} form={form} /></div>
+          <div className={side === 'preview' ? '' : 'lg:hidden'}><FormPreview t={t} api={api} form={form} /></div>
         </aside>
       </div>
 

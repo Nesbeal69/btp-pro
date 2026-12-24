@@ -88,12 +88,33 @@ export function cleanHeader(header) {
 }
 export const hasCompanyInfo = header => COMPANY_KEYS.some(key => clean(header?.[key]));
 
-// Entreprise et pied de page du dossier modifié le plus récemment, pour préremplir un autre dossier (sans titre ni introduction).
+// Entreprise et pied de page du dossier modifié le plus récemment, proposés quand on ajoute un en-tête (sans titre ni introduction).
 export function companyHeader(forms, exceptId = '') {
   const [latest] = forms.filter(form => form.id !== exceptId && hasCompanyInfo(form.header)).sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
   if (!latest) return null;
   const { title: _title, intro: _intro, ...shared } = cleanHeader(latest.header);
   return shared;
+}
+
+// --- Modèles personnels, dans le profil (users/{uid}.quitusTemplates), donc disponibles sur tous les chantiers ----
+
+export const MAX_TEMPLATES = 20;
+// Sans le logo : son fichier appartient au chantier.
+export function ownTemplate(form) {
+  const { header, ...content } = cleanForm(form);
+  const { logo: _logo, ...shared } = header || {};
+  return { ...content, ...(Object.keys(shared).length ? { header: shared } : {}) };
+}
+export const ownTemplates = saved => Object.entries(saved && typeof saved === 'object' ? saved : {})
+  .filter(([, item]) => typeof item?.name === 'string' && Array.isArray(item.sections))
+  .map(([id, item]) => ({ ...item, id }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+export const templateNamed = (templates, name) => templates.find(item => item.name.toLowerCase() === clean(name).toLowerCase());
+// Nouveau dossier depuis un modèle personnel : l'en-tête reprend le logo déjà utilisé sur ce chantier.
+export function formFromOwnTemplate(template, forms) {
+  const form = duplicateForm(template, template.name);
+  const logo = form.header && companyHeader(forms)?.logo;
+  return logo ? { ...form, header: { ...form.header, logo } } : form;
 }
 
 // Lignes de l'entreprise, dans l'ordre d'affichage (PDF et aperçu).

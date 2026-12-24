@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -3859,6 +3859,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     columns => updateDoc(doc(db, 'users', authUserUid), { quitusColumns: columns }),
     [authUserUid]
   );
+  // Un seul modèle écrit à la fois : ceux enregistrés depuis un autre appareil sont gardés.
+  const saveQuitusTemplate = useCallback(async (id, template) => {
+    await updateDoc(doc(db, 'users', authUserUid), new FieldPath('quitusTemplates', id), template || deleteField());
+    setCurrentUser(previous => {
+      if (!previous) return previous;
+      const { [id]: _replaced, ...others } = previous.quitusTemplates || {};
+      return { ...previous, quitusTemplates: template ? { ...others, [id]: template } : others };
+    });
+  }, [authUserUid]);
   const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
     uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
     fieldFirst: dashboardTodayProfile === 'terrain',
@@ -7871,6 +7880,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               readOnly={activeProjectArchived}
               savedColumns={currentUser?.quitusColumns}
               saveColumns={saveQuitusColumns}
+              savedTemplates={currentUser?.quitusTemplates}
+              saveTemplate={saveQuitusTemplate}
               onNotify={showFeedbackToast}
             />
           </Suspense>

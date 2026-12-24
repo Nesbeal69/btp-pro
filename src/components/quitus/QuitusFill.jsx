@@ -187,7 +187,6 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
       {(!locked || quitus.status === 'signed') && (
         <div className="app-panel space-y-3 p-4">
           <h3 className="text-base font-bold text-slate-950">{t('quitus.sign.title')}</h3>
-          <p className="text-sm text-slate-700">{t('quitus.sign.attestation')}</p>
           {quitus.status === 'signed' ? (
             <>
               <img src={quitus.signature} alt={t('quitus.sign.title')} className="h-32 max-w-full object-contain" />

@@ -320,6 +320,25 @@ test('en-tête : nouveau dossier prérempli depuis le plus récent, sans son tit
   assert.equal(model.companyHeader([]), null);
 });
 
+test('modèles personnels : copie sans logo, nouveaux identifiants, logo du chantier repris', () => {
+  const form = { ...model.formFromTemplate('reception', t), id: 'x', name: ' Mon modèle ', header: { ...HEADER, logoBlob: {} } };
+  const template = model.ownTemplate(form);
+  assert.equal(template.name, 'Mon modèle');
+  assert.equal('logo' in template.header || 'logoBlob' in template.header || 'id' in template, false);
+  assert.equal('header' in model.ownTemplate({ ...form, header: { logo: 'x' } }), false);
+  const [saved, ...rest] = model.ownTemplates({ m1: template, bad: { name: 1 }, worse: null });
+  assert.equal(rest.length, 0);
+  assert.equal(saved.id, 'm1');
+  assert.deepEqual(model.ownTemplates(undefined), []);
+  assert.equal(model.templateNamed([saved], 'mon MODÈLE '), saved);
+  const created = model.formFromOwnTemplate(saved, [{ id: 'a', updatedAt: 1, header: HEADER }]);
+  assert.notEqual(created.id, 'm1');
+  assert.notEqual(created.sections[0].fields[0].id, saved.sections[0].fields[0].id);
+  assert.equal(created.header.logo, HEADER.logo);
+  assert.equal(model.formFromOwnTemplate({ ...saved, header: undefined }, [{ id: 'a', header: HEADER }]).header, undefined);
+  assert.equal(model.formError(created), '');
+});
+
 test('en-tête figé : un quitus signé garde le sien, un brouillon suit le dossier', () => {
   const list = [{ id: 'f', header: { company: 'Nouvelle adresse' } }];
   assert.equal(model.quitusHeader({ formId: 'f', status: 'draft' }, list).company, 'Nouvelle adresse');

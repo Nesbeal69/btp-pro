@@ -110,7 +110,6 @@ export async function buildQuitusPdf({ quitus, header = null, logo = null, appLo
 
   ensure(75);
   heading(t('quitus.sign.title'));
-  write(t('quitus.sign.attestation'));
   y += 2;
   if (signed) {
     image(quitus.signature, 80, 32);

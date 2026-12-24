@@ -26,7 +26,7 @@ function useLogo(api, header) {
 }
 
 // `makeLogoPath()` : nouveau chemin Storage à chaque image, car un quitus signé peut encore utiliser l'ancienne.
-export function HeaderEditor({ t, api, header, folderName, suggestion, makeLogoPath, onChange }) {
+export function HeaderEditor({ t, api, header, folderName, makeLogoPath, onChange, onRemove }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -51,12 +51,12 @@ export function HeaderEditor({ t, api, header, folderName, suggestion, makeLogoP
   };
   return (
     <section className="app-panel space-y-4 p-4" data-quitus-header-editor>
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-slate-950">{t('quitus.header.heading')}</h3>
+          <h3 className="text-base font-bold text-slate-950">{t('quitus.header.card')}</h3>
           <p className="text-[13px] text-slate-600">{t('quitus.header.hint')}</p>
         </div>
-        {suggestion && <button type="button" onClick={() => onChange(suggestion)} className={CANCEL_BUTTON}>{t('quitus.header.reuse')}</button>}
+        <button type="button" onClick={onRemove} aria-label={t('quitus.header.remove')} title={t('quitus.header.remove')} className={`app-icon ${FOCUS}`}><Trash2 className="h-4 w-4 text-red-700" aria-hidden="true" /></button>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {logo.state && (
@@ -86,7 +86,7 @@ export function HeaderEditor({ t, api, header, folderName, suggestion, makeLogoP
         <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-800">
           <input type="checkbox" checked={header?.hideFooter !== true} onChange={event => onChange({ hideFooter: !event.target.checked })} className={`h-4 w-4 accent-blue-600 ${FOCUS}`} />{t('quitus.header.showFooter')}
         </label>
-        {header?.hideFooter !== true && field('footer', { rows: 2, placeholder: t('quitus.header.footerHint') })}
+        {header?.hideFooter !== true && field('footer', { rows: 2 })}
       </div>
     </section>
   );

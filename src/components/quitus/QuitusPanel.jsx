@@ -3,7 +3,9 @@ import { useQuitusColumns } from '../../hooks/useQuitusColumns';
 import QuitusTab from './QuitusTab';
 import * as api from './quitusApi';
 
-export default function QuitusPanel({ savedColumns, saveColumns, ...props }) {
+export default function QuitusPanel({ savedColumns, saveColumns, saveTemplate, ...props }) {
   const { folders, save } = useQuitusColumns({ uid: props.uid, remote: savedColumns, saveRemote: saveColumns });
-  return <QuitusTab api={api} columns={folders} onSaveColumns={save} {...props} />;
+  // Une écriture par modèle enregistré ou supprimé (`template` null). Hors ligne : refusé avec un message, sans attente.
+  const onSaveTemplate = async (id, template) => { api.requireNetwork(); await saveTemplate(id, template); };
+  return <QuitusTab onSaveTemplate={onSaveTemplate} api={api} columns={folders} onSaveColumns={save} {...props} />;
 }

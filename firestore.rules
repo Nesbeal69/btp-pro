@@ -491,6 +491,11 @@ service cloud.firestore {
           && prefs.folders is map && prefs.folders.size() <= 100;
       }
 
+      // Modèles de quitus personnels, au nombre de 20 au plus.
+      function validQuitusTemplates(templates) {
+        return templates is map && templates.size() <= 20;
+      }
+
       function validProfileRole(role) {
         return role is string
           && role.matches('(?s).*\\S.*')
@@ -635,10 +640,12 @@ service cloud.firestore {
             || validDashboardPrefs(request.resource.data.dashboardPrefs))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quitusColumns'])
             || validQuitusColumns(request.resource.data.quitusColumns))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quitusTemplates'])
+            || validQuitusTemplates(request.resource.data.quitusTemplates))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'language', 'activeChantierCode',
-            'projectCode', 'adminProjectCode', 'dashboardPrefs', 'quitusColumns'
+            'projectCode', 'adminProjectCode', 'dashboardPrefs', 'quitusColumns', 'quitusTemplates'
           ])
           && (
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
