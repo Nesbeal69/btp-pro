@@ -1,7 +1,7 @@
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { appointmentOf, unitKey, urgencyOf } from '../../utils/reclamations';
 import { Place, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
-import { PRIMARY, SECONDARY, URGENCY_STYLES } from './reclamationStyle';
+import { DANGER, SECONDARY, URGENCY_STYLES } from './reclamationStyle';
 
 const WEEKDAYS = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1)); // du lundi au dimanche
 const PANEL = 'min-w-0 app-panel p-4 md:p-5';
@@ -70,7 +70,7 @@ export default function ReclamationAgenda({ t, locale, today, agenda, actions })
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => onGoTo(today)} className={SECONDARY}>{t('common.today')}</button>
             {overdue.length > 0 && (
-              <button type="button" onClick={() => onGoTo(overdue[overdue.length - 1].rdvDate)} className={`${SECONDARY} text-red-800`}>{t('complaints.viewDelays', { count: overdue.length })}</button>
+              <button type="button" onClick={() => onGoTo(overdue[overdue.length - 1].rdvDate)} className={DANGER}>{t('complaints.viewDelays', { count: overdue.length })}</button>
             )}
           </div>
         </div>
@@ -86,7 +86,7 @@ export default function ReclamationAgenda({ t, locale, today, agenda, actions })
             <RdvBox t={t} locale={locale} rdv={appointmentOf(item, today)} />
             <p className="break-words text-sm font-semibold text-slate-950"><Title t={t} item={item} /></p>
             <div className="flex flex-wrap gap-2">
-              {actions.canUpdate(item) && <button type="button" onClick={() => actions.onUpdate(item)} className={PRIMARY}>{t('complaints.update')}</button>}
+              {actions.canUpdate(item) && <button type="button" onClick={() => actions.onUpdate(item)} className={SECONDARY}>{t('complaints.update')}</button>}
               {actions.canEdit(item) && <button type="button" onClick={() => actions.onEdit(item)} className={SECONDARY}>{t('complaints.editAppointment')}</button>}
               <button type="button" onClick={() => actions.onOpen(unitKey(item), item.firestoreId)} className={SECONDARY}>{t('complaints.details')}</button>
             </div>

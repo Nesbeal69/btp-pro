@@ -280,9 +280,9 @@ export default function EquipmentTab({
 
   const kpiTiles = [
     { key: 'all', label: t('tools.kpi.total'), value: kpis.total, Icon: Wrench },
-    { key: 'assigned', label: t('tools.kpi.assigned'), value: kpis.assigned, Icon: UserCheck },
-    { key: 'free', label: t('tools.kpi.free'), value: kpis.free, Icon: CheckCircle2, icon: 'text-emerald-700' },
-    { key: 'problems', label: t('tools.kpi.problems'), value: kpis.problems, Icon: AlertTriangle, icon: kpis.problems ? 'text-red-700' : undefined },
+    { key: 'assigned', label: t('tools.kpi.assigned'), value: kpis.assigned, Icon: UserCheck, tone: 'watch' },
+    { key: 'free', label: t('tools.kpi.free'), value: kpis.free, Icon: CheckCircle2, tone: 'ok' },
+    { key: 'problems', label: t('tools.kpi.problems'), value: kpis.problems, Icon: AlertTriangle, tone: 'problem' },
   ];
 
   const advancedCount = ['holder', 'brand', 'category'].filter(key => filters[key] !== 'all').length + (filters.archived ? 1 : 0);

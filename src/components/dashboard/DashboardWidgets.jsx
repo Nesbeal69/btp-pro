@@ -14,7 +14,8 @@ import { KPI_VALUE, PANEL_LINK, PANEL_TITLE } from './widgetStyle';
 // Mobile : toujours une colonne.
 const COLUMNS = {
   kpi: { equal: 'sm:grid-cols-2', left: 'sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]', right: 'sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' },
-  panel: { equal: 'md:grid-cols-2', left: 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]', right: 'md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' },
+  // Grandes cartes : 7/12 et 5/12, dans l'ordre choisi.
+  panel: { equal: 'md:grid-cols-2', left: 'lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]', right: 'lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]' },
 };
 const rowColumns = ({ size, ids: [left, right] }) => {
   if (!right) return '';
@@ -170,7 +171,7 @@ export default function DashboardWidgets({ t, locale, ids, panels = {}, counts, 
   }
 
   return (
-    <div className="space-y-3 md:space-y-4">
+    <div className="space-y-3 md:space-y-5">
       {layoutRows(ids.filter(id => panels[id] !== null)).map(row => {
         if (row.size === 'kpi') {
           return (
@@ -180,7 +181,7 @@ export default function DashboardWidgets({ t, locale, ids, panels = {}, counts, 
           );
         }
         return (
-          <div key={row.ids.join()} className={`grid gap-3 md:gap-4 ${rowColumns(row)}`}>
+          <div key={row.ids.join()} className={`grid grid-cols-1 gap-3 md:gap-5 ${rowColumns(row)}`}>
             {row.ids.map(id => renderPanel(id, row.ids.length === 1))}
           </div>
         );

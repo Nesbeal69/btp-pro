@@ -1,11 +1,11 @@
 import { AlertTriangle, CalendarClock, Check, Clock, Minus, Wrench } from 'lucide-react';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
+import { DANGER_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 
 // Couleurs réservées aux statuts. Contrastes testés.
 export const KPI_STYLES = Object.freeze({
-  critical: { Icon: AlertTriangle, icon: 'text-red-700' },
-  open: { Icon: Wrench, icon: 'text-slate-500' },
-  rdvToday: { Icon: CalendarClock, icon: 'text-slate-500' },
+  critical: { Icon: AlertTriangle, tone: 'problem' },
+  open: { Icon: Wrench, tone: 'watch' },
+  rdvToday: { Icon: CalendarClock, tone: 'info' },
 });
 
 export const URGENCY_STYLES = Object.freeze({
@@ -19,3 +19,4 @@ export const PRIMARY = PRIMARY_BUTTON;
 // Action principale de la page (« Nouvelle réclamation »).
 export const CTA = PRIMARY_BUTTON;
 export const SECONDARY = SECONDARY_BUTTON;
+export const DANGER = DANGER_BUTTON;

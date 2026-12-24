@@ -1,7 +1,7 @@
 import { ArrowUpRight, FileText } from 'lucide-react';
 import { resolveTaskColor, taskColorStyle } from '../../utils/planColors';
 import { planRecipientName } from '../../utils/planningAssignments';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
+import { SECONDARY_BUTTON } from '../ui/focus';
 import PanelTitle from './PanelTitle';
 import { PANEL_LINK } from './widgetStyle';
 
@@ -60,7 +60,7 @@ export default function DashboardPlanning({ t, tasks, timeOf, onOpenFile, onOpen
         <p className="app-well mt-3 p-3.5 text-sm text-slate-600">{t('dashboard.noTask')}</p>
       )}
       <div className="mt-auto pt-3">
-        <button type="button" onClick={onOpenPlanning} className={`${PRIMARY_BUTTON} relative z-1 w-full sm:w-auto`}>
+        <button type="button" onClick={onOpenPlanning} className={`${SECONDARY_BUTTON} relative z-1 w-full sm:w-auto`}>
           {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>

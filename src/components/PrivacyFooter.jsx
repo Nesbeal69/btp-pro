@@ -25,7 +25,8 @@ function Section({ title, icon: Icon, highlighted = false, children }) {
   );
 }
 
-export default function PrivacyFooter({ showLogo = false }) {
+// `inApp` : pied de page de l'application connectée, sur toute la largeur et sans pictogramme.
+export default function PrivacyFooter({ showLogo = false, inApp = false }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('privacy');
@@ -71,12 +72,12 @@ export default function PrivacyFooter({ showLogo = false }) {
   return (
     <>
       {/* Pied de page discret */}
-      <footer className="w-full border-t border-slate-200 bg-slate-50 py-4 px-4 mt-auto">
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <footer className={`w-full border-t border-slate-200 bg-slate-50 mt-auto ${inApp ? 'px-4 py-3.5 lg:px-6' : 'py-4 px-4'}`}>
+        <div className={`flex flex-col sm:flex-row items-center justify-between gap-2 text-xs ${inApp ? 'text-slate-600' : 'max-w-5xl mx-auto text-slate-500'}`}>
           <div className="flex items-center gap-2">
             {showLogo ? (
               <img src="/logo-off.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
-            ) : (
+            ) : !inApp && (
               <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
             )}
             <span>
@@ -90,7 +91,7 @@ export default function PrivacyFooter({ showLogo = false }) {
                 key={tab}
                 type="button"
                 onClick={() => openModalWithTab(tab)}
-                className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
+                className={`text-slate-600 hover:text-blue-600 underline-offset-2 font-medium transition-colors cursor-pointer ${inApp ? 'min-h-10 hover:underline sm:min-h-0' : 'underline'}`}
               >
                 {t(tab === 'mentions' ? 'footer.legal' : tab === 'privacy' ? 'footer.privacy' : 'footer.terms')}
               </button>

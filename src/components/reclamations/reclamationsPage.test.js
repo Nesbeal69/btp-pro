@@ -10,12 +10,14 @@ let server;
 let Page;
 let Detail;
 let styles;
+let STAT_TONES;
 let groupByUnit;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: Page } = await server.ssrLoadModule('/src/components/reclamations/ReclamationsPage.jsx'));
   ({ default: Detail } = await server.ssrLoadModule('/src/components/reclamations/ReclamationDetailSheet.jsx'));
   styles = await server.ssrLoadModule('/src/components/reclamations/reclamationStyle.js');
+  ({ STAT_TONES } = await server.ssrLoadModule('/src/components/ui/StatStrip.jsx'));
   ({ groupByUnit } = await server.ssrLoadModule('/src/utils/reclamations.js'));
 });
 after(async () => { await server.close(); delete globalThis.window; });
@@ -116,9 +118,10 @@ test('agenda et états vides', () => {
 });
 
 test('WCAG AA : textes lisibles sur les indicateurs, les badges et les encarts RDV', () => {
-  for (const { surface, icon } of Object.values(styles.KPI_STYLES)) {
-    assert.equal(surface, undefined); // indicateurs neutres : seule l'icône porte un statut
+  for (const { tone } of Object.values(styles.KPI_STYLES)) {
+    const { edge, icon } = STAT_TONES[tone];
     assert.ok(contrast(icon.replace('text-', ''), 'white') >= 4.5, icon);
+    assert.ok(edge.startsWith('border-l-'), edge);
   }
   for (const { badge } of Object.values(styles.URGENCY_STYLES)) {
     const [, background, text] = /bg-(\S+) text-(\S+)/.exec(badge);

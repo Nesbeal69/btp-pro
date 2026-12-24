@@ -9,7 +9,7 @@ import RequestDetailSheet from './RequestDetailSheet';
 import RequestTable from './RequestTable';
 import { FOCUS, CTA, KPI_STYLES, SECONDARY, STATUS_STYLES } from './requestStyle';
 
-const FIELD = `app-field min-w-0 text-[13px] ${FOCUS}`;
+const FIELD = `app-field min-w-0 text-sm ${FOCUS}`;
 
 // Onglet Matériel. `requests` : demandes déjà chargées et limitées au rôle par App.jsx (aucune lecture ici).
 // `actions` porte les droits réels ; `workers` et `onSms` ne sont fournis qu'à l'admin.
@@ -33,7 +33,7 @@ export default function RequestsPage({ t, locale, requests, workers = null, stat
 
       <StatStrip
         label={t('nav.material')}
-        items={Object.entries(KPI_STYLES).map(([id, { Icon, filter, labelKey, icon }]) => ({ id, Icon, icon, label: t(labelKey), value: counts[id], onClick: () => show(filter) }))}
+        items={Object.entries(KPI_STYLES).map(([id, { Icon, filter, labelKey, tone }]) => ({ id, Icon, tone, label: t(labelKey), value: counts[id], onClick: () => show(filter) }))}
       />
 
       <div className="flex flex-wrap items-center gap-2">
