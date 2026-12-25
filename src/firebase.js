@@ -84,6 +84,13 @@ export const localData = createLocalData({
   close: terminate,
   erase: clearIndexedDbPersistence,
   onOpen: firestore => { db = firestore; dbListener?.(firestore); },
+  // Un onglet figé ne bloque pas la connexion : au bout de 5 s, on continue sans attendre.
+  lock: action => {
+    if (!navigator.locks || !AbortSignal.timeout) return action();
+    let started = false;
+    return navigator.locks.request('btp:local-data', { signal: AbortSignal.timeout(5000) }, () => { started = true; return action(); })
+      .catch(error => { if (started) throw error; return action(); });
+  },
 });
 export function onDbChange(listener) {
   dbListener = listener;

@@ -108,3 +108,56 @@ test('stockage du navigateur refusé : l’application s’ouvre quand même', a
   await data.release();
   assert.equal(db.persistent, true);
 });
+
+test('accès retiré à un chantier : cache marqué, puis effacé au rechargement avant toute lecture', async () => {
+  const first = setup();
+  await first.data.claim('a');
+  assert.equal(first.data.noteProjects(['P1', 'P2'], true), false, 'premier relevé');
+  assert.equal(first.data.noteProjects(['P1', 'P2', 'P3'], true), false, 'accès ajouté');
+  assert.equal(first.data.noteProjects(['P1'], false), false, 'réponse du cache : rien à conclure');
+  first.data.markSynced('k');
+  assert.equal(first.data.noteProjects(['P1', 'P3'], true), true);
+  const next = setup({ storage: first.storage });
+  await next.data.claim('a');
+  assert.deepEqual(next.log, ['close 1', 'erase 1']);
+  assert.equal(next.data.wasSynced('k'), false);
+  assert.equal(next.data.noteProjects(['P1', 'P3'], true), false, 'pas de rechargement en boucle');
+  const later = setup({ storage: first.storage });
+  await later.data.claim('a');
+  assert.deepEqual(later.log, [], 'effacé une seule fois');
+});
+
+test('accès retiré pendant que l’application était fermée', async () => {
+  const first = setup();
+  await first.data.claim('a');
+  first.data.noteProjects(['P1'], true);
+  const next = setup({ storage: first.storage });
+  await next.data.claim('a');
+  assert.equal(next.data.noteProjects(['P1'], false), false);
+  assert.equal(next.data.noteProjects([], true), true);
+});
+
+test('accès retiré avec deux onglets : le second se recharge sans effacer le nouveau cache du premier', async () => {
+  const one = setup();
+  await one.data.claim('a');
+  one.data.noteProjects(['P1', 'P2'], true);
+  const two = setup({ storage: one.storage });
+  await two.data.claim('a');
+  two.data.noteProjects(['P1', 'P2'], true);
+  one.data.noteProjects(['P1'], true);
+  const oneReloaded = setup({ storage: one.storage });
+  await oneReloaded.data.claim('a');
+  oneReloaded.data.noteProjects(['P1'], true);
+  assert.equal(two.data.noteProjects(['P1'], true), true);
+  const twoReloaded = setup({ storage: one.storage });
+  await twoReloaded.data.claim('a');
+  assert.deepEqual(twoReloaded.log, []);
+});
+
+test('« Rester connecté » décoché : rien sur l’appareil, donc aucun rechargement', async () => {
+  const { data } = setup();
+  await data.prepare(false);
+  await data.claim('a');
+  data.noteProjects(['P1'], true);
+  assert.equal(data.noteProjects([], true), false);
+});
