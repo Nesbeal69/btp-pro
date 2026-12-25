@@ -26,5 +26,9 @@
   }, true);
 
   // Écran chargé à la demande (onglet) introuvable : l'ancienne version n'est plus en ligne.
-  window.addEventListener('vite:preloadError', function () { reloadOnce(0); });
+  // Pas de recharge pour un chargement d'avance (src/privateViews.jsx) ni hors connexion : la page serait perdue.
+  window.addEventListener('vite:preloadError', function () {
+    if (window.btpPreloading || (window.navigator && window.navigator.onLine === false)) return;
+    reloadOnce(0);
+  });
 })();

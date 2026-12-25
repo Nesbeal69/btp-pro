@@ -22,20 +22,10 @@ import AppHeader from './components/AppHeader';
 import AppSidebar from './components/AppSidebar';
 import WorkerCard from './components/workers/WorkerCard';
 import { initials, teamTones } from './components/workers/workerStyle';
-import DashboardActivity from './components/DashboardActivity';
 import { openLegalDocument } from './components/legalDocuments';
-import DashboardToday from './components/DashboardToday';
-import DashboardCustomizeSheet from './components/dashboard/DashboardCustomizeSheet';
-import DashboardHeader from './components/dashboard/DashboardHeader';
-import DaySummary from './components/dashboard/DaySummary';
 import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
-import DashboardPlanning from './components/dashboard/DashboardPlanning';
-import DashboardWidgets from './components/dashboard/DashboardWidgets';
-import ReclamationsPage from './components/reclamations/ReclamationsPage';
-import ReclamationUpdateSheet from './components/reclamations/ReclamationUpdateSheet';
 import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
 import { reclamationOrigin } from './utils/reclamationQuitus';
-import RequestsPage from './components/requests/RequestsPage';
 import { placeName } from './utils/reclamationText';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
 import { buildFieldTeam, buildWeekHours, countReclamationAppointments } from './utils/dashboardData';
@@ -43,7 +33,13 @@ import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboar
 import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
-import Vitrine from './vitrine/Vitrine';
+import { lazyModule, lazyView } from './components/ui/lazyView';
+import {
+  BillingPanel, CompanyEquipmentView, DashboardActivity, DashboardCustomizeSheet, DashboardHeader, DashboardPlanning,
+  DashboardToday, DashboardWidgets, DaySummary, EquipmentModeGate, EquipmentSettings, EquipmentTab, PlanAttachedFiles,
+  PlanCategoryField, PlanSlotSelect, PlanningMatrix, PlanningMemberSheet, PlanningPlanCard, PlanningTable, PointageTab,
+  ReclamationUpdateSheet, ReclamationsPage, RequestsPage, preloadPrivateViews,
+} from './privateViews';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
 import DeleteAccountSection from './components/DeleteAccountSection';
 import EmailConfirmationBanner from './components/EmailConfirmationBanner';
@@ -62,7 +58,7 @@ const ProjectPage = React.lazy(() => import('./components/project/ProjectPage'))
 const QuitusPanel = React.lazy(() => import('./components/quitus/QuitusPanel'));
 const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
-import { supportedLanguages } from './i18n/translations';
+import { supportedLanguages } from './i18n/languages';
 import {
   buildProjectMembershipFields,
   canonicalMembershipId,
@@ -95,11 +91,7 @@ import {
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
-import EquipmentTab from './components/equipment/EquipmentTab';
 import { isDocumentManager } from './components/documents/documentsModel';
-import EquipmentModeGate from './components/equipment/EquipmentModeGate';
-import CompanyEquipmentView from './components/equipment/CompanyEquipmentView';
-import EquipmentSettings from './components/equipment/EquipmentSettings';
 import { equipmentModesEnabled } from './components/equipment/equipmentMode';
 import {
   CONDITIONS as EQUIPMENT_CONDITIONS,
@@ -144,11 +136,8 @@ import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
   legacyNotificationsActive, notificationsToMarkRead,
 } from './utils/notificationState';
-import PointageTab from './components/pointage/PointageTab';
-import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
-import BillingPanel from './components/BillingPanel';
 import LockedTab, { PlanLockDialog } from './components/PlanLock';
 import AuthScreen from './components/AuthScreen';
 import { helpAudience } from './help/helpContent';
@@ -230,10 +219,6 @@ import {
   isWorkingDay,
   normalizePointage,
 } from './components/pointage/pointageModel';
-import PlanningMatrix from './components/PlanningMatrix';
-import PlanningMemberSheet from './components/PlanningMemberSheet';
-import PlanningPlanCard from './components/PlanningPlanCard';
-import PlanningTable from './components/PlanningTable';
 import EmptyState from './components/ui/EmptyState';
 import PageHeader from './components/ui/PageHeader';
 import SearchField from './components/ui/SearchField';
@@ -241,11 +226,9 @@ import Segmented from './components/ui/Segmented';
 import StatStrip from './components/ui/StatStrip';
 import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
 import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
-import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
 import { selectPlanFiles } from './utils/planAttachments';
-import PlanAttachedFiles from './components/PlanAttachedFiles';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
@@ -311,6 +294,15 @@ import {
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
 const SHOW_LANDING_PAGE = true;
+
+// Vitrine : hors du chargement de /login, mais demandée dès l'ouverture quand c'est elle qui sera affichée.
+const loadVitrine = lazyModule(() => import('./vitrine/Vitrine'));
+const Vitrine = lazyView(loadVitrine, 'default', <div className="min-h-screen bg-slate-950" aria-busy="true" />);
+const startsOnVitrine = () => initialShowVitrine({
+  pathname: currentPathname(),
+  knownAccount: readLocalStorage('batirplus_has_account') === 'true',
+  landingEnabled: SHOW_LANDING_PAGE,
+});
 
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
@@ -462,6 +454,8 @@ const writeSignupStep = (step, { push = false } = {}) => {
   else if (signupStepFromSearch(search) !== step) window.history.replaceState(window.history.state, '', url);
 };
 
+if (typeof window !== 'undefined' && startsOnVitrine()) loadVitrine().catch(() => {});
+
 const subscribeToSnapshot = (reference, onNext, onError, options = {}) => {
   const reportError = error => {
     if (onError) {
@@ -552,13 +546,7 @@ function AppContent() {
   const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
-  const [showVitrine, setShowVitrine] = useState(
-    () => initialShowVitrine({
-      pathname: currentPathname(),
-      knownAccount: readLocalStorage('batirplus_has_account') === 'true',
-      landingEnabled: SHOW_LANDING_PAGE,
-    })
-  );
+  const [showVitrine, setShowVitrine] = useState(startsOnVitrine);
   const [authMode, setAuthMode] = useState(() => (
     typeof window !== 'undefined' && isLoginPath(currentPathname()) && signupStepFromSearch(window.location.search) ? 'register' : 'login'
   ));
@@ -2008,6 +1996,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       unsubscribeAuth?.();
     };
   }, [firebaseReady]);
+
+  // Écrans privés : téléchargés une fois la session ouverte, jamais pour un visiteur.
+  useEffect(() => {
+    if (authenticatedUserId) preloadPrivateViews();
+  }, [authenticatedUserId]);
 
   // Garde l'URL alignée sur l'écran affiché, sans créer d'entrée d'historique :
   // compte connu non connecté sur `/` → `/login` ; utilisateur connecté sur `/login` → `/`.

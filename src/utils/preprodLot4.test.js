@@ -20,7 +20,7 @@ async function recovery({ dialog = false, rendered = false } = {}) {
   };
   const document = { querySelector: () => (dialog ? {} : null), getElementById: () => ({ hasChildNodes: () => rendered }) };
   vm.runInNewContext(await root('public/recovery.js'), { window, document, Date, Number, String });
-  return { listeners, reloads: () => reloads };
+  return { window, listeners, reloads: () => reloads };
 }
 const missing = src => ({ target: { tagName: 'SCRIPT', src } });
 
@@ -38,6 +38,24 @@ test('page blanche : jamais de recharge pendant une saisie', async () => {
   const page = await recovery({ dialog: true, rendered: true });
   page.listeners['vite:preloadError']();
   assert.equal(page.reloads(), 0);
+});
+
+test('chargement d’avance ou hors connexion : un écran manquant ne recharge pas la page', async () => {
+  for (const state of [{ btpPreloading: true }, { navigator: { onLine: false } }]) {
+    const page = await recovery({ rendered: true });
+    Object.assign(page.window, state);
+    page.listeners['vite:preloadError']();
+    assert.equal(page.reloads(), 0);
+  }
+});
+
+test('premier chargement : fichiers versionnés gardés un an, une seule langue de secours', async () => {
+  const { headers } = JSON.parse(await root('vercel.json'));
+  const assets = headers.find(rule => rule.source === '/assets/(.*)');
+  assert.match(assets.headers[0].value, /max-age=31536000, immutable/);
+  for (const file of ['src/App.jsx', 'src/main.jsx', 'src/i18n/I18nProvider.jsx', 'src/i18n/LanguageSelector.jsx', 'src/i18n/dictionaries.js']) {
+    assert.doesNotMatch(await root(file), /^import .*(\/translations|locales\/(en|pt|ro))/m, file);
+  }
 });
 
 test('adresses : un fichier absent ou une page inconnue ne renvoie plus l’accueil', async () => {
