@@ -1384,6 +1384,8 @@ export default {
   attendance: {
     description: 'Registe as suas horas todos os dias: o seu chefe de equipa valida-as.',
     teamDescription: 'Acompanhe, corrija e valide as horas da equipa, semana a semana.',
+    leadDescription: "Registe as suas horas todos os dias: um administrador da obra valida-as.",
+    view: { label: "Horas apresentadas", team: "A minha equipa", mine: "As minhas horas" },
     notFieldRole: 'A sua função (escritório / direção) não tem registo de horas pessoal.',
     weekLabel: 'Semana {{week}} · {{year}}',
     thisWeek: 'Voltar a esta semana',
@@ -1395,7 +1397,7 @@ export default {
     countRejected: '{{count}} recusado(s)',
     workerHelp: 'Registe no próprio dia ou nos últimos 7 dias. Um dia validado fica bloqueado: peça uma correção se necessário.',
     availableOnDay: 'Disponível no próprio dia',
-    windowClosed: 'Prazo ultrapassado: fale com o seu chefe de equipa',
+    windowClosed: "Prazo ultrapassado: fale com o seu responsável",
     enterDay: 'Registar',
     resume: 'Retomar',
     fix: 'Corrigir',
@@ -1790,7 +1792,7 @@ export default {
       pointageEnter: {
         q: "Como registo as minhas horas?",
         answerMember: "Separador «{{attendanceTab}}»: toque no dia e depois «{{enterDay}}» (horas, início e fim, ou férias / ausência). Pode registar os últimos 7 dias; o dia é depois validado pelo seu responsável.",
-        answerManager: "O seu separador «{{attendanceTab}}» mostra a equipa. Toque numa célula vazia para registar o dia de um trabalhador: fica logo validado.",
+        answerManager: "O seu separador «{{attendanceTab}}» mostra a equipa. Toque numa célula vazia para registar o dia de um trabalhador: fica logo validado. Chefe de equipa: registe as suas próprias horas em «As minhas horas»; um administrador valida-as.",
         keywords: "registar, registo, horas, hora, ponto, picar, tempo, ausencia, ferias, folha de horas",
       },
       pointageCorrect: {
@@ -1812,7 +1814,7 @@ export default {
       },
       restMode: {
         q: "Como ativo ou desativo o modo de descanso?",
-        answer: "Clique no seu avatar no canto superior direito (ou abra o menu no telemóvel) › «{{restMode}}», ou use o sino. Ativo, as notificações push ficam em pausa fora do horário da obra; as notificações ficam no sino.",
+        answer: "Clique no seu avatar no canto superior direito (ou abra o menu no telemóvel) › «{{restMode}}», ou use o sino. Ativo, as notificações push ficam em pausa fora do horário da obra; as notificações ficam no sino. No regresso ao trabalho, um único push resume o que perdeu.",
         keywords: "descanso, modo de descanso, noite, silencio, pausa, incomodar, fim de semana",
       },
       push: {

@@ -2969,13 +2969,34 @@ service cloud.firestore {
           );
       }
 
-      function validReviewState(data) {
-        return !('state' in data)
-          || (
-            data.state in ['submitted', 'validated', 'rejected']
-            && (data.state == 'validated') == (data.get('isValidated', false) == true)
-            && validChangeRequest(data.get('changeRequest', null))
-          );
+      // Décision d'un responsable : toujours signée du compte connecté (P1-01).
+      function signedReview(data) {
+        return data.get('state', '') in ['validated', 'rejected']
+          && (data.state == 'validated') == (data.get('isValidated', false) == true)
+          && data.get('reviewedByUid', null) == request.auth.uid
+          && validChangeRequest(data.get('changeRequest', null));
+      }
+
+      // Heures travaillées : jamais à une date future. Congé ou absence : jusqu'à un an d'avance.
+      function reviewerDateAllowed(data) {
+        let parts = data.date.split('-');
+        return data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]))
+            <= request.time + (data.status == 'Présent' ? duration.value(4, 'h') : duration.value(366, 'd'));
+      }
+
+      // Seules les valeurs changées sont contrôlées : une ancienne fiche (« Maladie »…) reste traitable.
+      function reviewedValuesAllowed() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let data = request.resource.data;
+        return (!changed.hasAny(['hours']) || validPointageDay(data))
+          && (!changed.hasAny(['status'])
+            || (data.status in ['Présent', 'Congés', 'Absence'] && reviewerDateAllowed(data)));
+      }
+
+      // Une fiche par personne et par jour : l'identifiant est imposé à la création.
+      function canonicalPointageId(data) {
+        return documentId == data.projectCode + '_' + string(data.userId) + '_' + data.date;
       }
 
       // Fiche au nom d'un compte (userUid) : à ce compte seulement. Fiche ancienne sans userUid : par numéro.
@@ -3027,6 +3048,7 @@ service cloud.firestore {
       allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.projectCode is string
         && validPointageFields(request.resource.data)
+        && canonicalPointageId(request.resource.data)
         && pointageOwnerMatchesProject(request.resource.data)
         && (
           (
@@ -3040,15 +3062,26 @@ service cloud.firestore {
             && canReadTab(request.resource.data.projectCode, 'canViewPointage')
           )
           || (
-            validReviewState(request.resource.data)
-            && isTeamLeadMembership(request.resource.data.projectCode)
-            && request.resource.data.scopeType == 'team'
-            && currentUserTeamMatchesDocument(request.resource.data)
-          )
-          || (
-            validReviewState(request.resource.data)
-            && isProjectAdmin(request.resource.data.projectCode)
-            && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data)
+            signedReview(request.resource.data)
+            && validPointageDay(request.resource.data)
+            && reviewerDateAllowed(request.resource.data)
+            && (
+              (
+                // Un chef d'équipe ne valide jamais ses propres heures : un administrateur s'en charge.
+                request.resource.data.userUid != request.auth.uid
+                && isTeamLeadMembership(request.resource.data.projectCode)
+                && request.resource.data.scopeType == 'team'
+                && currentUserTeamMatchesDocument(request.resource.data)
+              )
+              || (
+                // Équipe et adhésion déjà contrôlées par pointageOwnerMatchesProject : canCreateScopedProjectData
+                // referait ces lectures et dépasserait la limite d'expressions pour un administrateur d'entreprise.
+                (request.resource.data.get('teamId', null) == null
+                  ? request.resource.data.scopeType in ['project', 'user']
+                  : request.resource.data.scopeType == 'team')
+                && isProjectAdmin(request.resource.data.projectCode)
+              )
+            )
           )
         ));
       allow update: if projectNotArchived(resource.data.projectCode) && (hasProjectAccess(resource.data.projectCode)
@@ -3080,7 +3113,9 @@ service cloud.firestore {
             )
           )
           || (
-            validReviewState(request.resource.data)
+            signedReview(request.resource.data)
+            && request.resource.data.userUid != request.auth.uid
+            && reviewedValuesAllowed()
             && isTeamLeadMembership(resource.data.projectCode)
             && request.resource.data.scopeType == 'team'
             && resource.data.get('userUid', null) in [null, request.resource.data.userUid]
@@ -3094,7 +3129,8 @@ service cloud.firestore {
             && pointageOwnerMatchesProject(request.resource.data)
           )
           || (
-            validReviewState(request.resource.data)
+            signedReview(request.resource.data)
+            && reviewedValuesAllowed()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'userName', 'status', 'hours', 'absenceReason', 'startTime',
               'endTime', 'isValidated', 'updatedAt',

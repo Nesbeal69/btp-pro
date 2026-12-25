@@ -77,3 +77,12 @@ test('WCAG AA et textes présents dans les 4 langues', () => {
   const keys = flat(translations.fr.attendance).sort();
   for (const lang of ['en', 'pt', 'ro']) assert.deepEqual(flat(translations[lang].attendance).sort(), keys, lang);
 });
+
+test('P1-01 : le chef d’équipe ne voit pas ses propres heures dans l’équipe, mais dans « Mes heures »', () => {
+  const page = tab({ selfKey: '1' });
+  assert.ok(page.includes('attendance.view.mine') && page.includes('attendance.view.team'));
+  assert.ok(!page.includes('data-worker="1"') && page.includes('data-worker="2"'));
+  assert.ok(!page.includes('attendance.olderShort'), 'ses journées anciennes ne sont plus à valider par lui');
+  const admin = tab();
+  assert.ok(admin.includes('data-worker="1"') && !admin.includes('attendance.view.mine'));
+});

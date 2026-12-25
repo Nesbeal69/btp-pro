@@ -1380,6 +1380,8 @@ export default {
   attendance: {
     description: 'Enter your hours every day: your team lead validates them.',
     teamDescription: 'Follow, correct and validate your team’s hours, week by week.',
+    leadDescription: "Enter your hours every day: a site administrator approves them.",
+    view: { label: "Hours shown", team: "My team", mine: "My hours" },
     notFieldRole: 'Your role (office / management) has no personal time tracking.',
     weekLabel: 'Week {{week}} · {{year}}',
     thisWeek: 'Back to this week',
@@ -1391,7 +1393,7 @@ export default {
     countRejected: '{{count}} rejected',
     workerHelp: 'Clock in on the day or within the last 7 days. A validated day is locked: request a correction if needed.',
     availableOnDay: 'Available on the day',
-    windowClosed: 'Too late: please contact your team lead',
+    windowClosed: "Too late: please contact your manager",
     enterDay: 'Enter',
     resume: 'Resume',
     fix: 'Fix',
@@ -1786,7 +1788,7 @@ export default {
       pointageEnter: {
         q: "How do I log my hours?",
         answerMember: "“{{attendanceTab}}” tab: tap the day, then “{{enterDay}}” (hours, start and end, or leave / absence). You can enter the last 7 days; your manager then approves the day.",
-        answerManager: "Your “{{attendanceTab}}” tab shows the team. Tap an empty cell to enter a worker’s day: it is approved straight away.",
+        answerManager: "Your “{{attendanceTab}}” tab shows the team. Tap an empty cell to enter a worker’s day: it is approved straight away. Team leads: enter your own hours under “My hours”; an administrator approves them.",
         keywords: "log, hours, hour, time, timesheet, clock, enter, attendance, absence, leave, holiday",
       },
       pointageCorrect: {
@@ -1808,7 +1810,7 @@ export default {
       },
       restMode: {
         q: "How do I turn quiet mode on or off?",
-        answer: "Click your avatar at the top right (or open the menu on mobile) › “{{restMode}}”, or use the bell. When on, push notifications pause outside site hours; notifications stay in the bell.",
+        answer: "Click your avatar at the top right (or open the menu on mobile) › “{{restMode}}”, or use the bell. When on, push notifications pause outside site hours; notifications stay in the bell. When work resumes, a single push sums up what you missed.",
         keywords: "quiet, quiet mode, night, silence, pause, disturb, evening, weekend, rest",
       },
       push: {

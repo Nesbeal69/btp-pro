@@ -122,6 +122,7 @@ async function deleteMyAccount(db, auth, data = {}, { authAdmin, now = () => new
   });
   await Promise.all([
     deleteWhere(db, "fcmTokens", "userId", uid),
+    deleteWhere(db, "pushDigests", "userUid", uid),
     deleteWhere(db, "notifications", "targetUserUid", uid),
     deleteWhere(db, "phoneRequests", "requesterUid", uid),
     deleteWhere(db, "phoneRequests", "targetUid", uid),

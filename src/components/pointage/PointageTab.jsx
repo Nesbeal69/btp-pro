@@ -1,9 +1,10 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Download, Users } from 'lucide-react';
 import { isoWeekDates, isoWeekOf, shiftIsoWeek } from '../../utils/isoWeek';
 import { normalizePointage } from './pointageModel';
 import { formatWeekRange } from './dateLabels';
 import { SECONDARY_BUTTON } from '../ui/focus';
+import Segmented from '../ui/Segmented';
 import TeamPointage from './TeamPointage';
 import WorkerPointage from './WorkerPointage';
 
@@ -17,6 +18,7 @@ export default function PointageTab({
   week,
   onWeekChange,
   mode,
+  selfKey = '',
   records,
   periodState = () => 'ready',
   onReportPeriod,
@@ -30,8 +32,13 @@ export default function PointageTab({
   selfName = '',
 }) {
   const [reportOpen, setReportOpen] = useState(false);
+  const [view, setView] = useState('team');
   const weekDates = useMemo(() => isoWeekDates(week.year, week.week), [week.year, week.week]);
   const normalized = useMemo(() => (records || []).map(normalizePointage), [records]);
+  // Chef d'équipe (`selfKey`) : ses propres heures sont à part, saisies comme un compagnon et validées par un administrateur.
+  const lead = mode === 'team' && selfKey !== '';
+  const personal = mode === 'worker' || (lead && view === 'mine');
+  const isOwn = record => String(record.userId ?? '') === selfKey;
   // Semaine ancienne pas encore lue : aucune journée ne doit paraître « oubliée » ni être ressaisie.
   const weekState = periodState({ from: weekDates[0], to: weekDates[6] });
   const currentWeek = isoWeekOf(today);
@@ -43,7 +50,7 @@ export default function PointageTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-bold text-slate-950">{t('nav.attendance')}</h2>
-          <p className="text-sm text-slate-600">{mode === 'team' ? t('attendance.teamDescription') : t('attendance.description')}</p>
+          <p className="text-sm text-slate-600">{t(!personal && mode === 'team' ? 'attendance.teamDescription' : lead ? 'attendance.leadDescription' : 'attendance.description')}</p>
         </div>
         <nav className="order-last flex w-full flex-wrap items-center gap-2 md:order-none md:w-auto" aria-label={t('common.week')}>
           {!isCurrentWeek && currentWeek && (
@@ -71,6 +78,19 @@ export default function PointageTab({
         )}
       </div>
 
+      {lead && (
+        <Segmented
+          quiet
+          label={t('attendance.view.label')}
+          className="min-h-11 md:w-fit"
+          value={view}
+          onChange={setView}
+          options={[
+            { id: 'team', text: t('attendance.view.team'), Icon: Users },
+            { id: 'mine', text: t('attendance.view.mine'), Icon: Clock },
+          ]}
+        />
+      )}
       {mode === 'none' && (
         <p className="mx-auto max-w-3xl app-panel p-6 text-center text-sm font-semibold text-slate-600">
           {t('attendance.notFieldRole')}
@@ -81,26 +101,26 @@ export default function PointageTab({
           {t(weekState === 'error' ? 'common.dataLoadFailed' : 'common.dataLoading')}
         </p>
       )}
-      {mode === 'worker' && weekState === 'ready' && (
+      {personal && weekState === 'ready' && (
         <WorkerPointage
           t={t}
           locale={locale}
           today={today}
           weekDates={weekDates}
-          records={normalized}
+          records={lead ? normalized.filter(isOwn) : normalized}
           draftScope={draftScope}
           actions={actions}
           workSchedule={workSchedule}
         />
       )}
-      {mode === 'team' && weekState === 'ready' && (
+      {mode === 'team' && !personal && weekState === 'ready' && (
         <TeamPointage
           t={t}
           locale={locale}
           today={today}
           weekDates={weekDates}
-          records={normalized}
-          workers={workers}
+          records={lead ? normalized.filter(record => !isOwn(record)) : normalized}
+          workers={lead ? workers.filter(worker => worker.key !== selfKey) : workers}
           teams={teams}
           showTeamFilter={showTeamFilter}
           actions={actions}
