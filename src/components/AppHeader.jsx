@@ -304,7 +304,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
 /**
  * Barre du haut de l'application connectée : le chemin (accueil / chantier / module) à gauche, les outils à droite.
  * - Le chantier est un niveau du chemin et son menu permet d'en changer. Dans une vue qui dépasse un chantier
- *   (groupe `scope` de src/utils/navigation.js), il vient après le nom de la vue.
+ *   (`companyWide` ou groupe `scope`, voir src/utils/navigation.js), il vient après le nom de la vue.
  * - Les modules sont dans la barre latérale (AppSidebar, ≥ 1024px) ou dans le menu mobile (< 1024px).
  * - Recherche dès 1024px ; langue dès 1280px, sinon dans le menu avatar.
  * - Mode repos, profil et déconnexion regroupés dans le menu avatar ou dans le menu mobile.
