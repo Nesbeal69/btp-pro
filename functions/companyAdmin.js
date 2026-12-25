@@ -13,6 +13,7 @@ const { LIMIT_REASONS, PLAN_IDS, accountLimit, accountPlanId, companyPlanId, cou
 const { checkAccounts, countsAsAccount } = require("./accountQuota");
 const { STORED_KEYS, identityChanges, identityLocked, parseCompanyProfile } = require("./companyProfile");
 const { ensureCompany } = require("./stripeBilling");
+const { accessPreset } = require("./memberAccess");
 
 const clean = value => String(value ?? "").trim();
 const MAX_USERS = 20;
@@ -444,6 +445,8 @@ async function setChantierAdmins(db, auth, data = {}) {
         ? { status: "revoked", chantierRole: "member", removedAt: now, removedBy: uid, grantedVia: FieldValue.delete() }
         : { chantierRole: "member", grantedVia: FieldValue.delete() };
       if (member.terrainRole === "direction_chantier") update.terrainRole = "compagnon";
+      // Redevenu simple membre : droits de son rôle, jamais ceux (complets) d'un compte créateur.
+      if (!all) Object.assign(update, accessPreset(update.terrainRole || member.terrainRole));
       tx.update(snap.ref, update);
       revoked.add(snap.id);
       changed += 1;

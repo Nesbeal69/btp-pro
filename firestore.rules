@@ -24,23 +24,44 @@ service cloud.firestore {
     }
 
     function accountApproved(uid) {
+      let user = get(userPath(uid));
       return signedIn()
-        && exists(userPath(uid))
-        && get(userPath(uid)).data.status == 'approved';
+        && user != null
+        && user.data.status == 'approved';
     }
 
     function approvedMembership(uid, projectCode) {
-      return signedIn()
-        && projectCode is string
+      return projectCode is string
         && approvedMembershipDocument(get(membershipPath(uid, projectCode)), uid, projectCode);
     }
 
     // Une seule lecture et un seul chemin construit : ces contrôles sont répétés dans les règles les plus lourdes.
+    // endAt est testé ici même : sans date de fin (cas courant), presque rien n'est pris au budget d'expressions.
     function approvedMembershipDocument(membership, uid, projectCode) {
       return membership != null
-        && membership.data.userUid == uid
-        && membership.data.projectCode == projectCode
-        && membership.data.status == 'approved';
+        && approvedMember(membership.data, uid, projectCode);
+    }
+
+    function approvedMember(member, uid, projectCode) {
+      return member.userUid == uid
+        && member.projectCode == projectCode
+        && member.status == 'approved'
+        && (member.get('endAt', null) == null || missionAccessOpen(member));
+    }
+
+    // Intérimaire ou externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la
+    // clôture nocturne. Le jour se termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la
+    // fin de la journée. Date illisible = accès refusé. Sans endAt, salarié ou administrateur du chantier (épargné
+    // aussi par closeExpiredMissions) : inchangé.
+    function missionAccessOpen(member) {
+      return !(member.get('assignmentType', '') in ['interim', 'external'])
+        || member.get('endAt', null) == null
+        || member.get('chantierRole', '') == 'admin'
+        || missionDayOpen(member.endAt.split('-'));
+    }
+
+    function missionDayOpen(day) {
+      return request.time < timestamp.date(int(day[0]), int(day[1]), int(day[2])) + duration.value(23, 'h');
     }
 
     // Chantier archivé : consultable, mais plus aucune écriture client (désarchivage via Cloud Function).
@@ -126,10 +147,12 @@ service cloud.firestore {
 
     // Project administration is derived from approved membership and project scope.
     function isProjectAdmin(projectCode) {
-      return hasProjectAccess(projectCode)
+      let member = get(membershipPath(request.auth.uid, projectCode));
+      return accountApproved(request.auth.uid)
+        && approvedMembershipDocument(member, request.auth.uid, projectCode)
         && (
-          get(membershipPath(request.auth.uid, projectCode)).data.get('chantierRole', '') == 'admin'
-          || get(membershipPath(request.auth.uid, projectCode)).data.get('terrainRole', '') == 'direction_chantier'
+          member.data.get('chantierRole', '') == 'admin'
+          || member.data.get('terrainRole', '') == 'direction_chantier'
           || (
             exists(chantierPath(projectCode))
             && canManageScopedProject(projectCode)
@@ -185,14 +208,12 @@ service cloud.firestore {
     }
 
     function hasProjectTeamMembership(uid, projectCode, teamId) {
-      return projectCode is string
-        && teamId is string
+      let member = get(membershipPath(uid, projectCode));
+      return teamId is string
         && teamId.size() > 0
-        && approvedMembership(uid, projectCode)
-        && get(membershipPath(uid, projectCode)).data.get('teamId', null) == teamId
-        && exists(teamPath(teamId))
-        && get(teamPath(teamId)).data.projectCode == projectCode
-        && get(teamPath(teamId)).data.status == 'active';
+        && approvedMembershipDocument(member, uid, projectCode)
+        && member.data.get('teamId', null) == teamId
+        && activeTeamDocument(get(teamPath(teamId)), projectCode);
     }
 
     function isProjectChatManagerMembership(projectCode) {
@@ -252,7 +273,7 @@ service cloud.firestore {
             )
             : (
               teamId == null
-                ? (!isProjectTeamLead(projectCode) && scopeType == 'user')
+                ? (!isTeamLeadMembership(projectCode) && scopeType == 'user')
                 : (
                   scopeType == 'team'
                   && hasProjectTeamMembership(request.auth.uid, projectCode, teamId)
@@ -268,31 +289,36 @@ service cloud.firestore {
         && data.get('targetUserId', null) == 'all';
     }
 
+    // Droit par module sur ce chantier : porté par l'adhésion. Adhésion non migrée (champ absent) : valeur du compte.
+    // Repli à retirer après migrateMemberAccess.js (docs/lot1-migration-droits.md).
+    function memberRight(projectCode, field) {
+      return get(membershipPath(request.auth.uid, projectCode)).data
+        .get(field, get(userPath(request.auth.uid)).data.get(field, false)) == true;
+    }
+
+    // Texte facultatif borné : évite les documents gonflés ou d'un type inattendu.
+    function optionalText(data, field, max) {
+      return data.get(field, '') is string && data.get(field, '').size() <= max;
+    }
+
+    // Une seule lecture de l'adhésion, réutilisée : cette fonction ouvre presque toutes les règles d'onglet.
     function canReadTab(projectCode, permissionField) {
-      let permission = get(userPath(request.auth.uid)).data.get(permissionField, false);
-      return hasProjectAccess(projectCode)
+      let member = get(membershipPath(request.auth.uid, projectCode));
+      let user = get(userPath(request.auth.uid));
+      return user != null
+        && user.data.status == 'approved'
+        && approvedMembershipDocument(member, request.auth.uid, projectCode)
         && (
-          (permission is bool && permission)
+          member.data.get(permissionField, user.data.get(permissionField, false)) == true
           || (
-            isTeamLeadMembership(projectCode)
-            && currentProjectTeamId(projectCode) is string
-            && validProjectTeamId(projectCode, currentProjectTeamId(projectCode))
+            member.data.get('terrainRole', '') == 'chef_equipe'
+            && member.data.get('chantierRole', 'member') != 'admin'
+            && member.data.get('teamId', null) is string
+            && validProjectTeamId(projectCode, member.data.teamId)
           )
           || isProjectAdmin(projectCode)
-          || (
-            permissionField == 'canViewTools'
-            && get(membershipPath(request.auth.uid, projectCode)).data.get(
-              'canManageEquipment',
-              false
-            ) == true
-          )
-          || (
-            permissionField == 'canViewReclamations'
-            && get(membershipPath(request.auth.uid, projectCode)).data.get(
-              'canDispatchReclamations',
-              false
-            ) == true
-          )
+          || (permissionField == 'canViewTools' && member.data.get('canManageEquipment', false) == true)
+          || (permissionField == 'canViewReclamations' && member.data.get('canDispatchReclamations', false) == true)
         );
     }
 
@@ -323,24 +349,6 @@ service cloud.firestore {
         && get(membershipPath(uid, projectCode)).data.userUid == uid
         && get(membershipPath(uid, projectCode)).data.projectCode == projectCode
         && get(membershipPath(uid, projectCode)).data.status == 'pending';
-    }
-
-    function canManageProfile(uid, data) {
-      return (
-          data.projectCode is string
-          && isProjectAdmin(data.projectCode)
-          && approvedMembership(uid, data.projectCode)
-        )
-        || (
-          data.activeChantierCode is string
-          && isProjectAdmin(data.activeChantierCode)
-          && approvedMembership(uid, data.activeChantierCode)
-        )
-        || (
-          data.adminProjectCode is string
-          && isProjectAdmin(data.adminProjectCode)
-          && approvedMembership(uid, data.adminProjectCode)
-        );
     }
 
     // Lectures uniquement : l'appelant a déjà passé canReadTab, donc son compte et son adhésion sont approuvés.
@@ -407,7 +415,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && missionAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -416,7 +425,7 @@ service cloud.firestore {
         return {
           'access': access,
           'admin': admin,
-          'workers': viewer.get('canViewWorkers', false) == true
+          'workers': membership.get('canViewWorkers', viewer.get('canViewWorkers', false)) == true
             || (membership.get('terrainRole', '') == 'chef_equipe'
               && membership.get('teamId', null) is string
               && validProjectTeamId(projectCode, membership.get('teamId', null))),
@@ -521,6 +530,15 @@ service cloud.firestore {
           && !role.matches('(?i)^\\s*admin\\s*$');
       }
 
+      // Nom, prénom et photo : types et tailles bornés.
+      function validIdentity(data) {
+        return optionalText(data, 'name', 100)
+          && optionalText(data, 'firstName', 100)
+          && optionalText(data, 'team', 100)
+          && optionalText(data, 'joinedAt', 40)
+          && optionalText(data, 'photoURL', 1000000);
+      }
+
       function validModulePermissions(data) {
         return data.get('canViewPlanning', null) is bool
           && data.get('canViewRequests', null) is bool
@@ -578,9 +596,13 @@ service cloud.firestore {
         && request.resource.data.firestoreId == uid
         && request.resource.data.projectCode is string
         && request.resource.data.activeChantierCode == request.resource.data.projectCode
+        // Ce numéro ouvre les anciens documents sans UID : il doit dater de l'inscription (ms, à 5 min près),
+        // donc ne peut pas être celui d'un compte existant. Il n'est plus modifiable ensuite.
         && request.resource.data.userIdNum is int
-        && request.resource.data.userIdNum > 0
+        && request.resource.data.userIdNum >= request.time.toMillis() - 300000
+        && request.resource.data.userIdNum <= request.time.toMillis() + 300000
         && request.resource.data.id == request.resource.data.userIdNum
+        && validIdentity(request.resource.data)
         && request.resource.data.sharePhone is bool
         && request.resource.data.restModeEnabled is bool
         && request.resource.data.get('language', null) in ['fr', 'en', 'pt', 'ro']
@@ -651,6 +673,8 @@ service cloud.firestore {
           && request.resource.data.role == resource.data.role
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['language'])
             || request.resource.data.language in ['fr', 'en', 'pt', 'ro'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name', 'firstName', 'photoURL'])
+            || validIdentity(request.resource.data))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
             || request.resource.data.sharePhone is bool)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
@@ -676,22 +700,8 @@ service cloud.firestore {
             )
           )
         )
-        || (
-          request.resource.data.status == resource.data.status
-          && request.resource.data.projectCode == resource.data.projectCode
-          && validProfileRole(request.resource.data.role)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'firstName', 'sharePhone', 'photoURL',
-            'restModeEnabled', 'notifTabs'
-          ])
-          // Rôle et droits (valables sur tous les chantiers du compte) : uniquement par la Cloud Function
-          // updateMemberPermissions, qui protège les administrateurs et les membres d'une autre entreprise.
-          && canManageProfile(uid, resource.data)
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
-            || request.resource.data.sharePhone is bool)
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
-            || validNotificationPreferences(request.resource.data.notifTabs))
-        )
+        // Profil d'un autre membre : uniquement par les Cloud Functions updateMemberProfile et updateMemberPermissions,
+        // qui protègent les administrateurs et les personnes travaillant aussi pour une autre entreprise.
         || (
           resource.data.projectCode is string
           && accountApprovalIsPaired(uid, resource.data.projectCode)
@@ -712,13 +722,9 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if signedIn()
-        && resource.data.status == 'pending'
-        && (
-          (resource.data.projectCode is string && isProjectAdmin(resource.data.projectCode))
-          || (resource.data.activeChantierCode is string && isProjectAdmin(resource.data.activeChantierCode))
-          || (resource.data.adminProjectCode is string && isProjectAdmin(resource.data.adminProjectCode))
-        );
+      // Refus d'une inscription (rejectAccount) et suppression de compte (deleteMyAccount) : côté serveur, pour que
+      // les coordonnées et le compte de connexion partent avec la fiche.
+      allow delete: if false;
     }
 
     match /userPrivateContacts/{uid} {
@@ -737,7 +743,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && missionAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -746,7 +753,7 @@ service cloud.firestore {
         return {
           'access': access,
           'admin': admin,
-          'workers': viewer.get('canViewWorkers', false) == true
+          'workers': membership.get('canViewWorkers', viewer.get('canViewWorkers', false)) == true
             || (membership.get('terrainRole', '') == 'chef_equipe'
               && membership.get('teamId', null) is string
               && validProjectTeamId(projectCode, membership.get('teamId', null))),
@@ -833,29 +840,16 @@ service cloud.firestore {
         allow list: if false;
         allow create: if signedIn()
           && validPrivateContact(request.resource.data)
-          && (
-            (uid == request.auth.uid && pairedAccountExistsAfter(uid))
-            || (
-              exists(userPath(uid))
-              && canManageProfile(uid, get(userPath(uid)).data)
-            )
-          );
+          && uid == request.auth.uid
+          && pairedAccountExistsAfter(uid);
         allow update: if signedIn()
           && resource != null
           && validPrivateContact(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'phone', 'updatedAt'
           ])
-          && (
-            (
-              uid == request.auth.uid
-              && accountApproved(uid)
-            )
-            || (
-              get(userPath(uid)).data.projectCode is string
-              && canManageProfile(uid, get(userPath(uid)).data)
-            )
-          );
+          && uid == request.auth.uid
+          && accountApproved(uid);
         allow delete: if false;
     }
 
@@ -888,15 +882,34 @@ service cloud.firestore {
 
     // Membership reads are limited to the caller's own records or an approved project roster.
     match /chantier_members/{membershipId} {
+      // Numéro recopié sur l'adhésion : celui du compte, jamais celui d'un collègue.
+      function ownsMembershipNumber(data, uid) {
+        let profile = getAfter(userPath(uid)).data;
+        return data.get('userIdNum', null) in [null, '', profile.get('userIdNum', null), profile.get('id', null)];
+      }
+
+      function validMembershipTexts(data) {
+        return optionalText(data, 'userName', 210)
+          && optionalText(data, 'firstName', 100)
+          && optionalText(data, 'name', 100)
+          && optionalText(data, 'specialty', 100)
+          && optionalText(data, 'requestedAt', 40)
+          && optionalText(data, 'requestedBy', 128);
+      }
+
       function pendingMembershipRequest(data, uid) {
         return data.userUid == uid
           && data.projectCode is string
           && data.status == 'pending'
           && data.chantierRole == 'member'
-          && !data.keys().hasAny([
-            'teamId', 'terrainRole', 'canManageEquipment', 'canManageQuitus',
-            'canDispatchReclamations', 'allowedTeamIds'
+          && data.keys().hasOnly([
+            'userUid', 'userIdNum', 'userName', 'firstName', 'name', 'projectCode',
+            'chantierRole', 'specialty', 'status', 'approvedAt', 'requestedAt', 'requestedBy'
           ])
+          && data.get('approvedAt', null) == null
+          && membershipId == uid + '_' + data.projectCode
+          && ownsMembershipNumber(data, uid)
+          && validMembershipTexts(data)
           && exists(chantierPath(data.projectCode))
           && (
             (
@@ -985,6 +998,8 @@ service cloud.firestore {
               'status', 'requestedAt', 'requestedBy',
               'userIdNum', 'userName', 'firstName', 'name'
             ])
+            && ownsMembershipNumber(request.resource.data, request.auth.uid)
+            && validMembershipTexts(request.resource.data)
           )
           || (
             resource.data.projectCode is string
@@ -1221,7 +1236,8 @@ service cloud.firestore {
       }
 
       function isRehabOwner() {
-        return signedIn() && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
+        // Droit « rehab » posé côté serveur sur le jeton (functions/setRehabClaim.js).
+        return signedIn() && request.auth.token.get('rehab', false) == true;
       }
 
       // Horaire de travail du chantier (même contrôle que src/utils/workSchedule.js) :
@@ -1276,10 +1292,8 @@ service cloud.firestore {
           || authorName == request.auth.uid;
       }
 
-      allow get: if signedIn() && (
-        approvedMembership(request.auth.uid, projectCode)
-        || pendingMembership(request.auth.uid, projectCode)
-      );
+      // Demande en attente : rien de la fiche (adresse, entreprise, formule) avant validation.
+      allow get: if signedIn() && approvedMembership(request.auth.uid, projectCode);
       allow list: if false;
 
       // Création directe uniquement pendant l'inscription d'un compte créateur (profil créé dans le même lot).
@@ -1290,7 +1304,16 @@ service cloud.firestore {
         && request.resource.data.get('status', '') == 'active'
         // Toujours Essentiel à l'inscription : Pro passe par l'abonnement Stripe de l'entreprise.
         && request.resource.data.get('billingPlan', '') == 'essentiel'
-        && !request.resource.data.keys().hasAny(['companyId', 'billingCompanyId'])
+        && request.resource.data.keys().hasOnly([
+          'code', 'name', 'city', 'projectType', 'createdBy', 'createdByUid', 'createdAt', 'status',
+          'billingPlan', 'workSchedule'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && optionalText(request.resource.data, 'city', 120)
+        && optionalText(request.resource.data, 'projectType', 60)
+        && optionalText(request.resource.data, 'createdAt', 40)
         && !exists(userPath(request.auth.uid))
         && existsAfter(userPath(request.auth.uid))
         && getAfter(userPath(request.auth.uid)).data.status == 'approved'
@@ -2064,10 +2087,19 @@ service cloud.firestore {
         )
         && request.resource.data.projectCode is string
         // Entreprise et dépôt : posés par le serveur (déclencheur, transferEquipment), jamais par le navigateur.
-        && !request.resource.data.keys().hasAny(['companyId', 'locationType', 'loan'])
+        && request.resource.data.keys().hasOnly([
+          'id', 'name', 'brand', 'category', 'imageURL', 'projectCode', 'createdByUid', 'createdAt', 'updatedAt',
+          'condition', 'status', 'assignedTo', 'teamId', 'assignedUid', 'notes'
+        ])
+        && optionalText(request.resource.data, 'name', 200)
+        && optionalText(request.resource.data, 'brand', 200)
+        && optionalText(request.resource.data, 'imageURL', 400000)
+        && request.resource.data.get('notes', []) is list
+        && request.resource.data.get('notes', []).size() <= 5
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
+        && request.resource.data.id.size() <= 200
         && projectHasPaidTabs(request.resource.data.projectCode)
         && validEquipmentAssignment(request.resource.data.projectCode, request.resource.data));
       // Contrôles de champs d'abord (peu coûteux), droits ensuite : le budget de 1000 expressions est partagé.
@@ -2170,6 +2202,30 @@ service cloud.firestore {
     }
 
     match /requests/{documentId} {
+      function validRequest(data) {
+        return data.keys().hasOnly([
+            'items', 'quantity', 'urgency', 'description', 'attachmentName', 'attachmentData',
+            'projectCode', 'teamId', 'scopeType', 'createdByUid', 'requesterUid', 'requester',
+            'requesterId', 'status', 'createdAt', 'receivedDate'
+          ])
+          && data.items is string && data.items.size() > 0 && data.items.size() <= 500
+          && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000000
+          && optionalText(data, 'urgency', 40)
+          && optionalText(data, 'description', 5000)
+          && optionalText(data, 'attachmentName', 300)
+          && optionalText(data, 'attachmentData', 900000)
+          && optionalText(data, 'requester', 210)
+          && optionalText(data, 'createdAt', 40)
+          && data.get('receivedDate', null) == null;
+      }
+
+      // Droit de demander, sur ce chantier. Absent (adhésion non migrée) : suit la lecture du matériel, déjà vérifiée.
+      function canAddRequest(projectCode) {
+        return get(membershipPath(request.auth.uid, projectCode)).data.get('canAddRequest', true) == true
+          || isTeamLeadMembership(projectCode)
+          || isProjectAdmin(projectCode);
+      }
+
       allow get, list: if canReadTab(resource.data.projectCode, 'canViewRequests')
         && (
           (
@@ -2183,15 +2239,32 @@ service cloud.firestore {
           )
           || isProjectAdmin(resource.data.projectCode)
         );
-      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (canReadTab(request.resource.data.projectCode, 'canViewRequests')
-        && request.resource.data.requesterUid == request.auth.uid
-        && (
-          request.resource.data.get('requesterId', null) == null
-          || request.resource.data.requesterId == currentNumericUserId()
-        )
-        && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.status == 'En attente'
-        && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data));
+      // Même portée que canCreateScopedProjectData. Le cas courant d'abord, sans revérifier l'adhésion (déjà faite par
+      // canReadTab) : une mission datée resterait sinon au-dessus de la limite d'expressions.
+      function validRequestScope(data) {
+        let member = get(membershipPath(request.auth.uid, data.projectCode)).data;
+        let teamId = data.get('teamId', null);
+        return (
+            teamId is string && data.get('scopeType', '') == 'team'
+            && member.get('teamId', null) == teamId && validProjectTeamId(data.projectCode, teamId)
+          )
+          || (teamId == null && data.get('scopeType', '') == 'user' && member.get('terrainRole', '') != 'chef_equipe')
+          || canCreateScopedProjectData(data.projectCode, data);
+      }
+
+      function canCreateRequest(data) {
+        return validRequest(data)
+          && data.requesterUid == request.auth.uid
+          && data.createdByUid == request.auth.uid
+          && data.status == 'En attente'
+          && projectOpen(data.projectCode)
+          && canReadTab(data.projectCode, 'canViewRequests')
+          && canAddRequest(data.projectCode)
+          && (data.get('requesterId', null) == null || data.requesterId == currentNumericUserId())
+          && validRequestScope(data);
+      }
+
+      allow create: if canCreateRequest(request.resource.data);
       allow update: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -2243,7 +2316,14 @@ service cloud.firestore {
           && membership.get('chantierRole', 'member') != 'admin';
         return (
             scopeType == 'team'
-            && (isLead ? currentUserTeamMatchesDocument(data) : planTargetsCurrentUser(data))
+            && (
+              isLead
+                ? currentUserTeamMatchesDocument(data)
+                // Feuille adressée à « tous » : seulement ceux de cette équipe. Feuille nominative : son destinataire.
+                : (data.get('teamId', null) is string && data.get('teamId', null) == membership.get('teamId', null)
+                  ? planTargetsCurrentUser(data)
+                  : planTargetsOnlyCurrentUser(data))
+            )
           )
           || (
             scopeType == 'project'
@@ -2269,66 +2349,73 @@ service cloud.firestore {
             );
       }
 
+      function validPlan(data) {
+        return data.keys().hasOnly([
+            'tasksList', 'date', 'formattedDate', 'files', 'projectCode', 'teamId', 'scopeType',
+            'isGlobalAdminBroadcast', 'createdByUid', 'createdAt', 'assignmentGroupId', 'assignedUserIds',
+            'assignedUserNames', 'targetUserId', 'targetUserIds', 'targetName', 'targetUserUid'
+          ])
+          && optionalText(data, 'date', 10)
+          && data.get('tasksList', []) is list && data.get('tasksList', []).size() <= 100
+          && data.get('files', []) is list && data.get('files', []).size() <= 20
+          && data.get('targetUserIds', []) is list && data.get('targetUserIds', []).size() <= 500;
+      }
+
       allow get, list: if canReadPlan(resource.data);
-      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.projectCode is string
-        && (
-          (
-            isTeamLeadMembership(request.resource.data.projectCode)
-            && accountApproved(request.auth.uid)
-            && request.resource.data.scopeType == 'team'
-            && currentUserTeamMatchesDocument(request.resource.data)
-            && request.resource.data.targetUserIds == [request.resource.data.targetUserId]
+      // Feuille nominative d'un chef : son destinataire est un membre validé de son équipe, avec son vrai numéro.
+      function planTargetsTeamMember(data) {
+        let target = get(userPath(data.targetUserUid));
+        return target != null
+          && target.data.status == 'approved'
+          && data.targetUserId in [target.data.get('userIdNum', null), target.data.get('id', null)]
+          && hasProjectTeamMembership(data.targetUserUid, data.projectCode, data.teamId);
+      }
+
+      function validTeamLeadPlan(data) {
+        return data.scopeType == 'team'
+          && accountApproved(request.auth.uid)
+          && currentUserTeamMatchesDocument(data)
+          && data.targetUserIds == [data.targetUserId]
+          && (
+            data.targetUserId == 'all'
+              ? data.get('assignedUserIds', []) == []
+              : (
+                data.get('targetUserUid', null) is string
+                && data.get('assignedUserIds', []) == [data.targetUserId]
+                && planTargetsTeamMember(data)
+              )
+          );
+      }
+
+      function validPlanScope(data) {
+        return data.scopeType == 'project'
+          ? isGlobalAdminBroadcast(data)
+          : (
+            data.get('isGlobalAdminBroadcast', false) == false
             && (
-              (
-                request.resource.data.targetUserId == 'all'
-                && request.resource.data.get('assignedUserIds', []) == []
-              )
-              || (
-                request.resource.data.targetUserId != 'all'
-                && request.resource.data.get('targetUserUid', null) is string
-                && request.resource.data.get('assignedUserIds', []) == [request.resource.data.targetUserId]
-                && hasProjectTeamMembership(
-                  request.resource.data.targetUserUid,
-                  request.resource.data.projectCode,
-                  request.resource.data.teamId
+              data.scopeType == 'team'
+                ? (data.teamId is string && validProjectTeamId(data.projectCode, data.teamId))
+                : (
+                  data.scopeType == 'user'
+                  && data.get('teamId', null) == null
+                  && data.targetUserId != 'all'
+                  && !data.get('targetUserIds', []).hasAny(['all'])
                 )
-                && accountApproved(request.resource.data.targetUserUid)
-                && (
-                  get(userPath(request.resource.data.targetUserUid)).data.get('userIdNum', null) == request.resource.data.targetUserId
-                  || get(userPath(request.resource.data.targetUserUid)).data.get('id', null) == request.resource.data.targetUserId
-                )
-              )
             )
-          )
-          || isProjectAdmin(request.resource.data.projectCode)
-        )
-        && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.targetUserId != null
-        && (
-          (
-            request.resource.data.scopeType == 'project'
-            && isGlobalAdminBroadcast(request.resource.data)
-          )
-          || (
-            request.resource.data.scopeType == 'team'
-            && request.resource.data.teamId is string
-            && validProjectTeamId(
-              request.resource.data.projectCode,
-              request.resource.data.teamId
-            )
-            && request.resource.data.get('isGlobalAdminBroadcast', false) == false
-          )
-          || (
-            request.resource.data.scopeType == 'user'
-            && request.resource.data.get('teamId', null) == null
-            && request.resource.data.targetUserId != 'all'
-            && !(
-              request.resource.data.get('targetUserIds', []) is list
-              && request.resource.data.get('targetUserIds', []).hasAny(['all'])
-            )
-            && request.resource.data.get('isGlobalAdminBroadcast', false) == false
-          )
-        ));
+          );
+      }
+
+      function canCreatePlan(data) {
+        return data.createdByUid == request.auth.uid
+          && data.targetUserId != null
+          && data.projectCode is string
+          && validPlan(data)
+          && projectNotArchived(data.projectCode)
+          && ((isTeamLeadMembership(data.projectCode) && validTeamLeadPlan(data)) || isProjectAdmin(data.projectCode))
+          && validPlanScope(data);
+      }
+
+      allow create: if canCreatePlan(request.resource.data);
       // Feuille d'équipe créée par le chef d'équipe lui-même, toujours dans son équipe.
       function isOwnTeamLeadPlan(data) {
         return data.get('createdByUid', '') == request.auth.uid
@@ -2376,7 +2463,7 @@ service cloud.firestore {
                 data.get('createdByUid', '') == request.auth.uid
                 || (
                   data.get('scopeType', '') == 'team'
-                  && get(userPath(request.auth.uid)).data.get('canAddReclamation', false) == true
+                  && memberRight(projectCode, 'canAddReclamation')
                   && currentUserTeamMatchesDocument(data)
                 )
                 || canDispatchReclamationToTeams(projectCode, data)
@@ -2442,12 +2529,12 @@ service cloud.firestore {
           )
           || (
             role != 'chef_equipe'
-            && (profile.get('canViewReclamations', false) == true || membership.get('canDispatchReclamations', false) == true)
+            && (membership.get('canViewReclamations', profile.get('canViewReclamations', false)) == true || membership.get('canDispatchReclamations', false) == true)
             && (
               data.get('createdByUid', '') == request.auth.uid
               || isUnassignedLegacyReclamation(data)
               || (
-                profile.get('canAddReclamation', false) == true
+                membership.get('canAddReclamation', profile.get('canAddReclamation', false)) == true
                 && data.get('scopeType', '') == 'team'
                 && teamId is string
                 && data.get('teamId', null) == teamId
@@ -2457,6 +2544,37 @@ service cloud.firestore {
             )
           )
           || canManageScopedProjectData(get(chantierPath(data.projectCode)).data, profile, membership);
+      }
+
+      function validNewReclamation(data) {
+        return data.keys().hasOnly([
+            'building', 'apartment', 'floor', 'clientName', 'observation', 'urgency', 'hasRdv', 'rdvDate',
+            'rdvTime', 'projectCode', 'teamId', 'targetTeamIds', 'scopeType', 'createdByUid', 'createdBy',
+            'status', 'createdAt', 'passages'
+          ])
+          && optionalText(data, 'building', 200)
+          && optionalText(data, 'apartment', 200)
+          && optionalText(data, 'floor', 200)
+          && optionalText(data, 'clientName', 200)
+          && optionalText(data, 'observation', 10000)
+          && data.get('status', 'À faire') == 'À faire'
+          && data.get('passages', []) == [];
+      }
+
+      // Historique des passages : jamais réécrit ni raccourci. Une mise à jour ajoute au plus un passage, en tête.
+      function keepsPassages(before, after) {
+        let old = before.get('passages', null) == null ? [] : before.passages;
+        let next = after.get('passages', null) == null ? [] : after.passages;
+        return next == old
+          || (
+            next is list
+            && next.size() == old.size() + 1
+            && (old.size() == 0 || next[1:next.size()] == old)
+            && next[0].keys().hasOnly(['date', 'status', 'details', 'author', 'authorUid', 'photoPath'])
+            && next[0].get('authorUid', request.auth.uid) == request.auth.uid
+            && optionalText(next[0], 'details', 10000)
+            && optionalText(next[0], 'photoPath', 500)
+          );
       }
 
       // Direction/coordination: toute équipe active du chantier (max 5 cibles), sans liste allowedTeamIds.
@@ -2635,7 +2753,7 @@ service cloud.firestore {
           )
         );
       allow create: if projectNotArchived(request.resource.data.projectCode)
-        && !request.resource.data.keys().hasAny(['quitusId', 'quitusFolderId', 'quitusStatus'])
+        && validNewReclamation(request.resource.data)
         && (request.resource.data.createdBy is string
         && request.resource.data.createdByUid == request.auth.uid
         && (
@@ -2651,7 +2769,7 @@ service cloud.firestore {
             !isTeamLeadMembership(request.resource.data.projectCode)
             && canReadTab(request.resource.data.projectCode, 'canViewReclamations')
             && (
-              get(userPath(request.auth.uid)).data.get('canAddReclamation', false) == true
+              memberRight(request.resource.data.projectCode, 'canAddReclamation')
               || get(membershipPath(request.auth.uid, request.resource.data.projectCode))
                 .data.get('canDispatchReclamations', false) == true
             )
@@ -2668,6 +2786,7 @@ service cloud.firestore {
         ? validQuitusLink(resource.data, request.resource.data)
         : canReadTab(resource.data.projectCode, 'canViewReclamations')
         && request.resource.data.projectCode == resource.data.projectCode
+        && keepsPassages(resource.data, request.resource.data)
         && (
           (
             request.resource.data.diff(resource.data).affectedKeys().hasAny(['teamId', 'targetTeamIds', 'scopeType'])
@@ -2793,7 +2912,39 @@ service cloud.firestore {
           );
       }
 
-      allow get, list: if canReadTab(resource.data.projectCode, 'canViewPointage')
+      // Fiche au nom d'un compte (userUid) : à ce compte seulement. Fiche ancienne sans userUid : par numéro.
+      function pointageHasOtherOwner(data) {
+        return !(data.get('userUid', null) in [null, '', request.auth.uid]);
+      }
+
+      function validPointageFields(data) {
+        return data.keys().hasOnly([
+            'userId', 'userUid', 'userName', 'projectCode', 'teamId', 'scopeType', 'createdByUid', 'date',
+            'status', 'hours', 'absenceReason', 'startTime', 'endTime', 'isValidated', 'state', 'submittedAt',
+            'updatedAt', 'createdAt', 'reviewedByUid', 'reviewedAt', 'rejectReason', 'changeRequest'
+          ])
+          && optionalText(data, 'userName', 210);
+      }
+
+      function canReadPointage(data) {
+        return canReadTab(data.projectCode, 'canViewPointage')
+          && (
+            ownsNumericUserIdForRead(data.userId)
+            || (
+              isTeamLeadMembership(data.projectCode)
+              && (data.get('userUid', null) == request.auth.uid || currentUserTeamMatchesDocument(data))
+            )
+            || isProjectAdmin(data.projectCode)
+          );
+      }
+
+      allow get: if !pointageHasOtherOwner(resource.data)
+        ? canReadPointage(resource.data)
+        : (canReadTab(resource.data.projectCode, 'canViewPointage')
+          && ((isTeamLeadMembership(resource.data.projectCode) && currentUserTeamMatchesDocument(resource.data))
+            || isProjectAdmin(resource.data.projectCode)));
+      // La requête du compagnon porte sur son numéro (anciennes fiches comprises) : unique, voir users et approveMember.
+      allow list: if canReadTab(resource.data.projectCode, 'canViewPointage')
         && (
           ownsNumericUserIdForRead(resource.data.userId)
           || (
@@ -2809,6 +2960,7 @@ service cloud.firestore {
       // administrateur, plus coûteux, pour rester sous la limite d'expressions évaluées.
       allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.projectCode is string
+        && validPointageFields(request.resource.data)
         && pointageOwnerMatchesProject(request.resource.data)
         && (
           (
@@ -2840,6 +2992,7 @@ service cloud.firestore {
             // Le compagnon : modifier une journée non validée dans sa fenêtre de saisie,
             // ou seulement demander/annuler une correction sur une journée validée.
             request.resource.data.userId == resource.data.userId
+            && !pointageHasOtherOwner(resource.data)
             && ownsNumericUserId(resource.data.userId)
             && (
               (
@@ -2903,7 +3056,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && missionAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -2912,7 +3066,7 @@ service cloud.firestore {
         return {
           'access': access,
           'admin': admin,
-          'workers': viewer.get('canViewWorkers', false) == true
+          'workers': membership.get('canViewWorkers', viewer.get('canViewWorkers', false)) == true
             || (membership.get('terrainRole', '') == 'chef_equipe'
               && membership.get('teamId', null) is string
               && validProjectTeamId(projectCode, membership.get('teamId', null))),

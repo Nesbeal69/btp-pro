@@ -59,6 +59,10 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 1. Simulation (aucune écriture) : `npm --prefix functions run migrate:legacy-equipment -- --project batirplus --chantier CHANTIER-1433`
 2. Vérifiez `eligible` et `unresolved`, puis relancez avec `--apply`. Répétez pour chaque chantier ; le script est réexécutable.
 
+## Droits par chantier, comptes et module Réhab (Lot 1 Sécurité)
+
+Les droits par module (`canView*`, `canAddReclamation`, `canAddRequest`) sont portés par l'adhésion (`chantier_members`) ; un champ absent reprend celui du compte jusqu'à la migration. Le profil d'un autre membre ne se modifie que par `updateMemberProfile`, une inscription se refuse par `rejectAccount`, un compte se supprime par `deleteMyAccount`. Ordre de mise en service, simulation et retour arrière : [docs/lot1-migration-droits.md](docs/lot1-migration-droits.md).
+
 ## Notifications in-app : création côté serveur, une par destinataire
 
 - **Création** : uniquement par les Cloud Functions, jamais par le client (règle `allow create: if false`). Déclencheurs : `notifyPlanCreated` (planning), `notifyRequestCreated` / `notifyRequestReceived` (demandes de matériel), `notifyReclamationCreated` / `notifyReclamationTransfer` (réclamations), `notifyEquipmentCreated` / `notifyEquipmentEvents` (outillage : création, attribution regroupée, problème signalé), `createSecurityTalkNotifications` (sécurité) et `sendScheduledReminders` (rappels).

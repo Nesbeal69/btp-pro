@@ -47,10 +47,10 @@ test('reconnaît uniquement le paramètre QR et décode son identifiant', () => 
   assert.equal(rehabHashId('#rehab='), null);
 });
 
-test('réserve Réhab au compte Firebase désigné, même pour les autres administrateurs', () => {
-  assert.equal(isRehabEnabled({ uid: 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2' }), true);
-  assert.equal(isRehabEnabled({ uid: 'autre', role: 'admin', email: 'admin@example.test' }), false);
-  assert.equal(isRehabEnabled({ role: 'admin' }), false);
+test('réserve Réhab au droit porté par le jeton, même pour les autres administrateurs', () => {
+  assert.equal(isRehabEnabled({ rehab: true }), true);
+  assert.equal(isRehabEnabled({ rehab: 'true' }), false);
+  assert.equal(isRehabEnabled({ user_id: 'autre', admin: true }), false);
   assert.equal(isRehabEnabled(null), false);
 });
 

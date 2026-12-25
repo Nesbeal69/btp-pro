@@ -4,7 +4,11 @@ import {
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   deleteUser,
+  sendEmailVerification,
   sendPasswordResetEmail,
+  EmailAuthProvider,
+  getIdTokenResult,
+  reauthenticateWithCredential,
   signOut,
   onAuthStateChanged,
   updatePassword,
@@ -41,6 +45,9 @@ import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
+import DeleteAccountSection from './components/DeleteAccountSection';
+import { memberAccess } from './utils/memberAccess';
+import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
@@ -120,6 +127,7 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import { signupNumericId } from './utils/signupNumericId';
 import {
   COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, isLoginPath, pathUrl, showVitrineForPath,
 } from './utils/appRoute';
@@ -1030,7 +1038,8 @@ const isCreator = Boolean(
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
       myMemberships
-        .filter(membership => ['approved', 'pending'].includes(String(membership.status || '').trim().toLowerCase()))
+        // Demande en attente : la fiche du chantier n'est pas lisible avant validation.
+        .filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
         .filter(membership => membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode))
         .map(membership => String(membership.projectCode || '').trim().toUpperCase())
         .filter(Boolean)
@@ -1123,6 +1132,8 @@ const myApprovedChantiers = useMemo(() => {
 
   const activeMembership = getEffectiveMembership(activeProjectMemberships);
   const activeTerrainRole = getTerrainRole(activeMembership, currentUser);
+  // Droits par module sur le chantier actif : ceux de l'adhésion, sinon ceux du compte (adhésion non migrée).
+  const myAccess = memberAccess(activeMembership, currentUser);
   const activeMembershipIsCanonical = Boolean(
     authenticatedUserId
     && String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
@@ -1133,8 +1144,18 @@ const myApprovedChantiers = useMemo(() => {
   // Rôles de pilotage et administrateurs : affichage seulement, le serveur et les règles le vérifient.
   const canAssignPilotRoles = isAdmin && hasFullProjectAdminRights(activeChantierObj, currentUser, activeMembership);
   const isProtectedMember = member => member?.chantierRole === 'admin' || PILOT_TERRAIN_ROLES.includes(member?.terrainRole);
+  // Droit Réhab lu dans le jeton déjà en mémoire (aucune lecture Firestore).
+  const [rehabClaim, setRehabClaim] = useState({ uid: '', enabled: false });
+  useEffect(() => {
+    if (!authUser) return undefined;
+    let current = true;
+    getIdTokenResult(authUser)
+      .then(token => { if (current) setRehabClaim({ uid: authUser.uid, enabled: isRehabEnabled(token.claims) }); })
+      .catch(error => console.error('Droits du compte non lus :', error));
+    return () => { current = false; };
+  }, [authUser]);
   const rehabEnabled = Boolean(currentUser && authUserUid && currentUser.firestoreId === authUserUid && hasProjectAccess)
-    && isRehabEnabled({ uid: authUserUid });
+    && rehabClaim.enabled && rehabClaim.uid === authUserUid;
   useEffect(() => {
     if (!rehabEnabled) setActiveTab((tab) => tab === 'rehab' ? 'dashboard' : tab);
   }, [rehabEnabled]);
@@ -1236,7 +1257,7 @@ const myApprovedChantiers = useMemo(() => {
       const teamIds = Array.isArray(item.targetTeamIds) ? item.targetTeamIds : [];
       return Boolean(activeTeamId && (item.teamId === activeTeamId || teamIds.includes(activeTeamId)));
     }
-    if (!hasProjectTabPermission(currentUser, 'reclamations') && !canDispatchReclamations) return false;
+    if (!hasProjectTabPermission(myAccess, 'reclamations') && !canDispatchReclamations) return false;
 
     const uid = String(authenticatedUserId || currentUser.uid || currentUser.firestoreId || '').trim();
     if (uid && String(item.createdByUid || '').trim() === uid) return true;
@@ -1251,7 +1272,7 @@ const myApprovedChantiers = useMemo(() => {
       && targetTeamIds.every(teamId => allowedReclamationTeamIds.includes(String(teamId || '').trim()));
     return permittedDispatch || (sameTeam && (
       isTeamLead
-      || currentUser.canAddReclamation === true
+      || myAccess.canAddReclamation
     ));
   };
   const canUpdateReclamationStatus = item => canUpdateReclamation(item)
@@ -1601,21 +1622,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
+  const { canViewPlanning, canViewRequests, canViewReclamations, canViewTools, canViewPointage } = myAccess;
+  const canViewWorkersRight = myAccess.canViewWorkers;
   const permissionProfile = useMemo(() => ({
-    canViewPlanning: currentUser?.canViewPlanning,
-    canViewRequests: currentUser?.canViewRequests,
-    canViewReclamations: currentUser?.canViewReclamations,
-    canViewWorkers: currentUser?.canViewWorkers,
-    canViewTools: currentUser?.canViewTools,
-    canViewPointage: currentUser?.canViewPointage,
-  }), [
-    currentUser?.canViewPlanning,
-    currentUser?.canViewRequests,
-    currentUser?.canViewReclamations,
-    currentUser?.canViewWorkers,
-    currentUser?.canViewTools,
-    currentUser?.canViewPointage,
-  ]);
+    canViewPlanning, canViewRequests, canViewReclamations, canViewWorkers: canViewWorkersRight, canViewTools, canViewPointage,
+  }), [canViewPlanning, canViewRequests, canViewReclamations, canViewWorkersRight, canViewTools, canViewPointage]);
   const hasCurrentUser = Boolean(currentUser);
   const hasAccess = useCallback((tabName) => {
     if (!hasProjectAccess) return false;
@@ -1636,7 +1647,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     isTeamLead,
     activeTeamId,
   ]);
-  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || currentUser?.canViewWorkers === true);
+  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || myAccess.canViewWorkers);
+  const canAddRequest = Boolean(isAdmin || isTeamLead || myAccess.canAddRequest);
 
   useEffect(() => {
     if (typeof window === 'undefined' || pushRouteHandlingRef.current) return;
@@ -1685,7 +1697,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     const isRequestedProjectAdmin =
       String(requestedMembership.chantierRole || '').trim().toLowerCase() === 'admin';
-    const permissionValue = permissionField ? currentUser[permissionField] : true;
+    const permissionValue = permissionField ? memberAccess(requestedMembership, currentUser)[permissionField] : true;
     if (!isRequestedProjectAdmin
       && permissionValue !== undefined
       && permissionValue !== true) {
@@ -4079,15 +4091,23 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     try {
       const photoPath = photo && reclamationPhotoPath(item.projectCode, item.firestoreId, photo.id);
       if (photo) await uploadReclamationPhoto(photoPath, photo.blob);
-      await updateDoc(doc(db, 'reclamations', item.firestoreId), {
-        status: status === 'Fait' ? 'Fait' : 'À faire',
-        passages: [{
-          date: new Date().toISOString(),
-          status,
-          details: details.trim(),
-          author: `${currentUser.firstName || ''} ${currentUser.name}`.trim(),
-          ...(photoPath ? { photoPath } : {}),
-        }, ...(item.passages || [])],
+      const passage = {
+        date: new Date().toISOString(),
+        status,
+        details: details.trim(),
+        author: `${currentUser.firstName || ''} ${currentUser.name}`.trim(),
+        authorUid: authUserUid,
+        ...(photoPath ? { photoPath } : {}),
+      };
+      // Historique relu au moment d'écrire : deux personnes qui enregistrent ensemble gardent leurs deux passages.
+      const recRef = doc(db, 'reclamations', item.firestoreId);
+      await runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(recRef);
+        if (!snapshot.exists()) throw new Error('reclamation-missing');
+        transaction.update(recRef, {
+          status: status === 'Fait' ? 'Fait' : 'À faire',
+          passages: [passage, ...(snapshot.data().passages || [])],
+        });
       });
       setResolvingReclamation(null);
       setResolutionDraft(null);
@@ -4567,15 +4587,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const standardRoles = [...APPROVAL_ROLES.map(role => role.value), 'Employé', 'Intérimaire', 'Apprenti'];
     const currentRole = userToEdit.role || 'Employé';
     const isStandard = standardRoles.includes(currentRole);
-    const access = {
-      canViewPlanning: userToEdit.canViewPlanning ?? true,
-      canViewRequests: userToEdit.canViewRequests ?? true,
-      canViewReclamations: userToEdit.canViewReclamations ?? true,
-      canViewWorkers: userToEdit.canViewWorkers ?? true,
-      canViewTools: userToEdit.canViewTools ?? true,
-      canViewPointage: userToEdit.canViewPointage ?? true,
-      canAddReclamation: userToEdit.canAddReclamation ?? false,
-    };
+    // Droits de cette personne sur ce chantier, pas ceux d'un autre.
+    const access = memberAccess(userToEdit.projectMembership, userToEdit);
 
     setUserModalData({ 
       initialAccess: { role: currentRole, ...access },
@@ -4590,6 +4603,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       photoURL: userToEdit.photoURL || '',
       restModeEnabled: userToEdit.restModeEnabled ?? true,
       ...access,
+      initialProfile: userToEdit,
       notifTabs: userToEdit.notifTabs || {
         planning: true,
         requests: true,
@@ -4629,7 +4643,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       const nextAccess = Object.fromEntries(Object.keys(initialAccess)
         .map(key => [key, key === 'role' ? finalRole : userModalData[key] === true]));
       if (canEditMemberPermissions && Object.keys(nextAccess).some(key => nextAccess[key] !== initialAccess[key])) {
-        await callProjectAdmin('updateMemberPermissions', { projectCode: myProjectCode, userUid: profileUid, ...nextAccess });
+        const saved = await callProjectAdmin('updateMemberPermissions', { projectCode: myProjectCode, userUid: profileUid, ...nextAccess });
+        if (saved?.roleKept) showFeedbackToast(t('accounts.roleKept'), 'info');
+        // Enregistré : une nouvelle tentative (coordonnées refusées) ne renvoie pas les droits.
+        setUserModalData(previous => ({ ...previous, initialAccess: nextAccess }));
+      }
+
+      // Coordonnées d'un autre membre : Cloud Function, avec seulement ce qui a changé.
+      if (profileUid !== authenticatedUserId) {
+        const before = userModalData.initialProfile || {};
+        const changes = Object.fromEntries(Object.entries({ ...updatePayload, phone: userModalData.phone.trim() })
+          .filter(([key, value]) => {
+            const initial = key === 'sharePhone' || key === 'restModeEnabled' ? before[key] ?? true : before[key] ?? '';
+            return key === 'notifTabs' ? value !== before.notifTabs && JSON.stringify(value) !== JSON.stringify(before.notifTabs)
+              && Object.values(value).some(enabled => !enabled || before.notifTabs) : value !== initial;
+          }));
+        if (Object.keys(changes).length) {
+          await callProjectAdmin('updateMemberProfile', { projectCode: myProjectCode, userUid: profileUid, ...changes });
+        }
+        setShowUserModal(false);
+        return;
       }
 
       const profileBatch = writeBatch(db);
@@ -4662,6 +4695,48 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
   
+
+  // Suppression de son compte : mot de passe revérifié, puis tout est effacé côté serveur. Renvoie une clé d'erreur.
+  const handleDeleteMyAccount = async password => {
+    if (!authUser?.email) return 'deleteAccount.failed';
+    try {
+      await reauthenticateWithCredential(authUser, EmailAuthProvider.credential(authUser.email, password));
+    } catch (error) {
+      return ['auth/wrong-password', 'auth/invalid-credential'].includes(error?.code)
+        ? 'deleteAccount.wrongPassword' : 'deleteAccount.failed';
+    }
+    try {
+      await authUser.getIdToken(true);
+      await callProjectAdmin('deleteMyAccount', { confirm: true });
+    } catch (error) {
+      console.error('Suppression du compte refusée :', error);
+      const reason = error?.details?.reason;
+      return reason === 'account-owner' || reason === 'last-admin' ? 'deleteAccount.owner' : 'deleteAccount.failed';
+    }
+    // Compte déjà effacé côté serveur : la session locale se ferme même si les notifications ne répondent plus.
+    setShowUserModal(false);
+    logoutInProgressRef.current = true;
+    const notifications = await import('./utils/notifications').catch(() => null);
+    try {
+      await notifications?.preparerDeconnexionNotifications(authUser.uid);
+    } catch (error) {
+      console.error('Notifications de cet appareil non fermées :', error);
+    }
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Session locale non fermée :', error);
+    }
+    notifications?.terminerDeconnexionNotifications();
+    logoutInProgressRef.current = false;
+    removeLocalStorage('loginTimestamp');
+    setCurrentUser(null);
+    setAuthMode('login');
+    setLoginEmail('');
+    setLoginPassword('');
+    showFeedbackToast(t('deleteAccount.done'), 'success');
+    return '';
+  };
 
   const handleDeleteUser = async (userObj) => {
     if (!isAdmin || !userObj || !myProjectCode) return;
@@ -5081,7 +5156,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         canViewPointage: approvePermissions.canViewPointage,
         canAddReclamation: approvePermissions.canAddReclamation,
         notifTabs: approvePermissions.notifTabs,
-        canAddRequest: userToApprove.canAddRequest === true
+        canAddRequest: approvePermissions.canAddRequest === true
       };
 
       const profileProjectCode = String(userToApprove.projectCode || '').trim().toUpperCase();
@@ -5130,38 +5205,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     try {
       const userUid = String(user.uid || firestoreId).trim();
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
-      if (!membership) {
-        const userProjectCodes = [
-          user.projectCode,
-          user.activeChantierCode,
-          user.adminProjectCode
-        ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
-        if (!userProjectCodes.includes(activeProjectCode)) {
-          showFeedbackToast(t('accounts.memberNotPending'), 'error');
-          return;
-        }
-        await deleteDoc(doc(db, "users", firestoreId));
-        return;
-      }
-
-      if (
-        !membership.firestoreId ||
+      if (membership && (
         String(membership.userUid || '').trim() !== userUid ||
         String(membership.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
         String(membership.status || '').trim().toLowerCase() !== 'pending'
-      ) {
+      )) {
         showFeedbackToast(t('accounts.requestNoLongerPending'), 'error');
         return;
       }
-
-      const rejectionBatch = writeBatch(db);
-      rejectionBatch.delete(doc(db, "users", firestoreId));
-      rejectionBatch.update(doc(db, "chantier_members", membership.firestoreId), {
-        status: 'rejected',
-        rejectedAt: new Date().toISOString(),
-        rejectedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
-      });
-      await rejectionBatch.commit();
+      // Fiche, coordonnées et compte de connexion effacés ensemble, côté serveur.
+      await callProjectAdmin('rejectAccount', { projectCode: activeProjectCode, userUid });
     } catch (error) {
       console.error("Erreur lors du refus du compte :", error);
       showFeedbackToast(t('accounts.rejectFailed'), 'error');
@@ -5598,10 +5651,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       await sendPasswordResetEmail(auth, loginEmail.trim());
       setResetSent(true);
     } catch (error) {
-      console.error(error);
+      // Adresse inconnue : même réponse que pour un compte existant, pour ne pas révéler qui est inscrit.
       if (error.code === 'auth/user-not-found') {
-        setAuthError('auth.errors.resetUnknownEmail');
-      } else if (error.code === 'auth/invalid-email') {
+        setResetSent(true);
+        return;
+      }
+      console.error(error);
+      if (error.code === 'auth/invalid-email') {
         setAuthError('auth.errors.invalidEmail');
       } else {
         setAuthError('auth.errors.resetFailed');
@@ -5684,7 +5740,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         signup.password
       );
       authUser = userCredential.user;
-      const userIdNum = Date.now();
+      const userIdNum = signupNumericId(authUser.metadata?.creationTime);
       const cleanFirstName = signup.firstName.trim();
       const cleanLastName = signup.lastName.trim();
       const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
@@ -5778,6 +5834,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       registrationCommitted = true;
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
+      // Lien de vérification envoyé sans bloquer l'inscription.
+      sendEmailVerification(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
       // Accueil terminé dans la foulée : entreprise créée côté serveur avec les réponses de l'inscription.
       const accountSetup = isCreateMode ? await finishSignupOnboarding(authUser.uid, chantier) : {};
       // Mot de passe et coordonnées effacés de la mémoire dès que le compte existe.
@@ -7188,7 +7246,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onWorker={setRequestWorkerFilter}
             query={requestSearch}
             onQuery={setRequestSearch}
-            onAdd={() => setShowAddRequestModal(true)}
+            onAdd={canAddRequest ? () => setShowAddRequestModal(true) : null}
             onSms={isAdmin ? () => { setCopiedSms(false); setShowSmsModal(true); } : null}
             actions={{
               canManage: Boolean(isAdmin),
@@ -7228,7 +7286,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onQuery={setReclamationSearch}
             status={reclamationStatusFilter}
             onStatus={setReclamationStatusFilter}
-            canAdd={Boolean(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations)}
+            canAdd={Boolean(isAdmin || isTeamLead || myAccess.canAddReclamation || canDispatchReclamations)}
             onAdd={() => setShowAddReclamationModal(true)}
             actions={{
               canUpdate: canUpdateReclamationStatus,
@@ -8655,14 +8713,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <input 
                       type="file" 
                       accept="image/*" 
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const file = e.target.files[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onloadend = () => {
-                            setUserModalData({ ...userModalData, photoURL: reader.result });
-                          };
-                          reader.readAsDataURL(file);
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const photoURL = await profilePhotoDataUrl(file);
+                          setUserModalData(previous => ({ ...previous, photoURL }));
+                        } catch (error) {
+                          console.error('Photo de profil illisible :', error);
+                          showFeedbackToast(t('common.fileReadError', { name: file.name }), 'error');
                         }
                       }} 
                       className="hidden" 
@@ -8877,6 +8937,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     </label>
                   </div>
 
+                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
+                    <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
+                      <input type="checkbox" checked={userModalData.canAddRequest === true} onChange={e => setUserModalData({...userModalData, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
+                      <span>{t('accounts.allowRequests')}</span>
+                    </label>
+                  </div>
+
                   <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                     <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                       <input type="checkbox" checked={userModalData.canAddReclamation} onChange={e => setUserModalData({...userModalData, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
@@ -8886,7 +8953,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
               )}
 
-              <div>
+              {userModalData.firestoreId === authenticatedUserId && <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Nouveau mot de passe (optionnel)</label>
                 <input 
                   type="password" 
@@ -8895,7 +8962,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   onChange={e => setUserModalData({...userModalData, password: e.target.value})} 
                   className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
-              </div>
+              </div>}
+              {userModalData.firestoreId === authenticatedUserId && <DeleteAccountSection t={t} onDelete={handleDeleteMyAccount} />}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
                 <button 
@@ -9011,6 +9079,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewPointage} onChange={e => setApprovePermissions({...approvePermissions, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
                   <span>Pointage</span>
+                </label>
+              </div>
+
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
+                  <input type="checkbox" checked={approvePermissions.canAddRequest === true} onChange={e => setApprovePermissions({...approvePermissions, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
+                  <span>{t('accounts.allowRequests')}</span>
                 </label>
               </div>
 
