@@ -31,6 +31,7 @@ const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch"
 const { pushPresentation } = require("./pushPresentation");
 const { reminderConfig, claimReminderPush } = require("./scheduledReminders");
 const reminderQueue = require("./reminderQueue");
+const { handleClientReport } = require("./clientReports");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -228,6 +229,11 @@ function billingCallable(handler, options = () => undefined) {
 exports.createCheckoutSession = billingCallable(stripeBilling.createCheckoutSession, emailState);
 exports.createPortalSession = billingCallable(stripeBilling.createPortalSession);
 exports.getBillingOffers = billingCallable(stripeBilling.getBillingOffers);
+// Erreurs du navigateur et alertes CSP. Instances limitées : une avalanche de rapports ne coûte rien.
+exports.clientReport = onRequest(
+  { region, maxInstances: 1, concurrency: 40, memory: "256MiB", timeoutSeconds: 10 },
+  (request, response) => handleClientReport(request, response, logger),
+);
 exports.stripeWebhook = onRequest(
   { region, secrets: [stripeSecretKey, stripeWebhookSecret] },
   (request, response) => stripeBilling.handleStripeWebhook(db, request, response, stripeConfig({ withWebhookSecret: true })),
