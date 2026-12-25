@@ -79,7 +79,10 @@ const reclamationTeams = data => [...new Set([
   ...(Array.isArray(data?.targetTeamIds) ? data.targetTeamIds : []),
 ].map(teamOf).filter(Boolean))];
 
-/** Nouvelle réclamation : équipes ciblées (et leurs dispatchers), sinon tout le chantier. */
+/**
+ * Nouvelle réclamation : équipes ciblées (et leurs dispatchers). Sans équipe : seulement ceux que les règles
+ * laissent l'ouvrir, administrateurs et bureau qui répartit les réclamations.
+ */
 function reclamationCreatedIntent(reclamation, reclamationId, eventTime) {
   const projectCode = text(reclamation?.projectCode, 80);
   if (!projectCode || !text(reclamation.observation)) return null;
@@ -96,7 +99,7 @@ function reclamationCreatedIntent(reclamation, reclamationId, eventTime) {
       rdvDate: reclamation.hasRdv ? text(reclamation.rdvDate, 20) : "",
       rdvTime: reclamation.hasRdv ? text(reclamation.rdvTime, 10) : "",
     },
-    include: teams.length ? { teamIds: teams, teamDispatchers: true } : { everyone: true },
+    include: teams.length ? { teamIds: teams, teamDispatchers: true } : { admins: true, officeDispatchers: true },
     excludeUids: author ? [author] : [],
     extra: { sourcePath: `reclamations/${reclamationId}` },
   };

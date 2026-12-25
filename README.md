@@ -58,6 +58,12 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 1. Simulation (aucune écriture) : `npm --prefix functions run migrate:legacy-equipment -- --project batirplus --chantier CHANTIER-1433`
 2. Vérifiez `eligible` et `unresolved`, puis relancez avec `--apply`. Répétez pour chaque chantier ; le script est réexécutable.
 
+## Accès : numéro de compte, missions et feuilles d'équipe
+
+- **Numéro de compte** (`userIdNum`) : il ouvre encore les anciens documents sans UID. À l'inscription, les règles exigent un numéro daté du moment même (5 minutes de tolérance), donc jamais celui d'un compte existant. L'application le tire de l'heure de Firebase Auth (`src/utils/signupNumericId.js`), pas de l'appareil.
+- **Intérimaires et externes** : `assignmentType` `interim` ou `external` avec `endAt` : accès (Firestore et Storage) coupé à la fin de ce jour, 23 h UTC (minuit à Paris en hiver, 1 h en été), sans attendre `closeExpiredMissions`. Un administrateur du chantier n'est pas concerné.
+- **Feuilles d'équipe** : un compagnon lit celles adressées à « tous » dans son équipe seulement ; une feuille nominative reste lisible par son destinataire.
+
 ## Droits par chantier, comptes et module Réhab (Lot 1 Sécurité)
 
 Les droits par module (`canView*`, `canAddReclamation`, `canAddRequest`) sont portés par l'adhésion (`chantier_members`) ; un champ absent reprend celui du compte jusqu'à la migration. Le profil d'un autre membre ne se modifie que par `updateMemberProfile`, une inscription se refuse par `rejectAccount`, un compte se supprime par `deleteMyAccount`. Ordre de mise en service, simulation et retour arrière : [docs/lot1-migration-droits.md](docs/lot1-migration-droits.md).
@@ -68,6 +74,7 @@ Abonnements et quotas (double paiement, alertes de facturation, chantiers en lec
 
 - **Création** : uniquement par les Cloud Functions, jamais par le client (règle `allow create: if false`). Déclencheurs : `notifyPlanCreated` (planning), `notifyRequestCreated` / `notifyRequestReceived` (demandes de matériel), `notifyReclamationCreated` / `notifyReclamationTransfer` (réclamations), `notifyEquipmentCreated` / `notifyEquipmentEvents` (outillage : création, attribution regroupée, problème signalé), `createSecurityTalkNotifications` (sécurité) et `sendScheduledReminders` (rappels).
 - **Destinataires** : calculés une seule fois côté serveur (`functions/notificationAudience.js`) : adhésion canonique approuvée, compte approuvé, accès à l'onglet et préférence d'onglet. Comme dans l'interface et les règles, un chef d'équipe rattaché à une équipe active a accès à tous les onglets de son équipe, sans case cochée. Chaque destinataire reçoit son propre document, identifié par son UID (`targetUserUid`), avec un identifiant déterministe (pas de doublon en cas de nouvelle tentative). Les anciens identifiants numériques (`targetUserId` des feuilles et demandes) sont convertis en UID à la création. Le push (`sendNotificationPush`) vise exactement ce même UID, après le mode repos et les préférences.
+- **Réclamation sans équipe** : seuls les administrateurs et le bureau/coordination qui répartit les réclamations sont prévenus, comme les règles de lecture.
 - **Langue** : titre et message sont rendus dans la langue du destinataire (`users/{uid}.language` : fr, en, pt, ro ; français par défaut), avec `textKey` et `textParams` conservés (`functions/notificationCopy.js`).
 - **Lecture** : chaque destinataire s'ajoute à `readBy` (son UID) ; l'ancien `read: true` reste respecté. Le client écoute `targetUserUid == uid` (50 plus récentes) ; les anciennes notifications partagées restent lues jusqu'à `LEGACY_NOTIFICATIONS_UNTIL` (`src/utils/notificationState.js`), après leur expiration.
 - **Conservation** : `expireAt` = création + 7 jours, supprimée ensuite par la politique TTL de `firestore.indexes.json`.
