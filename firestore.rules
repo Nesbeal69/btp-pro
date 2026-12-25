@@ -2461,6 +2461,13 @@ service cloud.firestore {
           && data.get('scopeType', null) == null;
       }
 
+      // Réclamation d'administrateur sans équipe : tout le chantier est prévenu, donc tout le chantier peut la lire.
+      function isProjectWideReclamation(data) {
+        return data.get('teamId', null) == null
+          && data.get('targetTeamIds', null) == []
+          && data.get('scopeType', null) == 'project';
+      }
+
       function canUpdateReclamation(data) {
         let projectCode = data.get('projectCode', '');
         return projectCode is string
@@ -2734,10 +2741,12 @@ service cloud.firestore {
       allow get: if canReadTab(resource.data.projectCode, 'canViewReclamations')
         && ((isUnassignedLegacyReclamation(resource.data)
             && !isTeamLeadMembership(resource.data.projectCode))
+          || isProjectWideReclamation(resource.data)
           || canReadReclamation(resource.data));
       allow list: if canReadTab(resource.data.projectCode, 'canViewReclamations')
         && (
           isProjectAdmin(resource.data.projectCode)
+          || (resource.data.teamId == null && resource.data.targetTeamIds == [] && resource.data.scopeType == 'project')
           || (
             currentProjectTeamId(resource.data.projectCode) is string
             && (
@@ -3165,11 +3174,21 @@ service cloud.firestore {
       allow update: if projectOpen(resource.data.get('projectCode', null)) && (hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && resource.data.status == 'pending'
-        && request.resource.data.status in ['accepted', 'refused']
         && (
-          isProjectAdmin(resource.data.projectCode)
-          || resource.data.targetUid == request.auth.uid
+          (
+            resource.data.status == 'pending'
+            && request.resource.data.status in ['accepted', 'refused']
+            && (
+              isProjectAdmin(resource.data.projectCode)
+              || resource.data.targetUid == request.auth.uid
+            )
+          )
+          // Nouvelle demande après un refus : par le demandeur seulement, sans jamais s'accorder l'accès.
+          || (
+            resource.data.status == 'refused'
+            && request.resource.data.status == 'pending'
+            && resource.data.requesterUid == request.auth.uid
+          )
         )
         && documentId == resource.data.projectCode
           + '_' + resource.data.requesterUid + '_' + resource.data.targetUid);

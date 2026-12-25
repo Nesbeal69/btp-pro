@@ -1,5 +1,7 @@
 // Demandes de matériel : identification du demandeur par son UID, l'ancien identifiant numérique étant facultatif.
 
+import { isUrgent } from './urgency.js';
+
 const validLegacyId = value => (Number.isSafeInteger(value) && value > 0)
   || (typeof value === 'string' && value.trim() !== '');
 
@@ -31,7 +33,6 @@ export const REJECTED = 'Refusé';
 export const requestStatus = request => (request.status === 'Reçu au dépôt' ? ORDERED : request.status || PENDING);
 export const isRequestReceived = request => Boolean(request.receivedDate) || request.status === 'Reçu au dépôt';
 export const requesterName = request => request.requester || request.userName || 'Compagnon';
-const isUrgent = request => request.urgency === 'Urgent' || request.urgency === 'Critique';
 
 const TITLE_MAX = 64;
 const ACRONYMS = new Set(['PER', 'PVC', 'LED', 'EPI', 'IPN', 'WC', 'VMC', 'RAL', 'HTA', 'BT', 'PEHD', 'OSB', 'MDF', 'CPVC', 'SDB']);

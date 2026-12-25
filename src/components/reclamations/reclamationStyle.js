@@ -3,7 +3,7 @@ import { DANGER_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 
 // Couleurs réservées aux statuts. Contrastes testés.
 export const KPI_STYLES = Object.freeze({
-  critical: { Icon: AlertTriangle, tone: 'problem' },
+  urgent: { Icon: AlertTriangle, tone: 'problem' },
   open: { Icon: Wrench, tone: 'watch' },
   rdvToday: { Icon: CalendarClock, tone: 'info' },
 });

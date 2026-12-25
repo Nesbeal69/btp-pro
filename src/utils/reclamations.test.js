@@ -59,8 +59,8 @@ test('archives : toujours par lieu, de la plus récente à la plus ancienne, san
 });
 
 test('compteurs : résolues exclues ; RDV du jour, en retard, sans date', () => {
-  assert.deepEqual(reclamationCounts(list, today), { critical: 1, open: 4, rdvToday: 1 });
-  assert.deepEqual(reclamationCounts(undefined, today), { critical: 0, open: 0, rdvToday: 0 });
+  assert.deepEqual(reclamationCounts(list, today), { urgent: 3, open: 4, rdvToday: 1 });
+  assert.deepEqual(reclamationCounts(undefined, today), { urgent: 0, open: 0, rdvToday: 0 });
   assert.deepEqual(appointmentOf(list[3], today), { date: '2026-12-20', time: '09:00', isToday: false, late: true });
   assert.equal(appointmentOf(list[2], today), null);
   assert.equal(appointmentOf(rec('x', 'A', '1', { hasRdv: true, rdvDate: '' }), today), null);

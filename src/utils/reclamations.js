@@ -1,6 +1,8 @@
 // Page Réclamations : regroupements, recherche, compteurs et RDV. Logique pure, sur les réclamations déjà
 // chargées et limitées au périmètre du rôle (aucune requête ici).
 
+import { isUrgent } from './urgency.js';
+
 export const URGENCIES = Object.freeze(['Critique', 'Urgent', 'Normal']);
 const isDone = item => item.status === 'Fait';
 const text = value => String(value ?? '').trim();
@@ -84,7 +86,7 @@ export function reclamationSections(reclamations, { today, grouping = 'unit', st
 export function reclamationCounts(reclamations, today) {
   const open = (reclamations || []).filter(item => !isDone(item));
   return {
-    critical: open.filter(item => urgencyOf(item) === 'Critique').length,
+    urgent: open.filter(isUrgent).length,
     open: open.length,
     rdvToday: open.filter(item => appointmentOf(item, today)?.isToday).length,
   };

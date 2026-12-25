@@ -192,6 +192,12 @@ import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scope
 import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
+import { useRecordHistory } from './hooks/useRecordHistory';
+import { useSubmitLock } from './hooks/useSubmitLock';
+import { mergeLiveProfile } from './utils/liveProfile';
+import { liveSince, weekPeriod } from './utils/recordHistory';
+import { openPointageSpecs, planSpecs, pointageSpecs } from './utils/recordQueries';
+import { isUrgent } from './utils/urgency';
 import { useCompanyWorkspace } from './hooks/useCompanyWorkspace';
 import {
   DEFAULT_WORK_SCHEDULE,
@@ -340,6 +346,20 @@ function buildRdvMonthCalendar(todayString, monthOffset, locale) {
   };
 }
 
+// Formulaires vides, aussi remis en place au changement de chantier.
+const emptyRequest = () => ({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
+const emptyReclamation = () => ({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
+const emptyPlan = () => ({
+  targetUserId: 'all',
+  targetUserIds: ['all'],
+  teamId: '',
+  date: getTodayDateString(),
+  tasksList: [
+    { slotType: PLAN_SLOT_TYPES.FULL_DAY, timeLabel: fallbackPlanTimeLabel(DEFAULT_WORK_SCHEDULE, getTodayDateString()), title: '', description: '' }
+  ],
+  files: []
+});
+
 const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
 const getProjectMembershipRoleKey = user => {
   if (String(user?.projectMembership?.chantierRole || user?.chantierRole || '').trim().toLowerCase() === 'admin') {
@@ -347,6 +367,18 @@ const getProjectMembershipRoleKey = user => {
   }
   return getTerrainRole(user?.projectMembership, user);
 };
+// Fiches datées (plannings, pointages) : voir useRecordHistory.
+const subscribeRecords = name => (constraints, onDocuments, onError) => subscribeToSnapshot(
+  query(collection(db, name), ...constraints.map(([field, op, value]) => where(field, op, value))),
+  snapshot => onDocuments(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }))),
+  error => {
+    console.error(`Impossible de charger ${name} :`, error);
+    onError(error);
+  },
+);
+const subscribePlans = subscribeRecords('plans');
+const subscribePointages = subscribeRecords('pointages');
+
 const phoneRequestDocumentId = (projectCode, requesterUid, targetUid) =>
   `${normalizeProjectCode(projectCode)}_${String(requesterUid || '').trim()}_${String(targetUid || '').trim()}`;
 
@@ -747,9 +779,7 @@ function AppContent() {
   const [loanedInEquipment, setLoanedInEquipment] = useState([]);
   const [equipmentModels, setEquipmentModels] = useState([]);
   const [requests, setRequests] = useState([]);
-  const [plans, setPlans] = useState([]);
   const [reclamations, setReclamations] = useState([]);
-  const [pointages, setPointages] = useState([]);
 
   const [selectedYear, setSelectedYear] = useState(() => isoWeekOf(getTodayDateString()).year);
   const [selectedWeek, setSelectedWeek] = useState(() => isoWeekOf(getTodayDateString()).week);
@@ -771,27 +801,19 @@ function AppContent() {
   
   const [editingPlan, setEditingPlan] = useState(null);
   const [planningAssigneeSearch, setPlanningAssigneeSearch] = useState('');
-  const [newPlanData, setNewPlanData] = useState({
-    targetUserId: 'all',
-    targetUserIds: ['all'],
-    teamId: '',
-    date: getTodayDateString(),
-    tasksList: [
-      { slotType: PLAN_SLOT_TYPES.FULL_DAY, timeLabel: fallbackPlanTimeLabel(DEFAULT_WORK_SCHEDULE, getTodayDateString()), title: '', description: '' }
-    ],
-    files: []
-  });
+  const [newPlanData, setNewPlanData] = useState(emptyPlan);
 
   const [showAddRequestModal, setShowAddRequestModal] = useState(false);
+  const { run: runLocked, submit: submitLocked, isBusy } = useSubmitLock();
   const [requestStatusFilter, setRequestStatusFilter] = useState('all');
   const [requestWorkerFilter, setRequestWorkerFilter] = useState('all');
   const [requestSearch, setRequestSearch] = useState('');
   const [markingRequestReceivedId, setMarkingRequestReceivedId] = useState(null);
 
-  const [newRequestData, setNewRequestData] = useState({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
+  const [newRequestData, setNewRequestData] = useState(emptyRequest);
 
   const [showAddReclamationModal, setShowAddReclamationModal] = useState(false);
-  const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
+  const [newReclamation, setNewReclamation] = useState(emptyReclamation);
   const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
   const [dispatchDraft, setDispatchDraft] = useState({});
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
@@ -1432,21 +1454,65 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 }).allowed;
 
   // --- BLOC 2A : FONCTIONS MULTI-CHANTIERS ---
+  // Changement de chantier (menu, notification, onglet Entreprise) : aucun filtre, recherche, sélection ou brouillon
+  // de l'ancien chantier ne reste. keepDraftRef : formulaire volontairement emporté (switchChantierAndReopen).
+  const shownProjectRef = useRef('');
+  const keepDraftRef = useRef(false);
+  useEffect(() => {
+    const previous = shownProjectRef.current;
+    if (!myProjectCode || previous === myProjectCode) return;
+    shownProjectRef.current = myProjectCode;
+    if (!previous) return;
+    const keepDraft = keepDraftRef.current;
+    keepDraftRef.current = false;
+    [setSelectedWorkerFilter, setPlanningTeamFilter, setProjectSpecialtyFilter, setWorkerRoleFilter, setRequestStatusFilter,
+      setRequestWorkerFilter, setSecurityTalkFilter, setSecurityTalkTeamFilter].forEach(reset => reset('all'));
+    [setPlanningSearch, setPlanningAssigneeSearch, setWorkerSearch, setRequestSearch, setReclamationSearch, setSelectedRdvDate,
+      setChatDraft, setChatError, setEditSignalementText, setSecuritySigningTalkId, setSecuritySignatureError, setSecurityTalkFormError,
+      setNewProjectTeamName, setNewProjectTeamSpecialty, setNewProjectTeamZone, setNewProjectTeamLeadId,
+      setProjectTeamMemberSearch, setRenamingProjectTeamName].forEach(clear => clear(''));
+    [setEditingPlan, setPlanningMemberRow, setResolvingReclamation, setResolutionDraft, setQuitusOrigin, setEditingSignalement,
+      setRenamingProjectTeamId, setAccessDecisionFor, setMissionFor].forEach(clear => clear(null));
+    [setNewReclamationTargetTeamIds, setEditReclamationTeamIds, setNewProjectTeamMemberIds].forEach(clear => clear([]));
+    [setShowAddPlanModal, setShowCreateProjectTeamModal, setShowPhoneRequestModal, setShowNotifPanel].forEach(close => close(false));
+    setActiveChatChannelId('general');
+    setPlanningMatrixFilter(MATRIX_FILTERS.ALL);
+    setReclamationStatusFilter('À faire');
+    setReclamationView('cards');
+    setRdvCalendarOffset(0);
+    setDispatchDraft({});
+    setExpandedWorkerCards({});
+    setDataScopes({ tools: ACTIVE_SCOPE, requests: ACTIVE_SCOPE, reclamations: ACTIVE_SCOPE });
+    setNewPlanData(emptyPlan());
+    setSecurityTalkForm(form => ({ ...form, title: '', summary: '', shareScope: 'all', teamId: '', attendeeUids: [] }));
+    if (keepDraft) return;
+    setShowAddRequestModal(false);
+    setShowAddReclamationModal(false);
+    setNewRequestData(emptyRequest());
+    setNewReclamation(emptyReclamation());
+  }, [myProjectCode]);
+
+  // Renvoie true si le chantier demandé est actif. Filtres et brouillons : voir l'effet sur myProjectCode.
   const handleSwitchChantier = async (targetCode) => {
-    if (!currentUser?.firestoreId || !targetCode || targetCode === myProjectCode || !membershipsLoaded) return;
+    if (targetCode && targetCode === myProjectCode) return true;
+    const refuse = () => {
+      showFeedbackToast(t('accounts.switchFailed'), 'error');
+      return false;
+    };
+    if (!currentUser?.firestoreId || !targetCode || !membershipsLoaded) return refuse();
     const targetNorm = String(targetCode).trim().toUpperCase();
     const targetMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === targetNorm);
     const effectiveTargetMembership = getEffectiveMembership(targetMemberships);
     const targetAllowed = String(effectiveTargetMembership?.status || '').trim().toLowerCase() === 'approved'
       && effectiveTargetMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, targetNorm);
-    if (!targetAllowed) return;
+    if (!targetAllowed) return refuse();
     const targetProject = chantiers.find(project =>
       String(project.code || project.firestoreId || '').trim().toUpperCase() === targetNorm
     );
     if (
       companyRole === 'conducteur_travaux'
       && !canManageProjectScope(targetProject, currentUser, effectiveTargetMembership)
-    ) return;
+    ) return refuse();
     try {
       await updateDoc(doc(db, "users", currentUser.firestoreId), {
         activeChantierCode: targetCode,
@@ -1457,11 +1523,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         activeChantierCode: targetCode,
         projectCode: targetCode
       }));
-      setProjectSpecialtyFilter('all');
-      setPlanningTeamFilter('all');
       setActiveTab('dashboard');
+      return true;
     } catch (e) {
       console.error("Erreur changement chantier :", e);
+      return refuse();
     }
   };
 
@@ -1474,8 +1540,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       await updateDoc(doc(db, 'users', currentUser.firestoreId), { activeChantierCode: target, projectCode: target });
       setCurrentUser(previous => ({ ...previous, activeChantierCode: target, projectCode: target }));
     }
-    setProjectSpecialtyFilter('all');
-    setPlanningTeamFilter('all');
     setCompanySwitchTarget(target);
   };
 
@@ -1816,6 +1880,34 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     let active = true;
     let authGeneration = 0;
     let unsubscribeAuth;
+    let stopProfile = () => {};
+    // Première réponse : le profil de connexion (même lecture qu'avant). Ensuite : droits et statut en direct.
+    const followProfile = user => new Promise((resolve, reject) => {
+      let started = false;
+      let last = '';
+      stopProfile = subscribeToSnapshot(doc(db, 'users', user.uid), snapshot => {
+        const missing = !snapshot.exists();
+        if (missing && snapshot.metadata.fromCache) {
+          if (!started) reject(new Error('Profil indisponible hors connexion.'));
+          return;
+        }
+        const data = missing ? null : snapshot.data();
+        const fingerprint = JSON.stringify(data);
+        if (!started) {
+          started = true;
+          last = fingerprint;
+          resolve(snapshot);
+          return;
+        }
+        if (!active || fingerprint === last) return;
+        last = fingerprint;
+        if (missing) signOut(auth).catch(error => console.error('Erreur de déconnexion :', error));
+        else setCurrentUser(previous => mergeLiveProfile(previous, user.uid, data));
+      }, error => {
+        if (started) console.warn('Suivi du profil interrompu :', error);
+        else reject(error);
+      });
+    });
     const reportAuthError = error => {
       console.error("Erreur de suivi de la session utilisateur :", error);
       if (!active) return;
@@ -1831,6 +1923,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         // locale pas encore acceptée, et annoncerait « compte en attente » même si le serveur la refuse ensuite.
         if (signupBusyRef.current) return;
         const callbackGeneration = ++authGeneration;
+        stopProfile();
         setCurrentUser(null);
         setLoadingUser(true);
         try {
@@ -1850,7 +1943,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               return;
             }
 
-            const userSnap = await getDoc(doc(db, "users", user.uid));
+            const userSnap = await followProfile(user);
             if (!active || callbackGeneration !== authGeneration) return;
             if (!userSnap.exists()) {
               setAuthError('auth.errors.profileMissing');
@@ -1892,6 +1985,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     return () => {
       active = false;
+      stopProfile();
       unsubscribeAuth?.();
     };
   }, [firebaseReady]);
@@ -2296,9 +2390,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setEquipment([]);
       setEquipmentModels([]);
       setRequests([]);
-      setPlans([]);
       setReclamations([]);
-      setPointages([]);
       setPhoneRequests([]);
       setNotifications([]);
       setActiveToast(null);
@@ -2308,9 +2400,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     setEquipment([]);
     setEquipmentModels([]);
     setRequests([]);
-    setPlans([]);
     setReclamations([]);
-    setPointages([]);
     setPhoneRequests([]);
     setNotifications([]);
 
@@ -2361,9 +2451,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   useEffect(() => {
     if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
       setRequests([]);
-      setPlans([]);
       setReclamations([]);
-      setPointages([]);
       setPhoneRequests([]);
       setNotifications([]);
       setActiveToast(null);
@@ -2371,9 +2459,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
 
     setRequests([]);
-    setPlans([]);
     setReclamations([]);
-    setPointages([]);
     setPhoneRequests([]);
     setNotifications([]);
     setActiveToast(null);
@@ -2426,47 +2512,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       subscribeMergedQueries(requestQueries, setRequests, "requests");
     }
 
-    if (hasAccess('planning')) {
-      // Seule la requête `in` sur targetUserId est prouvable par les règles (array-contains est refusé).
-      const buildPlanQueries = (scopeType, targetIds, extraConstraints = []) => {
-        if (targetIds.length === 0) return [];
-        return [
-          projectQuery(
-            "plans",
-            where("scopeType", "==", scopeType),
-            ...extraConstraints,
-            where("targetUserId", "in", targetIds)
-          ),
-        ];
-      };
-      const globalPlanConstraints = [
-        where("isGlobalAdminBroadcast", "==", true),
-        where("teamId", "==", null),
-      ];
-      const globalPlanQueries = buildPlanQueries('project', ['all'], globalPlanConstraints);
-      const personalPlanConstraints = isTeamLead ? [where("teamId", "==", null)] : [];
-      const teamPlanQueries = activeTeamId
-        ? isTeamLead
-          ? [projectQuery(
-            "plans",
-            where("scopeType", "==", "team"),
-            where("teamId", "==", activeTeamId)
-          )]
-          : buildPlanQueries('team', myId == null ? ['all'] : [myId, 'all'], [
-            where("teamId", "==", activeTeamId),
-          ])
-        : [];
-      const planQueries = isAdmin || canViewAllPlanning
-        ? [projectQuery("plans")]
-        : [
-          ...buildPlanQueries('user', myId == null ? [] : [myId], personalPlanConstraints),
-          ...teamPlanQueries,
-          ...globalPlanQueries,
-          ...buildPlanQueries(null, myId == null ? [] : [myId], personalPlanConstraints),
-        ];
-      subscribeMergedQueries(planQueries, setPlans, "plans");
-    }
-
     if (hasAccess('reclamations')) {
       const reclamationTeamIds = [...new Set([
         ...(activeTeamId ? [activeTeamId] : []),
@@ -2477,6 +2522,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         : [
           ...(!isTeamLead ? [projectQuery("reclamations", where("teamId", "==", null),
             where("targetTeamIds", "==", []), where("scopeType", "==", null))] : []),
+          projectQuery("reclamations", where("teamId", "==", null),
+            where("targetTeamIds", "==", []), where("scopeType", "==", "project")),
           ...reclamationTeamIds.map(teamId =>
             projectQuery("reclamations", where("teamId", "==", teamId))),
           ...reclamationTeamIds.map(teamId =>
@@ -2486,19 +2533,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             : []),
         ];
       subscribeMergedQueries(reclamationQueries, setReclamations, "réclamations");
-    }
-
-    if (hasAccess('pointage')) {
-      const pointageQueries = isAdmin
-        ? [projectQuery("pointages")]
-        : isTeamLead
-          ? [
-            ...(activeTeamId ? [projectQuery("pointages", where("teamId", "==", activeTeamId))] : []),
-            ...(myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))]),
-            ...(authenticatedUserId ? [projectQuery("pointages", where("userUid", "==", authenticatedUserId))] : []),
-          ]
-        : myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))];
-      subscribeMergedQueries(pointageQueries, setPointages, "pointages");
     }
 
     if (hasAccess('workers')) {
@@ -2670,6 +2704,30 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     canViewAllPlanning,
     reportFirebaseError,
   ]);
+
+  // Plannings et pointages : période récente en direct, semaines plus anciennes lues seulement si elles sont affichées.
+  const [reportPeriod, setReportPeriod] = useState(null);
+  const recordScope = `${authenticatedUserId || ''}:${myProjectCode || ''}`;
+  const recordsReady = Boolean(authenticatedUserId && myProjectCode && membershipsLoaded && hasProjectAccess);
+  const recordAccess = {
+    projectCode: myProjectCode, isAdmin, canViewAll: canViewAllPlanning, isTeamLead, teamId: activeTeamId,
+    userId: currentUserNumericId || currentUserLegacyId, userUid: authenticatedUserId,
+  };
+  const recordsSince = liveSince(getTodayDateString());
+  const planningPeriod = weekPeriod({ year: selectedYear, week: selectedWeek });
+  const readsPointages = recordsReady && hasAccess('pointage');
+  const planHistory = useRecordHistory({
+    scope: recordScope, since: recordsSince, subscribe: subscribePlans,
+    specs: recordsReady && hasAccess('planning') ? planSpecs(recordAccess) : [], periods: [planningPeriod],
+  });
+  const pointageHistory = useRecordHistory({
+    scope: recordScope, since: recordsSince, subscribe: subscribePointages,
+    specs: readsPointages ? pointageSpecs(recordAccess) : [], openSpecs: readsPointages ? openPointageSpecs(recordAccess) : [],
+    periods: [weekPeriod(pointageWeek), ...(planningView === 'grid' ? [planningPeriod] : []), ...(reportPeriod ? [reportPeriod] : [])],
+  });
+  const plans = planHistory.documents;
+  const pointages = pointageHistory.documents;
+  const planningWeekState = planHistory.stateOf(planningPeriod);
 
   const activeProjectTeams = useMemo(() => projectTeams.filter(team =>
     String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
@@ -3588,8 +3646,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const myIncomingPhoneRequests = useMemo(() => {
     if (!currentUser) return [];
     const myId = currentUser.userIdNum || currentUser.id;
-    return phoneRequests.filter(req => (req.targetUserId === myId || req.targetUserId?.toString() === myId?.toString()) && req.status === 'pending');
-  }, [phoneRequests, currentUser]);
+    return phoneRequests.filter(req => (req.targetUid
+      ? req.targetUid === authUserUid
+      : myId != null && String(req.targetUserId) === String(myId)) && req.status === 'pending');
+  }, [phoneRequests, currentUser, authUserUid]);
 
   const currentWeekDays = useMemo(() => isoWeekDates(selectedYear, selectedWeek).map((dateStr, index) => {
     const date = new Date(`${dateStr}T12:00:00Z`);
@@ -3880,15 +3940,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   });
   // Calcul léger : pas de useMemo (évite de bloquer l'optimisation du React Compiler).
   const dashboardCounts = (() => {
-    const urgent = item => ['Urgent', 'Critique'].includes(item?.urgency);
     const openReclamations = projectActiveReclamations.filter(item => item.status !== 'Fait');
     return {
       reclamationsOpen: openReclamations.length,
       rdvToday: dashboardAppointments.today,
       rdvOverdue: dashboardAppointments.overdue,
-      reclamationsUrgent: openReclamations.filter(urgent).length,
+      reclamationsUrgent: openReclamations.filter(isUrgent).length,
       requestsPending: pendingRequests.length,
-      requestsUrgent: pendingRequests.filter(urgent).length,
+      requestsUrgent: pendingRequests.filter(isUrgent).length,
       pointagesToReview: pointageMode === 'team' ? pointageBadge : 0,
       myPointagesRejected: pointageMode === 'worker' ? pointageBadge : 0,
       membershipsPending: isAdmin ? pendingUsers.length + standalonePendingMemberships.length : 0,
@@ -4039,17 +4098,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     // Les destinataires sont notifiés côté serveur (Cloud Function notifyReclamationCreated).
     setShowAddReclamationModal(false);
     setNewReclamationTargetTeamIds([]);
-    setNewReclamation({
-      building: '',
-      apartment: '',
-      floor: '',
-      clientName: '',
-      observation: '',
-      urgency: 'Normal',
-      hasRdv: false,
-      rdvDate: '',
-      rdvTime: ''
-    });
+    setNewReclamation(emptyReclamation());
   } catch (e) {
     console.error('Erreur création réclamation :', e);
     showFeedbackToast(t('complaints.saveError'), 'error');
@@ -4505,7 +4554,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       });
 
       setShowAddRequestModal(false);
-      setNewRequestData({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
+      setNewRequestData(emptyRequest());
     } catch (e) {
       console.error("Erreur création demande matériel :", e);
       showFeedbackToast(t('requests.sendError'), 'error');
@@ -5238,7 +5287,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const handleRequestPhoneNumber = async (worker) => {
+  const handleRequestPhoneNumber = worker => runLocked('phoneRequest', async () => {
     if (!currentUser || !myProjectCode) return;
     const myId = currentUser.userIdNum || currentUser.id;
     const workerId = worker.userIdNum || worker.id;
@@ -5253,9 +5302,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         "phoneRequests",
         phoneRequestDocumentId(myProjectCode, requesterUid, targetUid)
       );
-      const existingRequest = await getDoc(requestRef);
-      if (existingRequest.exists()) {
-        if (existingRequest.data().status === 'refused') {
+      // Demandes déjà suivies en direct : une fiche absente n'est pas lisible, donc jamais relue ici.
+      const existingRequest = phoneRequests.find(request => request.firestoreId === requestRef.id);
+      if (existingRequest) {
+        if (existingRequest.status === 'refused') {
           await updateDoc(requestRef, { status: 'pending' });
           showFeedbackToast(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }), 'success');
         } else {
@@ -5269,9 +5319,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         requesterId: myId,
         requesterUid,
         requesterName: requesterFullName,
-        targetUserId: workerId,
+        targetUserId: workerId ?? null,
         targetUid,
-        targetUserName: worker.name,
+        targetUserName: worker.name || '',
         status: 'pending',
         createdAt: serverTimestamp()
       });
@@ -5279,7 +5329,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     } catch (err) {
       reportFirebaseError('Impossible de demander l’accès à ce numéro', err);
     }
-  };
+  });
 
   const handleAnswerPhoneRequest = async (requestId, accept) => {
     try {
@@ -5287,7 +5337,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         status: accept ? 'accepted' : 'refused'
       });
     } catch (err) {
-      console.error(err);
+      console.error('Erreur réponse à une demande de numéro :', err);
+      showFeedbackToast(t('accounts.phoneAnswerFailed'), 'error');
     }
   };
 
@@ -5370,7 +5421,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       'Non précisé';
     const quantite = req.quantity ?? req.quantite ?? req.qty ?? 1;
     const urgent =
-      req.urgency === 'Urgent' || req.urgency === 'Critique'
+      isUrgent(req)
         ? ` [${req.urgency.toUpperCase()}]`
         : '';
     const detail = req.description ? ` (${req.description})` : '';
@@ -5505,7 +5556,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   // Création sur un autre chantier : bascule, puis réouverture du formulaire (brouillon conservé).
   const switchChantierAndReopen = async (code, tab, reopen) => {
-    await handleSwitchChantier(code);
+    keepDraftRef.current = code !== myProjectCode;
+    const switched = await handleSwitchChantier(code);
+    if (!switched) keepDraftRef.current = false;
+    // Échec : le formulaire se rouvre sur le chantier actuel, avec sa saisie.
     setActiveTab(tab);
     reopen();
   };
@@ -7242,6 +7296,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onWeekChange={setPointageWeek}
             mode={pointageMode}
             records={projectPointages}
+            periodState={pointageHistory.stateOf}
+            onReportPeriod={setReportPeriod}
             draftScope={`${myProjectCode}:${currentUser?.userIdNum || currentUser?.id || ''}`}
             workers={pointageWorkers}
             teams={pointageTeams}
@@ -7473,6 +7529,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 );
               })}
             </div>
+
+            {planningWeekState !== 'ready' && (
+              <p role="status" className={`app-panel px-4 py-3 text-sm font-semibold ${planningWeekState === 'error' ? 'text-red-800' : 'text-slate-700'}`}>
+                {t(planningWeekState === 'error' ? 'common.dataLoadFailed' : 'common.dataLoading')}
+              </p>
+            )}
 
             {planningMatrix && (
               <div className="hidden lg:block">
@@ -8395,13 +8457,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     </p>
                     <div className="flex gap-2 justify-end">
                       <button 
-                        onClick={() => handleAnswerPhoneRequest(req.firestoreId, false)}
+                        disabled={isBusy('phoneAnswer')}
+                        onClick={() => runLocked('phoneAnswer', () => handleAnswerPhoneRequest(req.firestoreId, false))}
                         className={DANGER_BUTTON}
                       >
                         {t('common.reject')}
                       </button>
                       <button 
-                        onClick={() => handleAnswerPhoneRequest(req.firestoreId, true)}
+                        disabled={isBusy('phoneAnswer')}
+                        onClick={() => runLocked('phoneAnswer', () => handleAnswerPhoneRequest(req.firestoreId, true))}
                         className={PRIMARY_BUTTON}
                       >
                         {t('accounts.acceptPhoneRequest')}
@@ -8455,7 +8519,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       {editingSignalement && (
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSaveEditSignalement} className="bg-white rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
+          <form onSubmit={submitLocked('reclamationEdit', handleSaveEditSignalement)} className="bg-white rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le signalement</h3>
@@ -8540,7 +8604,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
                 <button type="button" onClick={() => setEditingSignalement(null)} className={CANCEL_BUTTON}>Annuler</button>
-                <button type="submit" className={PRIMARY_BUTTON}>Enregistrer les modifications</button>
+                <button type="submit" disabled={isBusy('reclamationEdit')} className={PRIMARY_BUTTON}>{isBusy('reclamationEdit') ? t('common.saving') : 'Enregistrer les modifications'}</button>
               </div>
             </div>
           </form>
@@ -8556,11 +8620,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           footer={(
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
-              <button type="submit" form="new-reclamation-form" className={PRIMARY_BUTTON}>Enregistrer</button>
+              <button type="submit" form="new-reclamation-form" disabled={isBusy('reclamation')} className={PRIMARY_BUTTON}>{isBusy('reclamation') ? t('common.saving') : 'Enregistrer'}</button>
             </div>
           )}
         >
-          <form id="new-reclamation-form" onSubmit={handleCreateReclamation} className="space-y-4">
+          <form id="new-reclamation-form" onSubmit={submitLocked('reclamation', handleCreateReclamation)} className="space-y-4">
             <ProjectField
               t={t}
               activeCode={myProjectCode}
@@ -9169,7 +9233,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <button type="button" onClick={() => setShowAddRequestModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <form onSubmit={handleCreateRequest} className="space-y-4 p-4 md:p-5">
+            <form onSubmit={submitLocked('request', handleCreateRequest)} className="space-y-4 p-4 md:p-5">
               <ProjectField
                 t={t}
                 activeCode={myProjectCode}
@@ -9289,9 +9353,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </button>
                 <button
                   type="submit"
+                  disabled={isBusy('request')}
                   className={PRIMARY_BUTTON}
                 >
-                  Envoyer la demande
+                  {isBusy('request') ? t('common.saving') : 'Envoyer la demande'}
                 </button>
               </div>
             </form>
@@ -9301,7 +9366,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       {showAddPlanModal && (
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={async (e) => {
+          <form onSubmit={submitLocked('plan', async (e) => {
             e.preventDefault();
             if (!myProjectCode || (!isAdmin && (!isTeamLead || !activeTeamId))) return;
 
@@ -9459,7 +9524,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }],
               files: []
             });
-          }} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
+          })} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <h3 className="text-lg font-black text-slate-950">Assigner une Feuille de Route / Tâches</h3>
               <button type="button" onClick={() => setShowAddPlanModal(false)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
@@ -9694,7 +9759,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
               <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
-              <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Publier la feuille de route</button>
+              <button type="submit" disabled={isBusy('plan')} className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">{isBusy('plan') ? t('common.saving') : 'Publier la feuille de route'}</button>
             </div>
           </form>
         </div>
@@ -9702,7 +9767,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       {editingPlan && (
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={async (e) => {
+          <form onSubmit={submitLocked('planEdit', async (e) => {
             e.preventDefault();
             if (!editingPlan.firestoreId || !canManagePlan(editingPlan, planManagementContext)) return;
             try {
@@ -9773,7 +9838,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               console.error("Erreur modification plan :", err);
               showFeedbackToast(t('planning.saveError'), 'error');
             }
-          }} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
+          })} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <h3 className="text-lg font-black text-slate-950">Modifier la feuille de route</h3>
               <button type="button" onClick={() => setEditingPlan(null)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
@@ -9960,7 +10025,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
             <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
               <button type="button" onClick={() => setEditingPlan(null)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
-              <button type="submit" className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Enregistrer</button>
+              <button type="submit" disabled={isBusy('planEdit')} className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">{isBusy('planEdit') ? t('common.saving') : 'Enregistrer'}</button>
             </div>
           </form>
         </div>

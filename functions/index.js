@@ -29,9 +29,8 @@ const {
 } = require("./businessNotifications");
 const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch");
 const { pushPresentation } = require("./pushPresentation");
-const {
-  reminderConfig, reminderDateRange, planReminders, reclamationReminders, queueReminder, claimReminderPush,
-} = require("./scheduledReminders");
+const { reminderConfig, claimReminderPush } = require("./scheduledReminders");
+const reminderQueue = require("./reminderQueue");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -475,43 +474,23 @@ async function removeInvalidTokens(tokenRecords, response) {
   await Promise.all(staleReferences);
 }
 
+// Rappels : chaque écriture d'un planning ou d'un rendez-vous tient la file à jour, la minute ne lit que les échéances.
+const syncReminderOn = (kind, document) => onDocumentWritten({ document, region, retry: true }, event => reminderQueue.syncReminder(
+  db, kind, event.params.sourceId, event.data?.before?.data(), event.data?.after?.data(), { leadMinutes: reminderConfig().leadMinutes }
+));
+exports.syncPlanReminder = syncReminderOn("plan", "plans/{sourceId}");
+exports.syncReclamationReminder = syncReminderOn("reclamation", "reclamations/{sourceId}");
+
 exports.sendScheduledReminders = onSchedule(
   { schedule: "* * * * *", timeZone: "Europe/Paris", region },
   async () => {
     const { enabled, leadMinutes } = reminderConfig();
     if (!enabled) return;
-    const now = new Date();
-    const range = reminderDateRange(now, leadMinutes);
-    const sources = [
-      { collection: "plans", field: "date", kind: "plan", candidates: planReminders },
-      { collection: "reclamations", field: "rdvDate", kind: "reclamation", candidates: reclamationReminders },
-    ];
-    let queued = 0;
-    let failures = 0;
-    for (const source of sources) {
-      const documents = await db.collection(source.collection)
-        .where(source.field, ">=", range.start).where(source.field, "<=", range.end).get();
-      for (const documentsChunk of chunks(documents.docs, 20)) {
-        const results = await Promise.allSettled(documentsChunk.map(async document => {
-          const candidates = source.candidates(document.data(), document.id, now, leadMinutes);
-          for (const candidate of candidates) {
-            if (await queueReminder({
-              db, sourceRef: document.ref, candidateId: candidate.id, kind: source.kind, now, leadMinutes,
-            })) queued += 1;
-          }
-        }));
-        results.forEach((result, index) => {
-          if (result.status === "rejected") {
-            failures += 1;
-            logger.error("Unable to queue scheduled reminder", {
-              path: documentsChunk[index].ref.path, error: result.reason,
-            });
-          }
-        });
-      }
-    }
-    if (queued || failures) logger.info("Scheduled reminder run completed", { queued, failures });
-    if (failures) throw new Error(`Failed to queue reminders for ${failures} documents`);
+    const result = await reminderQueue.runDueReminders(db, {
+      leadMinutes, onError: (path, error) => logger.error("Unable to queue scheduled reminder", { path, error }),
+    });
+    if (result.due || result.filled) logger.info("Scheduled reminder run completed", result);
+    if (result.failures) throw new Error(`Failed to queue reminders for ${result.failures} documents`);
   }
 );
 

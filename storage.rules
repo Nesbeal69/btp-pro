@@ -127,7 +127,8 @@ service firebase.storage {
     // visée, auteur, répartiteur ; même définition que firestore.rules). Jamais remplacée ni supprimée : elle fait
     // partie de l'historique. Deux lectures Firestore par requête : l'adhésion et la réclamation.
     match /reclamations/{projectCode}/{reclamationId}/{fileName} {
-      function seesReclamation() {
+      // `reading` : une réclamation de chantier (sans équipe) se lit par tous, sans ouvrir l'ajout de photo.
+      function seesReclamation(reading) {
         let member = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
         let item = firestore.get(/databases/(default)/documents/reclamations/$(reclamationId)).data;
         let teamId = member.get('teamId', null);
@@ -139,6 +140,7 @@ service firebase.storage {
             member.get('chantierRole', '') == 'admin'
             || role == 'direction_chantier'
             || (teamId is string && teamId != '' && (item.get('teamId', null) == teamId || (targets is list && teamId in targets)))
+            || (reading && item.get('teamId', null) == null && targets == [] && item.get('scopeType', null) == 'project')
             || (role != 'chef_equipe' && (
               item.get('createdByUid', '') == request.auth.uid
               || (item.get('teamId', null) in [null, ''] && targets in [null, []] && item.get('scopeType', null) == null)
@@ -150,11 +152,11 @@ service firebase.storage {
           );
       }
 
-      allow read: if request.auth != null && approvedChantierMember(projectCode) && seesReclamation();
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && seesReclamation(true);
       allow create: if request.auth != null && resource == null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg'
-        && approvedChantierMember(projectCode) && seesReclamation();
+        && approvedChantierMember(projectCode) && seesReclamation(false);
       allow update, delete: if false;
     }
 

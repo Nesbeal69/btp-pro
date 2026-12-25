@@ -1,6 +1,7 @@
 // Logique pure de l'onglet Outillage : lecture compatible avec les anciennes données,
 // regroupement par modèle, filtres et construction des écritures Firestore.
 
+import { getTodayDateString } from '../../utils/localDate.js';
 export const CONDITIONS = Object.freeze({
   OK: 'ok',
   BROKEN: 'broken',
@@ -360,7 +361,7 @@ export const lendWithoutTarget = (unit, context) => Boolean(
 export const canReturnLoan = (unit, context) => Boolean(unit?.loan && context.canManageAll);
 
 /** Prêt en retard : échéance (AAAA-MM-JJ) dépassée à la date du jour. */
-export function loanOverdue(loan, today = new Date().toISOString().slice(0, 10)) {
+export function loanOverdue(loan, today = getTodayDateString()) {
   return Boolean(loan?.dueAt && loan.dueAt < today);
 }
 export const canCreateTool = context => Boolean(context.isAdmin || (context.isTeamLead && context.teamId));

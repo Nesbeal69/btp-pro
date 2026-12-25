@@ -11,6 +11,7 @@
 // Un outil sans companyId reste lu selon son projectCode actuel (règles Firestore inchangées pour lui).
 
 const { FieldValue } = require("firebase-admin/firestore");
+const { parisToday } = require("./parisDate");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { LIMIT_REASONS, PLAN_IDS, companyPlanId, hasPaidFeatures, isClosed, projectPlanId } = require("./billingPlans");
 const { canAdministerProject } = require("./projectAdmin");
@@ -205,7 +206,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
   const targetCode = clean(data.targetProjectCode).toUpperCase();
   const toUid = clean(data.toUid) || null;
   const at = now().toISOString();
-  const dueAt = validDueAt(data.dueAt, at.slice(0, 10));
+  const dueAt = validDueAt(data.dueAt, parisToday(new Date(at)));
   if (!equipmentId || !/^[A-Z0-9_-]{3,40}$/.test(targetCode) || dueAt === undefined) {
     throw fail("invalid-argument", "invalid-loan", "Prêt invalide.");
   }

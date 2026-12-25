@@ -13,6 +13,7 @@ const {
   isArchived, isClosed, isReadOnly, projectPlanId,
 } = require("./billingPlans");
 const { checkAccounts } = require("./accountQuota");
+const { parisToday } = require("./parisDate");
 const { projectScope, scopeProjectDocs } = require("./companyScope");
 const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
@@ -484,7 +485,7 @@ function projectCompanyId(project) {
 }
 
 const memberName = user => clean(`${clean(user?.firstName)} ${clean(user?.name)}`);
-const today = now => now().toISOString().slice(0, 10);
+const today = now => parisToday(now());
 
 // Rôle et équipe d'une adhésion : formule, rôles de pilotage, équipe active du chantier, équipe
 // obligatoire et quota pour un chef d'équipe. Lectures seulement.
