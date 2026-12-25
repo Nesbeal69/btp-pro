@@ -1382,6 +1382,8 @@ export default {
   attendance: {
     description: 'Saisissez vos heures chaque jour : votre chef d’équipe les valide.',
     teamDescription: 'Suivez, corrigez et validez les heures de l’équipe, semaine par semaine.',
+    leadDescription: "Saisissez vos heures chaque jour : un administrateur du chantier les valide.",
+    view: { label: "Heures affichées", team: "Mon équipe", mine: "Mes heures" },
     notFieldRole: 'Votre rôle (bureau / direction) ne comporte pas de pointage personnel.',
     weekLabel: 'Semaine {{week}} · {{year}}',
     thisWeek: 'Revenir à cette semaine',
@@ -1393,7 +1395,7 @@ export default {
     countRejected: '{{count}} refusé(s)',
     workerHelp: 'Pointez le jour même ou dans les 7 derniers jours. Une journée validée est verrouillée : demandez une correction si besoin.',
     availableOnDay: 'Disponible le jour même',
-    windowClosed: 'Délai dépassé : voyez avec votre chef d’équipe',
+    windowClosed: "Délai dépassé : voyez avec votre responsable",
     enterDay: 'Saisir',
     resume: 'Reprendre',
     fix: 'Corriger',
@@ -1788,7 +1790,7 @@ export default {
       pointageEnter: {
         q: "Comment pointer mes heures ?",
         answerMember: "Onglet « {{attendanceTab}} » : touchez le jour puis « {{enterDay}} » (heures, début et fin, ou congés / absence). Vous pouvez saisir les 7 derniers jours ; la journée est ensuite validée par votre responsable.",
-        answerManager: "Votre onglet « {{attendanceTab}} » affiche l’équipe. Touchez une case vide pour saisir la journée d’un compagnon : elle est directement validée.",
+        answerManager: "Votre onglet « {{attendanceTab}} » affiche l’équipe. Touchez une case vide pour saisir la journée d’un compagnon : elle est directement validée. Chef d’équipe : vos propres heures se saisissent dans « Mes heures », un administrateur les valide.",
         keywords: "pointer, pointage, heures, heure, saisir, saisie, badge, feuille d heures, absence, conge, conges, temps",
       },
       pointageCorrect: {
@@ -1810,12 +1812,12 @@ export default {
       },
       restMode: {
         q: "Comment activer ou couper le mode repos ?",
-        answer: "Cliquez sur votre avatar en haut à droite (ou ouvrez le menu sur mobile) › « {{restMode}} », ou passez par la cloche. Activé, vos push sont en pause hors des horaires du chantier ; les notifications restent dans la cloche.",
+        answer: "Cliquez sur votre avatar en haut à droite (ou ouvrez le menu sur mobile) › « {{restMode}} », ou passez par la cloche. Activé, vos push sont en pause hors des horaires du chantier ; les notifications restent dans la cloche. À la reprise, un seul push résume ce que vous avez manqué.",
         keywords: "repos, mode repos, nuit, silence, pause, deranger, soir, weekend",
       },
       push: {
         q: "Je ne reçois pas les notifications push",
-        answer: "Ouvrez la cloche › « {{activateDevice}} » sur chaque appareil, et autorisez les notifications. Vérifiez aussi le mode repos (pas de push hors horaires). Les onglets notifiés de chaque membre sont réglés par l’administrateur. Les notifications restent toujours dans la cloche.",
+        answer: "Ouvrez la cloche › « {{activateDevice}} » sur chaque appareil, et autorisez les notifications. Vérifiez aussi le mode repos (pas de push hors horaires, un résumé à la reprise). Les onglets notifiés de chaque membre sont réglés par l’administrateur. Les notifications restent toujours dans la cloche.",
         keywords: "notification, notifications, push, alerte, alertes, recois, recevoir, telephone, cloche, activer, son",
       },
       switchProject: {

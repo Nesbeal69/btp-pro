@@ -155,8 +155,19 @@ function renderNotification(textKey, params = {}, language = "fr") {
 }
 
 /** Texte de secours d'un push sans message, dans la langue du destinataire. */
+// Résumé des push gardés pendant le mode repos (au moins deux alertes).
+const DIGEST_TITLES = {
+  fr: count => `${count} alertes depuis la fin de journée`,
+  en: count => `${count} alerts since the end of the day`,
+  pt: count => `${count} alertas desde o fim do dia`,
+  ro: count => `${count} alerte de la sfârșitul zilei`,
+};
+function digestTitle(language, count) {
+  return (DIGEST_TITLES[language] || DIGEST_TITLES.fr)(count);
+}
+
 function pushFallbackMessage(language) {
   return (LABELS[language] || LABELS.fr).pushFallback;
 }
 
-module.exports = { LANGUAGES, TEXT_KEYS, formatDate, notificationLanguage, pushFallbackMessage, renderNotification };
+module.exports = { LANGUAGES, TEXT_KEYS, digestTitle, formatDate, notificationLanguage, pushFallbackMessage, renderNotification };

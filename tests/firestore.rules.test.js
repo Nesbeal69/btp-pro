@@ -268,7 +268,7 @@ test.beforeEach(async () => {
         });
       } else if (collectionName === 'pointages') {
         const owner = teamId === 'team-b' ? ['worker-b', 302] : ['worker-a', 301];
-        Object.assign(base, { userUid: owner[0], userId: owner[1], isValidated: false });
+        Object.assign(base, { userUid: owner[0], userId: owner[1], date: '2026-01-05', isValidated: false });
       } else if (collectionName === 'plans') {
         Object.assign(base, {
           targetUserId: 'all',
@@ -1443,13 +1443,14 @@ test('team leads can operate on their team but not another team', async () => {
     projectCode, teamId: 'team-b', assignedUid: 'worker-b', id: 'tool-other', createdByUid: 'lead-a',
   }));
   const pointage = { projectCode, teamId: 'team-a', scopeType: 'team', createdByUid: 'lead-a',
-    userUid: 'worker-a', userId: 301, hours: 8, isValidated: true };
-  await assertSucceeds(setDoc(doc(db, 'pointages', 'lead-pointage'), pointage));
-  await assertFails(setDoc(doc(db, 'pointages', 'lead-pointage-other'), {
+    userUid: 'worker-a', userId: 301, date: utcDate(-1), status: 'Présent', hours: 8, state: 'validated', isValidated: true, reviewedByUid: 'lead-a' };
+  await assertSucceeds(setDoc(doc(db, 'pointages', `${projectCode}_301_${pointage.date}`), pointage));
+  await assertFails(setDoc(doc(db, 'pointages', `${projectCode}_302_${pointage.date}`), {
     ...pointage, userUid: 'worker-b', userId: 302,
   }));
-  await assertSucceeds(updateDoc(doc(db, 'pointages', 'pointage-a'), { hours: 8 }));
-  await assertFails(updateDoc(doc(db, 'pointages', 'pointage-b'), { hours: 8 }));
+  const correction = { status: 'Présent', hours: 8, state: 'validated', isValidated: true, reviewedByUid: 'lead-a' };
+  await assertSucceeds(updateDoc(doc(db, 'pointages', 'pointage-a'), correction));
+  await assertFails(updateDoc(doc(db, 'pointages', 'pointage-b'), correction));
   const claim = { projectCode, teamId: 'team-a', targetTeamIds: ['team-a'], scopeType: 'team',
     createdByUid: 'lead-a', createdBy: 'Chef' };
   await assertSucceeds(setDoc(doc(db, 'reclamations', 'lead-claim'), claim));
@@ -1736,7 +1737,8 @@ for (const closedStatus of ['archived', 'readonly']) test(`${closedStatus} chant
   };
   // Mêmes écritures acceptées avant l'archivage (contrôle des données de test).
   await assertSucceeds(setDoc(doc(leadDb, 'plans', 'before-archive'), plan));
-  await assertSucceeds(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), { hours: 8 }));
+  const correction = { status: 'Présent', hours: 8, state: 'validated', isValidated: true, reviewedByUid: 'lead-a' };
+  await assertSucceeds(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), correction));
   await assertSucceeds(updateDoc(doc(leadDb, 'reclamations', 'reclamation-a'), { observation: 'Avant' }));
   await testEnv.withSecurityRulesDisabled(async context => {
     await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { status: closedStatus });
@@ -1758,7 +1760,7 @@ for (const closedStatus of ['archived', 'readonly']) test(`${closedStatus} chant
   }));
   await assertSucceeds(getDoc(doc(leadDb, 'plans', 'before-archive')));
   await assertFails(setDoc(doc(leadDb, 'plans', 'after-archive'), plan));
-  await assertFails(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), { hours: 7 }));
+  await assertFails(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), { ...correction, hours: 7 }));
   await assertFails(updateDoc(doc(leadDb, 'reclamations', 'reclamation-a'), { observation: 'Après' }));
   await assertFails(setDoc(doc(leadDb, 'reclamations', 'after-archive'), {
     projectCode, teamId: 'team-a', targetTeamIds: ['team-a'], scopeType: 'team', createdByUid: 'lead-a', createdBy: 'Chef',

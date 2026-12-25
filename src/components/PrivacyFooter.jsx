@@ -347,8 +347,8 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       <li>
                         <strong>Copie sur votre appareil :</strong> effacée à la déconnexion, au changement de compte,
                         quand l&apos;application apprend que votre accès à un chantier a été retiré, ou à
-                        l&apos;ouverture suivante si votre session a plus de 24 heures. Un appareil éteint ou sans
-                        réseau garde sa copie jusqu&apos;à la prochaine ouverture de l&apos;application avec du réseau.
+                        l&apos;ouverture suivante si l&apos;application n&apos;a pas servi depuis 30 jours (24 heures
+                        après la connexion si « Rester connecté » est décoché). Un appareil éteint ou sans réseau garde sa copie jusqu&apos;à la prochaine ouverture de l&apos;application avec du réseau.
                         Vous pouvez aussi l&apos;effacer vous-même en supprimant les données du site dans votre
                         navigateur.
                       </li>

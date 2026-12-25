@@ -191,6 +191,8 @@ import { useRecordHistory } from './hooks/useRecordHistory';
 import { useSubmitLock } from './hooks/useSubmitLock';
 import { mergeLiveProfile } from './utils/liveProfile';
 import { liveSince, weekPeriod } from './utils/recordHistory';
+import { SESSION_ONLY_KEY } from './utils/localData';
+import { renewedTimestamp, sessionExpired } from './utils/sessionAge';
 import { openPointageSpecs, planSpecs, pointageSpecs } from './utils/recordQueries';
 import { isUrgent } from './utils/urgency';
 import { useCompanyWorkspace } from './hooks/useCompanyWorkspace';
@@ -292,7 +294,6 @@ import {
   FileText,
 } from 'lucide-react';
 
-const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
@@ -371,6 +372,17 @@ let auth;
 let localSession; // module firebase : cache local et envois en attente
 
 const PUSH_PROMPT_SNOOZE_KEY = 'batirplus_push_prompt_snooze_until';
+// Session de cet appareil : voir utils/sessionAge.js.
+function sessionAge() {
+  let sessionOnly = false;
+  try { sessionOnly = window.sessionStorage.getItem(SESSION_ONLY_KEY) === 'true'; } catch { /* stockage refusé */ }
+  return { timestamp: readLocalStorage('loginTimestamp'), sessionOnly };
+}
+function renewSession() {
+  const timestamp = renewedTimestamp(sessionAge());
+  if (timestamp) writeLocalStorage('loginTimestamp', timestamp);
+}
+
 const PUSH_PROMPT_SNOOZE_MS = 24 * 60 * 60 * 1000;
 
 const getPushPromptMode = () => {
@@ -720,6 +732,13 @@ export default function App({ guest, onStage, actionsRef }) {
   const [projectAnswers, setProjectAnswers] = useState({}); // code → { project } : fiches de chantier reçues, leur formule est connue
   const chantiers = useMemo(() => Object.values(projectAnswers).map(({ project }) => project).filter(Boolean), [projectAnswers]);
   const [sessionUid, setSessionUid] = useState(''); // session ouverte, profil peut-être encore en route
+  // Application gardée ouverte en arrière-plan : y revenir compte comme une utilisation, sans attendre un rechargement.
+  useEffect(() => {
+    if (!sessionUid) return undefined;
+    const renew = () => { if (document.visibilityState === 'visible') renewSession(); };
+    document.addEventListener('visibilitychange', renew);
+    return () => document.removeEventListener('visibilitychange', renew);
+  }, [sessionUid]);
   const [myMembershipRecords, setMyMembershipRecords] = useState([]);
   const [projectMembershipRecords, setProjectMembershipRecords] = useState([]);
   const [projectTeams, setProjectTeams] = useState([]);
@@ -1823,10 +1842,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           await localDataReady;
           if (!active || callbackGeneration !== authGeneration) return;
           if (user) {
-            const loginTimestamp = readLocalStorage('loginTimestamp');
-            const parsedLoginTimestamp = Number.parseInt(loginTimestamp || '', 10);
-            if (Number.isFinite(parsedLoginTimestamp)
-              && Date.now() - parsedLoginTimestamp > ONE_DAY_IN_MS) {
+            if (sessionExpired(sessionAge())) {
               const notifications = await import('./utils/notifications');
               try {
                 await notifications.preparerDeconnexionNotifications(user.uid);
@@ -1838,6 +1854,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               return;
             }
 
+            renewSession();
             setSessionUid(user.uid); // adhésions demandées en même temps que le profil
             const userSnap = await followProfile(user);
             if (!active || callbackGeneration !== authGeneration) return;
@@ -3355,6 +3372,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   }), [selectedWeek, selectedYear, dateLocale]);
 
   // ---- Pointage : saisie du compagnon et circuit de validation ----
+  // Un chef d'équipe saisit ses propres heures comme un compagnon : un administrateur les valide.
   const pointageMode = isAdmin || isTeamLead ? 'team' : currentUserIsFieldWorker ? 'worker' : 'none';
 
   const pointageWorkers = useMemo(() => {
@@ -3384,13 +3402,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   );
 
   const pointageToday = getTodayDateString();
-  const pointageBadge = useMemo(() => {
-    if (pointageMode === 'team') return splitPendingReviews(projectPointages, pointageToday).recent;
-    if (pointageMode === 'worker') {
-      return projectPointages.filter(record => normalizePointage(record).state === POINTAGE_STATES.REJECTED).length;
-    }
-    return 0;
-  }, [pointageMode, projectPointages, pointageToday]);
+  const pointageSelfKey = isTeamLead ? String(currentUser?.userIdNum || currentUser?.id || '') : '';
+  const { pointagesToReview, myPointagesRejected } = useMemo(() => {
+    const own = record => pointageMode === 'worker' || (pointageSelfKey !== '' && String(record.userId ?? '') === pointageSelfKey);
+    return {
+      pointagesToReview: pointageMode === 'team'
+        ? splitPendingReviews(projectPointages.filter(record => !own(record)), pointageToday).recent : 0,
+      myPointagesRejected: projectPointages.filter(record => own(record)
+        && normalizePointage(record).state === POINTAGE_STATES.REJECTED).length,
+    };
+  }, [pointageMode, projectPointages, pointageToday, pointageSelfKey]);
+  const pointageBadge = pointagesToReview + myPointagesRejected;
 
   const reportPointageError = error => {
     console.error('Erreur pointage :', error);
@@ -3458,6 +3480,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const reviewerCanHandle = worker => {
     if (isAdmin) return true;
+    if (worker.uid === String(authUserUid || '').trim()) return false;
     return Boolean(isTeamLead && activeTeamId && pointageWorkerTeamId(worker) === activeTeamId);
   };
 
@@ -3631,8 +3654,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       reclamationsUrgent: openReclamations.filter(isUrgent).length,
       requestsPending: pendingRequests.length,
       requestsUrgent: pendingRequests.filter(isUrgent).length,
-      pointagesToReview: pointageMode === 'team' ? pointageBadge : 0,
-      myPointagesRejected: pointageMode === 'worker' ? pointageBadge : 0,
+      pointagesToReview,
+      myPointagesRejected,
       membershipsPending: isAdmin ? pendingUsers.length + standalonePendingMemberships.length : 0,
       toolsFlagged: projectEquipment.filter(tool => !isArchivedTool(tool) && isToolProblem(toolCondition(tool))).length,
       mySignatures: pendingSecurityTalkSignatureCount,
@@ -5355,6 +5378,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         sessionOnlyRef.current = !stayConnected;
       }
       await localSession.localData.prepare(stayConnected);
+      removeLocalStorage('loginTimestamp'); // repère d'une ancienne session : il fermerait celle-ci aussitôt
       const userCredential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       const authUser = userCredential.user;
 
@@ -6911,6 +6935,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             week={pointageWeek}
             onWeekChange={setPointageWeek}
             mode={pointageMode}
+            selfKey={pointageSelfKey}
             records={projectPointages}
             periodState={pointageHistory.stateOf}
             onReportPeriod={setReportPeriod}

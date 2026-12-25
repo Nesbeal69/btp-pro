@@ -73,8 +73,9 @@ function hasTabAccess({ project, membership, user, tabName, teamId = null, activ
     || !permissionField || memberRight(membership, user, permissionField) || hasCapability;
 }
 
+// `resting: true` : seulement les personnes que le mode repos empêche de recevoir le push maintenant (pushDigest.js).
 function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
-  targetUserUid, targetTeamId, scopeType, eventTime, memberships, usersByUid }) {
+  targetUserUid, targetTeamId, scopeType, eventTime, memberships, usersByUid, resting = false }) {
   if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
   if (tabName === "security"
     && (typeof targetUserUid !== "string" || !targetUserUid.trim())) return [];
@@ -105,9 +106,9 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
 
     if (!hasTabAccess({ project, membership, user, tabName, teamId: targetTeamId })) return;
     if (user.notifTabs?.[tabName] === false) return;
-    if (!restModeAllowsDelivery({
+    if (restModeAllowsDelivery({
       restModeEnabled: user.restModeEnabled, schedule: project?.workSchedule, instant: sendAt,
-    })) return;
+    }) === resting) return;
     eligible.add(uid);
   });
   return [...eligible];
@@ -118,15 +119,14 @@ function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,
  * vérifiés à la création ; on revérifie l'adhésion, le compte, la préférence d'onglet et le mode repos
  * (calé sur l'horaire du chantier, sauf s'il l'a désactivé).
  */
-function personalPushEligible({ projectCode, tabName, uid, membership, user, eventTime, workSchedule = null }) {
+function personalPushEligible({ projectCode, tabName, uid, membership, user, eventTime, workSchedule = null, resting = false }) {
   if (!uid || !membership || !user) return false;
   if (membership.userUid !== uid || membership.projectCode !== projectCode
     || membership.status !== "approved" || user.status !== "approved") return false;
   if (user.notifTabs?.[tabName] === false) return false;
-  if (!restModeAllowsDelivery({
+  return restModeAllowsDelivery({
     restModeEnabled: user.restModeEnabled, schedule: workSchedule, instant: new Date(eventTime || Date.now()),
-  })) return false;
-  return true;
+  }) !== resting;
 }
 
 module.exports = {

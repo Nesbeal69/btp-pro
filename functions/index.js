@@ -31,6 +31,7 @@ const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch"
 const { pushPresentation } = require("./pushPresentation");
 const { reminderConfig, claimReminderPush } = require("./scheduledReminders");
 const reminderQueue = require("./reminderQueue");
+const { deferPush, runDueDigests } = require("./pushDigest");
 const { handleClientReport } = require("./clientReports");
 
 if (getApps().length === 0) {
@@ -322,6 +323,7 @@ async function getDocumentsInChunks(references, size = 100) {
   return snapshots;
 }
 
+// Destinataires d'un push : ceux qui le reçoivent maintenant, et ceux qui sont au repos (pushDigest.js).
 async function getEligibleRecipients(
   projectCode,
   project,
@@ -332,7 +334,7 @@ async function getEligibleRecipients(
   targetTeamId,
   scopeType
 ) {
-  if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return [];
+  if (!Object.prototype.hasOwnProperty.call(tabPermissions, tabName)) return { recipients: [], resting: [] };
 
   const membershipSnapshot = await db.collection("chantier_members").where("projectCode", "==", projectCode).get();
   const memberships = membershipSnapshot.docs.filter(document => {
@@ -344,7 +346,7 @@ async function getEligibleRecipients(
       && userUid.length > 0
       && document.id === `${userUid}_${projectCode}`;
   });
-  if (memberships.length === 0) return [];
+  if (memberships.length === 0) return { recipients: [], resting: [] };
 
   const userSnapshots = await getDocumentsInChunks(
     memberships.map(membership => db.doc(`users/${membership.data().userUid}`))
@@ -354,12 +356,13 @@ async function getEligibleRecipients(
       .filter(snapshot => snapshot.exists)
       .map(snapshot => [snapshot.id, snapshot.data()])
   );
-  return selectEligibleRecipients({
+  const input = {
     projectCode,
     project,
     tabName, targetUserId, targetUserUid, targetTeamId, scopeType, eventTime, usersByUid,
     memberships: memberships.map(document => ({ ...document.data(), firestoreId: document.id })),
-  });
+  };
+  return { recipients: selectEligibleRecipients(input), resting: selectEligibleRecipients({ ...input, resting: true }) };
 }
 
 async function getPersonalRecipient(projectCode, project, tabName, uid, eventTime) {
@@ -367,13 +370,30 @@ async function getPersonalRecipient(projectCode, project, tabName, uid, eventTim
     db.doc(`chantier_members/${uid}_${projectCode}`).get(),
     db.doc(`users/${uid}`).get(),
   ]);
-  return personalPushEligible({
+  const input = {
     projectCode, tabName, uid, eventTime,
     workSchedule: project?.workSchedule,
     membership: membershipSnapshot.exists ? membershipSnapshot.data() : null,
     user: userSnapshot.exists ? userSnapshot.data() : null,
-  }) ? [uid] : [];
+  };
+  return {
+    recipients: personalPushEligible(input) ? [uid] : [],
+    resting: personalPushEligible({ ...input, resting: true }) ? [uid] : [],
+  };
 }
+
+// Appareils enregistrés de ces personnes.
+async function loadPushTokens(uids) {
+  const snapshots = [];
+  for (const uidChunk of chunks(uids, 30)) {
+    snapshots.push(...(await db.collection("fcmTokens").where("userId", "in", uidChunk).get()).docs);
+  }
+  return snapshots
+    .map(document => ({ reference: document.ref, userId: document.data().userId, token: document.data().token }))
+    .filter(record => uids.includes(record.userId) && typeof record.token === "string" && record.token.length > 0);
+}
+
+const pushUrl = (tabName, projectCode) => `/?pushTab=${encodeURIComponent(tabName)}&projectCode=${encodeURIComponent(projectCode)}`;
 
 exports.createSecurityTalkNotifications = onDocumentCreated(
   {
@@ -500,6 +520,27 @@ exports.sendScheduledReminders = onSchedule(
   }
 );
 
+// Push gardés pendant le mode repos : un résumé par personne à la reprise du chantier. Une lecture si la file est vide.
+exports.sendDeferredPushes = onSchedule(
+  { schedule: "*/5 * * * *", timeZone: "Europe/Paris", region },
+  async () => {
+    const send = async ({ uid, projectCode, tabName, notificationId, title, body, language, headers }) => {
+      const records = await loadPushTokens([uid]);
+      if (!records.length) return;
+      const response = await messaging.sendEachForMulticast({
+        tokens: records.map(record => record.token),
+        data: { notificationId, projectCode, tabName, title, body, language, url: pushUrl(tabName, projectCode) },
+        webpush: { headers },
+      });
+      await removeInvalidTokens(records, response);
+    };
+    const result = await runDueDigests(db, {
+      send, onError: (id, error) => logger.error("Unable to send deferred push", { id, error }),
+    });
+    if (result.due) logger.info("Deferred push run completed", result);
+  }
+);
+
 exports.sendNotificationPush = onDocumentCreated(
   {
     document: "notifications/{notificationId}",
@@ -518,7 +559,7 @@ exports.sendNotificationPush = onDocumentCreated(
     const project = projectSnapshot.exists ? projectSnapshot.data() : null;
     // Chantier archivé : plus aucune alerte.
     if (isClosed(project)) return;
-    const recipients = typeof notification.targetUserUid === "string" && notification.targetUserUid
+    const { recipients, resting } = typeof notification.targetUserUid === "string" && notification.targetUserUid
       ? await getPersonalRecipient(projectCode, project, tabName, notification.targetUserUid, event.time)
       : await getEligibleRecipients(
         projectCode,
@@ -530,28 +571,21 @@ exports.sendNotificationPush = onDocumentCreated(
         notification.teamId,
         notification.scopeType
       );
+    // Au repos : l'alerte attend la reprise. Un rappel de tâche n'aurait plus de sens une fois l'heure passée.
+    if (resting.length && notification.scheduledReminder !== true) {
+      const withDevice = new Set((await loadPushTokens(resting)).map(record => record.userId));
+      const deferred = await deferPush(db, {
+        notificationId: event.params.notificationId, projectCode, project,
+        uids: resting.filter(uid => withDevice.has(uid)), instant: new Date(event.time || Date.now()),
+      });
+      if (deferred) logger.info("Push deferred until work resumes", { notificationId: event.params.notificationId, deferred });
+    }
     if (recipients.length === 0) {
       logger.info("No eligible push recipients", { notificationId: event.params.notificationId });
       return;
     }
 
-    const tokenSnapshots = [];
-    for (const recipientChunk of chunks(recipients, 30)) {
-      const snapshot = await db.collection("fcmTokens")
-        .where("userId", "in", recipientChunk)
-        .get();
-      tokenSnapshots.push(...snapshot.docs);
-    }
-
-    const tokenRecords = tokenSnapshots
-      .map(document => ({
-        reference: document.ref,
-        userId: document.data().userId,
-        token: document.data().token,
-      }))
-      .filter(record => recipients.includes(record.userId)
-        && typeof record.token === "string"
-        && record.token.length > 0);
+    const tokenRecords = await loadPushTokens(recipients);
     if (tokenRecords.length === 0) {
       logger.info("Eligible recipients have no registered push tokens", {
         notificationId: event.params.notificationId,
@@ -576,7 +610,6 @@ exports.sendNotificationPush = onDocumentCreated(
       notification,
       projectName: project?.name ?? null,
     });
-    const url = `/?pushTab=${encodeURIComponent(tabName)}&projectCode=${encodeURIComponent(projectCode)}`;
     const data = {
       notificationId: event.params.notificationId,
       projectCode,
@@ -584,7 +617,7 @@ exports.sendNotificationPush = onDocumentCreated(
       title,
       body,
       language,
-      url,
+      url: pushUrl(tabName, projectCode),
     };
 
     for (const tokenChunk of chunks(tokenRecords, 500)) {

@@ -1386,6 +1386,8 @@ export default {
   attendance: {
     description: 'Introduceți orele în fiecare zi: șeful de echipă le validează.',
     teamDescription: 'Urmăriți, corectați și validați orele echipei, săptămână cu săptămână.',
+    leadDescription: "Introduceți orele în fiecare zi: un administrator al șantierului le validează.",
+    view: { label: "Ore afișate", team: "Echipa mea", mine: "Orele mele" },
     notFieldRole: 'Rolul dumneavoastră (birou / conducere) nu include pontaj personal.',
     weekLabel: 'Săptămâna {{week}} · {{year}}',
     thisWeek: 'Înapoi la săptămâna curentă',
@@ -1397,7 +1399,7 @@ export default {
     countRejected: '{{count}} respins(e)',
     workerHelp: 'Pontați în aceeași zi sau în ultimele 7 zile. O zi validată este blocată: cereți o corectare dacă e nevoie.',
     availableOnDay: 'Disponibil în ziua respectivă',
-    windowClosed: 'Termen depășit: vorbiți cu șeful de echipă',
+    windowClosed: "Termen depășit: vorbiți cu responsabilul dvs.",
     enterDay: 'Introdu',
     resume: 'Reia',
     fix: 'Corectează',
@@ -1793,7 +1795,7 @@ export default {
       pointageEnter: {
         q: "Cum îmi pontez orele?",
         answerMember: "Fila „{{attendanceTab}}”: atingeți ziua, apoi „{{enterDay}}” (ore, început și sfârșit, sau concediu / absență). Puteți introduce ultimele 7 zile; ziua este apoi validată de responsabil.",
-        answerManager: "Fila „{{attendanceTab}}” afișează echipa. Atingeți o celulă goală pentru a introduce ziua unui muncitor: este validată imediat.",
+        answerManager: "Fila „{{attendanceTab}}” afișează echipa. Atingeți o celulă goală pentru a introduce ziua unui muncitor: este validată imediat. Șef de echipă: introduceți propriile ore în „Orele mele”; un administrator le validează.",
         keywords: "ponta, pontaj, ore, ora, introduce, timp, absenta, concediu, foaie de prezenta",
       },
       pointageCorrect: {
@@ -1815,7 +1817,7 @@ export default {
       },
       restMode: {
         q: "Cum activez sau dezactivez modul repaus?",
-        answer: "Faceți clic pe avatarul din dreapta sus (sau deschideți meniul pe mobil) › „{{restMode}}”, sau folosiți clopoțelul. Activat, notificările push se opresc în afara programului șantierului; notificările rămân în clopoțel.",
+        answer: "Faceți clic pe avatarul din dreapta sus (sau deschideți meniul pe mobil) › „{{restMode}}”, sau folosiți clopoțelul. Activat, notificările push se opresc în afara programului șantierului; notificările rămân în clopoțel. La reluarea lucrului, un singur push rezumă ce ați ratat.",
         keywords: "repaus, mod repaus, noapte, liniste, pauza, deranja, seara, weekend",
       },
       push: {
