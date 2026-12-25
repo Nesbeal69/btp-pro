@@ -1152,6 +1152,7 @@ export default {
       applySuggestion: "Aplică categoria „{{name}}”",
     },
     filesTotalTooLarge: "Totalul fișierelor PDF atașate depășește spațiul disponibil. Neadăugat: {{name}}. Eliminați un document sau reduceți-i dimensiunea.",
+    fileNotPdf: "„{{name}}” nu este un PDF real. Doar fișierele PDF pot fi atașate sau deschise: eliminați acest fișier.",
     removeFile: "Elimină {{name}}",
     removeFileShort: "Elimină",
     duplicate: {

@@ -1151,6 +1151,7 @@ export default {
       applySuggestion: "Aplicar a categoria «{{name}}»",
     },
     filesTotalTooLarge: "O total dos PDF anexados excede o espaço disponível. Não adicionado: {{name}}. Retire um documento ou reduza o seu tamanho.",
+    fileNotPdf: "“{{name}}” não é um PDF verdadeiro. Só é possível anexar ou abrir PDF: retire este ficheiro.",
     removeFile: "Retirar {{name}}",
     removeFileShort: "Retirar",
     duplicate: {

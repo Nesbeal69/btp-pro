@@ -1149,6 +1149,7 @@ export default {
       applySuggestion: "Appliquer la catégorie « {{name}} »",
     },
     filesTotalTooLarge: "Le total des PDF joints dépasse la place disponible. Non ajouté : {{name}}. Retirez un document ou réduisez sa taille.",
+    fileNotPdf: "« {{name}} » n’est pas un vrai PDF. Seuls les PDF peuvent être joints ou ouverts : retirez ce fichier.",
     removeFile: "Retirer {{name}}",
     removeFileShort: "Retirer",
     duplicate: {

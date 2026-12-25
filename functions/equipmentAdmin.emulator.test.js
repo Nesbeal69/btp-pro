@@ -239,3 +239,25 @@ test("formule : transfert et prêt refusés depuis ou vers un chantier Essentiel
   await returnEquipment(db, w.admin, { equipmentId: w.tool });
   await rejectsWith(transferEquipment(db, w.admin, { equipmentId: w.tool, toDepot: true }), "feature-requires-paid-plan");
 });
+
+test("P0-01 : un chantier au code réservé « DEPOT-… » ne donne aucun droit sur le dépôt d'une entreprise", { skip }, async () => {
+  const w = await seedWorld();
+  const reserved = `DEPOT-${w.companyId}`.toUpperCase();
+  const pirate = as(`pirate-${w.companyId}`);
+  await db.doc(`users/${pirate.uid}`).set({ status: "approved", firstName: "P", name: "P" });
+  await db.doc(`chantiers/${reserved}`).set({ code: reserved, status: "active", billingPlan: "equipe", companyId: w.companyId, createdByUid: pirate.uid });
+  await db.doc(`chantier_members/${pirate.uid}_${reserved}`).set({ userUid: pirate.uid, projectCode: reserved, chantierRole: "admin", status: "approved" });
+  // Outil au dépôt, avec ou sans locationType (ancienne fiche) : jamais géré comme un outil de chantier.
+  for (const locationType of ["depot", null]) {
+    const id = `depot-${locationType}-${w.companyId}`;
+    await db.doc(`equipment/${id}`).set({ projectCode: reserved, companyId: w.companyId, id: "D-9", name: "Meuleuse", ...(locationType ? { locationType } : {}) });
+    await rejectsWith(transferEquipment(db, pirate, { equipmentId: id, targetProjectCode: w.a }), "not-tool-manager");
+    await rejectsWith(lendEquipment(db, pirate, { equipmentId: id, targetProjectCode: w.a }), "at-depot");
+  }
+  // Et il n'est jamais une destination : le dépôt passe par toDepot.
+  await rejectsWith(transferEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: reserved }), "invalid-transfer");
+  await rejectsWith(lendEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: reserved }), "invalid-loan");
+  // L'administrateur de l'entreprise sort toujours l'outil de son dépôt.
+  await transferEquipment(db, w.admin, { equipmentId: `depot-null-${w.companyId}`, targetProjectCode: w.a });
+  assert.equal((await db.doc(`equipment/depot-null-${w.companyId}`).get()).data().projectCode, w.a);
+});
