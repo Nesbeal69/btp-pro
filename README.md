@@ -22,7 +22,7 @@ Les notifications persistées dans Firestore sont envoyées aux navigateurs insc
 
 L’interface propose le français (`fr`, langue par défaut et de repli), l’anglais (`en`), le portugais (`pt`) et le roumain (`ro`). Le choix est enregistré dans `localStorage` sous `btp:language`.
 
-Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/translations.js`, puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, complétez `supportedLanguages`, `languageNames`, `dateLocales` et `translations`. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
+Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/locales/` (`fr.js`, `en.js`, `pt.js`, `ro.js`), puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, créez son dictionnaire, puis complétez `languages.js`, `dictionaries.js` et `translations.js`. L'application charge le français et la langue active ; `translations.js` réunit les quatre langues pour les tests seulement. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
 
 ## Onglet Pointage
 
@@ -107,7 +107,7 @@ Sans horaire (ou s'il est invalide), l'horaire par défaut s'applique : lundi–
 
 Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une fenêtre compacte : une recherche par mots-clés et les questions fréquentes, entièrement locale (aucun appel externe).
 
-- Contenu : `src/help/helpContent.js` (questions, profil, recherche) ; textes dans la section `help` de `src/i18n/translations.js` (FR/EN/PT/RO).
+- Contenu : `src/help/helpContent.js` (questions, profil, recherche) ; textes dans la section `help` de `src/i18n/locales/` (FR/EN/PT/RO).
 - Les réponses citent les libellés réels des boutons via `HELP_LABEL_KEYS` (`{{assignDay}}`, `{{enterDay}}`…), donc restent justes dans chaque langue.
 - Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
 - Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
@@ -240,7 +240,7 @@ Bouton « Personnaliser » de l'accueil : modèle par rôle (Chef d'équipe, Con
 
 Onglet `quitus` (`src/components/quitus/`), partagé entre les membres du chantier et indépendant du module Réhab, qui reste réservé à son compte.
 
-- **Dossiers** (`chantiers/{code}/quitusForms`) : un dossier = un formulaire. Il se crée d'une page blanche ou d'un modèle (`quitusModel.js`, textes dans `translations.js`, 4 langues). Jamais supprimé, il s'archive : il n'est plus proposé, mais ses quitus restent consultables.
+- **Dossiers** (`chantiers/{code}/quitusForms`) : un dossier = un formulaire. Il se crée d'une page blanche ou d'un modèle (`quitusModel.js`, textes dans `src/i18n/locales/`, 4 langues). Jamais supprimé, il s'archive : il n'est plus proposé, mais ses quitus restent consultables.
 - **Réclamations** : le dossier « Réclamations » (`RECLAMATION_FORM_ID`, quitus « Levée de réclamation ») existe d'office sur chaque chantier, sans document ni lecture en plus : il n'est enregistré que s'il est personnalisé. Un quitus fait depuis une réclamation y est classé, sauf si un responsable désigne un autre dossier (`forReclamations`). Le dossier désigné ne s'archive pas dans l'écran.
 - **Quitus** (`chantiers/{code}/quitus`) : créé dans un dossier existant et non archivé (contrôle des règles Firestore, une lecture par création). Chaque quitus garde une copie des champs de son formulaire. Une fois signé, il ne peut plus être modifié ni supprimé ; le champ `revision` refuse un enregistrement parti d'une version dépassée. Les quitus créés directement depuis un modèle avant cette règle restent dans un dossier « Ancien modèle ».
 - **Droits** : les dossiers, les formulaires et le suivi reviennent aux administrateurs du chantier et aux membres à qui ils cochent « Peut gérer les quitus » (`chantier_members.canManageQuitus`, pour ce chantier seulement, remis à zéro à chaque validation d'accès). Tout membre approuvé crée, complète et fait signer un brouillon.

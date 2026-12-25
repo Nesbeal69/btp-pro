@@ -1,11 +1,12 @@
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
-import { connectAuthEmulator, getAuth } from "firebase/auth";
+import {
+  browserLocalPersistence, browserSessionPersistence, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth,
+} from "firebase/auth";
 import {
   clearIndexedDbPersistence, connectFirestoreEmulator, initializeFirestore, memoryLocalCache,
   persistentLocalCache, persistentMultipleTabManager, terminate, waitForPendingWrites,
 } from "firebase/firestore";
-import { getMessaging, isSupported as isMessagingSupported } from "firebase/messaging";
 import { createLocalData } from "./utils/localData";
 
 // Mode émulateur (npm run dev:local) : projet fictif « demo-… », Auth / Firestore / Functions locaux.
@@ -56,7 +57,11 @@ export const appCheck =
       })
     : null;
 
-export const auth = getAuth(app);
+// Mêmes persistances que getAuth(), sans la connexion par fenêtre Google (inutilisée) : sur mobile et Safari,
+// getAuth() attend le chargement d'une iframe avant de dire si une session est ouverte.
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+});
 if (USE_EMULATORS) {
   connectAuthEmulator(auth, `http://${EMULATOR_HOST}:${EMULATOR_PORTS.auth}`, { disableWarnings: true });
 }
@@ -112,7 +117,8 @@ export async function enableAnalytics() {
 
 export async function getMessagingInstance() {
   if (typeof window === "undefined" || USE_EMULATORS) return null;
-  const supported = await isMessagingSupported().catch(() => false);
+  const { getMessaging, isSupported } = await import("firebase/messaging");
+  const supported = await isSupported().catch(() => false);
   if (!supported) return null;
   return getMessaging(app);
 }
