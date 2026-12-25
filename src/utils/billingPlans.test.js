@@ -289,3 +289,16 @@ test('formule conseillée : la plus petite qui lève la limite', () => {
 test('délais de paiement des CGU alignés sur le serveur', () => {
   assert.deepEqual({ ...PAYMENT_GRACE_DAYS }, { ...server.PAYMENT_GRACE_DAYS });
 });
+
+// Les CGU annoncent ces limites et ce délai : ils doivent rester ceux du serveur.
+test('stockage et délai de choix annoncés identiques à ceux du serveur', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const client = await import('./billingPlans.js');
+  const { createRequire } = await import('node:module');
+  const server = createRequire(import.meta.url)('../../functions/billingPlans.js');
+  for (const plan of ['essentiel', 'equipe', 'pro', 'entreprise']) {
+    assert.equal(client.BILLING_PLANS[plan].maxStorageBytes, server.PLAN_LIMITS[plan].maxStorageBytes);
+  }
+  const lock = await readFile(new URL('../../functions/projectLock.js', import.meta.url), 'utf8');
+  assert.equal(Number(lock.match(/PROJECT_CHOICE_DAYS = (\d+);/)[1]), client.PROJECT_CHOICE_DAYS);
+});

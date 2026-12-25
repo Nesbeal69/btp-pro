@@ -284,6 +284,8 @@ export function billingActionFromError(error) {
 
 // Statuts Stripe qui appliquent la formule payée (copie de functions/billingPlans.js).
 // Jours de grâce en cas de retard de paiement (affichés dans les CGU), alignés sur le serveur.
+// Délai pour choisir les chantiers gardés actifs après la fin d'un abonnement (functions/projectLock.js).
+export const PROJECT_CHOICE_DAYS = 15;
 export const PAYMENT_GRACE_DAYS = Object.freeze({ charge_automatically: 15, send_invoice: 30 });
 
 export const PAID_SUBSCRIPTION_STATUSES = Object.freeze(['active', 'trialing']);
