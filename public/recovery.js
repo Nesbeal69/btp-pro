@@ -18,6 +18,21 @@
     return true;
   }
 
+  // Session probable (mêmes repères que src/utils/shellStart.js) : l'application se télécharge en même temps que la coque.
+  // Simple avance : un échec ici est sans effet, la coque refera la demande.
+  try {
+    var app = document.querySelector('meta[name="btp-app"]');
+    if (app && (window.localStorage.getItem('btp:local-data') || window.sessionStorage.getItem('btp:session-only') === 'true')) {
+      app.content.split(' ').forEach(function (file) {
+        var link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.crossOrigin = '';
+        link.href = file;
+        document.head.appendChild(link);
+      });
+    }
+  } catch (error) { /* stockage indisponible : la coque suffit */ }
+
   // Fichier principal absent : rien ne s'affiche. Court délai, le temps que la publication se termine.
   window.addEventListener('error', function (event) {
     var target = event.target;
@@ -26,5 +41,9 @@
   }, true);
 
   // Écran chargé à la demande (onglet) introuvable : l'ancienne version n'est plus en ligne.
-  window.addEventListener('vite:preloadError', function () { reloadOnce(0); });
+  // Pas de recharge pour un chargement d'avance (src/privateViews.jsx) ni hors connexion : la page serait perdue.
+  window.addEventListener('vite:preloadError', function () {
+    if (window.btpPreloading || (window.navigator && window.navigator.onLine === false)) return;
+    reloadOnce(0);
+  });
 })();

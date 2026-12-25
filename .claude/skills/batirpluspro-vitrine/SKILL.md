@@ -218,16 +218,12 @@ Relevés dans le code le 24 décembre 2026. Vérifier qu'ils existent encore. Le
 | Écart | Où |
 |---|---|
 | Les CGU annoncent un accès gratuit « pendant la phase de lancement » et des offres « Multi-chantiers » et « Sur-mesure » sur devis ; la page vend Pro à 89 €/mois. **À faire trancher par le propriétaire.** | `PrivacyFooter.jsx`, section 5 des CGU |
-| Logo de 2000 × 2000 px et 1,4 Mo affiché à 40 px | `public/logo-off.png` |
-| Halos flous, surtitre à chaque section, cartes non cliquables qui se soulèvent au survol | `Vitrine.jsx` |
-| Textes de 9 et 11 px | Signature du logo, surtitres et badges des offres |
-| Zones tactiles sous 44 px : sélecteur de langue (40 px), liens et boutons du menu mobile (environ 40 px) | `LanguageSelector.jsx`, `Vitrine.jsx` |
+| Halos flous (section sombre, appel final) et surtitre à chaque section | `Vitrine.jsx` |
+| Sélecteur de langue mobile de 40 px, sous les 44 px visés (partagé avec l'application) | `LanguageSelector.jsx` |
+| Cartes non cliquables qui se soulèvent au survol | `Vitrine.jsx` |
 | Onglets « Pour qui » sans flèches du clavier ni `aria-controls` | `Vitrine.jsx` |
-| Rendu jamais vérifié sous Safari et iPhone (bords de la navbar, fondus) | Accueil |
-| Images inutilisées : `hero-batir-plus.webp`, `hero-chantier.jpg`, `mobile-preview.webp`, `vitrine-dashboard.webp` | `public/` |
 | Pas de FAQ, pas de `tabular-nums` sur les prix | `Vitrine.jsx` |
 | Pas de meta description ni d'Open Graph ; titre réduit au nom | `index.html` |
-| Vitrine importée directement dans `App.jsx`, donc livrée avec le paquet principal (1,94 Mo avant compression) | `App.jsx` |
 
 ## 6. Audit avant livraison
 

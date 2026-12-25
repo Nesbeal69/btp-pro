@@ -100,7 +100,7 @@ Ordre d'une page : `PageHeader`, `StatStrip`, barre de filtres, tableau ou liste
 | Navigation | `AppSidebar.jsx`, `AppHeader.jsx`, `HeaderSearch.jsx`, `utils/navigation.js`, `utils/globalSearch.js` | Barre bleu nuit repliable, onglet actif en bleu plein, focus blanc ; logo, fil d'Ariane, recherche (dès 1024 px) dans les données déjà chargées et permises, langue (dès 1280 px, sinon menu du compte) |
 | Planning | `PlanningTable.jsx`, `PlanningMatrix.jsx`, `utils/dispatchRows.js`, `utils/planningXlsx.js` | Tableau par défaut, accordéon sous 768 px de large, grille, recherche, export Excel |
 | Accueil | `dashboard/*`, `DashboardToday.jsx`, `DashboardActivity.jsx` | Cartes cliquables, nombre de RDV et bouton orange pour ceux du jour, « Réorganiser » dans « Personnaliser ». En haut : `DaySummary` (bienvenue, planning du jour, Matériel, Réclamations), puis les autres widgets par deux (7/12 et 5/12). Dès que la carte a 800 px de large, planning à gauche et cartes chiffres à droite ; sinon elles passent dessous. Seulement la première tâche, avec le nombre total |
-| Réclamations, Matériel | `reclamations/*`, `requests/*` | Synthèse, filtres et tableau communs |
+| Réclamations, Matériel | `reclamations/*`, `requests/*` | Synthèse, filtres et tableau communs. Réclamations : « Filtres » ouvre les critères (zone, lieu, étage, équipe, signalé par, occupant), jamais enregistrés sur l’appareil |
 | Effectifs | `workers/*`, `App.jsx` | Une ligne par personne |
 | Pointage | `pointage/*` | Sélection en bleu, vert réservé au validé |
 | Outillage | `equipment/*` | Synthèse et lignes denses |

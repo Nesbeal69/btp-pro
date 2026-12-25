@@ -564,6 +564,15 @@ export function hasFullProjectAdminRights(project, user, membership = {}) {
     : scope.ownerId === (cleanId(user.uid) || cleanId(user.firestoreId));
 }
 
+// La fiche du chantier peut-elle changer le rôle ? Non si l'adhésion donne déjà l'administration, ni pour un membre
+// sans rôle d'entreprise ni compte créateur : inutile alors de l'attendre avant de lire les données du chantier.
+export function roleDependsOnProject(user, membership) {
+  if (normalizeRoleToken(membership?.chantierRole) === 'admin'
+    || normalizeTerrainRole(membership?.terrainRole) === 'direction_chantier') return getCompanyRole(user) === 'conducteur_travaux';
+  return ['company_admin', 'conducteur_travaux'].includes(getCompanyRole(user))
+    || ['creator', 'enterprise'].includes(user?.accountTier) || user?.canCreateChantiers === true;
+}
+
 export function canManageProjectScope(project, user, membership = {}) {
   if (!project || !user || String(user.status || '').trim().toLowerCase() !== 'approved') return false;
 

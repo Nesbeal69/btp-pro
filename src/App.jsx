@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocFromServer, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -22,28 +22,24 @@ import AppHeader from './components/AppHeader';
 import AppSidebar from './components/AppSidebar';
 import WorkerCard from './components/workers/WorkerCard';
 import { initials, teamTones } from './components/workers/workerStyle';
-import DashboardActivity from './components/DashboardActivity';
-import { openLegalDocument } from './components/legalDocuments';
-import DashboardToday from './components/DashboardToday';
-import DashboardCustomizeSheet from './components/dashboard/DashboardCustomizeSheet';
-import DashboardHeader from './components/dashboard/DashboardHeader';
-import DaySummary from './components/dashboard/DaySummary';
 import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
-import DashboardPlanning from './components/dashboard/DashboardPlanning';
-import DashboardWidgets from './components/dashboard/DashboardWidgets';
-import ReclamationsPage from './components/reclamations/ReclamationsPage';
-import ReclamationUpdateSheet from './components/reclamations/ReclamationUpdateSheet';
 import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
 import { reclamationOrigin } from './utils/reclamationQuitus';
-import RequestsPage from './components/requests/RequestsPage';
 import { placeName } from './utils/reclamationText';
+import { matchesReclamation } from './utils/reclamations';
+import { NO_FILTERS } from './components/reclamations/filterModel';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
 import { buildFieldTeam, buildWeekHours, countReclamationAppointments } from './utils/dashboardData';
 import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
 import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
-import Vitrine from './vitrine/Vitrine';
+import {
+  BillingPanel, CompanyEquipmentView, DashboardActivity, DashboardCustomizeSheet, DashboardHeader, DashboardPlanning,
+  DashboardToday, DashboardWidgets, DaySummary, EquipmentModeGate, EquipmentSettings, EquipmentTab, PlanAttachedFiles,
+  PlanCategoryField, PlanSlotSelect, PlanningMatrix, PlanningMemberSheet, PlanningPlanCard, PlanningTable, PointageTab,
+  ReclamationUpdateSheet, ReclamationsPage, RequestsPage, preloadPrivateViews,
+} from './privateViews';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
 import DeleteAccountSection from './components/DeleteAccountSection';
 import EmailConfirmationBanner from './components/EmailConfirmationBanner';
@@ -51,7 +47,7 @@ import PasswordLinkSection from './components/PasswordLinkSection';
 import { needsEmailConfirmation } from './utils/emailConfirmation';
 import { formatMobile, isValidMobile, mobileFromEvent } from './utils/phone';
 import { memberAccess } from './utils/memberAccess';
-import { reportClientError } from './utils/clientReport';
+import { isAppCheckError } from './utils/appCheckError';
 import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
@@ -61,11 +57,12 @@ const ProjectPage = React.lazy(() => import('./components/project/ProjectPage'))
 const QuitusPanel = React.lazy(() => import('./components/quitus/QuitusPanel'));
 const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
-import { supportedLanguages } from './i18n/translations';
+import { supportedLanguages } from './i18n/languages';
 import {
   buildProjectMembershipFields,
   canonicalMembershipId,
   canManageProjectScope,
+  roleDependsOnProject,
   filterProjectReclamationsForTeams,
   filterProjectPlansForTeam,
   filterProjectPlansForTeamLead,
@@ -93,11 +90,7 @@ import {
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
-import EquipmentTab from './components/equipment/EquipmentTab';
 import { isDocumentManager } from './components/documents/documentsModel';
-import EquipmentModeGate from './components/equipment/EquipmentModeGate';
-import CompanyEquipmentView from './components/equipment/CompanyEquipmentView';
-import EquipmentSettings from './components/equipment/EquipmentSettings';
 import { equipmentModesEnabled } from './components/equipment/equipmentMode';
 import {
   CONDITIONS as EQUIPMENT_CONDITIONS,
@@ -132,9 +125,12 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import {
+  currentPathname, pushAppPath, readLocalStorage, removeLocalStorage, replaceAppPath, writeLocalStorage, writeSignupStep,
+} from './utils/browserState';
 import { signupNumericId } from './utils/signupNumericId';
 import {
-  COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, isLoginPath, pathUrl, showVitrineForPath,
+  COMPANY_PATH, HOME_PATH, expectedPath, isCompanyPath,
 } from './utils/appRoute';
 import { emptyDraft, onboardingPending, onboardingSteps, saveDraft } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, isoWeekday, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
@@ -142,13 +138,9 @@ import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
   legacyNotificationsActive, notificationsToMarkRead,
 } from './utils/notificationState';
-import PointageTab from './components/pointage/PointageTab';
-import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
-import BillingPanel from './components/BillingPanel';
 import LockedTab, { PlanLockDialog } from './components/PlanLock';
-import AuthScreen from './components/AuthScreen';
 import { helpAudience } from './help/helpContent';
 import {
   BILLING_ACTIONS,
@@ -178,8 +170,8 @@ import { callProjectAdmin } from './utils/projectAdminApi';
 import { generateChantierCode } from './utils/chantierCode';
 import { parseChantierDetails } from './utils/chantierDetails';
 import {
-  EMPTY_SIGNUP, normalizeSignupCode, reachableSignupStep, signupSearch, signupSpecialty, signupStepErrors,
-  signupStepFromSearch, signupSteps, stepForSignupError,
+  EMPTY_SIGNUP, normalizeSignupCode, reachableSignupStep, signupSpecialty, signupStepErrors,
+  signupSteps, stepForSignupError,
 } from './utils/signupWizard';
 import { billingReturnState } from './utils/billingSubscription';
 import { Sheet } from './components/ui/Sheet';
@@ -193,6 +185,8 @@ import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scope
 import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
+import PendingValue from './components/ui/PendingValue';
+import { useLiveQueries } from './hooks/useLiveQueries';
 import { useRecordHistory } from './hooks/useRecordHistory';
 import { useSubmitLock } from './hooks/useSubmitLock';
 import { mergeLiveProfile } from './utils/liveProfile';
@@ -226,10 +220,6 @@ import {
   isWorkingDay,
   normalizePointage,
 } from './components/pointage/pointageModel';
-import PlanningMatrix from './components/PlanningMatrix';
-import PlanningMemberSheet from './components/PlanningMemberSheet';
-import PlanningPlanCard from './components/PlanningPlanCard';
-import PlanningTable from './components/PlanningTable';
 import EmptyState from './components/ui/EmptyState';
 import PageHeader from './components/ui/PageHeader';
 import SearchField from './components/ui/SearchField';
@@ -237,16 +227,16 @@ import Segmented from './components/ui/Segmented';
 import StatStrip from './components/ui/StatStrip';
 import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
 import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
-import PlanCategoryField from './components/PlanCategoryField';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
 import { selectPlanFiles } from './utils/planAttachments';
-import PlanAttachedFiles from './components/PlanAttachedFiles';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
 import { APPROVAL_ROLES, approvalAccessPreset, approvalRoleOptions, approvalTerrainRole, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
+import { subscribeQuery } from './utils/liveReads';
+import { combineStatus } from './utils/readStatus';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, plansForDay, searchPlanningMembers,
@@ -303,9 +293,6 @@ import {
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
-// Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
-const SHOW_LANDING_PAGE = true;
-
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
@@ -369,14 +356,10 @@ const getProjectMembershipRoleKey = user => {
   return getTerrainRole(user?.projectMembership, user);
 };
 // Fiches datées (plannings, pointages) : voir useRecordHistory.
-const subscribeRecords = name => (constraints, onDocuments, onError) => subscribeToSnapshot(
-  query(collection(db, name), ...constraints.map(([field, op, value]) => where(field, op, value))),
-  snapshot => onDocuments(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }))),
-  error => {
-    console.error(`Impossible de charger ${name} :`, error);
-    onError(error);
-  },
-);
+const subscribeRecords = name => (constraints, onDocuments, onError) => subscribeQuery(name, { where: constraints }, onDocuments, error => {
+  console.error(`Impossible de charger ${name} :`, error);
+  onError(error);
+});
 const subscribePlans = subscribeRecords('plans');
 const subscribePointages = subscribeRecords('pointages');
 
@@ -385,6 +368,7 @@ const phoneRequestDocumentId = (projectCode, requesterUid, targetUid) =>
 
 let db;
 let auth;
+let localSession; // module firebase : cache local et envois en attente
 
 const PUSH_PROMPT_SNOOZE_KEY = 'batirplus_push_prompt_snooze_until';
 const PUSH_PROMPT_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -406,60 +390,7 @@ const getPushPromptMode = () => {
   return null;
 };
 
-const readLocalStorage = key => {
-  try {
-    return window.localStorage.getItem(key);
-  } catch (error) {
-    console.warn(`Impossible de lire le stockage local (${key}) :`, error);
-    return null;
-  }
-};
-
-const writeLocalStorage = (key, value) => {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch (error) {
-    console.warn(`Impossible d'écrire dans le stockage local (${key}) :`, error);
-  }
-};
-
-const removeLocalStorage = key => {
-  try {
-    window.localStorage.removeItem(key);
-  } catch (error) {
-    console.warn(`Impossible de supprimer la donnée locale (${key}) :`, error);
-  }
-};
-
-const currentPathname = () => (typeof window === 'undefined' ? HOME_PATH : window.location.pathname);
-
-// Remplace l'entrée d'historique (aucune entrée « Précédent » créée) ; garde paramètres et ancre.
-const replaceAppPath = path => {
-  if (typeof window === 'undefined' || window.location.pathname === path) return;
-  window.history.replaceState(
-    window.history.state,
-    '',
-    pathUrl(path, { search: window.location.search, hash: window.location.hash })
-  );
-};
-
-// Ajoute une entrée d'historique pour une navigation choisie par l'utilisateur.
-const pushAppPath = path => {
-  if (typeof window === 'undefined' || window.location.pathname === path) return;
-  window.history.pushState(null, '', pathUrl(path, { search: window.location.search }));
-};
-
-// Étape de l'inscription guidée dans l'URL (« ?inscription=2 ») : jamais les réponses. `push` : nouvelle
-// entrée d'historique, pour que le bouton Précédent du navigateur revienne à la question d'avant.
-const writeSignupStep = (step, { push = false } = {}) => {
-  if (typeof window === 'undefined') return;
-  const { pathname, search, hash } = window.location;
-  const url = pathUrl(pathname, { search: signupSearch(search, step), hash });
-  if (push) window.history.pushState({ signupStep: step }, '', url);
-  else if (signupStepFromSearch(search) !== step) window.history.replaceState(window.history.state, '', url);
-};
-
-const subscribeToSnapshot = (reference, onNext, onError) => {
+const subscribeToSnapshot = (reference, onNext, onError, options = {}) => {
   const reportError = error => {
     if (onError) {
       onError(error);
@@ -469,7 +400,7 @@ const subscribeToSnapshot = (reference, onNext, onError) => {
   };
 
   try {
-    return onSnapshot(reference, snapshot => {
+    return onSnapshot(reference, options, snapshot => {
       try {
         onNext(snapshot);
       } catch (error) {
@@ -480,18 +411,6 @@ const subscribeToSnapshot = (reference, onNext, onError) => {
     reportError(error);
     return () => {};
   }
-};
-
-// Plusieurs requêtes d'une même collection, réunies sans doublon. Renvoie la fonction d'arrêt.
-const subscribeMerged = (queries, onDocuments, onError) => {
-  const documentsByQuery = new Map();
-  const stops = queries.map((firestoreQuery, index) => subscribeToSnapshot(firestoreQuery, snapshot => {
-    documentsByQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-    const merged = new Map();
-    documentsByQuery.forEach(documents => documents.forEach(document => merged.set(document.firestoreId, document)));
-    onDocuments([...merged.values()]);
-  }, onError));
-  return () => stops.forEach(stop => stop());
 };
 
 function usePrivateDocumentSubscriptions(collectionName, idsKey, scopeKey, setDocuments, reportError, label) {
@@ -515,43 +434,9 @@ function usePrivateDocumentSubscriptions(collectionName, idsKey, scopeKey, setDo
   }, [scopeKey, idsKey]);
 }
 
-class AppErrorBoundary extends React.Component {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error, info) {
-    console.error("Erreur de rendu de l'application :", error, info);
-    reportClientError(error, 'render');
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-white">
-          <section role="alert" className="max-w-lg rounded-2xl border border-red-400/30 bg-slate-900 p-6 text-center shadow-xl">
-            <h1 className="text-lg font-bold">L'interface n'a pas pu s'afficher</h1>
-            <p className="mt-2 text-sm text-slate-300">
-              Une erreur est survenue. Rechargez la page ou réessayez plus tard.
-            </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-            >
-              Recharger la page
-            </button>
-          </section>
-        </main>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function AppContent() {
+// Rendue par la coque (AppShell.jsx), qui affiche l'attente, la vitrine et l'écran de connexion.
+// `guest` : saisie et écran d'un visiteur ; `onStage` : 'loading', 'guest' ou 'user' ; `actionsRef` : actions du formulaire.
+export default function App({ guest, onStage, actionsRef }) {
   const { t, dateLocale, language, setLanguage } = useTranslation();
   // Dernière fonction de traduction, pour les effets qui ne doivent pas se relancer au changement de langue.
   const translateRef = useRef(t);
@@ -561,23 +446,11 @@ function AppContent() {
   const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
-  const [showVitrine, setShowVitrine] = useState(
-    () => initialShowVitrine({
-      pathname: currentPathname(),
-      knownAccount: readLocalStorage('batirplus_has_account') === 'true',
-      landingEnabled: SHOW_LANDING_PAGE,
-    })
-  );
-  const [authMode, setAuthMode] = useState(() => (
-    typeof window !== 'undefined' && isLoginPath(currentPathname()) && signupStepFromSearch(window.location.search) ? 'register' : 'login'
-  ));
-  // Inscription guidée : réponses et étape gardées ici, pour l'envoi, l'URL et le retour sur l'étape à corriger.
-  const [signup, setSignup] = useState(EMPTY_SIGNUP);
-  const [signupStep, setSignupStep] = useState(1);
-  const [signupBusy, setSignupBusy] = useState(false);
-  const signupBusyRef = useRef(false);
-  const signupRef = useRef(signup);
-  const [stayConnected, setStayConnected] = useState(true);
+  const {
+    showVitrine, setShowVitrine, authMode, setAuthMode, setAuthError,
+    loginEmail, setLoginEmail, loginPassword, setLoginPassword, stayConnected, setResetSent,
+    signup, setSignup, signupStep, setSignupStep, signupBusyRef, setSignupBusy, setShowRegPassword,
+  } = guest;
   const sessionOnlyRef = useRef(false);
   const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
@@ -613,14 +486,22 @@ function AppContent() {
   useEffect(() => () => {
     if (feedbackToastTimerRef.current) clearTimeout(feedbackToastTimerRef.current);
   }, []);
+  // Droits du compte confirmés par le serveur. Avant, un refus vient de droits gardés en cache et déjà périmés :
+  // la bonne lecture est relancée dès que les droits à jour arrivent, il n'y a rien à signaler.
+  const rightsConfirmedRef = useRef(false);
   const reportFirebaseError = useCallback((context, error) => {
+    // Session fermée : la base locale est fermée volontairement, et ses écoutes avec elle (utils/localData.js).
+    if (error?.code === 'aborted' && /shutting down/i.test(error.message || '')) return;
+    if (error?.code === 'permission-denied' && !rightsConfirmedRef.current) {
+      console.warn(`${context} (droits en cours de vérification)`);
+      return;
+    }
     console.error(`${context} :`, error);
     const errorCode = error?.code ? ` (${error.code})` : '';
     setFirebaseError(`${context}${errorCode}. Les données concernées peuvent être indisponibles, mais le reste de l'interface reste accessible.`);
   }, []);
   
   // État pour la cloche de notifications
-  const [notifications, setNotifications] = useState([]);
   const [showNotifPanel, setShowNotifPanel] = useState(false);
 
   const [activeToast, setActiveToast] = useState(null);
@@ -641,6 +522,7 @@ function AppContent() {
       setReclamationView('cards');
       setReclamationStatusFilter('À faire');
       setReclamationSearch('');
+      setReclamationFilters(NO_FILTERS);
     }
     if (tab === 'chat') {
       markChatChannelRead(currentChatChannelId);
@@ -661,13 +543,6 @@ function AppContent() {
     setChatError('');
   };
   
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
-  
-  const [showRegPassword, setShowRegPassword] = useState(false);
-  
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
   // Panneau d'abonnement Stripe de l'entreprise : { reason, highlight } quand il est ouvert.
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
@@ -687,7 +562,6 @@ function AppContent() {
   // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
   const [archiveDialog, setArchiveDialog] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
 
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
@@ -736,7 +610,6 @@ function AppContent() {
   }, [showProjectCode]);
 
 
-  const [phoneRequests, setPhoneRequests] = useState([]); 
   const [showPhoneRequestModal, setShowPhoneRequestModal] = useState(false);
 
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -772,16 +645,11 @@ function AppContent() {
   });
 
   const [projectUserProfiles, setProjectUserProfiles] = useState([]);
-  const [membershipUserProfiles, setMembershipUserProfiles] = useState([]);
+  const [projectProfilesLoaded, setProjectProfilesLoaded] = useState(false);
+  const [memberProfileAnswers, setMemberProfileAnswers] = useState({}); // uid → { profile } : fiches reçues, même absentes ou refusées
   const [privateContactsByUid, setPrivateContactsByUid] = useState({});
   const [privateEmailsByUid, setPrivateEmailsByUid] = useState({});
   const [archivedUsers, setArchivedUsers] = useState([]);
-  const [equipment, setEquipment] = useState([]);
-  // Outils d'autres chantiers prêtés au chantier actif ou au compte (lendEquipment) : hors parc du chantier.
-  const [loanedInEquipment, setLoanedInEquipment] = useState([]);
-  const [equipmentModels, setEquipmentModels] = useState([]);
-  const [requests, setRequests] = useState([]);
-  const [reclamations, setReclamations] = useState([]);
 
   const [selectedYear, setSelectedYear] = useState(() => isoWeekOf(getTodayDateString()).year);
   const [selectedWeek, setSelectedWeek] = useState(() => isoWeekOf(getTodayDateString()).week);
@@ -820,6 +688,7 @@ function AppContent() {
   const [dispatchDraft, setDispatchDraft] = useState({});
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
   const [reclamationSearch, setReclamationSearch] = useState('');
+  const [reclamationFilters, setReclamationFilters] = useState(NO_FILTERS);
   const [reclamationView, setReclamationView] = useState('cards');
   const [rdvCalendarOffset, setRdvCalendarOffset] = useState(0);
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
@@ -848,11 +717,13 @@ function AppContent() {
   const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
-  const [chantiers, setChantiers] = useState([]);
-  const [answeredChantiers, setAnsweredChantiers] = useState(() => new Set()); // fiches de chantier reçues : leur formule est connue
+  const [projectAnswers, setProjectAnswers] = useState({}); // code → { project } : fiches de chantier reçues, leur formule est connue
+  const chantiers = useMemo(() => Object.values(projectAnswers).map(({ project }) => project).filter(Boolean), [projectAnswers]);
+  const [sessionUid, setSessionUid] = useState(''); // session ouverte, profil peut-être encore en route
   const [myMembershipRecords, setMyMembershipRecords] = useState([]);
   const [projectMembershipRecords, setProjectMembershipRecords] = useState([]);
   const [projectTeams, setProjectTeams] = useState([]);
+  const [projectTeamsLoadedFor, setProjectTeamsLoadedFor] = useState('');
   const [securityTalkData, setSecurityTalkData] = useState({
     projectCode: null,
     queryKey: '',
@@ -954,9 +825,14 @@ const isCreator = Boolean(
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
     : null;
+  const activeProjectAnswered = Boolean(projectAnswers[String(myProjectCode || '').trim().toUpperCase()]);
   // Catégories facultatives des tâches du planning : stockage local par chantier, sans Firestore.
   const planCategories = usePlanCategories(myProjectCode);
 
+  const membershipUserProfiles = useMemo(
+    () => Object.values(memberProfileAnswers).map(({ profile }) => profile).filter(Boolean),
+    [memberProfileAnswers]
+  );
   const users = useMemo(() => {
     const profilesById = new Map();
     [currentUser, ...projectUserProfiles, ...membershipUserProfiles].forEach(profile => {
@@ -1047,22 +923,30 @@ const isCreator = Boolean(
     return myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === activeCode);
   }, [myMemberships, myProjectCode]);
 
-  const hasProjectAccess = useMemo(() => {
+  const activeMembershipApproved = useMemo(() => {
     if (!currentUser || !myProjectCode || !membershipsLoaded
       || membershipsLoadedForUserId !== authenticatedUserId) return false;
     if (String(currentUser.status || '').trim().toLowerCase() !== 'approved') return false;
-    const activeMembership = getEffectiveMembership(activeProjectMemberships);
-    const membershipApproved = String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
-      && activeMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
-    if (!membershipApproved) return false;
+    const membership = getEffectiveMembership(activeProjectMemberships);
+    return String(membership?.status || '').trim().toLowerCase() === 'approved'
+      && membership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
+  }, [currentUser, authenticatedUserId, myProjectCode, membershipsLoaded, membershipsLoadedForUserId, activeProjectMemberships]);
+  // Si la fiche du chantier peut changer le rôle, l'accès attend qu'elle soit reçue : les lectures partent une
+  // seule fois, avec les bons droits. Sinon l'adhésion suffit.
+  const projectRoleKnown = activeProjectAnswered
+    || (activeMembershipApproved && !roleDependsOnProject(currentUser, getEffectiveMembership(activeProjectMemberships)));
+  const projectAccessPending = Boolean(currentUser && myProjectCode)
+    && (!membershipsLoaded || (activeMembershipApproved && !projectRoleKnown));
+  const hasProjectAccess = useMemo(() => {
+    if (!activeMembershipApproved || !projectRoleKnown) return false;
 
     // Conducteur de travaux : limité aux chantiers qui lui sont confiés. Un administrateur d'entreprise
     // garde, comme tout membre, l'accès aux chantiers d'autres entreprises où il est adhérent.
     if (companyRole === 'conducteur_travaux') {
-      return canManageProjectScope(activeChantierObj, currentUser, activeMembership);
+      return canManageProjectScope(activeChantierObj, currentUser, getEffectiveMembership(activeProjectMemberships));
     }
     return true;
-  }, [currentUser, authenticatedUserId, myProjectCode, membershipsLoaded, membershipsLoadedForUserId, activeProjectMemberships, activeChantierObj, companyRole]);
+  }, [currentUser, activeMembershipApproved, projectRoleKnown, activeProjectMemberships, activeChantierObj, companyRole]);
 
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
@@ -1428,7 +1312,7 @@ const activeProjectArchived = isClosedProject(activeChantierObj);
 const activeProjectReadOnly = isReadOnlyProject(activeChantierObj);
 // Outillage et Quitus : fermés en Essentiel (même contrôle dans les règles Firestore). Tant que la fiche du chantier
 // n'est pas reçue, la formule est inconnue : rien n'est lu ni affiché.
-const activePlanKnown = answeredChantiers.has(myProjectCode);
+const activePlanKnown = activeProjectAnswered;
 const isTabLocked = tab => activePlanKnown && isPaidFeatureLocked(activeChantierObj, tab);
 const isPaidTabOpen = tab => activePlanKnown && !isPaidFeatureLocked(activeChantierObj, tab);
 const toolsOpen = isPaidTabOpen('tools');
@@ -1480,6 +1364,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     setActiveChatChannelId('general');
     setPlanningMatrixFilter(MATRIX_FILTERS.ALL);
     setReclamationStatusFilter('À faire');
+    setReclamationFilters(NO_FILTERS);
     setReclamationView('cards');
     setRdvCalendarOffset(0);
     setDispatchDraft({});
@@ -1859,7 +1744,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }
       if (!active) return;
       auth = firebase.auth;
-      db = firebase.db;
+      firebase.onDbChange(next => { db = next; });
+      localSession = firebase;
       setFirebaseError('');
       setFirebaseReady(true);
     }).catch(error => {
@@ -1894,6 +1780,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           return;
         }
         const data = missing ? null : snapshot.data();
+        // Compte validé depuis la dernière visite : le statut gardé en cache ne doit pas le déconnecter.
+        if (!started && snapshot.metadata.fromCache && data?.status === 'pending') return;
         const fingerprint = JSON.stringify(data);
         if (!started) {
           started = true;
@@ -1908,7 +1796,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }, error => {
         if (started) console.warn('Suivi du profil interrompu :', error);
         else reject(error);
-      });
+      }, { includeMetadataChanges: true });
     });
     const reportAuthError = error => {
       console.error("Erreur de suivi de la session utilisateur :", error);
@@ -1921,14 +1809,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     try {
       unsubscribeAuth = onAuthStateChanged(auth, async user => {
+        // Cache de l'appareil : réservé à ce compte, ou effacé si la session est fermée. Avant toute lecture.
+        const localDataReady = user ? localSession.localData.claim(user.uid) : localSession.localData.release();
         // Inscription en cours : handleRegister décide seul de la suite. Lire le profil ici renverrait l'écriture
         // locale pas encore acceptée, et annoncerait « compte en attente » même si le serveur la refuse ensuite.
         if (signupBusyRef.current) return;
         const callbackGeneration = ++authGeneration;
         stopProfile();
         setCurrentUser(null);
+        setSessionUid('');
         setLoadingUser(true);
         try {
+          await localDataReady;
+          if (!active || callbackGeneration !== authGeneration) return;
           if (user) {
             const loginTimestamp = readLocalStorage('loginTimestamp');
             const parsedLoginTimestamp = Number.parseInt(loginTimestamp || '', 10);
@@ -1945,6 +1838,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               return;
             }
 
+            setSessionUid(user.uid); // adhésions demandées en même temps que le profil
             const userSnap = await followProfile(user);
             if (!active || callbackGeneration !== authGeneration) return;
             if (!userSnap.exists()) {
@@ -1992,6 +1886,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     };
   }, [firebaseReady]);
 
+  // Écrans privés : téléchargés une fois la session ouverte, jamais pour un visiteur.
+  useEffect(() => {
+    if (authenticatedUserId) preloadPrivateViews();
+  }, [authenticatedUserId]);
+
   // Garde l'URL alignée sur l'écran affiché, sans créer d'entrée d'historique :
   // compte connu non connecté sur `/` → `/login` ; utilisateur connecté sur `/login` → `/`.
   const isAuthenticatedView = Boolean(currentUser);
@@ -2007,20 +1906,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (loadingUser) return;
     writeSignupStep(!isAuthenticatedView && !showVitrine && authMode === 'register' ? signupStep : 0);
   }, [loadingUser, isAuthenticatedView, showVitrine, authMode, signupStep]);
-  useEffect(() => { signupRef.current = signup; }, [signup]);
 
-  // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
+  // Boutons Précédent / Suivant : onglet Entreprise. Vitrine, connexion et inscription : useGuestState.js.
   useEffect(() => {
     const handlePopState = () => {
-      setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
       const toCompany = isCompanyPath(currentPathname());
       setActiveTab(tab => (toCompany ? 'company' : tab === 'company' ? 'dashboard' : tab));
       setCompanySwitchTarget('');
-      if (!isLoginPath(currentPathname()) || signupBusyRef.current) return;
-      const step = signupStepFromSearch(window.location.search);
-      setAuthError('');
-      setAuthMode(step ? 'register' : 'login');
-      if (step) setSignupStep(reachableSignupStep(step, signupRef.current));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -2112,40 +2004,41 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   useEffect(() => {
     setProjectUserProfiles([]);
-    setMembershipUserProfiles([]);
     setArchivedUsers([]);
-    setChantiers([]);
-    setMyMembershipRecords([]);
     setProjectMembershipRecords([]);
-    setMembershipsLoaded(false);
-    setMembershipsLoadedForUserId(null);
     setProjectMembershipsLoaded(false);
-    setMembershipVerificationFailed(false);
   }, [authenticatedUserId]);
 
+  // Adhésions du compte : demandées dès l'ouverture de la session, sans attendre le profil.
+  const membershipsUid = authenticatedUserId || sessionUid;
   useEffect(() => {
     setMyMembershipRecords([]);
     setMembershipsLoaded(false);
     setMembershipsLoadedForUserId(null);
     setMembershipVerificationFailed(false);
-    if (!authenticatedUserId) return undefined;
+    rightsConfirmedRef.current = false;
+    if (!membershipsUid) return undefined;
 
-    const membershipsQuery = query(
-      collection(db, "chantier_members"),
-      where("userUid", "==", authenticatedUserId)
-    );
-    return subscribeToSnapshot(membershipsQuery, (snapshot) => {
-      setMyMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
-      setMembershipsLoadedForUserId(authenticatedUserId);
+    return subscribeQuery('chantier_members', { where: [['userUid', '==', membershipsUid]] }, documents => {
+      // Accès retiré à un chantier : la copie gardée sur l'appareil est effacée au rechargement (utils/localData.js).
+      const approvedCodes = documents.filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
+        .map(membership => String(membership.projectCode || '').trim().toUpperCase());
+      if (localSession.localData.noteProjects(approvedCodes, rightsConfirmedRef.current)) {
+        localSession.flushPendingWrites().finally(() => window.location.reload());
+      }
+      setMyMembershipRecords(documents.map(normalizeProjectMembership));
+      setMembershipsLoadedForUserId(membershipsUid);
       setMembershipsLoaded(true);
       setMembershipVerificationFailed(false);
     }, (error) => {
-      setMembershipsLoadedForUserId(authenticatedUserId);
+      if (auth?.currentUser?.uid !== membershipsUid) return; // session fermée entre-temps
+      rightsConfirmedRef.current = true;
+      setMembershipsLoadedForUserId(membershipsUid);
       setMembershipsLoaded(true);
       setMembershipVerificationFailed(true);
       reportFirebaseError("Impossible de vérifier les adhésions personnelles", error);
-    });
-  }, [authenticatedUserId, reportFirebaseError]);
+    }, { onServer: () => { rightsConfirmedRef.current = true; } });
+  }, [membershipsUid, reportFirebaseError]);
 
   useEffect(() => {
     setProjectMembershipRecords([]);
@@ -2154,54 +2047,53 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return undefined;
     }
 
-    const projectMembershipsQuery = isAdmin
-      ? query(
-        collection(db, "chantier_members"),
-        where("projectCode", "==", myProjectCode)
-      )
-      : query(
-        collection(db, "chantier_members"),
-        where("projectCode", "==", myProjectCode),
-        where("status", "==", "approved")
-      );
-    return subscribeToSnapshot(projectMembershipsQuery, (snapshot) => {
-      setProjectMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
+    return subscribeQuery('chantier_members', {
+      where: [['projectCode', '==', myProjectCode], ...(isAdmin ? [] : [['status', '==', 'approved']])],
+    }, documents => {
+      setProjectMembershipRecords(documents.map(normalizeProjectMembership));
       setProjectMembershipsLoaded(true);
     }, (error) => {
       setProjectMembershipsLoaded(true);
-      reportFirebaseError("Impossible de charger les adhésions du chantier", error);
+      const report = () => reportFirebaseError("Impossible de charger les adhésions du chantier", error);
+      if (error?.code !== 'permission-denied') { report(); return; }
+      // Refus alors que l'accès semblait valide : sans doute une révocation, que l'écoute des adhésions peut manquer.
+      // Relire sa propre fiche (une lecture, dans ce seul cas) la met à jour et ferme le chantier.
+      getDocFromServer(doc(db, 'chantier_members', canonicalMembershipId(authenticatedUserId, myProjectCode)))
+        .then(membership => { if (membership.data()?.status === 'approved') report(); }, report);
     });
-  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, isTeamLead, activeTeamId, reportFirebaseError]);
+  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, reportFirebaseError]);
 
   useEffect(() => {
     setProjectTeams([]);
   }, [authenticatedUserId, myProjectCode]);
 
+  const readsAllTeams = hasProjectAccess
+    && (isAdmin || isTeamLead || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools'));
+  const visibleTeamIdsKey = JSON.stringify(!hasProjectAccess || readsAllTeams ? [] : [...new Set([
+    activeTeamId,
+    ...(canDispatchReclamations ? allowedReclamationTeamIdsFromMembership : []),
+  ].filter(Boolean))]);
+  const recordScope = `${authenticatedUserId || ''}:${myProjectCode || ''}`;
   useEffect(() => {
-    if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
-      return undefined;
+    if (readsAllTeams) {
+      return subscribeQuery(PROJECT_TEAM_COLLECTION, { where: [['projectCode', '==', myProjectCode]] }, documents => {
+        setProjectTeams(documents.map(document => normalizeProjectTeam(document, document.firestoreId)));
+        setProjectTeamsLoadedFor(recordScope);
+      }, (error) => {
+        setProjectTeamsLoadedFor(recordScope);
+        reportFirebaseError("Impossible de charger les équipes du chantier", error);
+      });
     }
 
-    if (isAdmin || isTeamLead || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools')) {
-      const teamsQuery = query(
-        collection(db, PROJECT_TEAM_COLLECTION),
-        where("projectCode", "==", myProjectCode)
-      );
-      return subscribeToSnapshot(teamsQuery, (snapshot) => {
-        setProjectTeams(snapshot.docs.map(document =>
-          normalizeProjectTeam({ ...document.data(), firestoreId: document.id }, document.id)
-        ));
-      }, (error) => reportFirebaseError("Impossible de charger les équipes du chantier", error));
-    }
-
-    const visibleTeamIds = [...new Set([
-      activeTeamId,
-      ...(canDispatchReclamations ? allowedReclamationTeamIdsFromMembership : []),
-    ].filter(Boolean))];
+    const visibleTeamIds = JSON.parse(visibleTeamIdsKey);
     if (visibleTeamIds.length === 0) return undefined;
 
     const teamsById = new Map();
-    const publishTeams = () => setProjectTeams([...teamsById.values()]);
+    const answered = new Set();
+    const publishTeams = teamId => {
+      setProjectTeams([...teamsById.values()]);
+      if (answered.add(teamId).size === visibleTeamIds.length) setProjectTeamsLoadedFor(recordScope);
+    };
     const unsubscribers = visibleTeamIds.map(teamId =>
       subscribeToSnapshot(doc(db, PROJECT_TEAM_COLLECTION, teamId), (teamSnapshot) => {
         if (teamSnapshot.exists()
@@ -2210,25 +2102,75 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         } else {
           teamsById.delete(teamId);
         }
-        publishTeams();
-      }, (error) => reportFirebaseError("Impossible de charger une équipe autorisée", error))
+        publishTeams(teamId);
+      }, (error) => {
+        publishTeams(teamId);
+        reportFirebaseError("Impossible de charger une équipe autorisée", error);
+      })
     );
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [
-    isAdmin,
-    isTeamLead,
-    canManageAllChatTeams,
-    hasEquipmentManagementCapability,
-    hasAccess,
-    hasProjectAccess,
-    canDispatchReclamations,
-    allowedReclamationTeamIdsFromMembership,
-    activeTeamId,
-    authenticatedUserId,
-    myProjectCode,
-    membershipsLoaded,
-    reportFirebaseError
-  ]);
+  }, [readsAllTeams, visibleTeamIdsKey, recordScope, myProjectCode, reportFirebaseError]);
+  const teamsLoaded = projectTeamsLoadedFor === recordScope || (!readsAllTeams && visibleTeamIdsKey === '[]');
+  // Droits connus en entier : ceux d'un chef d'équipe ou d'un répartiteur dépendent aussi des équipes du chantier.
+  const rightsStatus = hasProjectAccess && (isAdmin || teamsLoaded) ? 'ready' : 'loading';
+
+  const currentUserNumericId = currentUser?.userIdNum;
+  const currentUserLegacyId = currentUser?.id;
+  const inProject = (...constraints) => ({ where: [['projectCode', '==', myProjectCode], ...constraints] });
+  // Outillage : lu seulement si la formule du chantier l'ouvre.
+  const readsTools = hasProjectAccess && toolsOpen && hasAccess('tools');
+  const readsAllTools = isAdmin || hasEquipmentManagementCapability;
+  // Chef d'équipe : son équipe et les outils du chantier sans affectation. Compagnon / intérimaire :
+  // seulement les outils qui lui sont affectés (règles Firestore identiques).
+  const equipmentRead = useLiveQueries('equipment', !readsTools ? [] : readsAllTools ? [inProject()] : [
+    ...(isTeamLead && activeTeamId ? [
+      inProject(['teamId', '==', activeTeamId]),
+      inProject(['assignedTeamId', '==', activeTeamId]),
+      inProject(['teamId', '==', null], ['assignedUid', '==', null]),
+    ] : []),
+    ...(!isTeamLead ? [
+      inProject(['assignedUid', '==', authenticatedUserId]),
+      inProject(['assignedUserId', '==', authenticatedUserId]),
+    ] : []),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger matériel", error) });
+  const equipment = equipmentRead.documents;
+  // Outils d'autres chantiers prêtés au chantier actif (administration, gestionnaire outillage) ou au compte : hors parc.
+  // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
+  const { documents: loanedInEquipment } = useLiveQueries('equipment', !readsTools ? [] : [
+    ...(readsAllTools ? [{ where: [['loan.toProjectCode', '==', myProjectCode], ['loan.active', '==', true]] }] : []),
+    { where: [['loan.toUid', '==', authenticatedUserId], ['loan.active', '==', true]] },
+  ], { scope: recordScope, onError: error => console.error("Prêts d'outillage indisponibles :", error) });
+  // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
+  const { documents: equipmentModels } = useLiveQueries('equipment_models', readsTools ? [inProject()] : [], {
+    scope: recordScope, onError: error => console.error("Photos des modèles d'outils indisponibles :", error),
+  });
+
+  const ownRequesterId = currentUserNumericId || currentUserLegacyId;
+  const requestsRead = useLiveQueries('requests', !hasAccess('requests') ? [] : isAdmin ? [inProject()] : isTeamLead
+    ? (activeTeamId ? [inProject(['teamId', '==', activeTeamId])] : [])
+    : [
+      ...(authenticatedUserId ? [inProject(['requesterUid', '==', authenticatedUserId])] : []),
+      ...(ownRequesterId == null ? [] : [inProject(['requesterId', '==', ownRequesterId])]),
+    ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger requests", error) });
+  const requests = requestsRead.documents;
+
+  const readableReclamationTeamIds = [...new Set([
+    ...(activeTeamId ? [activeTeamId] : []),
+    ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
+  ])];
+  const reclamationsRead = useLiveQueries('reclamations', !hasAccess('reclamations') ? [] : isAdmin ? [inProject()] : [
+    ...(!isTeamLead ? [inProject(['teamId', '==', null], ['targetTeamIds', '==', []], ['scopeType', '==', null])] : []),
+    inProject(['teamId', '==', null], ['targetTeamIds', '==', []], ['scopeType', '==', 'project']),
+    ...readableReclamationTeamIds.map(teamId => inProject(['teamId', '==', teamId])),
+    ...readableReclamationTeamIds.map(teamId => inProject(['targetTeamIds', 'array-contains', teamId])),
+    ...(!isTeamLead && authenticatedUserId ? [inProject(['createdByUid', '==', authenticatedUserId])] : []),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger réclamations", error) });
+  const reclamations = reclamationsRead.documents;
+
+  const { documents: phoneRequests } = useLiveQueries('phoneRequests', !hasAccess('workers') ? [] : isAdmin ? [inProject()] : [
+    inProject(['requesterUid', '==', authenticatedUserId]),
+    inProject(['targetUid', '==', authenticatedUserId]),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger phoneRequests", error) });
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     getReadableProjectMemberships(projectMembershipRecords, {
@@ -2236,43 +2178,51 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     })
       .map(membership => String(membership.userUid || '').trim())
       .filter(uid => uid && uid !== String(authenticatedUserId || '').trim())
-  )].sort(), [projectMembershipRecords, authenticatedUserId, myProjectCode, isTeamLead, activeTeamId]);
+  )].sort(), [projectMembershipRecords, authenticatedUserId, myProjectCode]);
   const projectMembershipProfileUidKey = projectMembershipProfileUids.join('\n');
 
+  // Une fiche par membre (les règles les autorisent une à une), toutes demandées ensemble et publiées en une fois.
+  // Un membre ajouté ou retiré ne relit pas les autres.
+  const readsMemberProfiles = Boolean(authenticatedUserId && hasProjectAccess && canViewWorkers);
+  const memberProfileSetRef = useRef(null);
+  const wantedMemberProfilesRef = useRef([]);
   useEffect(() => {
-    setMembershipUserProfiles([]);
-    if (!authenticatedUserId || !hasProjectAccess || !canViewWorkers || !projectMembershipsLoaded || !projectMembershipProfileUidKey) {
-      return undefined;
-    }
-
-    const profilesByUid = new Map();
-    const publishProfiles = () => setMembershipUserProfiles([...profilesByUid.values()]);
-    const unsubscribers = projectMembershipProfileUidKey.split('\n').map(uid =>
-      subscribeToSnapshot(doc(db, "users", uid), (profileSnapshot) => {
-        if (profileSnapshot.exists()) {
-          profilesByUid.set(uid, { ...profileSnapshot.data(), uid: profileSnapshot.id, firestoreId: profileSnapshot.id });
-        } else {
-          profilesByUid.delete(uid);
-          console.warn("Profil membre introuvable pour une adhésion approuvée :", { uid, projectCode: myProjectCode });
-        }
-        publishProfiles();
-      }, (error) => {
-        profilesByUid.delete(uid);
-        publishProfiles();
-        if (error?.code === 'permission-denied') {
-          // Profil volontairement illisible (coordonnées en clair non migrées, hors périmètre) : l'adhésion reste utilisable.
-          console.warn("Profil membre non lisible, ignoré :", { uid, projectCode: myProjectCode });
-          return;
-        }
-        reportFirebaseError("Impossible de charger un profil membre", error);
-      })
-    );
-
-    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey, myProjectCode, reportFirebaseError]);
+    setMemberProfileAnswers({});
+    if (!readsMemberProfiles) return undefined;
+    const profiles = createDocumentSubscriptionSet((uid, publish) => subscribeToSnapshot(doc(db, "users", uid), (profileSnapshot) => {
+      if (!profileSnapshot.exists()) {
+        console.warn("Profil membre introuvable pour une adhésion approuvée :", { uid, projectCode: myProjectCode });
+      }
+      publish({ profile: profileSnapshot.exists() ? { ...profileSnapshot.data(), uid, firestoreId: uid } : null });
+    }, (error) => {
+      publish({ profile: null });
+      if (error?.code === 'permission-denied') {
+        // Profil volontairement illisible (coordonnées en clair non migrées, hors périmètre) : l'adhésion reste utilisable.
+        console.warn("Profil membre non lisible, ignoré :", { uid, projectCode: myProjectCode });
+        return;
+      }
+      reportFirebaseError("Impossible de charger un profil membre", error);
+    }), answers => {
+      if (wantedMemberProfilesRef.current.every(uid => answers[uid])) setMemberProfileAnswers(answers);
+    }, () => {});
+    memberProfileSetRef.current = profiles;
+    return () => { memberProfileSetRef.current = null; profiles.dispose(); };
+  }, [readsMemberProfiles, recordScope, myProjectCode, reportFirebaseError]);
+  useEffect(() => {
+    wantedMemberProfilesRef.current = projectMembershipProfileUidKey ? projectMembershipProfileUidKey.split('\n') : [];
+    memberProfileSetRef.current?.reconcile(wantedMemberProfilesRef.current);
+  }, [projectMembershipProfileUidKey, readsMemberProfiles, recordScope, myProjectCode, reportFirebaseError]);
+  // Effectif exact dès que chaque membre a sa fiche, par l'une ou l'autre lecture. Une fiche absente ou refusée ne
+  // compte comme réponse qu'une fois les profils du chantier reçus (administrateur) : ils peuvent encore la donner.
+  const memberProfileKnown = uid => Boolean(memberProfileAnswers[uid]?.profile)
+    || projectUserProfiles.some(profile => profile.uid === uid)
+    || Boolean(memberProfileAnswers[uid] && (!isAdmin || projectProfilesLoaded));
+  const membersStatus = rightsStatus === 'ready' && projectMembershipsLoaded
+    && (!canViewWorkers || projectMembershipProfileUids.every(memberProfileKnown)) ? 'ready' : 'loading';
 
   useEffect(() => {
     setProjectUserProfiles([]);
+    setProjectProfilesLoaded(false);
     if (!authenticatedUserId || !myProjectCode || !hasProjectAccess || !canViewWorkers || !isAdmin) return undefined;
 
     const profilesByField = new Map();
@@ -2284,16 +2234,21 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setProjectUserProfiles([...mergedProfiles.values()]);
     };
     const profileFields = ['projectCode', 'activeChantierCode', 'adminProjectCode'];
+    const answered = new Set();
+    const markAnswered = field => { if (answered.add(field).size === profileFields.length) setProjectProfilesLoaded(true); };
     const unsubscribers = profileFields.map(field => {
-      const projectUsersQuery = query(collection(db, "users"), where(field, "==", myProjectCode));
       // Juste après l'inscription ou l'onboarding, un premier refus passager est relancé
       // (sinon l'écoute s'arrête et un bandeau d'erreur reste affiché jusqu'au rechargement).
-      return subscribeWithRetry((onNext, onError) => subscribeToSnapshot(projectUsersQuery, onNext, onError), {
-        onNext: snapshot => {
-          profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), uid: d.id, firestoreId: d.id })));
+      return subscribeWithRetry((onNext, onError) => subscribeQuery('users', { where: [[field, '==', myProjectCode]] }, onNext, onError), {
+        onNext: documents => {
+          profilesByField.set(field, documents.map(document => ({ ...document, uid: document.firestoreId })));
           publishProfiles();
+          markAnswered(field);
         },
-        onError: error => reportFirebaseError("Impossible de charger les profils du chantier", error),
+        onError: error => {
+          markAnswered(field);
+          reportFirebaseError("Impossible de charger les profils du chantier", error);
+        },
       });
     });
 
@@ -2335,381 +2290,36 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
   const currentUserStatus = currentUser?.status;
- useEffect(() => {
-  setChantiers([]);
-  setAnsweredChantiers(new Set());
-  if (
-    !authenticatedUserId ||
-    currentUserStatus !== 'approved' ||
-    !membershipsLoaded ||
-    !chantierCodeKey
-  ) {
-    return undefined;
-  }
-
-  const chantiersByCode = new Map();
-  const publishChantiers = () => setChantiers([...chantiersByCode.values()]);
-  const answered = code => setAnsweredChantiers(previous => (previous.has(code) ? previous : new Set(previous).add(code)));
-  const unsubscribers = chantierCodeKey.split('\n').map(code =>
-    subscribeToSnapshot(
-      doc(db, "chantiers", code),
-      (chantierSnapshot) => {
-        if (chantierSnapshot.exists()) {
-          chantiersByCode.set(
-            code,
-            normalizeProjectScope({ ...chantierSnapshot.data(), firestoreId: chantierSnapshot.id })
-          );
-        } else {
-          chantiersByCode.delete(code);
-        }
-        publishChantiers();
+  const readsProjects = Boolean(authenticatedUserId) && currentUserStatus === 'approved';
+  const projectSetRef = useRef(null);
+  useEffect(() => {
+    setProjectAnswers({});
+    if (!readsProjects) return undefined;
+    const projects = createDocumentSubscriptionSet((code, publish) => {
+      let last = '';
+      return subscribeToSnapshot(doc(db, "chantiers", code), (chantierSnapshot) => {
         // Absent du cache local seulement : on attend la réponse du serveur.
-        if (chantierSnapshot.exists() || !chantierSnapshot.metadata.fromCache) answered(code);
-      },
-      (error) => {
-        if (error?.code === 'permission-denied' && (!auth?.currentUser || currentUserStatus !== 'approved')) {
-          return;
-        }
-        answered(code);
+        if (!chantierSnapshot.exists() && chantierSnapshot.metadata.fromCache) return;
+        const data = chantierSnapshot.exists() ? chantierSnapshot.data() : null;
+        const fingerprint = JSON.stringify(data);
+        if (fingerprint === last) return;
+        last = fingerprint;
+        publish({ project: data && normalizeProjectScope({ ...data, firestoreId: chantierSnapshot.id }) });
+      }, (error) => {
+        if (error?.code === 'permission-denied' && !auth?.currentUser) return;
+        publish({ project: null });
         reportFirebaseError("Impossible de charger un chantier", error);
-      }
-    )
-  );
-
-  return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-}, [authenticatedUserId, currentUserStatus, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
-  const projectTeamsQueryKey = JSON.stringify(isAdmin ? [] : projectTeams
-    .map(team => ({
-      firestoreId: team.firestoreId,
-      projectCode: team.projectCode,
-      status: team.status,
-    }))
-    .sort((a, b) => String(a.firestoreId).localeCompare(String(b.firestoreId))));
-  const currentUserNumericId = currentUser?.userIdNum;
-  const currentUserLegacyId = currentUser?.id;
+      }, { includeMetadataChanges: true });
+    }, setProjectAnswers, () => {});
+    projectSetRef.current = projects;
+    return () => { projectSetRef.current = null; projects.dispose(); };
+  }, [readsProjects, authenticatedUserId, reportFirebaseError]);
+  // Un chantier rejoint ou quitté n'interrompt pas le suivi des autres.
   useEffect(() => {
-    if (!authenticatedUserId) {
-      setEquipment([]);
-      setEquipmentModels([]);
-      setRequests([]);
-      setReclamations([]);
-      setPhoneRequests([]);
-      setNotifications([]);
-      setActiveToast(null);
-      return undefined;
-    }
-
-    setEquipment([]);
-    setEquipmentModels([]);
-    setRequests([]);
-    setReclamations([]);
-    setPhoneRequests([]);
-    setNotifications([]);
-
-    return undefined;
-  }, [authenticatedUserId, myProjectCode]);
-
-  // Outillage : abonnements à part, pour que l'arrivée de la formule ne relise pas les autres données.
-  const readsTools = Boolean(authenticatedUserId && myProjectCode && membershipsLoaded && hasProjectAccess && toolsOpen && hasAccess('tools'));
-  const readsAllTools = isAdmin || hasEquipmentManagementCapability;
-  useEffect(() => {
-    setEquipment([]);
-    setEquipmentModels([]);
-    setLoanedInEquipment([]);
-    if (!readsTools) return undefined;
-    const tools = collection(db, "equipment");
-    const projectTools = (...constraints) => query(tools, where("projectCode", "==", myProjectCode), ...constraints);
-    // Chef d'équipe : son équipe et les outils du chantier sans affectation. Compagnon / intérimaire :
-    // seulement les outils qui lui sont affectés (règles Firestore identiques).
-    const equipmentQueries = readsAllTools ? [projectTools()] : [
-      ...(isTeamLead && activeTeamId ? [
-        projectTools(where("teamId", "==", activeTeamId)),
-        projectTools(where("assignedTeamId", "==", activeTeamId)),
-        projectTools(where("teamId", "==", null), where("assignedUid", "==", null)),
-      ] : []),
-      ...(!isTeamLead ? [
-        projectTools(where("assignedUid", "==", authenticatedUserId)),
-        projectTools(where("assignedUserId", "==", authenticatedUserId)),
-      ] : []),
-    ];
-    // Prêts en cours vers ce chantier (administration, gestionnaire outillage) ou vers le compte (emprunteur).
-    // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
-    const loanQueries = [
-      ...(readsAllTools ? [query(tools, where("loan.toProjectCode", "==", myProjectCode), where("loan.active", "==", true))] : []),
-      query(tools, where("loan.toUid", "==", authenticatedUserId), where("loan.active", "==", true)),
-    ];
-    const stops = [
-      subscribeMerged(equipmentQueries, setEquipment, error => reportFirebaseError("Impossible de charger matériel", error)),
-      subscribeMerged(loanQueries, setLoanedInEquipment, error => console.error("Prêts d'outillage indisponibles :", error)),
-      // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
-      subscribeMerged([query(collection(db, "equipment_models"), where("projectCode", "==", myProjectCode))], setEquipmentModels, error => {
-        console.error("Photos des modèles d'outils indisponibles :", error);
-        setEquipmentModels([]);
-      }),
-    ];
-    return () => stops.forEach(stop => stop());
-  }, [readsTools, readsAllTools, isTeamLead, activeTeamId, authenticatedUserId, myProjectCode, reportFirebaseError]);
-
-  useEffect(() => {
-    if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
-      setRequests([]);
-      setReclamations([]);
-      setPhoneRequests([]);
-      setNotifications([]);
-      setActiveToast(null);
-      return undefined;
-    }
-
-    setRequests([]);
-    setReclamations([]);
-    setPhoneRequests([]);
-    setNotifications([]);
-    setActiveToast(null);
-
-    const projectQuery = (collectionName, ...constraints) =>
-      query(collection(db, collectionName), where("projectCode", "==", myProjectCode), ...constraints);
-    const unsubscribers = [];
-    let toastTimeout;
-    let lastToastNotificationId = null;
-
-    const myId = currentUserNumericId || currentUserLegacyId;
-    const notificationTeams = JSON.parse(projectTeamsQueryKey);
-    const subscribeMergedQueries = (queries, setState, label, onDocuments, queryLabels = []) => {
-      if (queries.length === 0) {
-        setState([]);
-        return;
-      }
-
-      const documentsByQuery = new Map();
-      const subscriptions = queries.map((firestoreQuery, index) => subscribeToSnapshot(firestoreQuery, (snapshot) => {
-        documentsByQuery.set(index, snapshot.docs.map(document => ({
-          ...document.data(),
-          firestoreId: document.id
-        })));
-        const mergedDocuments = new Map();
-        documentsByQuery.forEach(documents => documents.forEach(document => {
-          mergedDocuments.set(document.firestoreId, document);
-        }));
-        const documents = [...mergedDocuments.values()];
-        setState(documents);
-        onDocuments?.(documents);
-      }, error => reportFirebaseError(
-        `Impossible de charger ${label}${queryLabels[index] ? ` (${queryLabels[index]})` : ''}`,
-        error
-      )));
-      unsubscribers.push(...subscriptions);
-    };
-
-    if (hasAccess('requests')) {
-      const requestQueries = isAdmin
-        ? [projectQuery("requests")]
-        : isTeamLead
-          ? [
-            ...(activeTeamId ? [projectQuery("requests", where("teamId", "==", activeTeamId))] : []),
-          ]
-        : [
-          ...(authenticatedUserId ? [projectQuery("requests", where("requesterUid", "==", authenticatedUserId))] : []),
-          ...(myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))]),
-        ];
-      subscribeMergedQueries(requestQueries, setRequests, "requests");
-    }
-
-    if (hasAccess('reclamations')) {
-      const reclamationTeamIds = [...new Set([
-        ...(activeTeamId ? [activeTeamId] : []),
-        ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
-      ])];
-      const reclamationQueries = isAdmin
-        ? [projectQuery("reclamations")]
-        : [
-          ...(!isTeamLead ? [projectQuery("reclamations", where("teamId", "==", null),
-            where("targetTeamIds", "==", []), where("scopeType", "==", null))] : []),
-          projectQuery("reclamations", where("teamId", "==", null),
-            where("targetTeamIds", "==", []), where("scopeType", "==", "project")),
-          ...reclamationTeamIds.map(teamId =>
-            projectQuery("reclamations", where("teamId", "==", teamId))),
-          ...reclamationTeamIds.map(teamId =>
-            projectQuery("reclamations", where("targetTeamIds", "array-contains", teamId))),
-          ...(!isTeamLead && authenticatedUserId
-            ? [projectQuery("reclamations", where("createdByUid", "==", authenticatedUserId))]
-            : []),
-        ];
-      subscribeMergedQueries(reclamationQueries, setReclamations, "réclamations");
-    }
-
-    if (hasAccess('workers')) {
-      const phoneRequestQueries = isAdmin
-        ? [projectQuery("phoneRequests")]
-        : !authenticatedUserId ? [] : [
-          projectQuery("phoneRequests", where("requesterUid", "==", authenticatedUserId)),
-          projectQuery("phoneRequests", where("targetUid", "==", authenticatedUserId))
-        ];
-      subscribeMergedQueries(phoneRequestQueries, setPhoneRequests, "phoneRequests");
-    }
-
-    const notificationTabs = notificationAccessReady ? [
-      ['planning', 'planning'],
-      ['requests', 'requests'],
-      ['reclamations', 'reclamations'],
-      ['workers', 'workers'],
-      ['tools', 'tools'],
-      ['security', 'security'],
-      ['pointage', 'pointage']
-    ].filter(([, tabName]) => hasAccess(tabName)) : [];
-    const profileUserIdNum = currentUserNumericId;
-    const notificationUserId = (
-      (Number.isInteger(profileUserIdNum) && profileUserIdNum > 0)
-      || (typeof profileUserIdNum === 'string' && profileUserIdNum !== '')
-    )
-      ? profileUserIdNum
-      : currentUserLegacyId ?? null;
-    const scalarNotificationRecipients = notificationUserId == null
-      ? ["all"]
-      : [notificationUserId, "all"];
-    const buildNotificationQueries = (tabName, scopeType, recipients, extraConstraints = []) => {
-      if (recipients.length === 0) return [];
-      const baseConstraints = [
-        where("tabName", "==", tabName),
-        where("scopeType", "==", scopeType),
-        ...(scopeType === 'user' ? [where("teamId", "==", null)] : []),
-        ...extraConstraints,
-      ];
-      return [{
-        label: `${tabName}, destinataire scalaire (${scopeType || 'legacy'})`,
-        firestoreQuery: projectQuery(
-          "notifications",
-          ...baseConstraints,
-          where("targetUserId", "in", recipients),
-          orderBy("createdAt", "desc"),
-          limit(NOTIFICATION_QUERY_LIMIT)
-        )
-      }];
-    };
-    // Modèle serveur : un document par destinataire, visé par son UID (in-app et push sur la même liste).
-    const personalNotificationQueries = notificationAccessReady && authUserUid ? [{
-      label: 'destinataire UID',
-      firestoreQuery: projectQuery(
-        "notifications",
-        where("targetUserUid", "==", authUserUid),
-        orderBy("createdAt", "desc"),
-        limit(NOTIFICATION_QUERY_LIMIT)
-      )
-    }] : [];
-    // Anciennes notifications partagées, lues jusqu'à leur expiration (voir LEGACY_NOTIFICATIONS_UNTIL).
-    const legacyNotificationQueries = !legacyNotificationsActive() ? [] : notificationTabs.flatMap(([, tabName]) => {
-      if (isAdmin) {
-        return [
-          ...buildNotificationQueries(
-            tabName,
-            'user',
-            notificationUserId == null ? [] : [notificationUserId]
-          ),
-          ...['team', 'project', null].flatMap(scopeType =>
-            buildNotificationQueries(tabName, scopeType, scalarNotificationRecipients)
-          ),
-        ];
-      }
-
-      const queries = [
-        ...buildNotificationQueries(tabName, 'user', notificationUserId == null ? [] : [notificationUserId]),
-        ...buildNotificationQueries(tabName, 'project', ['all'], [
-          where("isGlobalAdminBroadcast", "==", true),
-          where("teamId", "==", null),
-        ]),
-      ];
-      const teamNotificationIds = new Set(activeTeamId ? [activeTeamId] : []);
-      if (tabName === 'reclamations' && canDispatchReclamations) {
-        allowedReclamationTeamIds.forEach(teamId => teamNotificationIds.add(teamId));
-      }
-      if (tabName === 'tools' && hasEquipmentManagementCapability) {
-        notificationTeams
-          .filter(team => String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase())
-          .forEach(team => teamNotificationIds.add(team.firestoreId));
-      }
-      if (tabName === 'security') {
-        notificationTeams
-          .filter(team =>
-            String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-            && String(team.status || 'active').trim().toLowerCase() === 'active'
-            && (
-              isAdmin
-              || canManageAllChatTeams
-              || String(team.firestoreId || '') === String(activeTeamId || '')
-            )
-          )
-          .forEach(team => teamNotificationIds.add(team.firestoreId));
-      }
-      teamNotificationIds.forEach(teamId => {
-        queries.push(...buildNotificationQueries(
-          tabName,
-          'team',
-          notificationUserId == null ? ['all'] : [notificationUserId, 'all'],
-          [where("teamId", "==", teamId)]
-        ));
-      });
-      if (!isTeamLead) {
-        queries.push(...buildNotificationQueries(
-          tabName,
-          null,
-          notificationUserId == null ? ['all'] : [notificationUserId, 'all']
-        ));
-      }
-      return queries;
-    });
-    const notificationQueries = [...personalNotificationQueries, ...legacyNotificationQueries];
-
-    subscribeMergedQueries(
-      notificationQueries.map(({ firestoreQuery }) => firestoreQuery),
-      setNotifications,
-      "notifications",
-      (projectNotifications) => {
-        const latest = projectNotifications
-          .filter(notification => !isNotificationRead(notification, authUserUid))
-          .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
-
-        if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
-          && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
-          lastToastNotificationId = latest.firestoreId;
-          if (notificationDeliveryAllowedRef.current(latest.projectCode)) {
-            clearTimeout(toastTimeout);
-            setActiveToast(latest);
-            toastTimeout = setTimeout(() => setActiveToast(null), 4000);
-          }
-        }
-      },
-      notificationQueries.map(({ label }) => label)
-    );
-
-    return () => {
-      unsubscribers.forEach(unsubscribe => unsubscribe());
-      clearTimeout(toastTimeout);
-    };
-  }, [
-    authenticatedUserId,
-    authUserUid,
-    currentUserNumericId,
-    currentUserLegacyId,
-    myProjectCode,
-    membershipsLoaded,
-    membershipsLoadedForUserId,
-    hasProjectAccess,
-    notificationAccessReady,
-    isAdmin,
-    isTeamLead,
-    activeTeamId,
-    hasAccess,
-    canDispatchReclamations,
-    allowedReclamationTeamIds,
-    hasEquipmentManagementCapability,
-    projectTeamsQueryKey,
-    canManageAllChatTeams,
-    canViewAllPlanning,
-    reportFirebaseError,
-  ]);
-
+    projectSetRef.current?.reconcile(chantierCodeKey ? chantierCodeKey.split('\n') : []);
+  }, [chantierCodeKey, readsProjects, authenticatedUserId, reportFirebaseError]);
   // Plannings et pointages : période récente en direct, semaines plus anciennes lues seulement si elles sont affichées.
   const [reportPeriod, setReportPeriod] = useState(null);
-  const recordScope = `${authenticatedUserId || ''}:${myProjectCode || ''}`;
   const recordsReady = Boolean(authenticatedUserId && myProjectCode && membershipsLoaded && hasProjectAccess);
   const recordAccess = {
     projectCode: myProjectCode, isAdmin, canViewAll: canViewAllPlanning, isTeamLead, teamId: activeTeamId,
@@ -2729,7 +2339,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   });
   const plans = planHistory.documents;
   const pointages = pointageHistory.documents;
-  const planningWeekState = planHistory.stateOf(planningPeriod);
+  const planningWeekState = combineStatus(rightsStatus, planHistory.stateOf(planningPeriod));
 
   const activeProjectTeams = useMemo(() => projectTeams.filter(team =>
     String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
@@ -2747,6 +2357,85 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     teamOptions: securityTalkTeamOptions,
   });
 
+  // Les anciennes notifications (une vingtaine de requêtes) passent après les données affichées : Firestore traite
+  // les demandes l'une après l'autre, elles retardaient l'effectif, le planning et les heures.
+  const [mainDataLoadedFor, setMainDataLoadedFor] = useState(null);
+  const mainDataLoaded = mainDataLoadedFor === recordScope;
+  const mainDataSettled = ![rightsStatus, requestsRead.status, reclamationsRead.status, equipmentRead.status, membersStatus,
+    planHistory.status, pointageHistory.status].includes('loading');
+  useEffect(() => { if (mainDataSettled) setMainDataLoadedFor(recordScope); }, [mainDataSettled, recordScope]);
+
+  const notificationUserId = (
+    (Number.isInteger(currentUserNumericId) && currentUserNumericId > 0)
+    || (typeof currentUserNumericId === 'string' && currentUserNumericId !== '')
+  )
+    ? currentUserNumericId
+    : currentUserLegacyId ?? null;
+  const ownNotificationRecipients = notificationUserId == null ? [] : [notificationUserId];
+  const sharedNotificationRecipients = [...ownNotificationRecipients, 'all'];
+  const latestNotifications = (...constraints) => ({
+    ...inProject(...constraints), orderBy: ['createdAt', 'desc'], limit: NOTIFICATION_QUERY_LIMIT,
+  });
+  const legacyNotificationReads = (tabName, scopeType, recipients, constraints = []) => (recipients.length === 0 ? [] : [
+    latestNotifications(
+      ['tabName', '==', tabName],
+      ['scopeType', '==', scopeType],
+      ...(scopeType === 'user' ? [['teamId', '==', null]] : []),
+      ...constraints,
+      ['targetUserId', 'in', recipients],
+    ),
+  ]);
+  // Anciennes notifications partagées, lues jusqu'à leur expiration (voir LEGACY_NOTIFICATIONS_UNTIL).
+  const legacyTabNotificationReads = tabName => {
+    if (isAdmin) {
+      return [
+        ...legacyNotificationReads(tabName, 'user', ownNotificationRecipients),
+        ...['team', 'project', null].flatMap(scopeType => legacyNotificationReads(tabName, scopeType, sharedNotificationRecipients)),
+      ];
+    }
+    const teamIds = new Set(activeTeamId ? [activeTeamId] : []);
+    const teamsHere = projectTeams.filter(team =>
+      String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase());
+    if (tabName === 'reclamations' && canDispatchReclamations) allowedReclamationTeamIds.forEach(teamId => teamIds.add(teamId));
+    if (tabName === 'tools' && hasEquipmentManagementCapability) teamsHere.forEach(team => teamIds.add(team.firestoreId));
+    if (tabName === 'security') {
+      teamsHere
+        .filter(team => String(team.status || 'active').trim().toLowerCase() === 'active'
+          && (canManageAllChatTeams || String(team.firestoreId || '') === String(activeTeamId || '')))
+        .forEach(team => teamIds.add(team.firestoreId));
+    }
+    return [
+      ...legacyNotificationReads(tabName, 'user', ownNotificationRecipients),
+      ...legacyNotificationReads(tabName, 'project', ['all'], [['isGlobalAdminBroadcast', '==', true], ['teamId', '==', null]]),
+      ...[...teamIds].flatMap(teamId => legacyNotificationReads(tabName, 'team', sharedNotificationRecipients, [['teamId', '==', teamId]])),
+      ...(!isTeamLead ? legacyNotificationReads(tabName, null, sharedNotificationRecipients) : []),
+    ];
+  };
+  const { documents: notifications } = useLiveQueries('notifications', !notificationAccessReady ? [] : [
+    // Modèle serveur : un document par destinataire, visé par son UID (in-app et push sur la même liste).
+    latestNotifications(['targetUserUid', '==', authUserUid]),
+    ...(mainDataLoaded && legacyNotificationsActive()
+      ? ['planning', 'requests', 'reclamations', 'workers', 'tools', 'security', 'pointage'].filter(hasAccess).flatMap(legacyTabNotificationReads)
+      : []),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger notifications", error) });
+
+  // Bandeau d'une notification tout juste arrivée.
+  const lastToastNotificationIdRef = useRef(null);
+  useEffect(() => { setActiveToast(null); }, [recordScope]);
+  useEffect(() => {
+    const latest = notifications
+      .filter(notification => !isNotificationRead(notification, authUserUid))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+    if (!latest?.firestoreId || latest.firestoreId === lastToastNotificationIdRef.current
+      || !latest.createdAt || Date.now() - new Date(latest.createdAt).getTime() >= 5000) return;
+    lastToastNotificationIdRef.current = latest.firestoreId;
+    if (notificationDeliveryAllowedRef.current(latest.projectCode)) setActiveToast(latest);
+  }, [notifications, authUserUid]);
+  useEffect(() => {
+    if (!activeToast) return undefined;
+    const timer = setTimeout(() => setActiveToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [activeToast]);
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
     if (!myProjectCode || !currentUser || !hasProjectAccess) return [];
@@ -3552,14 +3241,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     setEditSignalementText(item.observation);
     setEditReclamationTeamIds(reclamationTeamIds(item));
   };
-  const getReclamationTargetTeamLabels = reclamation => {
+  const getReclamationTargetTeamLabels = useCallback(reclamation => {
     const teamIds = Array.isArray(reclamation.targetTeamIds)
       ? reclamation.targetTeamIds
       : reclamation.teamId ? [reclamation.teamId] : [];
     return teamIds.map(teamId =>
       activeProjectTeams.find(team => team.firestoreId === teamId)?.name || `Équipe ${teamId}`
     );
-  };
+  }, [activeProjectTeams]);
   const approvedProjectMembers = useMemo(() => {
     const projectCode = String(myProjectCode || '').trim().toUpperCase();
     return projectRoster.filter(member =>
@@ -3912,19 +3601,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     () => countReclamationAppointments(projectActiveReclamations, today),
     [projectActiveReclamations, today]
   );
-  const reclamationAppointments = useMemo(() => {
-    const query = reclamationSearch.toLowerCase().trim();
-    return projectActiveReclamations
-      .filter(rec => rec.hasRdv && rec.rdvDate && rec.status !== 'Fait')
-      .filter(rec => !query || [
-        rec.building,
-        rec.apartment,
-        rec.floor,
-        rec.clientName,
-        rec.observation
-      ].some(value => String(value || '').toLowerCase().includes(query)))
-      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
-  }, [projectActiveReclamations, reclamationSearch]);
+  const reclamationAppointments = useMemo(() => projectActiveReclamations
+    .filter(rec => rec.hasRdv && rec.rdvDate && rec.status !== 'Fait')
+    .filter(rec => matchesReclamation(rec, reclamationSearch, getReclamationTargetTeamLabels))
+    .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || '')),
+  [projectActiveReclamations, reclamationSearch, getReclamationTargetTeamLabels]);
   const appointmentCountsByDate = useMemo(() => reclamationAppointments.reduce((counts, appointment) => {
     counts[appointment.rdvDate] = (counts[appointment.rdvDate] || 0) + 1;
     return counts;
@@ -3958,6 +3639,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       myPhoneRequests: myIncomingPhoneRequests.length,
     };
   })();
+  // Lecture de chaque chiffre : 'loading', 'error' ou 'ready'. Un 0 n'est affiché qu'une fois la donnée reçue.
+  const todayPeriod = { from: today, to: today };
+  const hoursStatus = combineStatus(
+    rightsStatus, pointageHistory.stateOf(weekPeriod(isoWeekOf(today))), pointageMode === 'team' ? membersStatus : 'ready',
+  );
+  const dashboardStatus = {
+    planning: combineStatus(rightsStatus, planHistory.stateOf(todayPeriod)),
+    reclamationsOpen: combineStatus(rightsStatus, reclamationsRead.status),
+    requestsPending: combineStatus(rightsStatus, requestsRead.status),
+    tools: combineStatus(rightsStatus, activePlanKnown ? 'ready' : 'loading', equipmentRead.status),
+    hoursWeek: hoursStatus,
+    fieldTeam: membersStatus,
+  };
+  const dashboardTodayStatus = combineStatus(
+    dashboardStatus.reclamationsOpen, dashboardStatus.requestsPending, dashboardStatus.tools, pointageHistory.status, membersStatus,
+  );
   const dashboardTodayView = buildTodayDashboard({
     profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts: dashboardCounts,
   });
@@ -5667,6 +5364,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         await setPersistence(auth, stayConnected ? indexedDBLocalPersistence : browserSessionPersistence);
         sessionOnlyRef.current = !stayConnected;
       }
+      await localSession.localData.prepare(stayConnected);
       const userCredential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       const authUser = userCredential.user;
 
@@ -5702,7 +5400,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       console.error(error);
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         setAuthError('auth.errors.invalidCredentials');
-      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+      } else if (isAppCheckError(error)) {
         setAuthError('auth.appCheckBlocked');
       } else {
         setAuthError('auth.errors.loginFailed');
@@ -5736,22 +5434,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         setAuthError('auth.errors.resetFailed');
       }
     }
-  };
-
-  const goToSignupStep = step => {
-    setAuthError('');
-    setSignupStep(step);
-    writeSignupStep(step, { push: true });
-  };
-
-  // Retour : même effet que le bouton Précédent du navigateur, sauf si l'étape a été ouverte directement.
-  const goBackInSignup = () => {
-    if (window.history.state?.signupStep === signupStep) {
-      window.history.back();
-      return;
-    }
-    setAuthError('');
-    setSignupStep(Math.max(signupStep - 1, 1));
   };
 
   // Refus : message affiché sur l'étape à corriger.
@@ -5819,6 +5501,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     let registrationCommitted = false;
     try {
       removeLocalStorage('loginTimestamp');
+      await localSession.localData.prepare(!sessionOnlyRef.current);
       const userCredential = await createUserWithEmailAndPassword(
         auth,
         signup.email.trim(),
@@ -5966,7 +5649,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         failSignup('auth.errors.invalidEmail');
       } else if (error.code === 'auth/weak-password') {
         failSignup('auth.errors.weakPassword');
-      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+      } else if (isAppCheckError(error)) {
         failSignup('auth.appCheckBlocked');
       } else if (error.code === 'permission-denied') {
         failSignup(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
@@ -5990,6 +5673,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         const userId = auth.currentUser.uid;
         await notifications.preparerDeconnexionNotifications(userId);
         cleanedUserId = userId;
+        await localSession.flushPendingWrites();
         await signOut(auth);
       }
       removeLocalStorage('loginTimestamp');
@@ -6016,74 +5700,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  if (loadingUser) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-xs text-slate-500 font-medium">Chargement de votre session BÂTIR+ PRO...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!currentUser) {
-    if (showVitrine) {
-      return (
-        <Vitrine
-          onOpenAuth={(mode, type) => {
-            pushAppPath(LOGIN_PATH);
-            setAuthMode(mode);
-            if (type === 'create' || type === 'join') setSignup(current => ({ ...current, type }));
-            setSignupStep(1);
-            setAuthError('');
-            setShowVitrine(false);
-          }}
-        />
-      );
-    }
-
-    return (
-      <AuthScreen
-        t={t}
-        mode={authMode}
-        onSelectMode={mode => {
-          setAuthMode(mode);
-          setAuthError('');
-          if (mode === 'login') setResetSent(false);
-          else setSignupStep(1);
-        }}
-        error={authError ? t(authError) : ''}
-        resetSent={resetSent}
-        login={{
-          email: loginEmail,
-          onEmail: setLoginEmail,
-          password: loginPassword,
-          onPassword: setLoginPassword,
-          showPassword: showLoginPassword,
-          onTogglePassword: () => setShowLoginPassword(value => !value),
-          stayConnected,
-          onStayConnected: setStayConnected,
-          onSubmit: handleLogin,
-          onForgot: handleForgotPassword,
-        }}
-        register={{
-          form: signup,
-          onChange: patch => { setSignup(current => ({ ...current, ...patch })); setAuthError(''); },
-          step: signupStep,
-          onStep: goToSignupStep,
-          onBack: goBackInSignup,
-          submitting: signupBusy,
-          showPassword: showRegPassword,
-          onTogglePassword: () => setShowRegPassword(value => !value),
-          onSubmit: handleRegister,
-        }}
-        onOpenLegal={openLegalDocument}
-        onBackToLogin={() => { setAuthMode('login'); setAuthError(''); }}
-        onOpenLanding={() => { pushAppPath(HOME_PATH); setShowVitrine(true); }}
-      />
-    );
-  }
+  // Avant l'affichage : la coque montre ou cache son écran dans la même image, sans clignotement.
+  const stage = loadingUser ? 'loading' : currentUser ? 'user' : 'guest';
+  useLayoutEffect(() => { actionsRef.current = { handleLogin, handleForgotPassword, handleRegister }; });
+  useLayoutEffect(() => { onStage(stage); }, [onStage, stage]);
+  if (stage !== 'user') return null;
 
   // Grille du planning : mêmes données que la liste (aucune lecture ajoutée), lignes limitées au rôle.
   const planningGridActive = planningView === 'grid' && activeTab === 'planning';
@@ -6278,6 +5899,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     <DashboardPlanning
       t={t}
       tasks={todayPlanTasks}
+      status={dashboardStatus.planning}
       timeOf={planTaskTime}
       onOpenFile={handleDownloadSinglePdf}
       onOpenPlanning={() => navigateToTab('planning')}
@@ -6762,13 +6384,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </section>
         )}
         
-        {currentUser && myProjectCode && !membershipsLoaded && !companyTabOpen && (
+        {projectAccessPending && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
             <p className="text-sm font-semibold text-slate-600">Vérification de votre accès au chantier…</p>
           </section>
         )}
 
-        {currentUser && membershipsLoaded && !hasProjectAccess && !companyTabOpen && (
+        {currentUser && membershipsLoaded && !projectAccessPending && !hasProjectAccess && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <Lock className="mx-auto h-6 w-6 text-amber-700" aria-hidden="true" />
             <h2 className="mt-4 text-lg font-black text-slate-900">
@@ -7225,6 +6847,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 onCustomize={() => setShowDashboardCustomize(true)}
                 ids={dashboardVisibleIds}
                 counts={dashboardCounts}
+                status={dashboardStatus}
                 appointments={dashboardAppointments}
                 tasks={todayPlanTasks}
                 timeOf={planTaskTime}
@@ -7261,7 +6884,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               panels={{
                 planning: renderDashboardPlanning(),
                 today: hasTodayContent(dashboardTodayView)
-                  ? <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+                  ? <DashboardToday t={t} view={dashboardTodayView} status={dashboardTodayStatus} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
                   : null,
                 activity: projectNotifications.length
                   ? (
@@ -7276,6 +6899,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   : null,
               }}
               counts={dashboardCounts}
+              status={dashboardStatus}
               appointments={dashboardAppointments}
               hours={dashboardHours}
               hoursPersonal={pointageMode !== 'team'}
@@ -7331,6 +6955,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             t={t}
             locale={dateLocale}
             requests={visibleRequests}
+            dataStatus={dashboardStatus.requestsPending}
             workers={isAdmin ? approvedUsers : null}
             status={requestStatusFilter}
             onStatus={setRequestStatusFilter}
@@ -7371,6 +6996,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             locale={dateLocale}
             today={today}
             active={projectActiveReclamations}
+            dataStatus={dashboardStatus.reclamationsOpen}
             archived={projectArchivedReclamations}
             view={reclamationView}
             onView={setReclamationView}
@@ -7378,6 +7004,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onQuery={setReclamationSearch}
             status={reclamationStatusFilter}
             onStatus={setReclamationStatusFilter}
+            filters={reclamationFilters}
+            onFilters={setReclamationFilters}
             canAdd={Boolean(isAdmin || isTeamLead || myAccess.canAddReclamation || canDispatchReclamations)}
             onAdd={() => setShowAddReclamationModal(true)}
             actions={{
@@ -7435,9 +7063,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
             <div className={planningView === 'grid' ? 'lg:hidden' : ''}>
               <StatStrip
+                t={t}
                 label={t('planning.table.summary')}
                 items={Object.entries(rowCounts(planningRows)).map(([id, value]) => ({
-                  id, value, label: t(`planning.table.${id}`), Icon: { sheets: ClipboardList, tasks: CheckCircle2, days: CalendarIcon, files: FileText }[id],
+                  id, value, status: planningWeekState, label: t(`planning.table.${id}`), Icon: { sheets: ClipboardList, tasks: CheckCircle2, days: CalendarIcon, files: FileText }[id],
                 }))}
               />
             </div>
@@ -7697,7 +7326,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{t('billing.teamArchive.badge')}</span>
                             )}
                             <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-800">
-                              {projectRoster.filter(member => member.teamId === team.teamId).length}
+                              {membersStatus === 'ready' ? projectRoster.filter(member => member.teamId === team.teamId).length : <PendingValue t={t} status={membersStatus} />}
                             </span>
                             <button
                               type="button"
@@ -8054,6 +7683,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               t={t}
               locale={dateLocale}
               tools={projectEquipment}
+              dataStatus={dashboardStatus.tools}
               models={projectEquipmentModels}
               members={projectRoster}
               assignees={approvedEquipmentAssignees}
@@ -8126,6 +7756,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               phones={dashboardPhones}
               teamTones={workerTeamTones}
               counts={dashboardCounts}
+              dataStatus={dashboardStatus}
               taskCount={todayPlanTasks.length}
               tools={projectEquipment}
               allTools={isAdmin || hasEquipmentManagementCapability}
@@ -10245,14 +9876,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
     </div>
-  );
-}
-
-export default function App() {
-  return (
-    <AppErrorBoundary>
-      <AppContent />
-    </AppErrorBoundary>
   );
 }
 

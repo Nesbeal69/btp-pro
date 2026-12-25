@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { db } from '../firebase';
+import { subscribeQuery } from '../utils/liveReads';
 
 // Plusieurs requêtes en temps réel sur une collection, fusionnées par identifiant de document.
 // specs : [[['champ', '==', valeur], …], …] (une entrée par requête, contraintes prouvables par les règles).
@@ -12,6 +11,7 @@ export function useMergedQueries(collectionName, specs = [], { enabled = true } 
   useEffect(() => {
     const [name, activeSpecs] = JSON.parse(key);
     if (!activeSpecs.length) return undefined;
+    setState({ key, documents: [], loading: true, error: false });
     const byQuery = new Map();
     const pending = new Set(activeSpecs.map((_, index) => index));
     const publish = error => {
@@ -21,10 +21,11 @@ export function useMergedQueries(collectionName, specs = [], { enabled = true } 
         key, documents: [...merged.values()], loading: pending.size > 0, error: error || (current.key === key && current.error),
       }));
     };
-    const unsubscribers = activeSpecs.map((constraints, index) => onSnapshot(
-      query(collection(db, name), ...constraints.map(([field, op, value]) => where(field, op, value))),
-      snapshot => {
-        byQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
+    const unsubscribers = activeSpecs.map((constraints, index) => subscribeQuery(
+      name,
+      { where: constraints },
+      documents => {
+        byQuery.set(index, documents);
         pending.delete(index);
         publish(false);
       },

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Languages } from 'lucide-react';
-import { languageNames, supportedLanguages } from './translations';
+import { languageNames, supportedLanguages } from './languages';
 import { useTranslation } from './useTranslation';
 
 const languageFlags = {

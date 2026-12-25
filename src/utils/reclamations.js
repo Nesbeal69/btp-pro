@@ -24,10 +24,23 @@ export function appointmentOf(item, today) {
   return { date: item.rdvDate, time: text(item.rdvTime), isToday: item.rdvDate === today, late: item.rdvDate < today };
 }
 
-function matches(item, query) {
-  if (!query) return true;
-  return [item.building, item.apartment, item.floor, item.clientName, item.observation]
-    .some(value => text(value).toLowerCase().includes(query));
+// Comparaison sans casse, accents ni espaces superflus.
+export const foldText = value => text(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').toLowerCase();
+
+// Mots saisis avec une valeur (« bât. 23 », « logement 171 ») : ignorés s'ils accompagnent autre chose.
+const LINK_WORDS = new Set(['batiment', 'bat', 'bt', 'zone', 'lieu', 'logement', 'lgt', 'appartement', 'appt', 'apt', 'etage', 'niveau', 'building', 'unit', 'floor']);
+const noTeams = () => [];
+
+// Recherche : chaque mot doit figurer dans la zone, le lieu, l'étage, l'occupant, le texte, l'auteur, les équipes ou les passages.
+export function matchesReclamation(item, query, teamLabels = noTeams) {
+  const words = foldText(query).split(' ').map(word => word.replace(/\.$/, '')).filter(Boolean);
+  if (!words.length) return true;
+  const useful = words.filter(word => !LINK_WORDS.has(word));
+  const content = foldText([
+    item.building, item.apartment, item.floor, item.clientName, item.observation, item.createdBy, ...teamLabels(item),
+    ...(item.passages || []).flatMap(passage => [passage.details, passage.author]),
+  ].filter(Boolean).join(' '));
+  return (useful.length ? useful : words).every(word => content.includes(word));
 }
 
 // Une entrée = une carte ou une ligne. `lead` : réclamation affichée, sur laquelle agit « Mettre à jour ».
@@ -66,17 +79,17 @@ export function groupByUnit(reclamations, { today, archived = false }) {
 
 // Sections à afficher : une seule sans titre « par lieu » ; une par urgence, puis les résolues, sinon.
 // status : 'À faire' (en cours), 'Fait' (résolues) ou 'all'. Les archives sont toujours par lieu.
-export function reclamationSections(reclamations, { today, grouping = 'unit', status = 'À faire', query = '', archived = false }) {
-  const search = query.toLowerCase().trim();
+export function reclamationSections(reclamations, { today, grouping = 'unit', status = 'À faire', query = '', archived = false, teamLabels }) {
+  const found = item => matchesReclamation(item, query, teamLabels);
   if (grouping === 'unit' || archived) {
     const entries = groupByUnit(reclamations, { today, archived })
-      .filter(entry => entry.items.some(item => matches(item, search)))
+      .filter(entry => entry.items.some(found))
       .filter(entry => archived || status === 'all' || (status === 'Fait' ? isDone(entry.lead) : !isDone(entry.lead)))
       .sort((a, b) => (archived ? byArchive : byPriority)(a.lead, b.lead));
     return entries.length ? [{ id: 'all', entries }] : [];
   }
   const items = (reclamations || [])
-    .filter(item => matches(item, search) && (status === 'all' || isDone(item) === (status === 'Fait')))
+    .filter(item => found(item) && (status === 'all' || isDone(item) === (status === 'Fait')))
     .sort(byPriority);
   return [...URGENCIES, 'Fait']
     .map(id => ({ id, entries: items.filter(item => (isDone(item) ? 'Fait' : urgencyOf(item)) === id).map(item => toEntry([item], today, item.firestoreId)) }))

@@ -1,7 +1,9 @@
 import { AlertTriangle, ArrowUpRight, Calendar, CalendarClock, ClipboardList, Download, Eye, EyeOff, FileText, Home, Key, SlidersHorizontal, Users } from 'lucide-react';
 import { dashboardWidget } from '../../utils/dashboardLayout';
 import { planRecipientName } from '../../utils/planningAssignments';
+import DataPending from '../ui/DataPending';
 import { FOCUS } from '../ui/focus';
+import PendingValue from '../ui/PendingValue';
 import { DAY_SUMMARY_IDS } from './daySummaryWidgets';
 
 const VISIBLE_FILES = 2;
@@ -57,7 +59,7 @@ function Welcome({ t, name, roleLabel, manager, projectCode, codeVisible, onTogg
 }
 
 // La première tâche du jour et le nombre total ; les autres sont dans le planning.
-function PlanningCard({ t, tasks, timeOf, slotLabel, onOpenFile, onOpen }) {
+function PlanningCard({ t, tasks, status, timeOf, slotLabel, onOpenFile, onOpen }) {
   const task = tasks[0];
   const files = (Array.isArray(task?.plan?.files) ? task.plan.files : []).filter(file => file?.data);
   const slot = task?.slotType || 'Journée complète';
@@ -107,7 +109,7 @@ function PlanningCard({ t, tasks, timeOf, slotLabel, onOpenFile, onOpen }) {
             {files.length > VISIBLE_FILES && <p className="text-xs text-slate-600">{t('planning.moreDocuments', { count: files.length - VISIBLE_FILES })}</p>}
           </div>
         </>
-      ) : (
+      ) : status !== 'ready' ? <DataPending t={t} status={status} /> : (
         <p className="rounded-xl border border-slate-200 bg-white p-3 text-[13px] font-semibold text-slate-700">{t('dashboard.noTask')}</p>
       )}
       <button type="button" onClick={onOpen} className={`${ACTION} mt-auto min-h-11 w-full px-5 text-sm lg:min-h-10`}>
@@ -118,15 +120,15 @@ function PlanningCard({ t, tasks, timeOf, slotLabel, onOpenFile, onOpen }) {
 }
 
 // Le lien du bas couvre toute la carte ; un autre bouton de la carte passe au-dessus avec `relative z-1`.
-function CountCard({ id, title, Icon, tone, count, linkLabel, onOpen, className, children }) {
+function CountCard({ t, id, title, Icon, tone, count, status, linkLabel, onOpen, className, children }) {
   return (
     <article data-kpi={id} className={`relative flex min-w-0 flex-col rounded-2xl border bg-white p-3 shadow-sm transition-colors md:p-4 ${tone.card} ${className}`}>
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 text-[13px] font-bold leading-tight text-slate-800 md:text-sm">{title}</h3>
         <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl max-[359px]:hidden ${tone.icon}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>
       </div>
-      <p className="mb-2 mt-1 text-[1.75rem] font-black leading-none tabular-nums text-slate-950">{count}</p>
-      <div className="mb-3 text-xs text-slate-600 md:text-[13px]">{children}</div>
+      <p className="mb-2 mt-1 text-[1.75rem] font-black leading-none tabular-nums text-slate-950">{status === 'ready' ? count : <PendingValue t={t} status={status} />}</p>
+      <div className="mb-3 text-xs text-slate-600 md:text-[13px]">{status === 'ready' && children}</div>
       <button type="button" onClick={onOpen} className={`mt-auto flex w-full items-center justify-between gap-1 border-t border-slate-200 pt-2.5 text-left text-xs font-bold after:absolute after:inset-0 after:rounded-2xl md:text-[13px] ${tone.link} ${FOCUS}`}>
         <span className="min-w-0">{linkLabel}</span> <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </button>
@@ -138,8 +140,9 @@ const AMBER = { card: 'border-amber-200 hover:border-amber-400', icon: 'bg-amber
 const RED = { card: 'border-red-200 hover:border-red-400', icon: 'bg-red-50 text-red-700', link: 'text-red-700' };
 
 // Haut de l'accueil, téléphone et ordinateur : bienvenue et résumé du jour, avec leurs couleurs propres (`.day-summary` dans src/index.css).
+// `status` : id → 'loading' | 'error' | 'ready' ; un chiffre n'est écrit que si sa donnée est arrivée.
 // `ids` : widgets visibles, déjà limités aux droits. Tout vient des données de l'accueil : aucune lecture ici.
-export default function DaySummary({ t, locale, today, ids, counts, appointments, tasks, timeOf, slotLabel, onOpenFile, onNavigate, ...welcome }) {
+export default function DaySummary({ t, locale, today, ids, counts, status = {}, appointments, tasks, timeOf, slotLabel, onOpenFile, onNavigate, ...welcome }) {
   const shown = ids.filter(id => DAY_SUMMARY_IDS.includes(id));
   const small = shown.filter(id => id !== 'planning');
   const open = id => () => onNavigate(dashboardWidget(id).target);
@@ -156,13 +159,13 @@ export default function DaySummary({ t, locale, today, ids, counts, appointments
             </span>
           </div>
           <div className={`grid grid-cols-2 gap-2.5 md:gap-4 ${shown.includes('planning') ? COLUMNS[small.length] : small.length === 1 ? '@min-[50rem]:grid-cols-1' : ''}`}>
-            {shown.includes('planning') && <PlanningCard t={t} tasks={tasks} timeOf={timeOf} slotLabel={slotLabel} onOpenFile={onOpenFile} onOpen={() => onNavigate('planning')} />}
+            {shown.includes('planning') && <PlanningCard t={t} tasks={tasks} status={status.planning || 'ready'} timeOf={timeOf} slotLabel={slotLabel} onOpenFile={onOpenFile} onOpen={() => onNavigate('planning')} />}
             {small.map(id => (id === 'requestsPending' ? (
-              <CountCard key={id} id={id} title={t('dashboard.pendingMaterial')} Icon={ClipboardList} tone={AMBER} count={counts[id] || 0} linkLabel={t('dashboard.filterRequests')} onOpen={open(id)} className={small.length === 1 ? 'col-span-2 @min-[50rem]:col-span-1' : ''}>
+              <CountCard key={id} t={t} id={id} status={status[id] || 'ready'} title={t('dashboard.pendingMaterial')} Icon={ClipboardList} tone={AMBER} count={counts[id] || 0} linkLabel={t('dashboard.filterRequests')} onOpen={open(id)} className={small.length === 1 ? 'col-span-2 @min-[50rem]:col-span-1' : ''}>
                 {t('dashboard.requestsToProcess', { count: counts[id] || 0 })}
               </CountCard>
             ) : (
-              <CountCard key={id} id={id} title={t('dashboard.activeComplaints')} Icon={AlertTriangle} tone={RED} count={counts[id] || 0} linkLabel={t('dashboard.viewComplaints')} onOpen={open(id)} className={small.length === 1 ? 'col-span-2 @min-[50rem]:col-span-1' : ''}>
+              <CountCard key={id} t={t} id={id} status={status[id] || 'ready'} title={t('dashboard.activeComplaints')} Icon={AlertTriangle} tone={RED} count={counts[id] || 0} linkLabel={t('dashboard.viewComplaints')} onOpen={open(id)} className={small.length === 1 ? 'col-span-2 @min-[50rem]:col-span-1' : ''}>
                 {rdvToday > 0 ? (
                   <button type="button" onClick={() => onNavigate('rdvToday')} className={`relative z-1 flex min-h-10 w-full items-center gap-1.5 rounded-lg border border-orange-500 bg-orange-100 px-2 text-left font-bold text-orange-800 ${FOCUS}`}>
                     <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" /> {t('dashboard.widgets.rdvTodayCount', { count: rdvToday })}

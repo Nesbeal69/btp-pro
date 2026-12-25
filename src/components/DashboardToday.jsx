@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, CheckCircle2, ChevronDown } from 'lucide-react';
 import { hasTodayContent } from '../utils/dashboardToday';
+import DataPending from './ui/DataPending';
 import { SECONDARY_BUTTON } from './ui/focus';
 import WidgetMark from './dashboard/WidgetMark';
 import { FOCUS } from './ui/focus';
@@ -28,7 +29,7 @@ const SHORTCUT_LABELS = Object.freeze({
   requests: 'nav.material',
 });
 
-export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
+export default function DashboardToday({ t, view, status = 'ready', onNavigate, hints = {} }) {
   const [expanded, setExpanded] = useState(false);
   if (!hasTodayContent(view)) return null;
   const terrain = view.profile === 'terrain';
@@ -55,7 +56,7 @@ export default function DashboardToday({ t, view, onNavigate, hints = {} }) {
         )}
       </div>
 
-      {view.calm ? (
+      {view.calm && status !== 'ready' ? <DataPending t={t} status={status} /> : view.calm ? (
         <div className="app-well mt-3 px-4 py-5 text-center">
           <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" aria-hidden="true" />
           <p className="mt-2 text-sm font-black text-slate-950">{t('dashboard.today.calmTitle')}</p>

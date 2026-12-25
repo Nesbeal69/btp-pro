@@ -66,6 +66,9 @@ const plans = [
   { id: 'pro', items: 6, featured: true }
 ];
 
+// Contour de focus clavier de la navbar et de l'accueil.
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700';
+
 function useReveal() {
   const rootRef = useRef(null);
 
@@ -186,17 +189,17 @@ export default function Vitrine({ onOpenAuth }) {
         <div className="mx-auto flex max-w-7xl">
           <NavWing detached={scrolled} />
           <div className="pointer-events-auto flex h-[72px] min-w-0 flex-1 items-center justify-between gap-3 bg-white pr-1.5 xl:gap-4">
-            <a href="#accueil" onClick={closeMenu} className="flex items-center gap-3" aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
+            <a href="#accueil" onClick={closeMenu} className={`flex min-h-11 items-center gap-3 rounded-lg ${FOCUS}`} aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
               <img src="/logo-128.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
               <span className="leading-none">
                 <span className="block text-lg font-black tracking-tight text-blue-950">BÂTIR+ <span className="font-light text-blue-600">PRO</span></span>
-                <span className="mt-1 hidden whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500 sm:block lg:hidden 2xl:block">{t('landing.tagline')}</span>
+                <span className="mt-1 hidden whitespace-nowrap text-xs font-semibold text-slate-600 sm:block lg:hidden 2xl:block">{t('landing.tagline')}</span>
               </span>
             </a>
 
             <nav className="ml-auto hidden items-center gap-4 lg:flex xl:gap-6" aria-label={t('landing.navLabel')}>
               {navItems.map(([label, href]) => (
-                <a key={href} href={href} className="whitespace-nowrap text-sm font-medium text-slate-600 transition hover:text-blue-700">
+                <a key={href} href={href} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded text-sm font-medium text-slate-600 transition hover:text-blue-700 ${FOCUS}`}>
                   {label}
                 </a>
               ))}
@@ -205,17 +208,17 @@ export default function Vitrine({ onOpenAuth }) {
             <div className="hidden items-center gap-2 lg:flex">
               {/* Entre 1024 et 1183 px, langue et connexion restent dans le menu, faute de place. */}
               <div className="hidden min-[74rem]:block"><LanguageSelector /></div>
-              <button type="button" onClick={() => openAuth('login')} className="hidden whitespace-nowrap rounded-full px-2 py-2 text-sm font-semibold min-[74rem]:block xl:px-3 text-slate-700 transition hover:text-blue-700">
+              <button type="button" onClick={() => openAuth('login')} className={`hidden min-h-11 whitespace-nowrap rounded-full px-2 py-2 text-sm font-semibold min-[74rem]:block xl:px-3 text-slate-700 transition hover:text-blue-700 ${FOCUS}`}>
                 {t('landing.login')}
               </button>
-              <button type="button" onClick={openCreate} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950 px-4 py-2.5 xl:px-5 text-sm font-semibold text-white transition hover:bg-slate-800">
+              <button type="button" onClick={openCreate} className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950 px-4 py-2.5 xl:px-5 text-sm font-semibold text-white transition hover:bg-slate-800 ${FOCUS}`}>
                 {t('landing.start')} <ArrowUpRight size={17} className="hidden xl:block" />
               </button>
             </div>
 
             <button
               type="button"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-950 text-white min-[74rem]:hidden"
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-950 text-white min-[74rem]:hidden ${FOCUS}`}
               onClick={() => setMenuOpen(value => !value)}
               aria-label={menuOpen ? t('common.close') : t('nav.menu')}
               aria-expanded={menuOpen}
@@ -230,7 +233,7 @@ export default function Vitrine({ onOpenAuth }) {
           <div className="pointer-events-auto absolute inset-x-6 top-20 max-h-[calc(100dvh-96px)] overflow-y-auto sm:inset-x-9 rounded-3xl bg-white px-4 py-4 shadow-xl shadow-blue-950/10 min-[74rem]:hidden">
             <nav className="mx-auto flex max-w-7xl flex-col gap-1" aria-label={t('landing.navLabel')}>
               {navItems.map(([label, href]) => (
-                <a key={href} href={href} onClick={closeMenu} className="rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <a key={href} href={href} onClick={closeMenu} className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 ${FOCUS}`}>
                   {label}
                 </a>
               ))}
@@ -238,13 +241,13 @@ export default function Vitrine({ onOpenAuth }) {
                 <LanguageSelector className="w-full justify-between px-3" />
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
-                <button type="button" onClick={() => openAuth('login')} className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold">
+                <button type="button" onClick={() => openAuth('login')} className={`min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold ${FOCUS}`}>
                   {t('landing.login')}
                 </button>
-                <button type="button" onClick={openCreate} className="rounded-xl bg-slate-950 px-3 py-2.5 text-sm font-bold text-white">
+                <button type="button" onClick={openCreate} className={`min-h-11 rounded-xl bg-slate-950 px-3 text-sm font-bold text-white ${FOCUS}`}>
                   {t('landing.start')}
                 </button>
-                <button type="button" onClick={openJoin} className="col-span-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 underline underline-offset-4">
+                <button type="button" onClick={openJoin} className={`col-span-2 min-h-11 rounded-xl px-3 text-xs font-semibold text-slate-600 underline underline-offset-4 ${FOCUS}`}>
                   {t('landing.requestAccess')}
                 </button>
               </div>
@@ -263,7 +266,7 @@ export default function Vitrine({ onOpenAuth }) {
               <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-blue-800">
                 <HardHat size={14} /> {t('landing.heroEyebrow')}
               </p>
-              <h1 data-reveal className="mt-5 text-4xl font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl lg:text-4xl xl:text-[2.75rem]">
+              <h1 data-reveal className="mt-5 text-[2rem] font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl lg:text-4xl xl:text-[2.75rem]">
                 {t('landing.heroTitle')}
                 <span className="mt-2 block text-blue-700">{t('landing.heroTitleAccent')}</span>
               </h1>
@@ -272,20 +275,20 @@ export default function Vitrine({ onOpenAuth }) {
               </p>
 
               <div data-reveal className="mt-7 flex flex-col justify-center gap-3 sm:flex-row lg:flex-wrap lg:justify-start">
-                <button type="button" onClick={openCreate} className="group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-700/25 lg:px-5 xl:px-6 transition hover:bg-blue-800">
+                <button type="button" onClick={openCreate} className={`group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-700/25 lg:px-5 xl:px-6 transition hover:bg-blue-800 ${FOCUS}`}>
                   {t('landing.start')} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
                 </button>
-                <a href="#fonctionnalites" className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 lg:px-5 xl:px-6 transition hover:bg-white">
+                <a href="#fonctionnalites" className={`inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 lg:px-5 xl:px-6 transition hover:bg-white ${FOCUS}`}>
                   {t('landing.discover')}
                 </a>
               </div>
 
-              <p data-reveal className="mt-4 text-sm text-slate-800">
-                {t('landing.existingCode')}{' '}
-                <button type="button" onClick={openJoin} className="font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950">
+              <div data-reveal className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-slate-800 lg:justify-start">
+                <span>{t('landing.existingCode')}</span>
+                <button type="button" onClick={openJoin} className={`min-h-11 rounded font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950 ${FOCUS}`}>
                   {t('landing.requestAccess')}
                 </button>
-              </p>
+              </div>
 
               <ul data-reveal className="mt-6 flex flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-6 lg:flex-col lg:items-start">
                 {['landing.heroPoint1', 'landing.heroPoint2', 'landing.heroPoint3'].map(key => (

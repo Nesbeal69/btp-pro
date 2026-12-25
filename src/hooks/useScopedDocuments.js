@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { db } from '../firebase';
+import { subscribeQuery } from '../utils/liveReads';
 
 // Documents d'autres chantiers (et du dépôt) pour la vue multi-chantiers. Rien n'est lu tant que
 // l'utilisateur n'a pas choisi « Tous mes chantiers », un autre chantier ou le dépôt : aucune lecture
@@ -13,14 +12,14 @@ export function useScopedDocuments(collectionName, { codes = [], depotCompanyId 
     const [name, activeCodes, depot] = JSON.parse(key);
     if (!activeCodes.length && !depot) return undefined;
     const queries = [
-      ...activeCodes.map(code => query(collection(db, name), where('projectCode', '==', code))),
-      ...(depot ? [query(collection(db, name), where('companyId', '==', depot), where('locationType', '==', 'depot'))] : []),
+      ...activeCodes.map(code => ({ where: [['projectCode', '==', code]] })),
+      ...(depot ? [{ where: [['companyId', '==', depot], ['locationType', '==', 'depot']] }] : []),
     ];
     const byQuery = new Map();
     const pending = new Set(queries.map((_, index) => index));
     setState({ key, documents: [], loading: true, error: false });
-    const unsubscribers = queries.map((firestoreQuery, index) => onSnapshot(firestoreQuery, snapshot => {
-      byQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
+    const unsubscribers = queries.map((read, index) => subscribeQuery(name, read, documents => {
+      byQuery.set(index, documents);
       pending.delete(index);
       const merged = new Map();
       byQuery.forEach(documents => documents.forEach(document => merged.set(document.firestoreId, document)));
