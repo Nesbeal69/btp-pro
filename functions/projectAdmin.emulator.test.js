@@ -303,7 +303,7 @@ test("approveMember: admin only, pending requests only, profile checked like the
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId }), "account-not-approved");
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, role: " Admin " } }), "invalid-profile");
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canViewTools: "yes" } }), "invalid-profile");
-  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canAddRequest: true } }), "invalid-profile");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canAddRequest: "yes" } }), "invalid-profile");
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, notifTabs: { evil: true } } }), "invalid-profile");
   await rejectsWith(approveMember(db, owner, { membershipId: `${memberUid}_${code}` }), "request-not-pending");
   await approveMember(db, owner, { membershipId: pendingId, profile });
@@ -416,7 +416,7 @@ test("F2: pilot roles are given, changed and closed by an admin only, on every s
   assert.equal((await memberData(pending.uid, code)).terrainRole, "direction_chantier");
 });
 
-test("F3 updateMemberPermissions: admins and people of another company are protected", { skip }, async () => {
+test("F3 updateMemberPermissions: rights stay on this chantier's membership, admins are protected", { skip }, async () => {
   const { owner, code, admin, direction, worker, person } = await seedRoles("f3");
   const rights = {
     role: "Intervenant", canViewPlanning: true, canViewRequests: false, canViewReclamations: true, canViewWorkers: false,
@@ -432,23 +432,32 @@ test("F3 updateMemberPermissions: admins and people of another company are prote
   await change(direction, worker, { companyRole: "company_admin", canAddRequest: true });
   const updated = (await db.doc(`users/${worker.uid}`).get()).data();
   assert.equal(updated.role, "Intervenant");
-  assert.equal(updated.canViewPointage, false);
   assert.equal(updated.companyRole, undefined);
-  assert.equal(updated.canAddRequest, undefined);
+  assert.equal(updated.canViewPointage, undefined, "the account no longer carries module rights");
+  const own = await memberData(worker.uid, code);
+  assert.equal(own.canViewPointage, false);
+  assert.equal(own.canViewPlanning, true);
+  assert.equal(own.canAddRequest, true);
+  assert.equal(own.companyRole, undefined);
 
-  // Même créateur : autorisé. Chantier d'un autre créateur, ou compte d'une autre entreprise : refusé.
+  // Même créateur : autorisé, sans toucher à l'autre chantier. Personne travaillant ailleurs : ses droits ici se
+  // restreignent aussi, mais son rôle affiché reste celui de son compte.
   const sibling = nextCode();
   await seedProject(sibling, owner.uid, { billingPlan: "pro" });
-  await seedMember(worker.uid, sibling);
-  await change(direction, worker);
+  await seedMember(worker.uid, sibling, { canViewPlanning: true });
+  await change(direction, worker, { canViewPlanning: false });
+  assert.equal((await memberData(worker.uid, code)).canViewPlanning, false);
+  assert.equal((await memberData(worker.uid, sibling)).canViewPlanning, true);
   const stranger = await seedUser(`f3-stranger-${run}`);
   const foreign = nextCode();
   await seedProject(foreign, stranger.uid, { billingPlan: "pro" });
   await seedMember(worker.uid, foreign);
-  await rejectsWith(change(direction, worker), "other-company-member");
-  await rejectsWith(change(owner, worker), "other-company-member");
+  assert.equal((await change(direction, worker, { role: "Compagnon", canViewReclamations: false })).roleKept, true);
+  assert.equal((await memberData(worker.uid, code)).canViewReclamations, false);
+  assert.equal((await db.doc(`users/${worker.uid}`).get()).data().role, "Intervenant");
   const boss = await person("boss", {}, { companyId: `co-elsewhere-${run}`, companyRole: "company_admin" });
-  await rejectsWith(change(owner, boss), "other-company-member");
+  await change(owner, boss);
+  assert.equal((await memberData(boss.uid, code)).canViewRequests, false);
 });
 
 test("approveMember applies the chosen role and team, with plan, lead quota and mandatory team", { skip }, async () => {
@@ -553,6 +562,8 @@ test("intérim : transfert entre deux chantiers administrés, passage salarié, 
   assert.equal((await db.doc(`chantier_members/${id}`).get()).data().status, "pending");
   await setChantierEntryPolicy(db, owner, { projectCode: from, autoInterim: true });
   assert.equal((await syncMembershipRequest(db, id)).action, "auto-interim");
+  // Ancienne mission sans date de fin (l'intérim d'office en a une désormais) : la date reste exigée.
+  await db.doc(`chantier_members/${id}`).update({ endAt: "" });
   await rejectsWith(assignInterim(db, owner, { membershipId: id, targetProjectCode: to, mode: "transfer" }), "invalid-assignment");
 
   await assignInterim(db, owner, { membershipId: id, targetProjectCode: to, mode: "transfer", endAt: inDays(15) });

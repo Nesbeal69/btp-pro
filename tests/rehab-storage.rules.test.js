@@ -10,7 +10,8 @@ let env;
 let server;
 let createStore;
 let importMigration;
-const ownerId = 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
+const ownerId = 'rehab-owner';
+const rehabToken = { rehab: true };
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-btp-pro-team-rules-test',
@@ -33,7 +34,7 @@ before(async () => {
 after(async () => { await server?.close(); await env?.cleanup(); });
 
 test('les preuves sont privées et immuables', async () => {
-  const owner = env.authenticatedContext(ownerId).storage();
+  const owner = env.authenticatedContext(ownerId, rehabToken).storage();
   const member = env.authenticatedContext('worker').storage();
   const admin = env.authenticatedContext('admin').storage();
   const pending = env.authenticatedContext('pending').storage();
@@ -52,7 +53,7 @@ test('les preuves sont privées et immuables', async () => {
 });
 
 test('la migration réelle conserve signature et photo et refuse les remplacements', async () => {
-  const context = env.authenticatedContext(ownerId);
+  const context = env.authenticatedContext(ownerId, rehabToken);
   const store = createStore(context.firestore(), context.storage(), () => ownerId);
   const photo = 'data:image/jpeg;base64,aGVsbG8=';
   const signature = 'data:image/png;base64,d29ybGQ=';
@@ -78,7 +79,7 @@ test('la migration réelle conserve signature et photo et refuse les remplacemen
 });
 
 test('deux logements concurrents de même adresse ne sont pas créés en double', async () => {
-  const context = env.authenticatedContext(ownerId);
+  const context = env.authenticatedContext(ownerId, rehabToken);
   const store = createStore(context.firestore(), context.storage(), () => ownerId);
   const base = { batiment: 'B', cage: '', etage: '1', numero: '2', typologie: '', locataire: '', telephone: '', consignes: '' };
   const results = await Promise.all([

@@ -14,6 +14,7 @@ const { checkAccounts } = require("./accountQuota");
 const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
 const { assignmentFields, assignmentType, countsAsMission, countsAsSeat, isValidDay, parseAssignmentRequest } = require("./projectAssignments");
+const { ACCESS_FIELDS, accessPreset, effectiveAccess } = require("./memberAccess");
 
 const clean = value => String(value ?? "").trim();
 const lower = value => clean(value).toLowerCase();
@@ -431,10 +432,6 @@ async function archiveProjectTeam(db, auth, data = {}) {
 // - nouveau compte (profil « pending ») : { membershipId, profile } — rôle et droits du profil,
 //   mêmes contrôles que la règle accountApprovalIsPaired de firestore.rules.
 
-const PROFILE_PERMISSIONS = Object.freeze([
-  "canViewPlanning", "canViewRequests", "canViewReclamations", "canViewWorkers",
-  "canViewTools", "canViewPointage", "canAddReclamation", "canAddRequest",
-]);
 const NOTIFICATION_TABS = Object.freeze(["planning", "requests", "reclamations", "workers", "tools", "pointage", "security"]);
 
 // Rôle affiché du profil et droits par module (`keys`), typés.
@@ -445,12 +442,15 @@ function parseRoleAndPermissions(source, keys) {
   return { role, ...Object.fromEntries(keys.map(key => [key, source[key]])) };
 }
 
-function parseApprovalProfile(input, user) {
-  const source = input && typeof input === "object" ? input : null;
+// Une application non rechargée envoie toujours canAddRequest à false, sans que personne l'ait décidé : ce droit
+// n'est lu que si l'appel annonce des droits par adhésion ; sinon il suit la lecture du matériel.
+const sendsMemberAccess = data => data?.accessScope === "membership";
+
+function parseApprovalProfile(data) {
+  const source = data.profile && typeof data.profile === "object" ? data.profile : null;
   const invalid = () => fail("invalid-argument", "invalid-profile", "Profil invalide.");
-  const updates = parseRoleAndPermissions(source, PROFILE_PERMISSIONS);
-  // Droit de faire des demandes : seulement s'il était déjà accordé au profil.
-  if (updates.canAddRequest && user.canAddRequest !== true) throw invalid();
+  const updates = parseRoleAndPermissions(source, ACCESS_FIELDS);
+  if (!sendsMemberAccess(data)) updates.canAddRequest = updates.canViewRequests;
   const tabs = source.notifTabs ?? {};
   if (!tabs || typeof tabs !== "object" || Array.isArray(tabs)
     || Object.entries(tabs).some(([key, value]) => !NOTIFICATION_TABS.includes(key) || typeof value !== "boolean")) {
@@ -516,14 +516,28 @@ async function checkRoleAndTeam(tx, db, context, { membershipId, terrainRole, te
   }
 }
 
-// Champs d'une adhésion approuvée : rôle et équipe choisis, sinon compagnon sans équipe.
-function approvedMemberFields(uid, now, { terrainRole = "compagnon", teamId = null } = {}) {
+// Numéro de compte déjà porté par un autre compte : il ouvrirait les anciens documents de ce collègue.
+// Les règles Firestore n'acceptent qu'un numéro daté de l'inscription ; ceci couvre les comptes d'avant.
+async function hasDuplicateNumericId(tx, db, uid, user) {
+  const ids = [...new Set([user?.userIdNum, user?.id].filter(value => value !== undefined && value !== null && value !== ""))];
+  const values = [...new Set(ids.flatMap(id => [String(id), ...(Number.isSafeInteger(Number(id)) ? [Number(id)] : [])]))];
+  if (!values.length) return false;
+  const found = await Promise.all(["userIdNum", "id"].map(field => tx.get(
+    db.collection("users").where(field, "in", values).limit(2))));
+  return found.some(snapshot => snapshot.docs.some(document => document.id !== uid));
+}
+
+// Champs d'une adhésion approuvée : rôle et équipe choisis, sinon compagnon sans équipe. Les droits par
+// module sont ceux de ce chantier (`access`, sinon ceux du rôle), jamais ceux d'un autre chantier.
+function approvedMemberFields(uid, now, { terrainRole = "compagnon", teamId = null, access = null } = {}) {
   return {
+    ...(access || accessPreset(terrainRole)),
     status: "approved",
     chantierRole: "member",
     teamId,
     terrainRole,
     canManageEquipment: false,
+    canManageQuitus: false,
     canDispatchReclamations: false,
     allowedTeamIds: [],
     approvedAt: now().toISOString(),
@@ -563,7 +577,7 @@ async function poolActivation(tx, db, project, memberUid, user, uid, now) {
 // Le rôle choisi y vaut aussi, sans équipe (propre à chaque chantier) : un chef d'équipe y entre donc
 // compagnon, à nommer chef une fois son équipe choisie.
 // Lectures seulement ; renvoie les écritures à appliquer.
-async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now, chosenRole, primary) {
+async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now, chosenRole, primary, access) {
   const terrainRole = chosenRole === "chef_equipe" ? "compagnon" : chosenRole;
   const writes = [];
   for (const code of codes) {
@@ -588,7 +602,7 @@ async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now
       firstName: clean(user.firstName),
       name: clean(user.name),
       projectCode: code,
-      ...approvedMemberFields(uid, now, { terrainRole }),
+      ...approvedMemberFields(uid, now, { terrainRole, access }),
       ...assignmentFields({ type: "permanent" }),
       ...CLEARED_END_FIELDS(),
       ...(existing ? {} : { joinedAt: now().toISOString() }),
@@ -634,9 +648,13 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
         || upper(user.activeChantierCode || user.projectCode) !== projectCode) {
         throw fail("failed-precondition", "request-not-pending", "Cette demande n'est plus en attente.");
       }
-      profileUpdates = parseApprovalProfile(data.profile, user);
+      profileUpdates = parseApprovalProfile(data);
     } else if (user.status !== "approved") {
       throw fail("failed-precondition", "account-not-approved", "Ce compte doit d'abord être validé.");
+    }
+
+    if (await hasDuplicateNumericId(tx, db, clean(member.userUid), user)) {
+      throw fail("failed-precondition", "duplicate-account-number", "Ce compte partage son numéro avec un autre compte.");
     }
 
     // Seuls les salariés occupent une place : un intérimaire passe même quand la formule est pleine.
@@ -653,12 +671,14 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
 
     const memberUid = clean(member.userUid);
     const accounts = permanent ? await requireAccounts(tx, db, project, projectCode, [memberUid]) : null;
+    // Compte déjà validé ailleurs : droits de départ du rôle, à ajuster ensuite sur ce chantier.
+    const access = profileUpdates ? Object.fromEntries(ACCESS_FIELDS.map(field => [field, profileUpdates[field]])) : null;
     const extraCodes = permanent ? assignment.extraProjectCodes.filter(code => code !== projectCode) : [];
-    const extraWrites = await extraEmployeeAssignments(tx, db, uid, memberUid, user, extraCodes, now, terrainRole, project);
+    const extraWrites = await extraEmployeeAssignments(tx, db, uid, memberUid, user, extraCodes, now, terrainRole, project, access);
     const activatePool = permanent ? await poolActivation(tx, db, project, memberUid, user, uid, now) : null;
 
     tx.update(memberRef, {
-      ...approvedMemberFields(uid, now, { terrainRole, teamId }),
+      ...approvedMemberFields(uid, now, { terrainRole, teamId, access }),
       ...assignmentFields({ ...assignment, startAt: assignment.startAt || (permanent ? "" : today(now)) }),
       ...CLEARED_END_FIELDS(),
     });
@@ -722,6 +742,8 @@ async function assignInterim(db, auth, data = {}, { now = () => new Date() } = {
     const memberUid = clean(member.userUid);
     const targetRef = db.collection("chantier_members").doc(`${memberUid}_${targetCode}`);
     const existing = (await tx.get(targetRef)).data();
+    // Même personne envoyée par le même administrateur : elle garde les droits de son chantier d'origine.
+    const memberUser = (await tx.get(db.collection("users").doc(memberUid))).data();
     if (existing?.status === "approved" && existing.assignmentStatus !== "ended") {
       throw fail("failed-precondition", "already-member", "Déjà affecté à ce chantier.");
     }
@@ -739,7 +761,7 @@ async function assignInterim(db, auth, data = {}, { now = () => new Date() } = {
       firstName: clean(member.firstName),
       name: clean(member.name),
       projectCode: targetCode,
-      ...approvedMemberFields(uid, now),
+      ...approvedMemberFields(uid, now, { access: effectiveAccess(member, memberUser) }),
       ...assignmentFields({ type: assignmentType(member), startAt, endAt }),
       ...CLEARED_END_FIELDS(),
       assignedFrom: projectCode,
@@ -799,19 +821,28 @@ async function promoteToEmployee(db, auth, data = {}, { now = () => new Date() }
 
 // Missions dont la date de fin est passée : closes chaque jour (tâche planifiée), comme une clôture
 // manuelle (rien n'est supprimé). L'accès au chantier suit l'adhésion : il est retiré à la clôture.
-// Requête sur endAt seul (index simple automatique), filtrée ici.
+// Seules les adhésions encore approuvées sont lues (index status + endAt), page par page : les missions déjà
+// closes ne peuvent plus occuper toute la lecture et laisser les suivantes ouvertes.
 async function closeExpiredMissions(db, { now = () => new Date(), limit = 400 } = {}) {
-  const todayIso = today(now);
-  const snapshot = await db.collection("chantier_members").where("endAt", "<", todayIso).limit(limit).get();
-  const expired = snapshot.docs.filter(document => countsAsMission(document.data()));
-  if (!expired.length) return { closed: 0 };
-  const batch = db.batch();
-  expired.forEach(document => batch.update(document.ref, {
-    status: "revoked", assignmentStatus: "ended",
-    endedAt: now().toISOString(), endedBy: "mission-expiry", endReason: "mission-expired",
-  }));
-  await batch.commit();
-  return { closed: expired.length };
+  const expiredMembers = db.collection("chantier_members")
+    .where("status", "==", "approved").where("endAt", "<", today(now)).orderBy("endAt").limit(limit);
+  let closed = 0;
+  let cursor = null;
+  do {
+    const page = await (cursor ? expiredMembers.startAfter(cursor) : expiredMembers).get();
+    const expired = page.docs.filter(document => countsAsMission(document.data()));
+    if (expired.length) {
+      const batch = db.batch();
+      expired.forEach(document => batch.update(document.ref, {
+        status: "revoked", assignmentStatus: "ended",
+        endedAt: now().toISOString(), endedBy: "mission-expiry", endReason: "mission-expired",
+      }));
+      await batch.commit();
+      closed += expired.length;
+    }
+    cursor = page.docs.length === limit ? page.docs.at(-1) : null;
+  } while (cursor);
+  return { closed };
 }
 
 // ---------- Politique d'entrée par code (par chantier) ----------
@@ -841,6 +872,13 @@ async function setChantierEntryPolicy(db, auth, data = {}) {
 //   (autoInterim) et que le compte est déjà validé ;
 // - demande refusée, révoquée ou acceptée hors salarié : la demande d'accès « pending » née de ce
 //   chantier est retirée (un salarié validé, lui, y est passé « active » par approveMember).
+const AUTO_INTERIM_DAYS = 30;
+const MAX_PENDING_REQUESTS = 5;
+
+// Déjà refusée, retirée ou en fin de mission sur ce chantier : le code seul ne la fait pas revenir.
+const wasTurnedAway = member => Boolean(member.rejectedAt || member.removedAt || member.endedAt
+  || (Array.isArray(member.removedHistory) && member.removedHistory.length));
+
 async function syncMembershipRequest(db, membershipId, { now = () => new Date() } = {}) {
   return db.runTransaction(async tx => {
     const memberRef = db.collection("chantier_members").doc(membershipId);
@@ -860,13 +898,24 @@ async function syncMembershipRequest(db, membershipId, { now = () => new Date() 
 
     if (member.status === "pending") {
       const user = (await tx.get(db.collection("users").doc(memberUid))).data();
-      const eligible = project.autoInterim === true && !isArchived(project) && user?.status === "approved";
+      // Demandes en attente limitées par compte : un même compte ne peut pas solliciter tous les chantiers.
+      const pending = await tx.get(db.collection("chantier_members")
+        .where("userUid", "==", memberUid).where("status", "==", "pending").limit(MAX_PENDING_REQUESTS + 1));
+      if (pending.size > MAX_PENDING_REQUESTS) {
+        tx.update(memberRef, { status: "rejected", rejectedAt: now().toISOString(), rejectedBy: "system", rejectReason: "too-many-pending" });
+        return { action: "too-many-pending" };
+      }
+      const eligible = project.autoInterim === true && !isArchived(project) && user?.status === "approved"
+        && !wasTurnedAway(member) && !(await hasDuplicateNumericId(tx, db, memberUid, user));
       // Plafond de missions atteint (Essentiel) : la demande reste en attente de l'administrateur.
       const auto = eligible && !(await missionCheck(tx, db, project, projectCode, membershipId)).exceeded;
       if (auto) {
         tx.update(memberRef, {
           ...approvedMemberFields("auto-interim", now),
-          ...assignmentFields({ type: "interim", startAt: today(now) }),
+          ...assignmentFields({
+            type: "interim", startAt: today(now),
+            endAt: today(() => new Date(now().getTime() + AUTO_INTERIM_DAYS * 86400000)),
+          }),
           ...CLEARED_END_FIELDS(),
           autoApproved: true,
         });
@@ -1006,49 +1055,108 @@ function sameOrganization(project, other) {
   return Boolean(clean(project.createdByUid)) && clean(project.createdByUid) === clean(other.createdByUid);
 }
 
-const EDITABLE_PERMISSIONS = Object.freeze(PROFILE_PERMISSIONS.filter(key => key !== "canAddRequest"));
+const EDITABLE_PERMISSIONS = Object.freeze(ACCESS_FIELDS.filter(key => key !== "canAddRequest"));
 
-// { projectCode, userUid, role, canView…, canAddReclamation } : rôle affiché et droits par module.
-// Ils sont portés par le compte, donc valables sur tous ses chantiers : refusé pour un administrateur, et
-// pour une personne qui dirige ou rejoint le chantier d'une autre entreprise.
+// Membre validé du chantier, hors administrateur, et portée de son compte : `shared` quand il travaille aussi
+// pour une autre entreprise (son nom, sa photo et son rôle affiché ne se modifient alors pas d'ici).
+async function loadEditableMember(tx, db, uid, projectCode, memberUid) {
+  const context = await loadAdminContext(tx, db, uid, projectCode);
+  const { project } = context;
+  const userRef = db.collection("users").doc(memberUid);
+  const user = (await tx.get(userRef)).data();
+  const memberships = (await tx.get(db.collection("chantier_members")
+    .where("userUid", "==", memberUid).where("status", "==", "approved"))).docs;
+  const memberSnap = memberships.find(document => document.id === `${memberUid}_${projectCode}`);
+  const member = memberSnap?.data();
+  if (!user || user.status !== "approved" || !member || member.projectCode !== projectCode) {
+    throw fail("not-found", "member-not-found", "Membre introuvable.");
+  }
+  requirePilotAuthority(context, member.terrainRole);
+  const { companyId, company } = await loadProjectCompany(tx, db, project);
+  if (member.chantierRole === "admin" || projectOwnerUids(project, company).includes(memberUid)
+    || isCompanyAdminOf(user, company, companyId, memberUid)) {
+    throw fail("permission-denied", "admin-protected", "Les droits d'un administrateur ne se modifient pas ici.");
+  }
+  const otherCodes = [...new Set(memberships.map(document => upper(document.data().projectCode)))]
+    .filter(code => code && code !== projectCode && !code.includes("/"));
+  const others = (await Promise.all(otherCodes.map(code => tx.get(db.collection("chantiers").doc(code)))))
+    .filter(snapshot => snapshot.exists).map(snapshot => snapshot.data());
+  const shared = (Boolean(clean(user.companyId)) && clean(user.companyId) !== companyId)
+    || others.some(other => !sameOrganization(project, other));
+  return { context, user, userRef, member, memberRef: memberSnap.ref, shared };
+}
+
+// { projectCode, userUid, role, canView…, canAddReclamation, canAddRequest? } : droits par module sur CE chantier,
+// écrits sur l'adhésion. L'administrateur d'un chantier peut donc toujours restreindre un membre, même venu d'une
+// autre entreprise, sans rien changer à ses autres chantiers. Le rôle affiché, lui, reste porté par le compte :
+// il n'est changé que si la personne ne travaille pas ailleurs.
 async function updateMemberPermissions(db, auth, data = {}) {
   const uid = requireUid(auth);
   const projectCode = requireProjectCode(data.projectCode);
   const memberUid = requireTarget(uid, data);
-  const updates = parseRoleAndPermissions(data, EDITABLE_PERMISSIONS);
+  const { role, ...access } = parseRoleAndPermissions(data,
+    typeof data.canAddRequest === "boolean" ? ACCESS_FIELDS : EDITABLE_PERMISSIONS);
 
   return db.runTransaction(async tx => {
-    const context = await loadAdminContext(tx, db, uid, projectCode);
-    const { project } = context;
-    const userRef = db.collection("users").doc(memberUid);
-    const user = (await tx.get(userRef)).data();
-    const memberships = (await tx.get(db.collection("chantier_members")
-      .where("userUid", "==", memberUid).where("status", "==", "approved"))).docs;
-    const member = memberships.find(document => document.id === `${memberUid}_${projectCode}`)?.data();
-    if (!user || user.status !== "approved" || !member || member.projectCode !== projectCode) {
-      throw fail("not-found", "member-not-found", "Membre introuvable.");
-    }
-    requirePilotAuthority(context, member.terrainRole);
+    const { user, userRef, member, memberRef, shared } = await loadEditableMember(tx, db, uid, projectCode, memberUid);
+    // Tous les droits sont figés sur l'adhésion dès la première modification, y compris celui non envoyé.
+    tx.update(memberRef, { ...effectiveAccess(member, user), ...access });
+    const roleChanged = role !== clean(user.role);
+    if (roleChanged && !shared) tx.update(userRef, { role });
+    return { projectCode, userUid: memberUid, roleKept: roleChanged && shared };
+  });
+}
 
-    const { companyId, company } = await loadProjectCompany(tx, db, project);
-    if (member.chantierRole === "admin" || projectOwnerUids(project, company).includes(memberUid)
-      || isCompanyAdminOf(user, company, companyId, memberUid)) {
-      throw fail("permission-denied", "admin-protected", "Les droits d'un administrateur ne se modifient pas ici.");
+// { projectCode, userUid, name?, firstName?, sharePhone?, photoURL?, restModeEnabled?, notifTabs?, phone? } :
+// coordonnées d'un membre, tenues par l'administrateur du chantier. Elles valent sur tous ses chantiers : refusé
+// pour un administrateur et pour une personne qui travaille aussi pour une autre entreprise.
+async function updateMemberProfile(db, auth, data = {}) {
+  const uid = requireUid(auth);
+  const projectCode = requireProjectCode(data.projectCode);
+  const memberUid = requireTarget(uid, data);
+  const errors = [];
+  const updates = {};
+  const text = (key, max, required = false) => {
+    if (data[key] === undefined) return;
+    const value = typeof data[key] === "string" ? data[key].trim() : null;
+    if (value === null || value.length > max || (required && !value)) errors.push(`${key}:invalid`);
+    else updates[key] = value;
+  };
+  text("name", 100, true);
+  text("firstName", 100);
+  text("photoURL", 800000);
+  if (updates.photoURL && !/^(data:image\/(png|jpeg|webp|gif);base64,|https:\/\/)/.test(updates.photoURL)) errors.push("photoURL:invalid");
+  ["sharePhone", "restModeEnabled"].forEach(key => {
+    if (data[key] === undefined) return;
+    if (typeof data[key] !== "boolean") errors.push(`${key}:invalid`);
+    else updates[key] = data[key];
+  });
+  if (data.notifTabs !== undefined) {
+    const tabs = data.notifTabs;
+    if (!tabs || typeof tabs !== "object" || Array.isArray(tabs)
+      || Object.entries(tabs).some(([key, value]) => !NOTIFICATION_TABS.includes(key) || typeof value !== "boolean")) errors.push("notifTabs:invalid");
+    else updates.notifTabs = tabs;
+  }
+  const phone = data.phone === undefined ? null : data.phone;
+  if (phone !== null && (typeof phone !== "string" || phone.length > 64)) errors.push("phone:invalid");
+  if (errors.length || (!Object.keys(updates).length && phone === null)) {
+    throw fail("invalid-argument", "invalid-profile", "Profil invalide.", { errors });
+  }
+
+  return db.runTransaction(async tx => {
+    const { userRef, shared } = await loadEditableMember(tx, db, uid, projectCode, memberUid);
+    if (shared) throw fail("permission-denied", "other-company-member", "Cette personne travaille aussi pour une autre entreprise.");
+    if (Object.keys(updates).length) tx.update(userRef, updates);
+    if (phone !== null) {
+      tx.set(db.collection("userPrivateContacts").doc(memberUid), { phone: phone.trim(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
-    const otherCodes = [...new Set(memberships.map(document => upper(document.data().projectCode)))]
-      .filter(code => code && code !== projectCode && !code.includes("/"));
-    const others = (await Promise.all(otherCodes.map(code => tx.get(db.collection("chantiers").doc(code)))))
-      .filter(snapshot => snapshot.exists).map(snapshot => snapshot.data());
-    if ((clean(user.companyId) && clean(user.companyId) !== companyId) || others.some(other => !sameOrganization(project, other))) {
-      throw fail("permission-denied", "other-company-member", "Cette personne travaille aussi pour une autre entreprise.");
-    }
-    tx.update(userRef, updates);
     return { projectCode, userUid: memberUid };
   });
 }
 
 module.exports = {
   canAdministerProject,
+  loadAdminContext,
   createChantier,
   updateChantierDetails,
   setChantierArchived,
@@ -1057,6 +1165,7 @@ module.exports = {
   updateMemberAssignment,
   revokeMember,
   updateMemberPermissions,
+  updateMemberProfile,
   approveMember,
   assignInterim,
   endMission,

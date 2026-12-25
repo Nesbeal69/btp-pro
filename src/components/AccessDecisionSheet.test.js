@@ -7,11 +7,11 @@ import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, d
 
 let server;
 let mod;
-let CompanyProjectPage;
+let ProjectPage;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   mod = await server.ssrLoadModule('/src/components/AccessDecisionSheet.jsx');
-  ({ default: CompanyProjectPage } = await server.ssrLoadModule('/src/components/CompanyProjectPage.jsx'));
+  ({ default: ProjectPage } = await server.ssrLoadModule('/src/components/project/ProjectPage.jsx'));
 });
 after(async () => { await server.close(); });
 
@@ -74,18 +74,13 @@ test('mission : ajout / transfert, clôture, passage salarié ; sans autre chant
 });
 
 test('intérim d\'office : interrupteur désactivé par défaut dans le projet actif', () => {
-  const base = {
-    t, company: { name: 'Démo' }, canEditCompany: true, onSaveCompany() {}, canEditProject: true, onEditProject() {},
-    projects: [], onSwitchProject() {}, onCreateChantier() {}, onUpgrade() {}, onNotify() {}, onChangeEntryPolicy() {},
-    plan: { id: 'pro', used: 1, limit: null, locked: false, canCreate: true },
-  };
-  const off = renderToStaticMarkup(React.createElement(CompanyProjectPage, { ...base, project: { code: 'CUR', name: 'Test' } }));
+  const base = { t, projectCode: 'CUR', isAdmin: true, counts: {}, canAccess: () => false, onNavigate() {}, onChangeEntryPolicy() {} };
+  const render = props => renderToStaticMarkup(React.createElement(ProjectPage, { ...base, ...props }));
+  const off = render({ project: { code: 'CUR', name: 'Test' } });
   assert.match(off, /role="switch" aria-checked="false"/);
   assert.match(off, /access.autoInterim.off/);
-  const on = renderToStaticMarkup(React.createElement(CompanyProjectPage, { ...base, project: { code: 'CUR', name: 'Test', autoInterim: true } }));
-  assert.match(on, /aria-checked="true"/);
-  const readOnly = renderToStaticMarkup(React.createElement(CompanyProjectPage, { ...base, canEditProject: false, project: { code: 'CUR', name: 'Test' } }));
-  assert.doesNotMatch(readOnly, /role="switch"/);
+  assert.match(render({ project: { code: 'CUR', name: 'Test', autoInterim: true } }), /aria-checked="true"/);
+  assert.doesNotMatch(render({ isAdmin: false, project: { code: 'CUR', name: 'Test' } }), /role="switch"/);
 });
 
 test('charge utile envoyée au serveur', () => {
@@ -93,7 +88,7 @@ test('charge utile envoyée au serveur', () => {
   assert.deepEqual(decisionPayload('m1', { type: 'permanent', endAt: '', extraProjectCodes: ['cht-bbbbbb'] }),
     { membershipId: 'm1', type: 'permanent', terrainRole: 'compagnon', extraProjectCodes: ['CHT-BBBBBB'] });
   assert.deepEqual(decisionPayload('m1', { type: 'interim', endAt: '2026-04-30', extraProjectCodes: [] }, { role: 'Compagnon' }),
-    { membershipId: 'm1', type: 'interim', terrainRole: 'compagnon', endAt: '2026-04-30', profile: { role: 'Compagnon' } });
+    { membershipId: 'm1', type: 'interim', terrainRole: 'compagnon', endAt: '2026-04-30', profile: { role: 'Compagnon' }, accessScope: 'membership' });
   // Rôle et équipe choisis transmis ; pas d'équipe pour la direction ou le bureau.
   assert.deepEqual(decisionPayload('m1', { ...EMPTY_DECISION, terrainRole: 'chef_equipe', teamId: 'team-a' }),
     { membershipId: 'm1', type: 'permanent', terrainRole: 'chef_equipe', teamId: 'team-a' });

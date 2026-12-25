@@ -27,6 +27,20 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "endAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "chantier_members",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "projectCode",
           "order": "ASCENDING"
         },
@@ -206,6 +220,16 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "quitusForms",
+      "fieldPath": "archived",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
     {
       "collectionGroup": "notifications",
       "fieldPath": "expireAt",

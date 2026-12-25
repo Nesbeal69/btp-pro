@@ -27,7 +27,7 @@ export default function RequestsPage({ t, locale, requests, workers = null, stat
       <PageHeader title={t('nav.material')} description={t(workers ? 'requests.adminDescription' : 'requests.userDescription')} actions={(
         <>
           {onSms && <button type="button" onClick={onSms} className={SECONDARY}><MessageSquare className="h-4 w-4" aria-hidden="true" /> {t('requests.waitingSms')}</button>}
-          <button type="button" onClick={onAdd} className={CTA}><Plus className="h-4 w-4" aria-hidden="true" /> {t('requests.newRequest')}</button>
+          {onAdd && <button type="button" onClick={onAdd} className={CTA}><Plus className="h-4 w-4" aria-hidden="true" /> {t('requests.newRequest')}</button>}
         </>
       )} />
 

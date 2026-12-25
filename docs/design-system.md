@@ -77,6 +77,7 @@ Mulish, hébergée avec l'application, chiffres tabulaires. Graisses : 650 pour 
 | Navigation | texte `slate-700`, Accueil teinté | `--app-tint`, texte `blue-600` | actif : fond bleu clair, texte `blue-600` | |
 
 Focus clavier : anneau bleu de 2 px partout (`FOCUS`), en plus du relief sur `app-choice` et `app-icon`.
+- **Onglet d'une formule payante** (`PlanLock.jsx`, Outillage et Quitus en Essentiel) : l'onglet reste dans le menu avec un petit cadenas. Il s'ouvre sur une maquette floutée, inerte et sans donnée du chantier, puis sur une fenêtre `Sheet` : prix, trois bénéfices, « Voir les formules » (`app-cta`, seulement pour qui gère l'abonnement) et un retour. L'onglet réel n'est ni monté ni lu.
 
 ## 2. Composants partagés (`src/components/ui`)
 
@@ -104,10 +105,11 @@ Ordre d'une page : `PageHeader`, `StatStrip`, barre de filtres, tableau ou liste
 | Pointage | `pointage/*` | Sélection en bleu, vert réservé au validé |
 | Outillage | `equipment/*` | Synthèse et lignes denses |
 | Documents, Sécurité, Comptes, Tchat | `documents/*`, `App.jsx` | En-tête, segments et états vides communs |
-| Entreprise | `CompanyProjectPage.jsx`, `pages/CompanyWorkspace.jsx`, `company/*`, `BillingPanel.jsx` | En-tête clair, sans dégradé |
+| Entreprise (`/entreprise`) | `company/CompanyPage.jsx`, `company/*`, `hooks/useCompanyWorkspace.js`, `BillingPanel.jsx` | Créateur et administrateurs d'entreprise seulement (mention « Admin » dans la barre latérale). Synthèse, tableau des chantiers, comptes et formule, identité, dépôt. Ni devis, ni facture, ni comptabilité |
+| Projet | `project/ProjectPage.jsx`, `utils/projectOverview.js` | Tous les membres du chantier actif : accès, responsables, état du jour, outillage, équipe, documents. Aucune lecture ; un module non permis n'apparaît pas |
 | Fenêtres et formulaires | `App.jsx`, `ui/Sheet.jsx`, `CreateChantierSheet.jsx` | En-tête blanc, champs et boutons communs, sans émoji |
 
 ## 4. Prévu pour la suite
 
-- **« Ma journée » et vue multi-chantiers** : `NAV_GROUPS` a un groupe `scope`, vide, donc invisible aujourd'hui. `PlanningTable` accepte `projectNames` et affiche alors une colonne Chantier.
+- **« Ma journée » et vue multi-chantiers** : `NAV_GROUPS` a un groupe `scope`, vide, donc invisible aujourd'hui (Entreprise et Projet sont dans « Gestion », avec Comptes). `PlanningTable` accepte `projectNames` et affiche alors une colonne Chantier.
 - **Ordres de travail (`workOrders`)** : le tableau lit des lignes neutres (`planRow`, avec `kind` et `projectCode`). Un `workOrderRow` de même forme suffira ; aucune collection n'est créée ni lue pour l'instant.

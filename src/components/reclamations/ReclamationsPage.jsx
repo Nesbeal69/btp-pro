@@ -107,6 +107,8 @@ export default function ReclamationsPage({
         )}
       </div>
 
+      {showArchives && <p className="text-[13px] text-slate-600">{t('complaints.archivesHint')}</p>}
+
       {view === 'agenda' ? (
         <ReclamationAgenda t={t} locale={locale} today={today} agenda={agenda} actions={entryActions} />
       ) : sections.length > 0 && display.layout === 'list' ? (

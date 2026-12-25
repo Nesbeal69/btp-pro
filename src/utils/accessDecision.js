@@ -28,6 +28,8 @@ const ACCESS_ERROR_KEYS = Object.freeze({
   'other-company-member': 'access.error.otherCompany',
   'invalid-team': 'access.error.team',
   'lead-requires-team': 'access.error.team',
+  'duplicate-account-number': 'access.error.duplicateNumber',
+  'rate-limited': 'access.error.rateLimited',
 });
 export const accessErrorKey = (error, fallback) => ACCESS_ERROR_KEYS[error?.details?.reason] || fallback;
 
@@ -42,7 +44,8 @@ export function decisionPayload(membershipId, decision = EMPTY_DECISION, profile
     ...(values.type === 'permanent'
       ? (values.extraProjectCodes.length ? { extraProjectCodes: values.extraProjectCodes } : {})
       : { endAt: values.endAt }),
-    ...(profile ? { profile } : {}),
+    // Droits propres à ce chantier (voir functions/projectAdmin.js, sendsMemberAccess).
+    ...(profile ? { profile, accessScope: 'membership' } : {}),
   };
 }
 

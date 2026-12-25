@@ -42,7 +42,7 @@ function fakeDb(initial) {
   const store = new Map(Object.entries(structuredClone(initial)));
   const ref = (collection, id) => ({ collection, id, path: `${collection}/${id}` });
   const query = (collection, filters = []) => ({
-    collection, filters, where: (field, op, value) => query(collection, [...filters, [field, value]]),
+    collection, filters, where: (field, op, value) => query(collection, [...filters, [field, value, op]]), limit: () => query(collection, filters),
   });
   const db = {
     store,
@@ -55,7 +55,7 @@ function fakeDb(initial) {
           if (target.filters) {
             const docs = [...store.entries()]
               .filter(([path, data]) => path.startsWith(`${target.collection}/`)
-                && target.filters.every(([field, value]) => data[field] === value))
+                && target.filters.every(([field, value, op]) => (op === "in" && target.collection === "users" ? value.includes(data[field]) : data[field] === value)))
               .map(([path, data]) => ({ id: path.split("/")[1], ref: ref(target.collection, path.split("/")[1]), data: () => structuredClone(data) }));
             return { docs, size: docs.length };
           }
@@ -168,6 +168,7 @@ test("intérim d'office : seulement si le chantier l'active et que le compte est
   assert.equal(auto.status, "approved");
   assert.equal(auto.assignmentType, "interim");
   assert.equal(auto.approvedBy, "auto-interim");
+  assert.equal(auto.endAt, "2026-04-01", "30 jours, jamais sans date de fin");
   assert.equal(countsAsSeat(auto), false);
   // Nouveau compte : jamais d'office, il attend la validation de son profil.
   assert.equal((await syncMembershipRequest(db, `n1_${A}`, { now: NOW })).action, "pool-request");
@@ -312,7 +313,7 @@ test("anciens membres : comptés comme salariés, validation sans type identique
   const approved = member(db, `w1_${A}`);
   for (const [key, value] of Object.entries({
     status: "approved", chantierRole: "member", teamId: null, terrainRole: "compagnon",
-    canManageEquipment: false, canDispatchReclamations: false, approvedBy: "adm1",
+    canManageEquipment: false, canManageQuitus: false, canDispatchReclamations: false, approvedBy: "adm1",
   })) assert.deepEqual(approved[key], value, key);
   assert.deepEqual(approved.allowedTeamIds, []);
   // Les anciens membres ne sont pas modifiés.

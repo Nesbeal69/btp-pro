@@ -65,6 +65,10 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 - **Intérimaires et externes** : `assignmentType` `interim` ou `external` avec `endAt` : accès (Firestore et Storage) coupé à la fin de ce jour, 23 h UTC (minuit à Paris en hiver, 1 h en été), sans attendre `closeExpiredMissions`. Un administrateur du chantier n'est pas concerné.
 - **Feuilles d'équipe** : un compagnon lit celles adressées à « tous » dans son équipe seulement ; une feuille nominative reste lisible par son destinataire.
 
+## Droits par chantier, comptes et module Réhab (Lot 1 Sécurité)
+
+Les droits par module (`canView*`, `canAddReclamation`, `canAddRequest`) sont portés par l'adhésion (`chantier_members`) ; un champ absent reprend celui du compte jusqu'à la migration. Le profil d'un autre membre ne se modifie que par `updateMemberProfile`, une inscription se refuse par `rejectAccount`, un compte se supprime par `deleteMyAccount`. Ordre de mise en service, simulation et retour arrière : [docs/lot1-migration-droits.md](docs/lot1-migration-droits.md).
+
 ## Notifications in-app : création côté serveur, une par destinataire
 
 - **Création** : uniquement par les Cloud Functions, jamais par le client (règle `allow create: if false`). Déclencheurs : `notifyPlanCreated` (planning), `notifyRequestCreated` / `notifyRequestReceived` (demandes de matériel), `notifyReclamationCreated` / `notifyReclamationTransfer` (réclamations), `notifyEquipmentCreated` / `notifyEquipmentEvents` (outillage : création, attribution regroupée, problème signalé), `createSecurityTalkNotifications` (sécurité) et `sendScheduledReminders` (rappels).
@@ -237,3 +241,21 @@ Bouton « Personnaliser » de l'accueil : modèle par rôle (Chef d'équipe, Con
 - **Données** : dérivées des lectures déjà en place dans `App.jsx` (aucune requête ajoutée). Les heures suivent les règles de l'onglet Pointage (`src/utils/dashboardData.js`).
 - **Préférences** : champ `dashboardPrefs` de `users/{uid}`, lu avec le profil à la connexion, une écriture par enregistrement. Copie dans le stockage local (`btp:dashboard:{uid}`), utilisée si l'écriture est refusée ou impossible ; la version la plus récente gagne. Les préférences de la version 1 sont reprises à la lecture (`upgradePreferences`), sans écriture ; l'ancien widget `rdvToday` y est fusionné dans « Réclamations » (`reclamationsOpen`).
 - **Déploiement** : `firebase deploy --project batirplus --only firestore:rules` avant le client web. Sans cette règle, les préférences restent sur l'appareil.
+
+## Quitus
+
+Onglet `quitus` (`src/components/quitus/`), partagé entre les membres du chantier et indépendant du module Réhab, qui reste réservé à son compte.
+
+- **Dossiers** (`chantiers/{code}/quitusForms`) : un dossier = un formulaire. Il se crée d'une page blanche ou d'un modèle (`quitusModel.js`, textes dans `translations.js`, 4 langues). Jamais supprimé, il s'archive : il n'est plus proposé, mais ses quitus restent consultables.
+- **Réclamations** : le dossier « Réclamations » (`RECLAMATION_FORM_ID`, quitus « Levée de réclamation ») existe d'office sur chaque chantier, sans document ni lecture en plus : il n'est enregistré que s'il est personnalisé. Un quitus fait depuis une réclamation y est classé, sauf si un responsable désigne un autre dossier (`forReclamations`). Le dossier désigné ne s'archive pas dans l'écran.
+- **Quitus** (`chantiers/{code}/quitus`) : créé dans un dossier existant et non archivé (contrôle des règles Firestore, une lecture par création). Chaque quitus garde une copie des champs de son formulaire. Une fois signé, il ne peut plus être modifié ni supprimé ; le champ `revision` refuse un enregistrement parti d'une version dépassée. Les quitus créés directement depuis un modèle avant cette règle restent dans un dossier « Ancien modèle ».
+- **Droits** : les dossiers, les formulaires et le suivi reviennent aux administrateurs du chantier et aux membres à qui ils cochent « Peut gérer les quitus » (`chantier_members.canManageQuitus`, pour ce chantier seulement, remis à zéro à chaque validation d'accès). Tout membre approuvé crée, complète et fait signer un brouillon.
+- **Écrans** : gestion sur ordinateur (64rem et plus) pour les responsables ; ailleurs, parcours terrain (choisir un dossier, remplir, signer, PDF, ses propres quitus). La taille d'écran ne change que l'affichage : les règles contrôlent le droit, et tout membre approuvé peut lire les quitus du chantier.
+- **Liste** : dans un dossier, du plus récemment créé au plus ancien (`createdAt`, puis identifiant) ; `createdAt` ne change jamais. Tableau à colonnes au choix (ID, enregistré par, dates, statut, client et lieu, champs du formulaire), choix gardé par dossier dans `users/{uid}.quitusColumns` avec repli localStorage. Dossiers, recherche et filtres ne portent que sur les quitus déjà chargés (« 50+ » s'il en reste) ; rien n'est copié dans Documents.
+- **En-tête du PDF** : réglé par dossier dans l'éditeur (`quitusForms.header` : logo, entreprise, titre, introduction, pied de page avec la mention BÂTIR+ PRO, masquable). Facultatif : il s'ajoute comme un champ et reprend alors les informations d'entreprise d'un autre dossier du chantier. Un brouillon suit l'en-tête du dossier ; la signature en copie une version dans le quitus (`header`), figée ensuite. Logo : Storage `quitusLogos/{code}/{dossier}/`, JPEG de 600 px au plus, jamais remplacé ni supprimé car un quitus signé peut y faire référence. Aucune lecture Firestore ajoutée dans l'application ; une lecture côté règles par envoi de logo pour le dossier, une pour l'adhésion.
+- **Modèles personnels** : « Enregistrer comme modèle » dans l'éditeur, 20 au plus, dans `users/{uid}.quitusTemplates` (profil déjà lu à la connexion : aucune lecture ajoutée), donc disponibles sur tous les chantiers du compte. Le logo n'est pas copié : son fichier appartient au chantier.
+- **Photos** : Storage `quitus/{code}/{id}/`, JPEG de 1 600 px au plus, figées à la signature.
+- **Coûts** : aucune lecture hors de l'onglet ouvert ; 50 quitus par page dans l'ordre de création, les plus anciens à la demande. Seule la première page est suivie en direct ; un quitus plus ancien est actualisé localement après son enregistrement.
+- La signature au doigt n'est pas une signature électronique certifiée.
+
+Tests : `node --test src/components/quitus/quitus.test.js` et `npm run test:quitus-rules`.

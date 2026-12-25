@@ -9,6 +9,9 @@ import {
   BILLING_PLANS,
   ESSENTIEL_TERRAIN_ROLES,
   FIELD_FEATURES,
+  FIRST_PAID_PLAN_ID,
+  PAID_FEATURES,
+  isPaidFeatureLocked,
   LIMIT_REASON_ACTIONS,
   accountBillingPlanId,
   allowedTerrainRoles,
@@ -91,12 +94,25 @@ test('Essentiel : direction de chantier et bureau de coordination réservés à 
   assert.deepEqual(allowedTerrainRoles('pro'), ALL_TERRAIN_ROLES);
 });
 
-test('tous les outils terrain restent inclus dans toutes les formules', () => {
+test('Outillage et Quitus : fermés en Essentiel, ouverts dès Équipe et sur un chantier historique, comme le serveur', () => {
+  assert.equal(FIRST_PAID_PLAN_ID, 'equipe');
+  assert.deepEqual([...PAID_FEATURES], [...server.PAID_FEATURES]);
+  for (const [billingPlan, locked] of [['essentiel', true], ['equipe', false], ['pro', false], ['entreprise', false], [undefined, false], ['gold', false]]) {
+    for (const feature of PAID_FEATURES) assert.equal(isPaidFeatureLocked({ billingPlan }, feature), locked, `${billingPlan}:${feature}`);
+    assert.equal(server.hasPaidFeatures(server.projectPlanId({ billingPlan })), !locked, String(billingPlan));
+    assert.equal(isPaidFeatureLocked({ billingPlan }, 'reclamations'), false);
+  }
+  assert.equal(isPaidFeatureLocked(null, 'tools'), false);
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.USE_PAID_FEATURE, 'essentiel'), 'equipe');
+  assert.equal(billingActionFromError({ details: { reason: 'feature-requires-paid-plan' } }), 'usePaidFeature');
+});
+
+test('les autres outils terrain restent inclus dans toutes les formules', () => {
   for (const plan of Object.values(BILLING_PLANS)) {
-    for (const feature of ['planning', 'pointage', 'reclamations', 'requests', 'tools', 'security', 'chat', 'help']) {
+    for (const feature of ['planning', 'pointage', 'reclamations', 'requests', 'security', 'chat', 'help']) {
       assert.equal(isFeatureIncluded(plan, feature), true, `${plan.id}:${feature}`);
     }
-    assert.deepEqual(plan.features, FIELD_FEATURES);
+    assert.deepEqual(plan.features, plan.id === 'essentiel' ? FIELD_FEATURES : [...FIELD_FEATURES, ...PAID_FEATURES]);
   }
   assert.equal(isFeatureIncluded(null, 'planning'), true);
 });

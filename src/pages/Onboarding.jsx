@@ -22,6 +22,7 @@ const COMPARISON = Object.freeze([
   { key: 'teams', solo: 'one', company: 'unlimitedPro' },
   { key: 'members', solo: 'five', company: 'thirtyPro' },
   { key: 'tools', solo: 'included', company: 'included' },
+  { key: 'paidTabs', solo: null, company: 'withEquipe' },
   { key: 'workspace', solo: null, company: 'included' },
   { key: 'delegation', solo: null, company: 'withPro' },
 ]);

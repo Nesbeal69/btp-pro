@@ -265,3 +265,14 @@ test("syncEquipmentCompany : en mode assignee, un outil détenu reçoit teamProj
   assert.equal(synced.companyId, p.x);
   assert.equal(synced.teamProjectCode, undefined);
 });
+
+test("formule : parc de l'entreprise fermé quand aucun chantier n'a de formule payante", { skip }, async () => {
+  const w = await seedWorld();
+  const admin = as(w.ids.admX);
+  await db.doc(`chantiers/${w.a}`).update({ billingPlan: "essentiel" });
+  await listEquipmentHolders(db, admin, { companyId: w.x });
+  await db.doc(`chantiers/${w.b}`).update({ billingPlan: "essentiel" });
+  await rejectsWith(listEquipmentHolders(db, admin, { companyId: w.x }), "feature-requires-paid-plan");
+  await rejectsWith(setEquipmentManagers(db, admin, { uids: [] }), "feature-requires-paid-plan");
+  await rejectsWith(assignToHolder(db, admin, { equipmentId: w.depotTool, toUid: w.ids.w1 }), "feature-requires-paid-plan");
+});

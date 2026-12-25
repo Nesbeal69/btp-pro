@@ -1,10 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   deleteUser,
+  sendEmailVerification,
   sendPasswordResetEmail,
+  EmailAuthProvider,
+  getIdTokenResult,
+  reauthenticateWithCredential,
   signOut,
   onAuthStateChanged,
   updatePassword,
@@ -28,6 +32,9 @@ import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
 import DashboardPlanning from './components/dashboard/DashboardPlanning';
 import DashboardWidgets from './components/dashboard/DashboardWidgets';
 import ReclamationsPage from './components/reclamations/ReclamationsPage';
+import ReclamationUpdateSheet from './components/reclamations/ReclamationUpdateSheet';
+import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
+import { reclamationOrigin } from './utils/reclamationQuitus';
 import RequestsPage from './components/requests/RequestsPage';
 import { placeName } from './utils/reclamationText';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
@@ -38,10 +45,15 @@ import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
 import Vitrine from './vitrine/Vitrine';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
+import DeleteAccountSection from './components/DeleteAccountSection';
+import { memberAccess } from './utils/memberAccess';
+import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
-const CompanyWorkspace = React.lazy(() => import('./pages/CompanyWorkspace'));
+const CompanyPage = React.lazy(() => import('./components/company/CompanyPage'));
+const ProjectPage = React.lazy(() => import('./components/project/ProjectPage'));
+const QuitusPanel = React.lazy(() => import('./components/quitus/QuitusPanel'));
 const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
 import { supportedLanguages } from './i18n/translations';
@@ -130,6 +142,7 @@ import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
 import BillingPanel from './components/BillingPanel';
+import LockedTab, { PlanLockDialog } from './components/PlanLock';
 import AuthScreen from './components/AuthScreen';
 import { helpAudience } from './help/helpContent';
 import {
@@ -137,7 +150,6 @@ import {
   BILLING_PLAN_IDS,
   BILLING_PLANS,
   effectiveAccountPlanId,
-  isLegacyProject,
   canUpgradeToPro,
   checkBillingLimit,
   projectBillingPlanId,
@@ -150,6 +162,8 @@ import {
   hasFullPlan,
   suggestedPlanId,
   billingActionFromError,
+  FIRST_PAID_PLAN_ID,
+  isPaidFeatureLocked,
   isArchivedProject,
   isTerrainRoleAllowed,
   resolveBillingPlan,
@@ -166,7 +180,6 @@ import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
-import CompanyProjectPage from './components/CompanyProjectPage';
 import AccessDecisionSheet, { AccessDecisionFields, AccessRoleOption, MissionSheet } from './components/AccessDecisionSheet';
 import ScopedOverview, { ProjectField, ScopeBar } from './components/ScopedOverview';
 import { useScopedDocuments } from './hooks/useScopedDocuments';
@@ -174,6 +187,7 @@ import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scope
 import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
+import { useCompanyWorkspace } from './hooks/useCompanyWorkspace';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -246,11 +260,13 @@ import {
   X, 
   Trash2,
   Clock, 
-  Briefcase,
+  Building2,
+  HardHat,
   Copy,
   Calendar as CalendarIcon,
   Phone,
   Search,
+  ClipboardSignature,
   FolderOpen,
   Archive,
   AlertTriangle,
@@ -428,6 +444,18 @@ const subscribeToSnapshot = (reference, onNext, onError) => {
   }
 };
 
+// Plusieurs requêtes d'une même collection, réunies sans doublon. Renvoie la fonction d'arrêt.
+const subscribeMerged = (queries, onDocuments, onError) => {
+  const documentsByQuery = new Map();
+  const stops = queries.map((firestoreQuery, index) => subscribeToSnapshot(firestoreQuery, snapshot => {
+    documentsByQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
+    const merged = new Map();
+    documentsByQuery.forEach(documents => documents.forEach(document => merged.set(document.firestoreId, document)));
+    onDocuments([...merged.values()]);
+  }, onError));
+  return () => stops.forEach(stop => stop());
+};
+
 function usePrivateDocumentSubscriptions(collectionName, idsKey, scopeKey, setDocuments, reportError, label) {
   const managerRef = useRef(null);
   useEffect(() => {
@@ -512,7 +540,7 @@ function AppContent() {
   const signupRef = useRef(signup);
   const [stayConnected, setStayConnected] = useState(true);
   const sessionOnlyRef = useRef(false);
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
   const [chatUnreadCounts, setChatUnreadCounts] = useState({});
@@ -581,6 +609,8 @@ function AppContent() {
       setChatLoading(true);
       setChatError('');
     }
+    // Seul l'onglet Entreprise a son adresse (/entreprise) : Précédent / Suivant y ramène.
+    pushAppPath(tab === 'company' ? COMPANY_PATH : HOME_PATH);
     setActiveTab(tab);
   };
 
@@ -611,8 +641,7 @@ function AppContent() {
       : null
   ));
   const openBillingPanel = ({ reason = '', highlight = '', welcome = false } = {}) => setBillingPanel({ reason, highlight, welcome });
-  // Vue Entreprise (/entreprise) ouverte ; chantier ouvert depuis cette vue, en attente de l'adhésion.
-  const [companyViewOpen, setCompanyViewOpen] = useState(() => isCompanyPath(currentPathname()));
+  // Chantier ouvert depuis l'onglet Entreprise, en attente de l'adhésion.
   const [companySwitchTarget, setCompanySwitchTarget] = useState('');
   // Dernier état lu de companies/{companyId} : { id, data } (pendant que le panneau est ouvert).
   const [billingCompanySnapshot, setBillingCompanySnapshot] = useState(null);
@@ -767,7 +796,10 @@ function AppContent() {
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
   
   const [resolvingReclamation, setResolvingReclamation] = useState(null);
-  const [resolutionText, setResolutionText] = useState('');
+  // Saisie en cours ({ id, status, details, photo }) : gardée pendant la signature du quitus.
+  const [resolutionDraft, setResolutionDraft] = useState(null);
+  const [lockedShortcut, setLockedShortcut] = useState(''); // onglet payant demandé depuis un raccourci, chantier Essentiel
+  const [quitusOrigin, setQuitusOrigin] = useState(null); // réclamation d'où l'onglet Quitus a été ouvert
   
   const [editingSignalement, setEditingSignalement] = useState(null);
   const [editReclamationTeamIds, setEditReclamationTeamIds] = useState([]);
@@ -788,6 +820,7 @@ function AppContent() {
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
   const [chantiers, setChantiers] = useState([]);
+  const [answeredChantiers, setAnsweredChantiers] = useState(() => new Set()); // fiches de chantier reçues : leur formule est connue
   const [myMembershipRecords, setMyMembershipRecords] = useState([]);
   const [projectMembershipRecords, setProjectMembershipRecords] = useState([]);
   const [projectTeams, setProjectTeams] = useState([]);
@@ -1005,7 +1038,8 @@ const isCreator = Boolean(
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
       myMemberships
-        .filter(membership => ['approved', 'pending'].includes(String(membership.status || '').trim().toLowerCase()))
+        // Demande en attente : la fiche du chantier n'est pas lisible avant validation.
+        .filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
         .filter(membership => membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode))
         .map(membership => String(membership.projectCode || '').trim().toUpperCase())
         .filter(Boolean)
@@ -1052,11 +1086,12 @@ const myApprovedChantiers = useMemo(() => {
   const [dataScopes, setDataScopes] = useState({ tools: ACTIVE_SCOPE, requests: ACTIVE_SCOPE, reclamations: ACTIVE_SCOPE });
   const [transferBusyId, setTransferBusyId] = useState('');
   const scopeManaged = useMemo(() => Object.fromEntries(SCOPE_KINDS.map(kind => [kind, scopeProjects(kind, {
-    projects: myApprovedChantiers,
+    // Outillage : un chantier Essentiel ferait refuser toute la requête.
+    projects: kind === 'tools' ? myApprovedChantiers.filter(project => !isPaidFeatureLocked(project, 'tools')) : myApprovedChantiers,
     memberships: myMemberships,
     canManageProject: (project, membership) => canManageProjectScope(project, currentUser, membership),
   })])), [myApprovedChantiers, myMemberships, currentUser]);
-  const depotCompanyId = isCompanyAdmin ? billingCompanyId : '';
+  const depotCompanyId = isCompanyAdmin && myApprovedChantiers.some(project => !isPaidFeatureLocked(project, 'tools')) ? billingCompanyId : '';
   const scopeChoiceLists = Object.fromEntries(SCOPE_KINDS.map(kind => [kind, scopeChoices(kind, {
     managed: scopeManaged[kind], activeCode: myProjectCode,
   })]));
@@ -1066,7 +1101,7 @@ const myApprovedChantiers = useMemo(() => {
       codes: scopeCodes(currentScope('tools'), scopeManaged.tools),
       enabled: currentScope('tools') !== ACTIVE_SCOPE,
     }),
-    // Dépôt de l'entreprise : lu seulement dans « Entreprise / Projet », pour l'administrateur d'entreprise.
+    // Dépôt de l'entreprise : lu seulement dans l'onglet Entreprise, pour l'administrateur d'entreprise.
     depot: useScopedDocuments('equipment', { depotCompanyId, enabled: activeTab === 'company' && Boolean(depotCompanyId) }),
     requests: useScopedDocuments('requests', {
       codes: scopeCodes(currentScope('requests'), scopeManaged.requests), enabled: currentScope('requests') !== ACTIVE_SCOPE,
@@ -1097,6 +1132,8 @@ const myApprovedChantiers = useMemo(() => {
 
   const activeMembership = getEffectiveMembership(activeProjectMemberships);
   const activeTerrainRole = getTerrainRole(activeMembership, currentUser);
+  // Droits par module sur le chantier actif : ceux de l'adhésion, sinon ceux du compte (adhésion non migrée).
+  const myAccess = memberAccess(activeMembership, currentUser);
   const activeMembershipIsCanonical = Boolean(
     authenticatedUserId
     && String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
@@ -1107,8 +1144,18 @@ const myApprovedChantiers = useMemo(() => {
   // Rôles de pilotage et administrateurs : affichage seulement, le serveur et les règles le vérifient.
   const canAssignPilotRoles = isAdmin && hasFullProjectAdminRights(activeChantierObj, currentUser, activeMembership);
   const isProtectedMember = member => member?.chantierRole === 'admin' || PILOT_TERRAIN_ROLES.includes(member?.terrainRole);
+  // Droit Réhab lu dans le jeton déjà en mémoire (aucune lecture Firestore).
+  const [rehabClaim, setRehabClaim] = useState({ uid: '', enabled: false });
+  useEffect(() => {
+    if (!authUser) return undefined;
+    let current = true;
+    getIdTokenResult(authUser)
+      .then(token => { if (current) setRehabClaim({ uid: authUser.uid, enabled: isRehabEnabled(token.claims) }); })
+      .catch(error => console.error('Droits du compte non lus :', error));
+    return () => { current = false; };
+  }, [authUser]);
   const rehabEnabled = Boolean(currentUser && authUserUid && currentUser.firestoreId === authUserUid && hasProjectAccess)
-    && isRehabEnabled({ uid: authUserUid });
+    && rehabClaim.enabled && rehabClaim.uid === authUserUid;
   useEffect(() => {
     if (!rehabEnabled) setActiveTab((tab) => tab === 'rehab' ? 'dashboard' : tab);
   }, [rehabEnabled]);
@@ -1175,6 +1222,8 @@ const myApprovedChantiers = useMemo(() => {
     && activeMembership.canManageEquipment === true
     && (isAdmin || activeTerrainRole !== 'chef_equipe')
   );
+  // Droit délégué par l'administrateur, pour ce chantier seulement (dossiers, formulaires et suivi des quitus).
+  const hasQuitusManagementCapability = Boolean(activeMembershipIsCanonical && hasProjectAccess && activeMembership.canManageQuitus === true);
   const isTeamLead = Boolean(
     activeMembershipIsCanonical
     && !isAdmin
@@ -1208,7 +1257,7 @@ const myApprovedChantiers = useMemo(() => {
       const teamIds = Array.isArray(item.targetTeamIds) ? item.targetTeamIds : [];
       return Boolean(activeTeamId && (item.teamId === activeTeamId || teamIds.includes(activeTeamId)));
     }
-    if (!hasProjectTabPermission(currentUser, 'reclamations') && !canDispatchReclamations) return false;
+    if (!hasProjectTabPermission(myAccess, 'reclamations') && !canDispatchReclamations) return false;
 
     const uid = String(authenticatedUserId || currentUser.uid || currentUser.firestoreId || '').trim();
     if (uid && String(item.createdByUid || '').trim() === uid) return true;
@@ -1223,7 +1272,7 @@ const myApprovedChantiers = useMemo(() => {
       && targetTeamIds.every(teamId => allowedReclamationTeamIds.includes(String(teamId || '').trim()));
     return permittedDispatch || (sameTeam && (
       isTeamLead
-      || currentUser.canAddReclamation === true
+      || myAccess.canAddReclamation
     ));
   };
   const canUpdateReclamationStatus = item => canUpdateReclamation(item)
@@ -1249,7 +1298,7 @@ const myApprovedChantiers = useMemo(() => {
     bureau_coordination: t('scope.roles.officeCoordination'),
   };
   const activeRoleLabel = roleLabels[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
-  // « Chantiers accessibles » : même périmètre que la vue Entreprise (rattachés, payés par l'entreprise
+  // « Chantiers accessibles » : même périmètre que l'onglet Entreprise (rattachés, payés par l'entreprise
   // ou créés par son propriétaire), parmi les chantiers où l'utilisateur a accès.
   // Chantiers créés par ce compte (createdByUid / createdBy ; anciens chantiers sans champ créateur :
   // adhésion d'administrateur), parmi ceux où il a accès.
@@ -1265,17 +1314,31 @@ const myApprovedChantiers = useMemo(() => {
     const foreign = chantier => [chantier.companyId, chantier.billingCompanyId].some(value => String(value || '').trim() && String(value).trim() !== billingCompanyId);
     return [...listed, ...myCreatedChantiers.filter(chantier => !codes.has(chantier.code || chantier.firestoreId) && !foreign(chantier))];
   })();
-  // Vue Entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
+  // Chantiers et comptes de l'entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
   // requireCreator). Compagnons, intérimaires, dispatchers, conducteurs et administrateurs délégués sans
   // chantier créé : jamais. Le serveur cloisonne par companyId.
   const isEnterpriseCompany = canOpenCompanyWorkspace({
     user: currentUser, uid: authUserUid, companyRole, chantiers: myApprovedChantiers, memberships: myMemberships,
   });
   const companyLoading = watchBillingCompany && billingCompanySnapshot?.id !== billingCompanyId;
-  // La vue se ferme d'elle-même quand le chantier ouvert depuis elle est accessible.
+  // Onglet Entreprise : créateur ou administrateur d'entreprise. Droits encore inconnus : écran d'attente ; refusés :
+  // retour à l'accueil, même en ouvrant /entreprise directement.
+  const canSeeCompany = canOpenCompanyPage({ isCompanyAdmin, companyId: billingCompanyId, isCreatorWorkspace: isEnterpriseCompany });
+  const companyAccessUnknown = !canSeeCompany && (!membershipsLoaded || (myMemberships.length > 0 && chantiers.length === 0));
+  const companyTabOpen = activeTab === 'company' && (canSeeCompany || companyAccessUnknown);
+  const companyDenied = Boolean(currentUser) && activeTab === 'company' && !companyTabOpen;
+  useEffect(() => { if (companyDenied) setActiveTab('dashboard'); }, [companyDenied]);
+  // Chantier ouvert depuis l'onglet : tableau de bord dès que l'adhésion est arrivée.
   const companySwitchDone = Boolean(companySwitchTarget) && myProjectCode === companySwitchTarget && hasProjectAccess;
-  const companyViewPending = companyViewOpen && companyLoading && !showOnboarding;
-  const showCompanyView = companyViewOpen && isEnterpriseCompany && !showOnboarding && !companySwitchDone;
+  useEffect(() => {
+    if (!companySwitchDone) return;
+    setCompanySwitchTarget('');
+    setActiveTab(tab => (tab === 'company' ? 'dashboard' : tab));
+  }, [companySwitchDone]);
+  const companyWorkspace = useCompanyWorkspace((name, data) => callProjectAdmin(name, data), {
+    enabled: activeTab === 'company' && isEnterpriseCompany && !showOnboarding,
+    scopeKey: [authUserUid, billingCompanyId, myCreatedChantiers.length].join('|'),
+  });
 
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
   // Une alerte (toast, push au premier plan) s'affiche si le mode repos le permet, selon l'horaire
@@ -1332,6 +1395,21 @@ const myApprovedChantiers = useMemo(() => {
 
 const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
 const activeProjectArchived = isArchivedProject(activeChantierObj);
+// Outillage et Quitus : fermés en Essentiel (même contrôle dans les règles Firestore). Tant que la fiche du chantier
+// n'est pas reçue, la formule est inconnue : rien n'est lu ni affiché.
+const activePlanKnown = answeredChantiers.has(myProjectCode);
+const isTabLocked = tab => activePlanKnown && isPaidFeatureLocked(activeChantierObj, tab);
+const isPaidTabOpen = tab => activePlanKnown && !isPaidFeatureLocked(activeChantierObj, tab);
+const toolsOpen = isPaidTabOpen('tools');
+// Seulement sur un chantier payé par l'entreprise de l'utilisateur (le sien ou rattaché).
+const canUpgradeActiveProject = canManageBilling && canUpgradeToPro(activeBillingPlanId) && (
+  String(activeChantierObj?.createdByUid || '').trim() === authUserUid
+  || Boolean(billingCompanyId && String(activeChantierObj?.billingCompanyId || '').trim() === billingCompanyId)
+);
+const openPaidTabUpgrade = canUpgradeActiveProject ? () => {
+  setLockedShortcut('');
+  openBillingPanel({ highlight: FIRST_PAID_PLAN_ID });
+} : null;
 
 // Même condition que la Cloud Function createChantier : compte créateur / entreprise (ou droit explicite).
 // Être administrateur d'un chantier ne suffit pas.
@@ -1380,17 +1458,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const openCompanyView = () => {
-    setCompanySwitchTarget('');
-    setCompanyViewOpen(true);
-    pushAppPath(COMPANY_PATH);
-  };
-  const closeCompanyView = () => {
-    setCompanyViewOpen(false);
-    pushAppPath(HOME_PATH);
-  };
   // Tableau de bord d'un chantier de l'entreprise : accès (adhésion d'administrateur créée côté serveur
-  // si besoin), puis bascule ; la vue se ferme quand l'adhésion est arrivée (companySwitchDone).
+  // si besoin), puis bascule ; l'accueil s'ouvre quand l'adhésion est arrivée (companySwitchDone).
   const openCompanyChantier = async code => {
     const target = String(code || '').trim().toUpperCase();
     await callProjectAdmin('ensureCompanyAccess', { projectCode: target });
@@ -1400,7 +1469,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
     setProjectSpecialtyFilter('all');
     setPlanningTeamFilter('all');
-    setActiveTab('dashboard');
     setCompanySwitchTarget(target);
   };
 
@@ -1554,21 +1622,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
+  const { canViewPlanning, canViewRequests, canViewReclamations, canViewTools, canViewPointage } = myAccess;
+  const canViewWorkersRight = myAccess.canViewWorkers;
   const permissionProfile = useMemo(() => ({
-    canViewPlanning: currentUser?.canViewPlanning,
-    canViewRequests: currentUser?.canViewRequests,
-    canViewReclamations: currentUser?.canViewReclamations,
-    canViewWorkers: currentUser?.canViewWorkers,
-    canViewTools: currentUser?.canViewTools,
-    canViewPointage: currentUser?.canViewPointage,
-  }), [
-    currentUser?.canViewPlanning,
-    currentUser?.canViewRequests,
-    currentUser?.canViewReclamations,
-    currentUser?.canViewWorkers,
-    currentUser?.canViewTools,
-    currentUser?.canViewPointage,
-  ]);
+    canViewPlanning, canViewRequests, canViewReclamations, canViewWorkers: canViewWorkersRight, canViewTools, canViewPointage,
+  }), [canViewPlanning, canViewRequests, canViewReclamations, canViewWorkersRight, canViewTools, canViewPointage]);
   const hasCurrentUser = Boolean(currentUser);
   const hasAccess = useCallback((tabName) => {
     if (!hasProjectAccess) return false;
@@ -1589,7 +1647,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     isTeamLead,
     activeTeamId,
   ]);
-  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || currentUser?.canViewWorkers === true);
+  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || myAccess.canViewWorkers);
+  const canAddRequest = Boolean(isAdmin || isTeamLead || myAccess.canAddRequest);
 
   useEffect(() => {
     if (typeof window === 'undefined' || pushRouteHandlingRef.current) return;
@@ -1638,7 +1697,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     const isRequestedProjectAdmin =
       String(requestedMembership.chantierRole || '').trim().toLowerCase() === 'admin';
-    const permissionValue = permissionField ? currentUser[permissionField] : true;
+    const permissionValue = permissionField ? memberAccess(requestedMembership, currentUser)[permissionField] : true;
     if (!isRequestedProjectAdmin
       && permissionValue !== undefined
       && permissionValue !== true) {
@@ -1838,9 +1897,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   useEffect(() => {
     if (loadingUser) return;
     replaceAppPath(expectedPath({
-      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: showCompanyView || companyViewPending,
+      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: companyTabOpen,
     }));
-  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, showCompanyView, companyViewPending]);
+  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, companyTabOpen]);
 
   // L'étape d'inscription n'est dans l'URL que lorsque le parcours est à l'écran.
   useEffect(() => {
@@ -1853,7 +1912,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   useEffect(() => {
     const handlePopState = () => {
       setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
-      setCompanyViewOpen(isCompanyPath(currentPathname()));
+      const toCompany = isCompanyPath(currentPathname());
+      setActiveTab(tab => (toCompany ? 'company' : tab === 'company' ? 'dashboard' : tab));
       setCompanySwitchTarget('');
       if (!isLoginPath(currentPathname()) || signupBusyRef.current) return;
       const step = signupStepFromSearch(window.location.search);
@@ -2176,6 +2236,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const currentUserStatus = currentUser?.status;
  useEffect(() => {
   setChantiers([]);
+  setAnsweredChantiers(new Set());
   if (
     !authenticatedUserId ||
     currentUserStatus !== 'approved' ||
@@ -2187,6 +2248,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const chantiersByCode = new Map();
   const publishChantiers = () => setChantiers([...chantiersByCode.values()]);
+  const answered = code => setAnsweredChantiers(previous => (previous.has(code) ? previous : new Set(previous).add(code)));
   const unsubscribers = chantierCodeKey.split('\n').map(code =>
     subscribeToSnapshot(
       doc(db, "chantiers", code),
@@ -2200,11 +2262,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           chantiersByCode.delete(code);
         }
         publishChantiers();
+        // Absent du cache local seulement : on attend la réponse du serveur.
+        if (chantierSnapshot.exists() || !chantierSnapshot.metadata.fromCache) answered(code);
       },
       (error) => {
         if (error?.code === 'permission-denied' && (!auth?.currentUser || currentUserStatus !== 'approved')) {
           return;
         }
+        answered(code);
         reportFirebaseError("Impossible de charger un chantier", error);
       }
     )
@@ -2247,10 +2312,49 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return undefined;
   }, [authenticatedUserId, myProjectCode]);
 
+  // Outillage : abonnements à part, pour que l'arrivée de la formule ne relise pas les autres données.
+  const readsTools = Boolean(authenticatedUserId && myProjectCode && membershipsLoaded && hasProjectAccess && toolsOpen && hasAccess('tools'));
+  const readsAllTools = isAdmin || hasEquipmentManagementCapability;
+  useEffect(() => {
+    setEquipment([]);
+    setEquipmentModels([]);
+    setLoanedInEquipment([]);
+    if (!readsTools) return undefined;
+    const tools = collection(db, "equipment");
+    const projectTools = (...constraints) => query(tools, where("projectCode", "==", myProjectCode), ...constraints);
+    // Chef d'équipe : son équipe et les outils du chantier sans affectation. Compagnon / intérimaire :
+    // seulement les outils qui lui sont affectés (règles Firestore identiques).
+    const equipmentQueries = readsAllTools ? [projectTools()] : [
+      ...(isTeamLead && activeTeamId ? [
+        projectTools(where("teamId", "==", activeTeamId)),
+        projectTools(where("assignedTeamId", "==", activeTeamId)),
+        projectTools(where("teamId", "==", null), where("assignedUid", "==", null)),
+      ] : []),
+      ...(!isTeamLead ? [
+        projectTools(where("assignedUid", "==", authenticatedUserId)),
+        projectTools(where("assignedUserId", "==", authenticatedUserId)),
+      ] : []),
+    ];
+    // Prêts en cours vers ce chantier (administration, gestionnaire outillage) ou vers le compte (emprunteur).
+    // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
+    const loanQueries = [
+      ...(readsAllTools ? [query(tools, where("loan.toProjectCode", "==", myProjectCode), where("loan.active", "==", true))] : []),
+      query(tools, where("loan.toUid", "==", authenticatedUserId), where("loan.active", "==", true)),
+    ];
+    const stops = [
+      subscribeMerged(equipmentQueries, setEquipment, error => reportFirebaseError("Impossible de charger matériel", error)),
+      subscribeMerged(loanQueries, setLoanedInEquipment, error => console.error("Prêts d'outillage indisponibles :", error)),
+      // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
+      subscribeMerged([query(collection(db, "equipment_models"), where("projectCode", "==", myProjectCode))], setEquipmentModels, error => {
+        console.error("Photos des modèles d'outils indisponibles :", error);
+        setEquipmentModels([]);
+      }),
+    ];
+    return () => stops.forEach(stop => stop());
+  }, [readsTools, readsAllTools, isTeamLead, activeTeamId, authenticatedUserId, myProjectCode, reportFirebaseError]);
+
   useEffect(() => {
     if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
-      setEquipment([]);
-      setEquipmentModels([]);
       setRequests([]);
       setPlans([]);
       setReclamations([]);
@@ -2261,8 +2365,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return undefined;
     }
 
-    setEquipment([]);
-    setEquipmentModels([]);
     setRequests([]);
     setPlans([]);
     setReclamations([]);
@@ -2304,50 +2406,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )));
       unsubscribers.push(...subscriptions);
     };
-
-    if (hasAccess('tools')) {
-      const equipmentQueries = isAdmin || hasEquipmentManagementCapability
-        ? [projectQuery("equipment")]
-        : [
-          // Chef d'équipe : son équipe et les outils du chantier sans affectation. Compagnon / intérimaire :
-          // seulement les outils qui lui sont affectés (règles Firestore identiques).
-          ...(isTeamLead && activeTeamId ? [
-            projectQuery("equipment", where("teamId", "==", activeTeamId)),
-            projectQuery("equipment", where("assignedTeamId", "==", activeTeamId)),
-            projectQuery("equipment", where("teamId", "==", null), where("assignedUid", "==", null)),
-          ] : []),
-          ...(!isTeamLead && authenticatedUserId ? [
-            projectQuery("equipment", where("assignedUid", "==", authenticatedUserId)),
-            projectQuery("equipment", where("assignedUserId", "==", authenticatedUserId)),
-          ] : []),
-        ];
-      subscribeMergedQueries(equipmentQueries, setEquipment, "matériel");
-      // Prêts en cours vers ce chantier (administration, gestionnaire outillage) ou vers le compte (emprunteur).
-      // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
-      setLoanedInEquipment([]);
-      const loanQueries = [
-        ...(isAdmin || hasEquipmentManagementCapability ? [query(collection(db, "equipment"),
-          where("loan.toProjectCode", "==", myProjectCode), where("loan.active", "==", true))] : []),
-        ...(authenticatedUserId ? [query(collection(db, "equipment"),
-          where("loan.toUid", "==", authenticatedUserId), where("loan.active", "==", true))] : []),
-      ];
-      const loansByQuery = new Map();
-      loanQueries.forEach((loanQuery, index) => unsubscribers.push(subscribeToSnapshot(loanQuery, snapshot => {
-        loansByQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-        const merged = new Map();
-        loansByQuery.forEach(documents => documents.forEach(document => merged.set(document.firestoreId, document)));
-        setLoanedInEquipment([...merged.values()]);
-      }, error => console.error("Prêts d'outillage indisponibles :", error))));
-      // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
-      unsubscribers.push(subscribeToSnapshot(
-        projectQuery("equipment_models"),
-        snapshot => setEquipmentModels(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }))),
-        error => {
-          console.error("Photos des modèles d'outils indisponibles :", error);
-          setEquipmentModels([]);
-        }
-      ));
-    }
 
     if (hasAccess('requests')) {
       const requestQueries = isAdmin
@@ -3852,6 +3910,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     preferences => updateDoc(doc(db, 'users', authUserUid), { dashboardPrefs: preferences }),
     [authUserUid]
   );
+  const saveQuitusColumns = useCallback(
+    columns => updateDoc(doc(db, 'users', authUserUid), { quitusColumns: columns }),
+    [authUserUid]
+  );
+  // Un seul modèle écrit à la fois : ceux enregistrés depuis un autre appareil sont gardés.
+  const saveQuitusTemplate = useCallback(async (id, template) => {
+    await updateDoc(doc(db, 'users', authUserUid), new FieldPath('quitusTemplates', id), template || deleteField());
+    setCurrentUser(previous => {
+      if (!previous) return previous;
+      const { [id]: _replaced, ...others } = previous.quitusTemplates || {};
+      return { ...previous, quitusTemplates: template ? { ...others, [id]: template } : others };
+    });
+  }, [authUserUid]);
   const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
     uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
     fieldFirst: dashboardTodayProfile === 'terrain',
@@ -3980,32 +4051,70 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   }
 };
 
-  const handleConfirmResolveReclamation = async (e) => {
-    e.preventDefault();
-    if (!canUpdateReclamationStatus(resolvingReclamation)) return;
-    const statusEl = document.getElementById('interventionStatus');
-    const newStatus = statusEl ? statusEl.value : 'Fait';
+  // Version en direct : le statut du quitus et l'historique ont pu changer depuis l'ouverture.
+  const liveReclamation = resolvingReclamation
+    && (projectActiveReclamations.find(item => item.firestoreId === resolvingReclamation.firestoreId) || resolvingReclamation);
+  const openReclamationUpdate = item => {
+    setResolutionDraft(draft => (draft?.id === item.firestoreId ? draft : { id: item.firestoreId, status: 'Fait', details: '', photo: null }));
+    setResolvingReclamation(item);
+  };
+  const reclamationQuitusAction = item => {
+    if (!hasAccess('quitus')) return 'none';
+    // Chantier Essentiel : les boutons restent, openReclamationQuitus explique la formule.
+    if (item.quitusId) return 'open';
+    return !activeProjectArchived && !item.archivedAt && !item.isArchived && canUpdateReclamationStatus(item) ? 'create' : 'none';
+  };
+  const openReclamationQuitus = item => {
+    // La mise à jour en cours (note, photo) reste ouverte derrière la fenêtre.
+    if (isTabLocked('quitus')) { setLockedShortcut('quitus'); return; }
+    const draft = resolutionDraft?.id === item.firestoreId ? resolutionDraft : null;
+    setQuitusOrigin(reclamationOrigin(item, { t, photoBlob: draft?.photo?.blob, photoStatus: draft?.status }));
+    setResolvingReclamation(null);
+    setActiveTab('quitus');
+    window.scrollTo(0, 0);
+  };
+  // Retour du quitus : la mise à jour commencée reprend là où elle en était.
+  const closeReclamationQuitus = () => {
+    const item = projectActiveReclamations.find(entry => entry.firestoreId === quitusOrigin?.id);
+    if (item && resolutionDraft?.id === item.firestoreId) setResolvingReclamation(item);
+    setQuitusOrigin(null);
+    setActiveTab('reclamations');
+  };
+  useEffect(() => { if (activeTab !== 'quitus') setQuitusOrigin(null); }, [activeTab]);
 
-    const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const newPassage = {
-      date: new Date().toISOString(),
-      status: newStatus,
-      details: resolutionText,
-      author: authorFullName
-    };
-
+  // Renvoie un message d'erreur, ou rien si la mise à jour est enregistrée.
+  const handleSaveReclamationUpdate = async () => {
+    const item = liveReclamation;
+    if (!canUpdateReclamationStatus(item)) return t('complaints.resolveError');
+    const { status, details, photo } = resolutionDraft;
+    if (photo && window.navigator.onLine === false) return t('complaints.photoOffline');
     try {
-      const recRef = doc(db, "reclamations", resolvingReclamation.firestoreId);
-      const updatedPassages = [newPassage, ...(resolvingReclamation.passages || [])];
-      await updateDoc(recRef, {
-        status: newStatus === 'Fait' ? 'Fait' : 'À faire',
-        passages: updatedPassages
+      const photoPath = photo && reclamationPhotoPath(item.projectCode, item.firestoreId, photo.id);
+      if (photo) await uploadReclamationPhoto(photoPath, photo.blob);
+      const passage = {
+        date: new Date().toISOString(),
+        status,
+        details: details.trim(),
+        author: `${currentUser.firstName || ''} ${currentUser.name}`.trim(),
+        authorUid: authUserUid,
+        ...(photoPath ? { photoPath } : {}),
+      };
+      // Historique relu au moment d'écrire : deux personnes qui enregistrent ensemble gardent leurs deux passages.
+      const recRef = doc(db, 'reclamations', item.firestoreId);
+      await runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(recRef);
+        if (!snapshot.exists()) throw new Error('reclamation-missing');
+        transaction.update(recRef, {
+          status: status === 'Fait' ? 'Fait' : 'À faire',
+          passages: [passage, ...(snapshot.data().passages || [])],
+        });
       });
       setResolvingReclamation(null);
-      setResolutionText('');
+      setResolutionDraft(null);
+      return '';
     } catch (e) {
-      console.error('Erreur résolution réclamation :', e);
-      showFeedbackToast(t('complaints.resolveError'), 'error');
+      console.error('Erreur mise à jour réclamation :', e);
+      return t('complaints.resolveError');
     }
   };
 
@@ -4333,7 +4442,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return true;
     } catch (error) {
       console.error("Erreur prêt d'outillage :", error);
-      showFeedbackToast(t(LOAN_ERROR_KEYS[error?.details?.reason] || 'tools.loan.errors.generic'), 'error');
+      if (!handleBillingError(error)) showFeedbackToast(t(LOAN_ERROR_KEYS[error?.details?.reason] || 'tools.loan.errors.generic'), 'error');
       return false;
     }
   };
@@ -4478,15 +4587,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const standardRoles = [...APPROVAL_ROLES.map(role => role.value), 'Employé', 'Intérimaire', 'Apprenti'];
     const currentRole = userToEdit.role || 'Employé';
     const isStandard = standardRoles.includes(currentRole);
-    const access = {
-      canViewPlanning: userToEdit.canViewPlanning ?? true,
-      canViewRequests: userToEdit.canViewRequests ?? true,
-      canViewReclamations: userToEdit.canViewReclamations ?? true,
-      canViewWorkers: userToEdit.canViewWorkers ?? true,
-      canViewTools: userToEdit.canViewTools ?? true,
-      canViewPointage: userToEdit.canViewPointage ?? true,
-      canAddReclamation: userToEdit.canAddReclamation ?? false,
-    };
+    // Droits de cette personne sur ce chantier, pas ceux d'un autre.
+    const access = memberAccess(userToEdit.projectMembership, userToEdit);
 
     setUserModalData({ 
       initialAccess: { role: currentRole, ...access },
@@ -4501,6 +4603,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       photoURL: userToEdit.photoURL || '',
       restModeEnabled: userToEdit.restModeEnabled ?? true,
       ...access,
+      initialProfile: userToEdit,
       notifTabs: userToEdit.notifTabs || {
         planning: true,
         requests: true,
@@ -4540,7 +4643,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       const nextAccess = Object.fromEntries(Object.keys(initialAccess)
         .map(key => [key, key === 'role' ? finalRole : userModalData[key] === true]));
       if (canEditMemberPermissions && Object.keys(nextAccess).some(key => nextAccess[key] !== initialAccess[key])) {
-        await callProjectAdmin('updateMemberPermissions', { projectCode: myProjectCode, userUid: profileUid, ...nextAccess });
+        const saved = await callProjectAdmin('updateMemberPermissions', { projectCode: myProjectCode, userUid: profileUid, ...nextAccess });
+        if (saved?.roleKept) showFeedbackToast(t('accounts.roleKept'), 'info');
+        // Enregistré : une nouvelle tentative (coordonnées refusées) ne renvoie pas les droits.
+        setUserModalData(previous => ({ ...previous, initialAccess: nextAccess }));
+      }
+
+      // Coordonnées d'un autre membre : Cloud Function, avec seulement ce qui a changé.
+      if (profileUid !== authenticatedUserId) {
+        const before = userModalData.initialProfile || {};
+        const changes = Object.fromEntries(Object.entries({ ...updatePayload, phone: userModalData.phone.trim() })
+          .filter(([key, value]) => {
+            const initial = key === 'sharePhone' || key === 'restModeEnabled' ? before[key] ?? true : before[key] ?? '';
+            return key === 'notifTabs' ? value !== before.notifTabs && JSON.stringify(value) !== JSON.stringify(before.notifTabs)
+              && Object.values(value).some(enabled => !enabled || before.notifTabs) : value !== initial;
+          }));
+        if (Object.keys(changes).length) {
+          await callProjectAdmin('updateMemberProfile', { projectCode: myProjectCode, userUid: profileUid, ...changes });
+        }
+        setShowUserModal(false);
+        return;
       }
 
       const profileBatch = writeBatch(db);
@@ -4573,6 +4695,48 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
   
+
+  // Suppression de son compte : mot de passe revérifié, puis tout est effacé côté serveur. Renvoie une clé d'erreur.
+  const handleDeleteMyAccount = async password => {
+    if (!authUser?.email) return 'deleteAccount.failed';
+    try {
+      await reauthenticateWithCredential(authUser, EmailAuthProvider.credential(authUser.email, password));
+    } catch (error) {
+      return ['auth/wrong-password', 'auth/invalid-credential'].includes(error?.code)
+        ? 'deleteAccount.wrongPassword' : 'deleteAccount.failed';
+    }
+    try {
+      await authUser.getIdToken(true);
+      await callProjectAdmin('deleteMyAccount', { confirm: true });
+    } catch (error) {
+      console.error('Suppression du compte refusée :', error);
+      const reason = error?.details?.reason;
+      return reason === 'account-owner' || reason === 'last-admin' ? 'deleteAccount.owner' : 'deleteAccount.failed';
+    }
+    // Compte déjà effacé côté serveur : la session locale se ferme même si les notifications ne répondent plus.
+    setShowUserModal(false);
+    logoutInProgressRef.current = true;
+    const notifications = await import('./utils/notifications').catch(() => null);
+    try {
+      await notifications?.preparerDeconnexionNotifications(authUser.uid);
+    } catch (error) {
+      console.error('Notifications de cet appareil non fermées :', error);
+    }
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Session locale non fermée :', error);
+    }
+    notifications?.terminerDeconnexionNotifications();
+    logoutInProgressRef.current = false;
+    removeLocalStorage('loginTimestamp');
+    setCurrentUser(null);
+    setAuthMode('login');
+    setLoginEmail('');
+    setLoginPassword('');
+    showFeedbackToast(t('deleteAccount.done'), 'success');
+    return '';
+  };
 
   const handleDeleteUser = async (userObj) => {
     if (!isAdmin || !userObj || !myProjectCode) return;
@@ -4790,6 +4954,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (typeof updates.canManageEquipment === 'boolean') {
       payload.canManageEquipment = updates.canManageEquipment;
     }
+    if (typeof updates.canManageQuitus === 'boolean') {
+      payload.canManageQuitus = updates.canManageQuitus;
+    }
     if (typeof updates.canDispatchReclamations === 'boolean') {
       payload.canDispatchReclamations = updates.canDispatchReclamations;
       if (!updates.canDispatchReclamations) payload.allowedTeamIds = [];
@@ -4989,7 +5156,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         canViewPointage: approvePermissions.canViewPointage,
         canAddReclamation: approvePermissions.canAddReclamation,
         notifTabs: approvePermissions.notifTabs,
-        canAddRequest: userToApprove.canAddRequest === true
+        canAddRequest: approvePermissions.canAddRequest === true
       };
 
       const profileProjectCode = String(userToApprove.projectCode || '').trim().toUpperCase();
@@ -5038,38 +5205,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     try {
       const userUid = String(user.uid || firestoreId).trim();
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
-      if (!membership) {
-        const userProjectCodes = [
-          user.projectCode,
-          user.activeChantierCode,
-          user.adminProjectCode
-        ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
-        if (!userProjectCodes.includes(activeProjectCode)) {
-          showFeedbackToast(t('accounts.memberNotPending'), 'error');
-          return;
-        }
-        await deleteDoc(doc(db, "users", firestoreId));
-        return;
-      }
-
-      if (
-        !membership.firestoreId ||
+      if (membership && (
         String(membership.userUid || '').trim() !== userUid ||
         String(membership.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
         String(membership.status || '').trim().toLowerCase() !== 'pending'
-      ) {
+      )) {
         showFeedbackToast(t('accounts.requestNoLongerPending'), 'error');
         return;
       }
-
-      const rejectionBatch = writeBatch(db);
-      rejectionBatch.delete(doc(db, "users", firestoreId));
-      rejectionBatch.update(doc(db, "chantier_members", membership.firestoreId), {
-        status: 'rejected',
-        rejectedAt: new Date().toISOString(),
-        rejectedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
-      });
-      await rejectionBatch.commit();
+      // Fiche, coordonnées et compte de connexion effacés ensemble, côté serveur.
+      await callProjectAdmin('rejectAccount', { projectCode: activeProjectCode, userUid });
     } catch (error) {
       console.error("Erreur lors du refus du compte :", error);
       showFeedbackToast(t('accounts.rejectFailed'), 'error');
@@ -5335,7 +5480,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t(keepAssignee && !result?.keptAssignee ? 'dataScope.transferredReset' : 'dataScope.transferred'), 'success');
     } catch (e) {
       console.error('Erreur transfert outil :', e);
-      showFeedbackToast(t('dataScope.transferFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t('dataScope.transferFailed'), 'error');
     } finally {
       setTransferBusyId('');
     }
@@ -5506,10 +5651,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       await sendPasswordResetEmail(auth, loginEmail.trim());
       setResetSent(true);
     } catch (error) {
-      console.error(error);
+      // Adresse inconnue : même réponse que pour un compte existant, pour ne pas révéler qui est inscrit.
       if (error.code === 'auth/user-not-found') {
-        setAuthError('auth.errors.resetUnknownEmail');
-      } else if (error.code === 'auth/invalid-email') {
+        setResetSent(true);
+        return;
+      }
+      console.error(error);
+      if (error.code === 'auth/invalid-email') {
         setAuthError('auth.errors.invalidEmail');
       } else {
         setAuthError('auth.errors.resetFailed');
@@ -5686,6 +5834,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       registrationCommitted = true;
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
+      // Lien de vérification envoyé sans bloquer l'inscription.
+      sendEmailVerification(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
       // Accueil terminé dans la foulée : entreprise créée côté serveur avec les réponses de l'inscription.
       const accountSetup = isCreateMode ? await finishSignupOnboarding(authUser.uid, chantier) : {};
       // Mot de passe et coordonnées effacés de la mémoire dès que le compte existe.
@@ -6004,11 +6154,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, visible: hasAccess('requests') },
     { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, visible: hasAccess('pointage') },
     { tab: 'workers', label: t('nav.workers'), Icon: Users, visible: hasAccess('workers') },
-    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, visible: hasAccess('tools') },
+    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, visible: hasAccess('tools'), locked: isTabLocked('tools') },
+    { tab: 'quitus', label: t('nav.quitus'), Icon: ClipboardSignature, visible: hasAccess('quitus'), locked: isTabLocked('quitus') },
     { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, visible: hasAccess('documents') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
+    { tab: 'company', label: t('nav.company'), Icon: Building2, visible: canSeeCompany, group: 'management', companyWide: true, tag: t('nav.companyBadge') },
+    { tab: 'project', label: t('nav.project'), Icon: HardHat, visible: hasProjectAccess, group: 'management' },
     { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
-    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
@@ -6112,24 +6264,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     );
   }
 
-  if (showCompanyView || companyViewPending) {
-    return (
-      <Suspense fallback={<FullPageSkeleton />}>
-        {companyViewPending ? <FullPageSkeleton /> : (
-          <CompanyWorkspace
-            t={t}
-            locale={dateLocale}
-            company={billingCompany}
-            callFunction={callProjectAdmin}
-            onOpenChantier={openCompanyChantier}
-            onBack={closeCompanyView}
-            onOpenBilling={canManageBilling ? () => { closeCompanyView(); openBillingPanel(); } : null}
-          />
-        )}
-      </Suspense>
-    );
-  }
-
   const headerUser = {
     initial: initials(currentUser || {}),
     photoURL: currentUser?.photoURL || '',
@@ -6160,11 +6294,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         project={headerProject}
         plan={activeBillingPlanId ? {
           id: activeBillingPlanId,
-          // Seulement sur un chantier payé par l'entreprise de l'utilisateur (le sien ou rattaché).
-          onUpgrade: canManageBilling && canUpgradeToPro(activeBillingPlanId) && (
-            String(activeChantierObj?.createdByUid || '').trim() === authUserUid
-            || (billingCompanyId && String(activeChantierObj?.billingCompanyId || '').trim() === billingCompanyId)
-          )
+          onUpgrade: canUpgradeActiveProject
             ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO })
             : null,
         } : null}
@@ -6292,23 +6422,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
-        onOpenCompany={isEnterpriseCompany ? openCompanyView : null}
         onLogout={handleLogout}
       />
 
-      {billingPanel && canManageBilling && (
-        <BillingPanel
-          t={t}
-          locale={dateLocale}
-          language={language}
-          company={billingCompany}
-          reason={billingPanel.reason}
-          highlightPlan={billingPanel.highlight}
-          welcome={billingPanel.welcome}
-          callBilling={callProjectAdmin}
-          onClose={() => setBillingPanel(null)}
-        />
-      )}
       {archiveDialog && (
         <ConfirmSheet
           t={t}
@@ -6412,7 +6528,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       <div className="flex min-w-0 flex-1">
       <main className="w-full min-w-0 flex-1 space-y-4 p-3 sm:p-4 lg:px-6 lg:py-5">
-        {activeProjectArchived && (
+        {activeProjectArchived && !companyTabOpen && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
               <Archive className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
@@ -6556,13 +6672,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </section>
         )}
         
-        {currentUser && myProjectCode && !membershipsLoaded && (
+        {currentUser && myProjectCode && !membershipsLoaded && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
             <p className="text-sm font-semibold text-slate-600">Vérification de votre accès au chantier…</p>
           </section>
         )}
 
-        {currentUser && membershipsLoaded && !hasProjectAccess && (
+        {currentUser && membershipsLoaded && !hasProjectAccess && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <Lock className="mx-auto h-6 w-6 text-amber-700" aria-hidden="true" />
             <h2 className="mt-4 text-lg font-black text-slate-900">
@@ -7130,7 +7246,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onWorker={setRequestWorkerFilter}
             query={requestSearch}
             onQuery={setRequestSearch}
-            onAdd={() => setShowAddRequestModal(true)}
+            onAdd={canAddRequest ? () => setShowAddRequestModal(true) : null}
             onSms={isAdmin ? () => { setCopiedSms(false); setShowSmsModal(true); } : null}
             actions={{
               canManage: Boolean(isAdmin),
@@ -7170,11 +7286,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onQuery={setReclamationSearch}
             status={reclamationStatusFilter}
             onStatus={setReclamationStatusFilter}
-            canAdd={Boolean(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations)}
+            canAdd={Boolean(isAdmin || isTeamLead || myAccess.canAddReclamation || canDispatchReclamations)}
             onAdd={() => setShowAddReclamationModal(true)}
             actions={{
               canUpdate: canUpdateReclamationStatus,
-              onUpdate: item => { setResolvingReclamation(item); setResolutionText(''); },
+              onUpdate: openReclamationUpdate,
+              quitusAction: reclamationQuitusAction,
+              onQuitus: openReclamationQuitus,
               canEdit: canUpdateReclamation,
               onEdit: openReclamationEditor,
               canArchive: Boolean(isAdmin),
@@ -7661,6 +7779,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
                                     type="checkbox"
+                                    checked={membership.canManageQuitus === true}
+                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                      canManageQuitus: event.target.checked,
+                                    })}
+                                  />
+                                  {t('quitus.capability')}
+                                </label>
+                                <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
+                                  <input
+                                    type="checkbox"
                                     checked={getDispatchDraft(membership).enabled}
                                     onChange={event => updateDispatchDraft(membership, {
                                       enabled: event.target.checked,
@@ -7779,12 +7907,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </div>
         )}
 
-        {activeTab === 'tools' && hasAccess('tools') && scopeChoiceLists.tools.length > 0 && (
+        {/* Formule Essentiel : maquette floutée et explication, l'onglet réel n'est pas monté. */}
+        {['tools', 'quitus'].includes(activeTab) && hasAccess(activeTab) && isTabLocked(activeTab) && (
+          <LockedTab key={activeTab} t={t} feature={activeTab} dialog={!billingPanel} onUpgrade={openPaidTabUpgrade} onHome={() => navigateToTab('dashboard')} />
+        )}
+
+        {activeTab === 'tools' && hasAccess('tools') && toolsOpen && scopeChoiceLists.tools.length > 0 && (
           <div className="mb-4">
             <ScopeBar t={t} kind="tools" choices={scopeChoiceLists.tools} value={currentScope('tools')} onChange={value => setDataScopes(current => ({ ...current, tools: value }))} />
           </div>
         )}
-        {activeTab === 'tools' && hasAccess('tools') && currentScope('tools') !== ACTIVE_SCOPE && (
+        {activeTab === 'tools' && hasAccess('tools') && toolsOpen && currentScope('tools') !== ACTIVE_SCOPE && (
           <ScopedOverview
             t={t}
             kind="tools"
@@ -7799,7 +7932,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onTransfer={handleTransferTool}
           />
         )}
-        {activeTab === 'tools' && hasAccess('tools') && currentScope('tools') === ACTIVE_SCOPE && (
+        {activeTab === 'tools' && hasAccess('tools') && toolsOpen && currentScope('tools') === ACTIVE_SCOPE && (
           <EquipmentModeGate
             t={t}
             projectCode={myProjectCode}
@@ -7834,6 +7967,32 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </EquipmentModeGate>
         )}
 
+        {/* Quitus : partagés entre les membres du chantier, sans lien avec Réhab. Lus seulement quand l'onglet est ouvert.
+            `origin` : ouvert depuis une réclamation, le retour y ramène. */}
+        {activeTab === 'quitus' && hasAccess('quitus') && isPaidTabOpen('quitus') && (
+          <Suspense fallback={null}>
+            <QuitusPanel
+              key={`${myProjectCode}:${quitusOrigin?.id || ''}`}
+              origin={quitusOrigin?.projectCode === myProjectCode ? quitusOrigin : null}
+              onExit={closeReclamationQuitus}
+              t={t}
+              locale={dateLocale}
+              db={db}
+              projectCode={myProjectCode}
+              projectName={activeChantierObj?.name || ''}
+              uid={authenticatedUserId}
+              userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
+              canManage={isAdmin || hasQuitusManagementCapability}
+              readOnly={activeProjectArchived}
+              savedColumns={currentUser?.quitusColumns}
+              saveColumns={saveQuitusColumns}
+              savedTemplates={currentUser?.quitusTemplates}
+              saveTemplate={saveQuitusTemplate}
+              onNotify={showFeedbackToast}
+            />
+          </Suspense>
+        )}
+
         {/* Documents : la lecture exige une adhésion approuvée (règles) ; révoqué = onglet masqué et abonnement coupé. */}
         {activeTab === 'documents' && hasAccess('documents') && (
           <Suspense fallback={null}>
@@ -7853,38 +8012,78 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </Suspense>
         )}
 
-        {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (
-          <CompanyProjectPage
-            key={billingCompany ? 'company-loaded' : 'company-pending'}
-            t={t}
-            company={billingCompany}
-            canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
-            onSaveCompany={saveCompanyProfile}
-            project={activeChantierObj}
-            canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
-            onEditProject={() => setShowEditChantierDetails(true)}
-            onChangeEntryPolicy={saveEntryPolicy}
-            scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
-              <WorkScheduleSettings
-                t={t}
-                locale={dateLocale}
-                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
-                isCustom={hasCustomWorkSchedule}
-                onSave={saveWorkSchedule}
-                onReset={() => saveWorkSchedule(null)}
-                onNotify={showFeedbackToast}
-              />
-            ) : null}
-            projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
-            onSwitchProject={handleSwitchChantier}
-            companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
-            // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
-            equipmentDepot={depotCompanyId ? (
-              <section aria-labelledby="company-depot-title" data-company-depot className="space-y-3 app-panel p-4">
-                <div>
-                  <h3 id="company-depot-title" className="text-sm font-black text-slate-900">{t('dataScope.depot')}</h3>
-                  <p className="text-xs text-slate-500">{t('dataScope.depotHint')}</p>
-                </div>
+        {activeTab === 'project' && hasProjectAccess && activeChantierObj && (
+          <Suspense fallback={<TabSkeleton />}>
+            <ProjectPage
+              t={t}
+              locale={dateLocale}
+              today={today}
+              project={activeChantierObj}
+              projectCode={myProjectCode}
+              archived={activeProjectArchived}
+              isAdmin={isAdmin}
+              memberships={projectMembershipRecords}
+              roleLabels={roleLabels}
+              phones={dashboardPhones}
+              teamTones={workerTeamTones}
+              counts={dashboardCounts}
+              taskCount={todayPlanTasks.length}
+              tools={projectEquipment}
+              allTools={isAdmin || hasEquipmentManagementCapability}
+              // Outillage fermé par la formule (Essentiel) : ni chiffre, ni raccourci ; l'onglet explique pourquoi.
+              canAccess={tab => hasAccess(tab) && (tab !== 'tools' || toolsOpen)}
+              onNavigate={openDashboardTarget}
+              company={billingCompany}
+              onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
+              onChangeEntryPolicy={isAdmin && !activeProjectArchived ? saveEntryPolicy : null}
+              scheduleSettings={isAdmin && !activeProjectArchived ? (
+                <WorkScheduleSettings
+                  t={t}
+                  locale={dateLocale}
+                  schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                  isCustom={hasCustomWorkSchedule}
+                  onSave={saveWorkSchedule}
+                  onReset={() => saveWorkSchedule(null)}
+                  onNotify={showFeedbackToast}
+                />
+              ) : null}
+            />
+          </Suspense>
+        )}
+
+        {companyTabOpen && (!canSeeCompany || companyLoading) && <TabSkeleton />}
+        {companyTabOpen && canSeeCompany && !companyLoading && (
+          <Suspense fallback={<TabSkeleton />}>
+            <CompanyPage
+              t={t}
+              locale={dateLocale}
+              today={today}
+              company={billingCompany}
+              canEditCompany={Boolean(isCompanyAdmin && billingCompany)}
+              onSaveCompany={saveCompanyProfile}
+              workspace={isEnterpriseCompany ? companyWorkspace : null}
+              projects={companyProjectList(companyVisibleChantiers, activeProjectCode)}
+              currentCode={activeProjectCode}
+              callFunction={callProjectAdmin}
+              onOpenChantier={openCompanyChantier}
+              // Quota : formule réelle du compte (abonnement, comme le serveur).
+              planId={newChantierPlanId}
+              plan={canCreateChantiers ? {
+                used: countActiveProjects(chantiers, ownedProjectsScope),
+                limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
+                locked: projectCreationLocked,
+                canCreate: true,
+              } : null}
+              onCreateChantier={() => {
+                if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+                else setShowCreateChantierModal(true);
+              }}
+              onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
+              onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, newChantierPlanId) }) : null}
+              // Dépôt : outils de l'entreprise affectés à aucun chantier, transférables vers un chantier.
+              depotCount={depotCompanyId && !scopedDocuments.depot.loading && !scopedDocuments.depot.error
+                ? scopedDocuments.depot.documents.filter(tool => !isArchivedTool(tool)).length : null}
+              depot={depotCompanyId ? (
                 <ScopedOverview
                   t={t}
                   kind="tools"
@@ -7898,30 +8097,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   busyId={transferBusyId}
                   onTransfer={handleTransferTool}
                 />
-              </section>
-            ) : null}
-            equipmentSettings={isCompanyAdmin && myProjectCode && equipmentModesEnabled() ? (
-              <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
-            ) : null}
-            // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
-            // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
-            // l'entreprise chargée.
-            projectPlanId={activeBillingPlanId}
-            legacyProject={isLegacyProject(activeChantierObj)}
-            plan={canCreateChantiers && !companyLoading ? {
-              id: newChantierPlanId,
-              used: countActiveProjects(chantiers, ownedProjectsScope),
-              limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
-              locked: projectCreationLocked,
-              canCreate: true,
-            } : null}
-            onCreateChantier={() => {
-              if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
-              else setShowCreateChantierModal(true);
-            }}
-            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, newChantierPlanId) }) : null}
-            onNotify={showFeedbackToast}
-          />
+              ) : null}
+              // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
+              equipmentSettings={isCompanyAdmin && myProjectCode && hasProjectAccess && toolsOpen && equipmentModesEnabled() ? (
+                <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
+              ) : null}
+              onNotify={showFeedbackToast}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'accounts' && isAdmin && (
@@ -8203,49 +8386,36 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
 
-      {resolvingReclamation && (
-        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleConfirmResolveReclamation} className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden">
-            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Mettre à jour le signalement</h3>
-                <p className="text-xs text-slate-500 truncate max-w-[280px]">"{resolvingReclamation.observation}"</p>
-              </div>
-              <button type="button" onClick={() => setResolvingReclamation(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
-            </div>
-
-            <div className="space-y-4 p-4 md:p-5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Statut de l'intervention *</label>
-                <select 
-                  id="interventionStatus"
-                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
-                >
-                  <option value="Fait">Résolu / Fait</option>
-                  <option value="Occupant absent">Client / Occupant Absent</option>
-                  <option value="Réintervenir">À réintervenir</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Note de suivi des équipes *</label>
-                <textarea
-                  id="resolutionText"
-                  required
-                  value={resolutionText}
-                  onChange={e => setResolutionText(e.target.value)}
-                  placeholder="Ex : Personne ne répond à l'interphone / Changement du siphon effectué / Fuite persistante..."
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-28 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setResolvingReclamation(null)} className={CANCEL_BUTTON}>Annuler</button>
-                <button type="submit" className={PRIMARY_BUTTON}>Enregistrer l'intervention</button>
-              </div>
-            </div>
-          </form>
-        </div>
+      {resolvingReclamation && resolutionDraft && (
+        <ReclamationUpdateSheet
+          key={resolvingReclamation.firestoreId}
+          t={t}
+          item={liveReclamation}
+          draft={resolutionDraft}
+          onChange={changes => setResolutionDraft(draft => (draft ? { ...draft, ...changes } : draft))}
+          quitusAction={reclamationQuitusAction(liveReclamation)}
+          onSave={handleSaveReclamationUpdate}
+          onQuitus={() => openReclamationQuitus(liveReclamation)}
+          onCancel={() => { setResolvingReclamation(null); setResolutionDraft(null); }}
+          onClose={() => setResolvingReclamation(null)}
+        />
+      )}
+      {lockedShortcut && (
+        <PlanLockDialog t={t} feature={lockedShortcut} onUpgrade={openPaidTabUpgrade} onClose={() => setLockedShortcut('')} closeLabel={t('billing.paidTab.back')} />
+      )}
+      {/* Après les autres fenêtres : elle s'ouvre par-dessus celle d'une réclamation. */}
+      {billingPanel && canManageBilling && (
+        <BillingPanel
+          t={t}
+          locale={dateLocale}
+          language={language}
+          company={billingCompany}
+          reason={billingPanel.reason}
+          highlightPlan={billingPanel.highlight}
+          welcome={billingPanel.welcome}
+          callBilling={callProjectAdmin}
+          onClose={() => setBillingPanel(null)}
+        />
       )}
 
       {editingSignalement && (
@@ -8343,13 +8513,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showAddReclamationModal && (
-        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateReclamation} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md space-y-4 shadow-xl">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Nouvelle Réclamation</h3>
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
+        <Sheet
+          placement="center"
+          title="Nouvelle Réclamation"
+          closeLabel={t('common.close')}
+          onClose={() => setShowAddReclamationModal(false)}
+          footer={(
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
+              <button type="submit" form="new-reclamation-form" className={PRIMARY_BUTTON}>Enregistrer</button>
             </div>
-
+          )}
+        >
+          <form id="new-reclamation-form" onSubmit={handleCreateReclamation} className="space-y-4">
             <ProjectField
               t={t}
               activeCode={myProjectCode}
@@ -8501,13 +8677,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs h-24"
               />
             </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
-              <button type="submit" className={PRIMARY_BUTTON}>Enregistrer</button>
-            </div>
           </form>
-        </div>
+        </Sheet>
       )}
 
       {showUserModal && (
@@ -8542,14 +8713,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <input 
                       type="file" 
                       accept="image/*" 
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const file = e.target.files[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onloadend = () => {
-                            setUserModalData({ ...userModalData, photoURL: reader.result });
-                          };
-                          reader.readAsDataURL(file);
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const photoURL = await profilePhotoDataUrl(file);
+                          setUserModalData(previous => ({ ...previous, photoURL }));
+                        } catch (error) {
+                          console.error('Photo de profil illisible :', error);
+                          showFeedbackToast(t('common.fileReadError', { name: file.name }), 'error');
                         }
                       }} 
                       className="hidden" 
@@ -8764,6 +8937,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     </label>
                   </div>
 
+                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
+                    <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
+                      <input type="checkbox" checked={userModalData.canAddRequest === true} onChange={e => setUserModalData({...userModalData, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
+                      <span>{t('accounts.allowRequests')}</span>
+                    </label>
+                  </div>
+
                   <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                     <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                       <input type="checkbox" checked={userModalData.canAddReclamation} onChange={e => setUserModalData({...userModalData, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
@@ -8773,7 +8953,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
               )}
 
-              <div>
+              {userModalData.firestoreId === authenticatedUserId && <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Nouveau mot de passe (optionnel)</label>
                 <input 
                   type="password" 
@@ -8782,7 +8962,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   onChange={e => setUserModalData({...userModalData, password: e.target.value})} 
                   className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
-              </div>
+              </div>}
+              {userModalData.firestoreId === authenticatedUserId && <DeleteAccountSection t={t} onDelete={handleDeleteMyAccount} />}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
                 <button 
@@ -8901,6 +9082,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </label>
               </div>
 
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
+                  <input type="checkbox" checked={approvePermissions.canAddRequest === true} onChange={e => setApprovePermissions({...approvePermissions, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
+                  <span>{t('accounts.allowRequests')}</span>
+                </label>
+              </div>
+
               <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                 <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                   <input type="checkbox" checked={approvePermissions.canAddReclamation} onChange={e => setApprovePermissions({...approvePermissions, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
@@ -8919,7 +9107,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       {showAddRequestModal && (
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl w-full max-w-lg shadow-xl overflow-hidden">
+          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-xl">
             <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
                 <h3 className="text-base font-bold text-slate-900">Demande de Matériel & Fournitures</h3>
@@ -9947,7 +10135,18 @@ export default function App() {
   );
 }
 
-// Squelette plein écran pendant le chargement d'une page (accueil, vue Entreprise).
+// Attente d'un onglet (droits ou page en cours de chargement).
+function TabSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className="h-8 w-1/2 animate-pulse rounded-lg bg-slate-200" />
+      <div className="h-20 animate-pulse rounded-lg bg-slate-200" />
+      <div className="h-64 animate-pulse rounded-lg bg-slate-200" />
+    </div>
+  );
+}
+
+// Squelette plein écran pendant le chargement d'une page (accueil, inscription).
 function FullPageSkeleton() {
   return (
     <div className="min-h-screen bg-slate-100" aria-busy="true">
