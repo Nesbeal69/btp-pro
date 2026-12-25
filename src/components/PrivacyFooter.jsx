@@ -255,6 +255,13 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         erreur, un rapport technique est envoyé : message d&apos;erreur, page, version et type de
                         navigateur, sans votre nom ni le contenu saisi ; e-mails et numéros y sont masqués.
                       </li>
+                      <li>
+                        <strong>Copie sur votre appareil :</strong> si « Rester connecté » est coché, les données que
+                        votre compte a déjà reçues (compte, membres et activité de vos chantiers) sont gardées dans
+                        votre navigateur, pour s&apos;afficher plus vite et rester lisibles en cas de coupure du
+                        réseau. L&apos;application ne chiffre pas cette copie : protégez votre appareil par un code et,
+                        sur un appareil partagé, décochez « Rester connecté ».
+                      </li>
                     </ul>
                     <p className="text-slate-600">
                       Merci de ne saisir aucune donnée de santé : pour une absence, indiquez seulement son type
@@ -306,8 +313,8 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
 
                   <Section title="5. Cookies et traceurs" icon={Cookie}>
                     <p>
-                      Seuls les éléments strictement nécessaires au fonctionnement (session, langue, sécurité) sont
-                      utilisés. Aucun outil de mesure d&apos;audience ni outil publicitaire n&apos;est activé à ce
+                      Seuls les éléments nécessaires au fonctionnement (session, langue, sécurité et copie des données
+                      décrite au point 2) sont utilisés. Aucun outil de mesure d&apos;audience ni outil publicitaire n&apos;est activé à ce
                       jour. S&apos;ils l&apos;étaient, ils ne seraient chargés qu&apos;après votre accord, que vous
                       pourriez retirer à tout moment.
                     </p>
@@ -336,6 +343,14 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       <li>
                         <strong>Identifiants de notification :</strong> supprimés à la déconnexion ou dès qu&apos;ils
                         ne sont plus valides.
+                      </li>
+                      <li>
+                        <strong>Copie sur votre appareil :</strong> effacée à la déconnexion, au changement de compte,
+                        quand l&apos;application apprend que votre accès à un chantier a été retiré, ou à
+                        l&apos;ouverture suivante si votre session a plus de 24 heures. Un appareil éteint ou sans
+                        réseau garde sa copie jusqu&apos;à la prochaine ouverture de l&apos;application avec du réseau.
+                        Vous pouvez aussi l&apos;effacer vous-même en supprimant les données du site dans votre
+                        navigateur.
                       </li>
                     </ul>
                   </Section>
