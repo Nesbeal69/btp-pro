@@ -1,10 +1,10 @@
-// Photos de mise à jour d'une réclamation : le passage ne garde que le chemin. Lues seulement dans la fiche ouverte.
+// Photos de mise à jour d'une réclamation : le passage ne garde que le chemin. Lues seulement dans l'historique du lieu ouvert.
 import { readBlob, uploadOnce } from '../../utils/lazyStorage';
 
 export const reclamationPhotoPath = (projectCode, reclamationId, photoId) => `reclamations/${projectCode}/${reclamationId}/${photoId}.jpg`;
 export const uploadReclamationPhoto = uploadOnce;
 
-// Dernières photos vues, gardées en mémoire : rouvrir la fiche ne les retélécharge pas.
+// Dernières photos vues, gardées en mémoire : rouvrir l'historique ne les retélécharge pas.
 const MAX_KEPT = 30;
 const kept = new Map();
 export function readReclamationPhoto(path) {

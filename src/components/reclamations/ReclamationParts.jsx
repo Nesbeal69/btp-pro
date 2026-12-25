@@ -4,7 +4,7 @@ import { urgencyOf } from '../../utils/reclamations';
 import StoredPhoto from '../ui/StoredPhoto';
 import { shortTitle } from '../../utils/reclamationText';
 import { shortDate } from './reclamationLabels';
-import { QUITUS_STYLES, URGENCY_STYLES } from './reclamationStyle';
+import { QUITUS_STYLES, STATUS_STYLES, URGENCY_STYLES } from './reclamationStyle';
 
 const PASSAGE_KEYS = { Fait: 'complaints.statusDone', 'Occupant absent': 'complaints.absent', Réintervenir: 'complaints.revisit' };
 
@@ -12,6 +12,12 @@ const PASSAGE_KEYS = { Fait: 'complaints.statusDone', 'Occupant absent': 'compla
 export function UrgencyBadge({ t, item, id }) {
   const { labelKey, badge, Icon } = URGENCY_STYLES[id || (item.status === 'Fait' ? 'Fait' : urgencyOf(item))];
   return <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold ${badge}`}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{t(labelKey)}</span>;
+}
+
+// Avancement : en cours ou résolue.
+export function StatusBadge({ t, item }) {
+  const done = item.status === 'Fait';
+  return <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold ${STATUS_STYLES[done ? 'done' : 'open']}`}>{t(done ? 'complaints.statusDone' : 'complaints.statusOpen')}</span>;
 }
 
 // Statut du quitus lié ; rien sans quitus.
@@ -62,7 +68,7 @@ export function Place({ item: { building, apartment }, className = '' }) {
 
 export const Title = ({ t, item }) => shortTitle(item.observation) || t('complaints.details');
 
-// `readPhoto` : fiche ouverte seulement. Ailleurs, une mention signale la photo sans la télécharger.
+// `readPhoto` : historique du lieu ouvert seulement. Ailleurs, une mention signale la photo sans la télécharger.
 export function PassageList({ t, locale, passages, readPhoto }) {
   if (!passages.length) return <p className="text-xs text-slate-600">{t('complaints.noPassage')}</p>;
   return (

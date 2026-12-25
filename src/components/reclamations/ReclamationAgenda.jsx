@@ -1,5 +1,5 @@
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { appointmentOf, unitKey, urgencyOf } from '../../utils/reclamations';
+import { appointmentOf, urgencyOf } from '../../utils/reclamations';
 import { Place, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
 import { DANGER, SECONDARY, URGENCY_STYLES } from './reclamationStyle';
 
@@ -88,7 +88,7 @@ export default function ReclamationAgenda({ t, locale, today, agenda, actions })
             <div className="flex flex-wrap gap-2">
               {actions.canUpdate(item) && <button type="button" onClick={() => actions.onUpdate(item)} className={SECONDARY}>{t('complaints.update')}</button>}
               {actions.canEdit(item) && <button type="button" onClick={() => actions.onEdit(item)} className={SECONDARY}>{t('complaints.editAppointment')}</button>}
-              <button type="button" onClick={() => actions.onOpen(unitKey(item), item.firestoreId)} className={SECONDARY}>{t('complaints.details')}</button>
+              <button type="button" onClick={() => actions.onOpen(item.firestoreId)} className={SECONDARY}>{t('complaints.details')}</button>
             </div>
           </article>
         )) : (

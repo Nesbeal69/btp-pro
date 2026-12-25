@@ -85,6 +85,17 @@ const render = props => renderToStaticMarkup(React.createElement(Page, {
 }));
 const rows = html => (html.match(/<li data-entry/g) || []).length;
 
+test('urgence et RDV : valeurs fixes traduites, dans l’ordre, retards et disponibilités compris', () => {
+  const today = '2026-12-23';
+  const items = [rec('n', 'A', '1'), rec('c', 'A', '2', { urgency: 'Critique', observation: 'Fuite. Dispo le matin.' }), rec('l', 'A', '3', { hasRdv: true, rdvDate: '2026-12-20' }), rec('d', 'A', '4', { hasRdv: true, rdvDate: today })];
+  const all = filterOptions(items, NO_FILTERS, teams, today);
+  assert.deepEqual(all.urgencies.map(o => [o.value, o.labelKey, o.count]), [['Critique', 'complaints.urgencyCritical', 1], ['Normal', 'complaints.urgencyNormal', 3]]);
+  assert.deepEqual(all.rdv.map(o => [o.value, o.count]), [['late', 1], ['today', 1], ['none', 2], ['noted', 1]]);
+  assert.deepEqual(ids(applyFilters(items, pick({ rdv: ['late', 'today'] }), teams, today)), ['l', 'd']);
+  assert.deepEqual(ids(applyFilters(items, pick({ urgencies: ['Critique'], rdv: ['noted'] }), teams, today)), ['c']);
+  assert.deepEqual(filterOptions(items, pick({ urgencies: ['Urgent'] }), teams, today).urgencies.find(o => o.value === 'Urgent').count, 0);
+});
+
 test('page : panneau fermé par défaut, filtres actifs visibles et retirables, compteurs du haut inchangés', () => {
   const plain = render();
   assert.match(plain, /aria-expanded="false" aria-controls="reclamation-filters"/);
@@ -94,6 +105,7 @@ test('page : panneau fermé par défaut, filtres actifs visibles et retirables, 
   for (const text of ['Fuite r1', 'complaints.filters.active', 'complaints.filters.clear', 'complaints.filters.title (2)', 'complaints.filters.zones : 23']) assert.ok(html.includes(text), text);
   assert.match(html, /data-kpi="open"(?:(?!<\/button>).)*tabular-nums[^>]*>4</);
   assert.ok(render({ filters: pick({ zones: ['99'] }) }).includes('complaints.noFound<'));
+  assert.ok(render({ status: 'Fait' }).includes('complaints.filters.status : complaints.resolved'));
   const agenda = render({ view: 'agenda', filters: pick({ zones: ['23'] }) });
   assert.ok(!agenda.includes('complaints.filters.'));
 });
@@ -107,11 +119,15 @@ test('par lieu : le filtre porte sur chaque réclamation, sans faire remonter un
   assert.equal(rows(render({ active: place, query: 'robinet', filters: pick({ teams: ['electricien'] }) })), 0);
 });
 
-test('panneau : douze choix puis « Tout voir », un choix actif reste visible, textes dans les 4 langues', () => {
+test('panneau et colonnes : un filtre par critère, choix actif lisible, textes dans les 4 langues', () => {
   const many = Array.from({ length: 20 }, (_, index) => rec(`m${index}`, 'A', String(index + 1)));
   const filters = pick({ units: ['a|20'] });
-  const html = renderToStaticMarkup(React.createElement(Filters, { t, open: true, filters, options: filterOptions(many, filters, teams), onChange() {} }));
-  assert.ok(html.includes('complaints.filters.all[20]') && html.includes('A - 20') && !html.includes('A - 15<'));
+  const html = renderToStaticMarkup(React.createElement(Filters, { t, open: true, filters, status: 'À faire', onStatus() {}, onToggle() {}, options: filterOptions(many, filters, teams), onChange() {} }));
+  assert.equal((html.match(/popover="auto"/g) || []).length, 9);
+  assert.ok(html.includes('>A - 20<') && !html.includes('A - 15'));
+  const columns = view => [...render(view).matchAll(/aria-label="complaints\.filters\.by\[complaints\.filters\.(\w+)\][^"]*" class="inline-flex/g)].map(match => match[1]);
+  assert.deepEqual(columns(), ['zones', 'units', 'urgencies', 'status', 'rdv']);
+  assert.deepEqual(columns({ view: 'archives', archived: list }), ['zones', 'units', 'urgencies']);
   const keys = Object.keys(translations.fr.complaints.filters);
   for (const lang of ['en', 'pt', 'ro']) assert.deepEqual(Object.keys(translations[lang].complaints.filters), keys, lang);
 });
