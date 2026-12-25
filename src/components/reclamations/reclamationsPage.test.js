@@ -13,12 +13,14 @@ let styles;
 let STAT_TONES;
 let groupByUnit;
 let Update;
+let Countdown;
 let origin;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: Page } = await server.ssrLoadModule('/src/components/reclamations/ReclamationsPage.jsx'));
   ({ default: Detail } = await server.ssrLoadModule('/src/components/reclamations/ReclamationDetailSheet.jsx'));
   ({ default: Update } = await server.ssrLoadModule('/src/components/reclamations/ReclamationUpdateSheet.jsx'));
+  ({ default: Countdown } = await server.ssrLoadModule('/src/components/ui/DeletionCountdown.jsx'));
   origin = await server.ssrLoadModule('/src/utils/reclamationQuitus.js');
   styles = await server.ssrLoadModule('/src/components/reclamations/reclamationStyle.js');
   ({ STAT_TONES } = await server.ssrLoadModule('/src/components/ui/StatStrip.jsx'));
@@ -72,11 +74,23 @@ test('liste : une ligne par lieu, titre court, détail réservé à la fiche', (
   const byUnit = render({}, { grouping: 'unit', layout: 'list' });
   assert.equal(count(byUnit, /<li data-entry/g), 2);
   assert.ok(!byUnit.includes('<article'));
-  for (const text of ['truncate', 'complaints.history[1]', 'complaints.update', 'complaints.columnTitle', '>B</span>', '>12</span>', 'complaints.rdvLateShort', '09:30', 'complaints.total[3]']) assert.ok(byUnit.includes(text), text);
+  for (const text of ['truncate', 'complaints.history[1]', 'complaints.update', '>complaints.columnZone</span><span>complaints.columnUnit</span>', 'complaints.columnTitle', '>B</span>', '>12</span>', 'complaints.rdvLateShort', '09:30', 'complaints.total[3]']) assert.ok(byUnit.includes(text), text);
   const byUrgency = render({}, { grouping: 'urgency', layout: 'list' });
   assert.equal(count(byUrgency, /<li data-entry/g), 3);
   assert.equal(count(byUrgency, /<h3 id="reclamations-/g), 3);
   assert.equal(count(render({}, { grouping: 'urgency', layout: 'cards' }), /<article data-entry/g), 3);
+});
+
+test('archives : date de suppression en liste, en carte et dans la fiche, jamais hors archives', () => {
+  const archived = [rec('vieux', '7', { archivedAt: '2027-03-01T10:00:00.000Z' })];
+  for (const layout of ['cards', 'list']) assert.match(render({ view: 'archives', archived }, { layout }), /complaints\.archivesHint/);
+  assert.match(render({ view: 'archives', archived }, { layout: 'list' }), /complaints\.columnDeletion.*data-deletion="later"/);
+  assert.match(render({ view: 'archives', archived }, { layout: 'cards' }), /data-deletion="later"/);
+  const countdown = now => renderToStaticMarkup(React.createElement(Countdown, { t: (key, params) => `${key}:${params?.count ?? params?.date ?? ''}`, locale: 'fr-FR', date: new Date('2027-03-31T10:00:00.000Z'), now: Date.parse(now) }));
+  assert.match(countdown('2027-03-20T10:00:00.000Z'), /text-slate-700.*common\.daysLeft:11.*31\/03\/2027/);
+  assert.match(countdown('2027-03-21T10:00:00.000Z'), /text-red-800.*common\.daysLeft:10/);
+  assert.match(countdown('2027-04-01T00:00:00.000Z'), /text-red-800.*common\.deletionTonight/);
+  assert.doesNotMatch(render({}, { layout: 'list' }), /columnDeletion|data-deletion|archivesHint/);
 });
 
 test('droits : aucune action interdite proposée, ni sur la page ni dans le détail', () => {
