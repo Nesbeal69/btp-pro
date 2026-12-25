@@ -208,14 +208,10 @@ Relevés dans le code le 22 décembre 2026. Vérifier qu'ils existent encore. Le
 | Écart | Où |
 |---|---|
 | Les CGU annoncent un accès gratuit « pendant la phase de lancement » et des offres « Multi-chantiers » et « Sur-mesure » sur devis ; la page vend Pro à 89 €/mois. **À faire trancher par le propriétaire.** | `PrivacyFooter.jsx`, section 5 des CGU |
-| Logo de 2000 × 2000 px et 1,4 Mo affiché à 40 px | `public/logo-off.png` |
-| Survol du bouton d'accueil en `blue-500` : contraste de 3,76 | `Vitrine.jsx` |
-| Texte en dégradé dans le titre, halos flous, encadrés flottants, surtitre à chaque section | `Vitrine.jsx` |
-| Textes de 9 et 11 px | En-tête, badges, encadré de notification |
-| Bouton de menu de 40 px, sous les 44 px visés | En-tête mobile |
+| Halos flous (section sombre, appel final) et surtitre à chaque section | `Vitrine.jsx` |
+| Sélecteur de langue mobile de 40 px, sous les 44 px visés (partagé avec l'application) | `LanguageSelector.jsx` |
 | Pas de FAQ, pas de `tabular-nums` sur les prix | `Vitrine.jsx` |
 | Pas de meta description ni d'Open Graph ; titre réduit au nom | `index.html` |
-| Vitrine importée directement dans `App.jsx`, donc livrée avec le paquet principal (1,87 Mo avant compression) | `App.jsx` |
 
 ## 6. Audit avant livraison
 

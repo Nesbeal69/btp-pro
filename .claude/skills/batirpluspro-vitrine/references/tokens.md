@@ -106,7 +106,7 @@ Accueil : dégradé `sky-100` / `slate-50` / `cyan-50`, texte en `slate-950`, `s
 
 | Rôle | Classes actuelles |
 |---|---|
-| Titre d'accueil (h1) | `text-4xl sm:text-5xl 2xl:text-6xl font-black leading-[1.05] tracking-tight` (36 / 48 / 60 px) |
+| Titre d'accueil (h1) | `text-[2rem] sm:text-5xl lg:text-4xl xl:text-[2.75rem] font-black leading-[1.05] tracking-tight` (32 / 48 / 36 / 44 px) |
 | Titre de section (h2) | `text-3xl sm:text-4xl font-black tracking-tight` (30 / 36 px) |
 | Titre de l'appel final | `text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight` (30 / 36 / 48 px) |
 | Titre de carte (h3) | `text-base font-black` ; profils `text-2xl sm:text-3xl` ; offres `text-2xl` |
@@ -114,7 +114,7 @@ Accueil : dégradé `sky-100` / `slate-50` / `cyan-50`, texte en `slate-950`, `s
 | Introduction de section | `text-base leading-7` |
 | Texte de carte | `text-sm leading-6` |
 | Boutons | `text-sm font-black` ou `font-bold` |
-| Plus petits textes | `text-[9px]` (signature du logo), `text-[11px]` (badges, encadré de notification) |
+| Plus petits textes | `text-xs` (12 px) : signature du logo, badges, petites mentions |
 
 Graisses utilisées : 300 (« PRO » du logo), 500, 600, 700, 900. `tabular-nums` est utilisé dans l'application, **pas encore dans la vitrine**.
 
@@ -147,10 +147,10 @@ Icônes : `lucide-react` exclusivement, de 14 à 22 px.
 
 | Fichier (`public/`) | Dimensions | Poids | Emploi |
 |---|---|---|---|
-| `logo-off.png` | 2000 × 2000 | 1 400 Ko | En-tête (40 px) et pied de page (32 px) |
+| `logo-128.png` | 128 × 128 | 12 Ko | En-tête (40 px) et pied de page (32 px), partagé avec l'application |
 | `hero-decor-chantier.webp` | 368 × 526 | 18 Ko | Décor de l'accueil (chantier et grue), estompé ; téléphone et cartes dans `HeroShowcase.jsx` |
 | `hero-chantier.jpg` | 1920 × 1280 | 341 Ko | Plus utilisé par la vitrine |
-| `mobile-preview.webp` | 900 × 1825 | 96 Ko | Plus utilisé par la vitrine |
-| `vitrine-dashboard.webp` | 1600 × 705 | 45 Ko | Plus utilisé par la vitrine |
+| `mobile-preview.webp` | 780 × 1640 | 77 Ko | Non affiché. Capture à données fictives |
+| `vitrine-dashboard.webp` | 1600 × 993 | 60 Ko | Non affiché. Maquette à données fictives, pas une vraie capture |
 
 Le logo est bleu marine et bleu ciel, avec une maison, un immeuble et un casque. `logo.png` porte le nom « BÂTIR+ PRO » ; `logo-off.png` est la version sans texte. Ses teintes ne sont définies nulle part dans le code : ne pas en déduire de tokens.
