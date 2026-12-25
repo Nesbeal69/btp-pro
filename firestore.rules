@@ -1308,7 +1308,10 @@ service cloud.firestore {
 
       // Création directe uniquement pendant l'inscription d'un compte créateur (profil créé dans le même lot).
       // Tout autre chantier passe par la Cloud Function createChantier, qui applique le quota de la formule.
+      // Format imposé (celui de generateChantierCode) : jamais un code réservé comme « DEPOT-… », le dépôt d'outils
+      // d'une entreprise (P0-01).
       allow create: if signedIn()
+        && projectCode.matches('^CHT-[A-Z2-9]{6}$')
         && request.resource.data.code == projectCode
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.get('status', '') == 'active'
@@ -1914,11 +1917,19 @@ service cloud.firestore {
       // Outil de chantier (anciens outils compris) : lu selon son projectCode. Outil au dépôt de l'entreprise
       // (projectCode « DEPOT-… », locationType « depot ») : aucune adhésion ne l'ouvre, seul l'administrateur
       // de l'entreprise le lit ; écritures uniquement par Cloud Functions (transferEquipment).
-      // Pas de condition sur locationType dans la branche chantier : les requêtes existantes (sans ce champ)
-      // restent prouvables par les règles.
-      function canReadEquipment(data) {
-        return canReadProjectEquipment(data)
-          || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null))
+      // Requêtes : pas de condition sur locationType dans la branche chantier, sinon les requêtes existantes (sans ce
+      // champ) ne seraient plus prouvables ; le code réservé « DEPOT-… » y est refusé. Lecture d'une fiche et
+      // écritures : les deux sont contrôlés (atDepot).
+      function reservedDepotCode(projectCode) {
+        return projectCode is string && projectCode.matches('^DEPOT-.*');
+      }
+
+      function atDepot(data) {
+        return data.get('locationType', 'project') == 'depot' || reservedDepotCode(data.get('projectCode', null));
+      }
+
+      function canReadCompanyEquipment(data) {
+        return (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null))
             && companyHasPaidTabs(data.get('companyId', null)))
           || canReadLoanedEquipment(data)
           || canReadAssigneeEquipment(data);
@@ -2019,6 +2030,7 @@ service cloud.firestore {
         let teamId = equipmentTeamId(data);
         let assignedUid = equipmentAssignedUid(data);
         return projectCode is string
+          && !reservedDepotCode(projectCode)
           && canReadTab(projectCode, 'canViewTools')
           && projectHasPaidTabs(projectCode)
           && (
@@ -2086,8 +2098,9 @@ service cloud.firestore {
           );
       }
 
-      allow get, list: if canReadEquipment(resource.data);
-      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && ((
+      allow get: if (!atDepot(resource.data) && canReadProjectEquipment(resource.data)) || canReadCompanyEquipment(resource.data);
+      allow list: if canReadProjectEquipment(resource.data) || canReadCompanyEquipment(resource.data);
+      allow create: if !atDepot(request.resource.data) && projectOpen(request.resource.data.get('projectCode', null)) && ((
           (
             isTeamLeadMembership(request.resource.data.projectCode)
             && accountApproved(request.auth.uid)
@@ -2147,7 +2160,7 @@ service cloud.firestore {
           );
       }
 
-      allow update: if !equipmentOnLoan() && !assigneeAssignmentChange() && projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
+      allow update: if !atDepot(resource.data) && !equipmentOnLoan() && !assigneeAssignmentChange() && projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
         && projectHasPaidTabs(resource.data.projectCode)
         && (equipmentTrackedUpdate() || equipmentLegacyUpdate()));
 
@@ -2177,7 +2190,7 @@ service cloud.firestore {
           )
         );
       }
-      allow delete: if !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
+      allow delete: if !atDepot(resource.data) && !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
         && projectHasPaidTabs(resource.data.projectCode));
     }
 
@@ -2359,6 +2372,39 @@ service cloud.firestore {
             );
       }
 
+      // Pièces jointes : de vrais PDF seulement (P0-02). On compare le type annoncé et la signature « %PDF- » du contenu,
+      // soit les 35 premiers caractères : tout autre fichier (HTML, SVG…) s'ouvrirait sur l'adresse de l'application.
+      // Pas de boucle dans les règles : chaque palier contrôle les premiers et les derniers fichiers, qui se recouvrent
+      // et couvrent toute la liste. Une fonction par fichier dépasserait la limite de 1000 expressions.
+      function validPlanFiles(files) {
+        let n = files.size();
+        let pdf = ['data:application/pdf;base64,JVBERi0'];
+        return files is list && n <= 20 && (
+          n == 0
+          || (n == 1 && [files[0].data[0:35]].hasOnly(pdf))
+          || (n >= 2 && n <= 4 && [
+            files[0].data[0:35], files[1].data[0:35],
+            files[n - 1].data[0:35], files[n - 2].data[0:35]
+          ].hasOnly(pdf))
+          || (n >= 5 && n <= 10 && [
+            files[0].data[0:35], files[1].data[0:35], files[2].data[0:35], files[3].data[0:35], files[4].data[0:35],
+            files[n - 1].data[0:35], files[n - 2].data[0:35], files[n - 3].data[0:35], files[n - 4].data[0:35], files[n - 5].data[0:35]
+          ].hasOnly(pdf))
+          || (n >= 11 && [
+            files[0].data[0:35], files[1].data[0:35], files[2].data[0:35], files[3].data[0:35], files[4].data[0:35],
+            files[5].data[0:35], files[6].data[0:35], files[7].data[0:35], files[8].data[0:35], files[9].data[0:35],
+            files[n - 1].data[0:35], files[n - 2].data[0:35], files[n - 3].data[0:35], files[n - 4].data[0:35], files[n - 5].data[0:35],
+            files[n - 6].data[0:35], files[n - 7].data[0:35], files[n - 8].data[0:35], files[n - 9].data[0:35], files[n - 10].data[0:35]
+          ].hasOnly(pdf))
+        );
+      }
+
+      // Ancienne feuille : modifiable tant que ses fichiers ne changent pas.
+      function validPlanFilesChange() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['files'])
+          || validPlanFiles(request.resource.data.get('files', []));
+      }
+
       function validPlan(data) {
         return data.keys().hasOnly([
             'tasksList', 'date', 'formattedDate', 'files', 'projectCode', 'teamId', 'scopeType',
@@ -2367,7 +2413,7 @@ service cloud.firestore {
           ])
           && optionalText(data, 'date', 10)
           && data.get('tasksList', []) is list && data.get('tasksList', []).size() <= 100
-          && data.get('files', []) is list && data.get('files', []).size() <= 20
+          && validPlanFiles(data.get('files', []))
           && data.get('targetUserIds', []) is list && data.get('targetUserIds', []).size() <= 500;
       }
 
@@ -2436,6 +2482,7 @@ service cloud.firestore {
       }
 
       allow update: if projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
+        && validPlanFilesChange()
         && (
           (
             isOwnTeamLeadPlan(resource.data)

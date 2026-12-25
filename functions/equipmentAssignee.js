@@ -12,7 +12,7 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { isClosed } = require("./billingPlans");
-const { depotCode, isCompanyAdmin, lastSeenProjectCode, projectCompanyId, requirePaidCompany, requirePaidProject } = require("./equipmentAdmin");
+const { depotCode, isAtDepot, isCompanyAdmin, lastSeenProjectCode, projectCompanyId, requirePaidCompany, requirePaidProject } = require("./equipmentAdmin");
 
 const clean = value => String(value ?? "").trim();
 const MAX_MANAGERS = 20;
@@ -84,7 +84,7 @@ async function assignToHolder(db, auth, data = {}, { now = () => new Date() } = 
     if (equipment.archivedAt) throw fail("failed-precondition", "equipment-archived", "Outil retiré du parc.");
     if (equipment.loan?.active === true) throw fail("failed-precondition", "loan-active", "Outil en prêt : retour requis.");
     let companyId = clean(equipment.companyId);
-    if (!companyId && equipment.locationType !== "depot" && clean(equipment.projectCode)) {
+    if (!companyId && !isAtDepot(equipment) && clean(equipment.projectCode)) {
       companyId = projectCompanyId((await tx.get(db.collection("chantiers").doc(clean(equipment.projectCode)))).data());
     }
     if (!companyId) throw fail("failed-precondition", "no-company", "Outil sans entreprise.");

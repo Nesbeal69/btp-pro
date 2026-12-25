@@ -1148,6 +1148,7 @@ export default {
       applySuggestion: "Apply the “{{name}}” category",
     },
     filesTotalTooLarge: "The attached PDFs exceed the available space. Not added: {{name}}. Remove a document or reduce its size.",
+    fileNotPdf: "“{{name}}” is not a real PDF. Only PDFs can be attached or opened: remove this file.",
     removeFile: "Remove {{name}}",
     removeFileShort: "Remove",
     duplicate: {

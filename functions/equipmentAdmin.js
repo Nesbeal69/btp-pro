@@ -19,12 +19,15 @@ const { canAdministerProject } = require("./projectAdmin");
 const clean = value => String(value ?? "").trim();
 const DEPOT_PREFIX = "DEPOT-";
 const depotCode = companyId => `${DEPOT_PREFIX}${companyId}`;
+const isDepotCode = code => clean(code).toUpperCase().startsWith(DEPOT_PREFIX);
+// Au dépôt d'une entreprise : jamais traité comme un outil de chantier, même si un chantier porte ce code réservé.
+const isAtDepot = equipment => equipment?.locationType === "depot" || isDepotCode(equipment?.projectCode);
 
 // Dernier chantier connu (informatif) : le chantier d'arrivée, ou celui que l'outil quitte pour le dépôt.
 function lastSeenProjectCode(equipment, nextCode) {
-  if (nextCode && !nextCode.startsWith(DEPOT_PREFIX)) return nextCode;
+  if (nextCode && !isDepotCode(nextCode)) return nextCode;
   const current = clean(equipment?.projectCode);
-  if (current && equipment?.locationType !== "depot" && !current.startsWith(DEPOT_PREFIX)) return current;
+  if (current && !isAtDepot(equipment)) return current;
   return clean(equipment?.lastSeenProjectCode) || null;
 }
 
@@ -96,7 +99,7 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
   const equipmentId = clean(data.equipmentId);
   const toDepot = data.toDepot === true;
   const targetCode = toDepot ? "" : clean(data.targetProjectCode).toUpperCase();
-  if (!equipmentId || (!toDepot && !/^[A-Z0-9_-]{3,40}$/.test(targetCode))) {
+  if (!equipmentId || (!toDepot && (!/^[A-Z0-9_-]{3,40}$/.test(targetCode) || isDepotCode(targetCode)))) {
     throw fail("invalid-argument", "invalid-transfer", "Transfert invalide.");
   }
 
@@ -109,7 +112,7 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
     const user = (await tx.get(db.collection("users").doc(uid))).data() || null;
     const denied = () => fail("permission-denied", "not-tool-manager", "Action réservée au gestionnaire du parc.");
 
-    const fromDepot = equipment.locationType === "depot";
+    const fromDepot = isAtDepot(equipment);
     const sourceCode = clean(equipment.projectCode);
     const source = fromDepot ? null : await loadLocation(tx, db, uid, user, sourceCode);
     const companyId = clean(equipment.companyId) || projectCompanyId(source?.project);
@@ -207,7 +210,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
   const toUid = clean(data.toUid) || null;
   const at = now().toISOString();
   const dueAt = validDueAt(data.dueAt, parisToday(new Date(at)));
-  if (!equipmentId || !/^[A-Z0-9_-]{3,40}$/.test(targetCode) || dueAt === undefined) {
+  if (!equipmentId || !/^[A-Z0-9_-]{3,40}$/.test(targetCode) || isDepotCode(targetCode) || dueAt === undefined) {
     throw fail("invalid-argument", "invalid-loan", "Prêt invalide.");
   }
 
@@ -216,7 +219,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
     const equipment = (await tx.get(equipmentRef)).data();
     if (!equipment) throw fail("not-found", "equipment-not-found", "Outil introuvable.");
     if (equipment.archivedAt) throw fail("failed-precondition", "equipment-archived", "Outil retiré du parc.");
-    if (equipment.locationType === "depot") throw fail("failed-precondition", "at-depot", "Outil au dépôt : transférez-le plutôt.");
+    if (isAtDepot(equipment)) throw fail("failed-precondition", "at-depot", "Outil au dépôt : transférez-le plutôt.");
     if (loanActive(equipment)) throw fail("failed-precondition", "loan-active", "Outil déjà en prêt.");
     const user = (await tx.get(db.collection("users").doc(uid))).data() || null;
     const sourceCode = clean(equipment.projectCode);
@@ -315,7 +318,7 @@ async function syncEquipmentCompany(db, equipmentId) {
   return db.runTransaction(async tx => {
     const ref = db.collection("equipment").doc(equipmentId);
     const equipment = (await tx.get(ref)).data();
-    if (!equipment || clean(equipment.companyId) || equipment.locationType === "depot") return { action: "none" };
+    if (!equipment || clean(equipment.companyId) || isAtDepot(equipment)) return { action: "none" };
     const code = clean(equipment.projectCode);
     if (!code) return { action: "none" };
     const project = (await tx.get(db.collection("chantiers").doc(code))).data();
@@ -329,6 +332,6 @@ async function syncEquipmentCompany(db, equipmentId) {
 }
 
 module.exports = {
-  DEPOT_PREFIX, depotCode, lastSeenProjectCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
+  DEPOT_PREFIX, depotCode, isAtDepot, lastSeenProjectCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
   lendEquipment, returnEquipment, syncEquipmentCompany, requirePaidProject, requirePaidCompany,
 };

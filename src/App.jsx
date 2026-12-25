@@ -229,7 +229,7 @@ import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON }
 import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
-import { selectPlanFiles } from './utils/planAttachments';
+import { checkPlanFiles, pdfFileName, planFileBlob, selectPlanFiles, toPdfDataUrl } from './utils/planAttachments';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
@@ -5078,9 +5078,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       const reader = new FileReader();
       reader.onloadend = () => {
         if (reader.result) {
-          processedFiles.push({ name: file.name, data: reader.result });
+          // Contrôlé sur le contenu : le nom et « accept » se contournent dans la fenêtre de choix.
+          const data = toPdfDataUrl(reader.result);
+          if (data) processedFiles.push({ name: file.name, data });
+          else showFeedbackToast(t('planning.fileNotPdf', { name: file.name }), 'error');
           loadedCount++;
-          if (loadedCount === acceptedFiles.length) {
+          if (loadedCount === acceptedFiles.length && processedFiles.length > 0) {
             updatePlanData(prev => ({ ...prev, files: [...(prev.files || []), ...processedFiles] }));
           }
         }
@@ -5134,46 +5137,33 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   ].join('\n');
 };
 
+  // Seul un vrai PDF s'ouvre, et toujours comme application/pdf : le type enregistré n'est jamais repris, sinon un
+  // fichier HTML s'exécuterait sur l'adresse de l'application.
   const handleDownloadSinglePdf = (fileObj) => {
-    if (!fileObj.data) return;
-    
-    try {
-      // 1. Découpage du bloc data URI pour récupérer le type et les données brutes
-      const arr = fileObj.data.split(',');
-      const mime = arr[0].match(/:(.*?);/)[1] || 'application/pdf';
-      const bstr = atob(arr[1]);
-      let n = bstr.length;
-      const u8arr = new Uint8Array(n);
-      while (n--) {
-        u8arr[n] = bstr.charCodeAt(n);
-      }
-      
-      // 2. Création d'un Blob propre compatible avec iOS
-      const blob = new Blob([u8arr], { type: mime });
-      const blobUrl = URL.createObjectURL(blob);
-
-      // 3. Sur iPhone (Safari PWA), ouvrir dans un nouvel onglet force l'affichage du lecteur PDF natif d'iOS
-      const pdfWindow = window.open(blobUrl, '_blank');
-      
-      if (!pdfWindow) {
-        // Fallback si le popup est bloqué : téléchargement direct via lien temporaire
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = fileObj.name || 'document.pdf';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
-    } catch (e) {
-      console.error("Erreur ouverture PDF sur mobile :", e);
-      // Fallback de secours ultime
+    const blob = planFileBlob(fileObj);
+    if (!blob) {
+      showFeedbackToast(t('planning.fileNotPdf', { name: fileObj?.name || 'document' }), 'error');
+      return;
+    }
+    const blobUrl = URL.createObjectURL(blob);
+    // iPhone (application installée) : un nouvel onglet affiche le lecteur PDF d'iOS. Onglet bloqué : téléchargement.
+    if (!window.open(blobUrl, '_blank')) {
       const link = document.createElement('a');
-      link.href = fileObj.data;
-      link.download = fileObj.name || 'document.pdf';
+      link.href = blobUrl;
+      link.download = pdfFileName(fileObj.name);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
     }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  };
+
+  // Avant d'enregistrer une feuille : null si un fichier n'est pas un PDF (ancienne pièce jointe), à retirer d'abord.
+  const planFilesToSave = (planFiles) => {
+    const { files, refused } = checkPlanFiles(planFiles);
+    if (!refused.length) return files;
+    showFeedbackToast(t('planning.fileNotPdf', { name: refused.map(file => file?.name || 'document').join(', ') }), 'error');
+    return null;
   };
 
   const handleOpenEditPlan = (plan) => {
@@ -9017,6 +9007,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               return;
             }
 
+            const planFiles = planFilesToSave(newPlanData.files);
+            if (!planFiles) return;
+
             const isAllRecipients = selectedIds.includes('all');
             if (selectedIds.length === 0) {
               showFeedbackToast(t('planning.selectRecipient'), 'error');
@@ -9107,7 +9100,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               })),
               date: newPlanData.date,
               formattedDate: formatDateFr(newPlanData.date),
-              files: newPlanData.files,
+              files: planFiles,
               projectCode: myProjectCode,
               teamId: teamId || null,
               scopeType: teamId ? 'team' : isAllRecipients ? 'project' : 'user',
@@ -9403,6 +9396,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <form onSubmit={submitLocked('planEdit', async (e) => {
             e.preventDefault();
             if (!editingPlan.firestoreId || !canManagePlan(editingPlan, planManagementContext)) return;
+            const planFiles = planFilesToSave(editingPlan.files);
+            if (!planFiles) return;
             try {
               const selectedIds = editingPlan.targetUserIds || ['all'];
               const isAll = selectedIds.includes('all');
@@ -9436,7 +9431,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 date: editingPlan.date,
                 formattedDate: formatDateFr(editingPlan.date),
                 tasksList: editingPlan.tasksList,
-                files: editingPlan.files || [],
+                files: planFiles,
                 projectCode: editingPlan.projectCode,
                 teamId: editingPlan.teamId || null,
                 scopeType: editingPlan.teamId ? 'team' : isAll ? 'project' : 'user',

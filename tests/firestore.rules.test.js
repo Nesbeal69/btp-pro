@@ -1617,14 +1617,14 @@ function signupBatch(uid, code, chantierExtra = {}, userExtra = {}) {
 }
 
 test('chantier plan: Essentiel at signup, then written only by the Stripe webhook (never by the browser)', async () => {
-  await assertSucceeds(signupBatch('signup-e', 'PLAN-E', { billingPlan: 'essentiel' }));
+  await assertSucceeds(signupBatch('signup-e', 'CHT-PLANEE', { billingPlan: 'essentiel' }));
   // Pro passe par l'abonnement Stripe : ni choisi à l'inscription, ni rattaché à une entreprise payante.
-  await assertFails(signupBatch('signup-p', 'PLAN-P', { billingPlan: 'pro' }));
-  await assertFails(signupBatch('signup-b', 'PLAN-B', { billingPlan: 'essentiel', billingCompanyId: 'company-a' }));
-  await assertFails(signupBatch('signup-c', 'PLAN-C', { billingPlan: 'essentiel', companyId: 'company-a' }));
-  await assertFails(signupBatch('signup-l', 'PLAN-L', {}));
-  await assertFails(signupBatch('signup-x', 'PLAN-X', { billingPlan: 'gold' }));
-  await assertFails(signupBatch('signup-a', 'PLAN-A', { billingPlan: 'essentiel', status: 'archived' }));
+  await assertFails(signupBatch('signup-p', 'CHT-PLANPP', { billingPlan: 'pro' }));
+  await assertFails(signupBatch('signup-b', 'CHT-PLANBB', { billingPlan: 'essentiel', billingCompanyId: 'company-a' }));
+  await assertFails(signupBatch('signup-c', 'CHT-PLANCC', { billingPlan: 'essentiel', companyId: 'company-a' }));
+  await assertFails(signupBatch('signup-l', 'CHT-PLANLL', {}));
+  await assertFails(signupBatch('signup-x', 'CHT-PLANXX', { billingPlan: 'gold' }));
+  await assertFails(signupBatch('signup-a', 'CHT-PLANAA', { billingPlan: 'essentiel', status: 'archived' }));
 
   // Après l'inscription, un nouveau chantier passe par la Cloud Function createChantier (quota) :
   // ni le compte créateur ni un jeton canCreateChantiers ne peuvent l'écrire directement.
@@ -1659,11 +1659,11 @@ test('chantier plan: Essentiel at signup, then written only by the Stripe webhoo
 
 test('onboarding: only the initial pending state at signup, never written by the browser afterwards', async () => {
   const essentiel = { billingPlan: 'essentiel' };
-  await assertSucceeds(signupBatch('onb-ok', 'ONB-OK', essentiel, { onboarding: { status: 'pending' } }));
+  await assertSucceeds(signupBatch('onb-ok', 'CHT-ONBOKK', essentiel, { onboarding: { status: 'pending' } }));
   // Parcours déjà « terminé », champs en plus ou entreprise posée par le navigateur : refusés.
-  await assertFails(signupBatch('onb-done', 'ONB-DONE', essentiel, { onboarding: { status: 'completed' } }));
-  await assertFails(signupBatch('onb-path', 'ONB-PATH', essentiel, { onboarding: { status: 'pending', path: 'company' } }));
-  await assertFails(signupBatch('onb-co', 'ONB-CO', essentiel, { onboarding: { status: 'pending' }, companyId: 'company-a' }));
+  await assertFails(signupBatch('onb-done', 'CHT-ONBDNE', essentiel, { onboarding: { status: 'completed' } }));
+  await assertFails(signupBatch('onb-path', 'CHT-ONBPTH', essentiel, { onboarding: { status: 'pending', path: 'company' } }));
+  await assertFails(signupBatch('onb-co', 'CHT-ONBCOO', essentiel, { onboarding: { status: 'pending' }, companyId: 'company-a' }));
 
   const db = testEnv.authenticatedContext('onb-ok').firestore();
   await assertFails(updateDoc(doc(db, 'users', 'onb-ok'), { onboarding: { status: 'completed' } }));
@@ -3657,7 +3657,7 @@ test('equipment: closed on an Essentiel chantier for every role, open again from
 
 test('signup: the numeric id must date from the signup itself, so a colleague number cannot be taken', async () => {
   const essentiel = { billingPlan: 'essentiel' };
-  const signup = (name, number, extra = {}) => signupBatch(`num-${name}`, `NUM-${name.toUpperCase()}`, essentiel,
+  const signup = (name, number, extra = {}) => signupBatch(`num-${name}`, `CHT-${name.toUpperCase().padEnd(6, 'X')}`, essentiel,
     { id: number, userIdNum: number, ...extra });
   await assertFails(signup('stolen', 301));
   await assertFails(signup('old', Date.now() - 10 * 60000));
