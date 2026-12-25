@@ -43,7 +43,7 @@ async function seedWorld({ mode = "assignee" } = {}) {
   await db.doc(`companies/${x}`).set({ ownerUid: ids.admX, scope: "company", equipmentMode: mode });
   await db.doc(`companies/${y}`).set({ ownerUid: ids.admY, scope: "company", equipmentMode: "assignee" });
   for (const [code, companyId] of [[a, x], [b, x], [c, y]]) {
-    await db.doc(`chantiers/${code}`).set({ code, name: `Chantier ${code}`, status: "active", mode: "company", companyId });
+    await db.doc(`chantiers/${code}`).set({ code, name: `Chantier ${code}`, status: "active", billingPlan: "pro", mode: "company", companyId });
   }
   const member = (uid, code, extra = {}) => db.doc(`chantier_members/${uid}_${code}`).set({
     userUid: uid, projectCode: code, firstName: "Prénom", name: uid, chantierRole: "member", terrainRole: "compagnon", status: "approved", ...extra,

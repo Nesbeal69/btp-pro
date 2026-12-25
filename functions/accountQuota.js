@@ -3,11 +3,12 @@
 //
 // Limite : companies/{id}.accountLimit (entier, posé côté serveur seulement : offre plafonnée ou sur devis)
 // pour une formule payée, sinon maxAccounts de la formule (null = illimité, aucune requête de comptage).
-// Chantiers archivés et chantiers historiques (sans billingPlan) : hors comptage, comme pour les chantiers.
+// Chantiers archivés ou en lecture seule : hors comptage, comme pour les chantiers.
 // Un dépassement déjà en place (retour en Essentiel) ne retire personne : seul un ajout est refusé.
 
-const { accountLimit, countsTowardQuota, isArchived, isLegacyProject, projectPlanId, PLAN_IDS } = require("./billingPlans");
+const { accountLimit, countsTowardQuota, isArchived, projectPlanId, PLAN_IDS } = require("./billingPlans");
 const { countsAsMission, countsAsSeat } = require("./projectAssignments");
+const { projectCompanyId, scopeProjectDocs } = require("./companyScope");
 
 const clean = value => String(value ?? "").trim();
 const IN_LIMIT = 30;
@@ -17,24 +18,9 @@ const isApprovedAdmin = member => clean(member?.status).toLowerCase() === "appro
 const countsAsAccount = member => isApprovedAdmin(member) || countsAsSeat(member);
 
 // Chantiers comptés avec `project` : même entreprise, sinon même créateur.
-async function scopeProjects(tx, db, project, companyId, company) {
-  const chantiers = db.collection("chantiers");
-  const queries = companyId
-    ? [chantiers.where("companyId", "==", companyId), chantiers.where("billingCompanyId", "==", companyId)]
-    : [];
-  const ownerUid = clean(companyId ? company?.ownerUid : project.createdByUid);
-  if (ownerUid) queries.push(chantiers.where("createdByUid", "==", ownerUid));
-  const snapshots = await Promise.all(queries.map(query => tx.get(query)));
-  const codes = new Set();
-  for (const snapshot of snapshots) {
-    for (const document of snapshot.docs) {
-      const other = document.data();
-      // Chantier rattaché ou facturé à une autre entreprise : jamais compté ici.
-      const foreign = companyId && [other.companyId, other.billingCompanyId].some(value => clean(value) && clean(value) !== companyId);
-      if (!foreign && countsTowardQuota(other)) codes.add(document.id);
-    }
-  }
-  return codes;
+async function scopeCodes(tx, db, project, companyId, company) {
+  const documents = await scopeProjectDocs(tx, db, { companyId, company, creatorUid: project.createdByUid });
+  return new Set(documents.filter(document => countsTowardQuota(document.data())).map(document => document.id));
 }
 
 async function membersOf(tx, db, codes) {
@@ -53,16 +39,15 @@ async function membersOf(tx, db, codes) {
  */
 async function checkAccounts(tx, db, { project, projectCode, uids = [], missions = false }) {
   const unlimited = { limit: null, used: null, exceeded: false };
-  if (isLegacyProject(project)) return unlimited;
   const plan = projectPlanId(project);
   if (missions && plan === PLAN_IDS.ESSENTIEL) return unlimited;
-  const companyId = clean(project.companyId) || clean(project.billingCompanyId);
+  const companyId = projectCompanyId(project);
   const company = companyId ? (await tx.get(db.collection("companies").doc(companyId))).data() || null : null;
   const limit = accountLimit(plan, company);
   if (limit == null) return unlimited;
 
   const reactivating = isArchived(project);
-  const codes = await scopeProjects(tx, db, project, companyId, company);
+  const codes = await scopeCodes(tx, db, project, companyId, company);
   codes.add(projectCode);
   const counts = missions ? countsAsMission : countsAsAccount;
   const before = new Set(missions ? [] : [company?.ownerUid, ...(Array.isArray(company?.adminUids) ? company.adminUids : [])].map(clean).filter(Boolean));

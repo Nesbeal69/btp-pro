@@ -88,3 +88,20 @@ test('profil : lecture seule sans droit ; identité verrouillée après l’accu
   assert.match(first, /autocomplete="organization"/i);
   assert.match(form({ name: 'Prénom Nom' }), /companySite\.identity\.fallbackHint/);
 });
+
+test('fin d’abonnement : choix du chantier à garder actif, lecture seule visible, stockage de la formule', () => {
+  const sites = [site('A'), site('B', { status: 'readonly' }), site('C', { status: 'archived' })];
+  const locked = { ...data, chantiers: sites, projectChoice: { limit: 1, lockAt: null, kept: ['A'], readOnly: 1 }, storage: { used: 1024 ** 3, limit: 1024 ** 3 } };
+  const html = render({ workspace: workspace({ data: locked }) });
+  assert.match(html, /companyPage\.choice\.locked:\{&quot;limit&quot;:1,&quot;count&quot;:1\}/);
+  assert.equal((html.match(/type="radio"/g) || []).length, 2, 'chantier archivé non proposé');
+  assert.match(html, /data-site="B"/, 'lecture seule : visible avec les actifs');
+  assert.match(html, /billing\.readOnly\.badge/);
+  assert.match(html, /companyPage\.storage\.full/);
+  const pending = render({ workspace: workspace({ data: { ...locked, projectChoice: { limit: 3, lockAt: Date.UTC(2027, 0, 9, 12), kept: [], readOnly: 0 } } }) });
+  assert.match(pending, /companyPage\.choice\.pending:.*9 janvier 2027/);
+  assert.match(pending, /type="checkbox"[^>]*name="active-chantier"|name="active-chantier"[^>]*type="checkbox"/);
+  assert.match(pending, /companyPage\.choice\.auto/);
+  assert.doesNotMatch(pending, /name="active-chantier"[^>]*checked|checked=""[^>]*name="active-chantier"/, 'aucun choix supposé');
+  assert.doesNotMatch(render(), /companyPage\.choice/, 'formule suffisante : pas de panneau');
+});

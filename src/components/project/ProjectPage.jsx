@@ -66,7 +66,7 @@ function Person({ person, roleLabels, tone, phone, callLabel }) {
 // - `phones` : numéros déjà visibles dans Effectifs. Le code du chantier n'est montré qu'à un administrateur.
 // - Client, référence et réglages restent réservés aux administrateurs (chantier_private, Cloud Functions).
 export default function ProjectPage({
-  t, locale, today, project, projectCode, archived = false, isAdmin = false, memberships = [], roleLabels = {}, phones = new Map(), teamTones = new Map(),
+  t, locale, today, project, projectCode, archived = false, readOnly = false, isAdmin = false, memberships = [], roleLabels = {}, phones = new Map(), teamTones = new Map(),
   counts, taskCount = 0, tools = [], allTools = false, canAccess, onNavigate, company = null,
   onEditProject = null, scheduleSettings = null, onChangeEntryPolicy = null,
 }) {
@@ -101,7 +101,7 @@ export default function ProjectPage({
       />
       <p className="flex flex-wrap items-center gap-1.5">
         <span className={`${TAG} ${archived || later ? 'border-slate-300 bg-white text-slate-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-          {archived ? t('companyView.status.archived') : later ? t('companyPage.startsOn', { date: formatDay(project.plannedStartDate, locale) }) : t('companyView.status.active')}
+          {archived ? t(readOnly ? 'billing.readOnly.badge' : 'companyView.status.archived') : later ? t('companyPage.startsOn', { date: formatDay(project.plannedStartDate, locale) }) : t('companyView.status.active')}
         </span>
         {project.projectType && <span className={`${TAG} border-slate-300 bg-white text-slate-700`}>{t(`projectForm.types.${project.projectType}`)}</span>}
         {isAdmin && <span className={`${TAG} border-slate-300 bg-white font-mono text-slate-700`}>{t('companySite.project.code', { code: projectCode })}</span>}

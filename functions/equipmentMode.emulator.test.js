@@ -46,8 +46,8 @@ async function seedWorld() {
   }
   await db.doc(`companies/${x}`).set({ ownerUid: ids.admX, scope: "company" });
   await db.doc(`companies/${y}`).set({ ownerUid: ids.admY, scope: "company" });
-  await db.doc(`chantiers/${a}`).set({ code: a, status: "active", mode: "company", companyId: x, createdByUid: ids.admX, conductorIds: [ids.cond] });
-  await db.doc(`chantiers/${b}`).set({ code: b, status: "active", mode: "company", companyId: y, createdByUid: ids.admY });
+  await db.doc(`chantiers/${a}`).set({ code: a, status: "active", billingPlan: "pro", mode: "company", companyId: x, createdByUid: ids.admX, conductorIds: [ids.cond] });
+  await db.doc(`chantiers/${b}`).set({ code: b, status: "active", billingPlan: "pro", mode: "company", companyId: y, createdByUid: ids.admY });
   await member(ids.admX, a, { chantierRole: "admin" });
   await member(ids.admY, b, { chantierRole: "admin" });
   await member(ids.mgr, a, { canManageEquipment: true });
@@ -103,7 +103,7 @@ test("isolation : un administrateur ou un compte hors chantier ne lit pas le mod
 test("ancien chantier sans entreprise : mode « project », sans onboarding ni écriture", { skip }, async () => {
   const w = await seedWorld();
   const solo = code();
-  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", createdByUid: w.ids.mgr });
+  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", billingPlan: "pro", createdByUid: w.ids.mgr });
   await member(w.ids.mgr, solo, { chantierRole: "admin" });
   await member(w.ids.comp, solo);
   const owner = await getEquipmentSetup(db, w.as.mgr, { projectCode: solo });

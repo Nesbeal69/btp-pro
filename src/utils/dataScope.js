@@ -31,7 +31,7 @@ export function managesProject(kind, membership, { canManageProject = () => fals
 export function scopeProjects(kind, { projects = [], memberships = [], canManageProject } = {}) {
   const byCode = new Map((memberships || []).filter(approved).map(membership => [upper(membership.projectCode), membership]));
   return (projects || [])
-    .map(project => ({ code: upper(project?.code || project?.firestoreId), name: clean(project?.name), archived: clean(project?.status).toLowerCase() === 'archived', project }))
+    .map(project => ({ code: upper(project?.code || project?.firestoreId), name: clean(project?.name), archived: ['archived', 'readonly'].includes(clean(project?.status).toLowerCase()), project }))
     .filter(item => item.code && !item.archived && managesProject(kind, byCode.get(item.code), { canManageProject, project: item.project }))
     .map(({ code, name }) => ({ code, name: name || code }))
     .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));

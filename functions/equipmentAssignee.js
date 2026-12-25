@@ -11,7 +11,7 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { isArchived } = require("./billingPlans");
+const { isClosed } = require("./billingPlans");
 const { depotCode, isCompanyAdmin, lastSeenProjectCode, projectCompanyId, requirePaidCompany, requirePaidProject } = require("./equipmentAdmin");
 
 const clean = value => String(value ?? "").trim();
@@ -48,7 +48,7 @@ async function activeCompanyMemberships(db, uid, companyId, tx = null) {
   for (const membership of memberships) {
     const code = clean(membership.projectCode);
     const project = (await read(tx, db.collection("chantiers").doc(code))).data();
-    if (project && !isArchived(project) && projectCompanyId(project) === companyId) result.push({ code, project, membership });
+    if (project && !isClosed(project) && projectCompanyId(project) === companyId) result.push({ code, project, membership });
   }
   return result.sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -178,7 +178,7 @@ async function listEquipmentHolders(db, auth, data = {}) {
     const snap = await db.collection("chantiers").where(field, "==", companyId).get();
     snap.docs.forEach(doc => {
       const project = doc.data();
-      if (!isArchived(project) && projectCompanyId(project) === companyId) projects.set(doc.id, project);
+      if (!isClosed(project) && projectCompanyId(project) === companyId) projects.set(doc.id, project);
     });
   }
   const codes = [...projects.keys()];

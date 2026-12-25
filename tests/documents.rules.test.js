@@ -41,7 +41,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
-    await setDoc(doc(db, 'chantiers', CODE), { code: CODE, status: 'active', mode: 'company', companyId: 'co-1' });
+    await setDoc(doc(db, 'chantiers', CODE), { code: CODE, status: 'active', mode: 'company', companyId: 'co-1', billingPlan: 'pro' });
     const users = {
       own: member('own'), adm: member('adm', { chantierRole: 'admin' }), dir: member('dir', { terrainRole: 'direction_chantier' }),
       w1: member('w1'), w2: member('w2'), gone: member('gone', { status: 'revoked' }),
@@ -140,6 +140,7 @@ test('création : partage choisi (chantier, privé) ou hérité ; sélection uni
   await assertFails(setDoc(doc(as('w2'), base, 's5'), { ...item('s5', { ownerId: 'w2', parentId: 'open', ancestorIds: ['open'], shareSource: 'open' }), ...stamps() }), 'dossier en lecture seule');
 
   await assertSucceeds(setDoc(doc(as('w1'), base, 'f1'), inTeam('f1', 'w1', { kind: 'file', ...fileFields('f1') })));
+  await assertFails(setDoc(doc(as('w1'), base, 'forged'), inTeam('forged', 'w1', { kind: 'file', ...fileFields('forged'), quotaReserved: true })), 'marque à la création');
   await assertFails(setDoc(doc(as('w1'), base, 'f2'), inTeam('f2', 'w1', { kind: 'file', ...fileFields('f2', { size: 26 * 1024 * 1024 }) })), '25 Mo');
   await assertFails(setDoc(doc(as('w1'), base, 'f3'), inTeam('f3', 'w1', { kind: 'file', ...fileFields('f3', { contentType: 'image/svg+xml' }) })), 'SVG');
   await assertFails(setDoc(doc(as('w1'), base, 'f3b'), inTeam('f3b', 'w1', { kind: 'file', ...fileFields('f3b', { contentType: 'text/html' }) })), 'HTML');
@@ -181,6 +182,10 @@ test('Storage : envoi par le propriétaire de la fiche, lecture selon partage et
   await assertFails(uploadBytes(ref(storageAs('w1'), path), new Uint8Array([1, 2]), { contentType: 'application/pdf' }), 'taille déclarée');
   await assertFails(uploadBytes(ref(storageAs('w1'), path), bytes, { contentType: 'text/html' }), 'type déclaré');
   await assertFails(uploadBytes(ref(storageAs('w1'), `chantierDocs/${CODE}/up/autre.pdf`), bytes, { contentType: 'application/pdf' }), 'autre nom');
+  // Point 17 : place réservée par le serveur (reserveDocumentUpload), impossible à poser soi-même.
+  await assertFails(uploadBytes(ref(storageAs('w1'), path), bytes, { contentType: 'application/pdf' }), 'place non réservée');
+  await assertFails(updateDoc(doc(as('w1'), base, 'up'), { quotaReserved: true, updatedAt: serverTimestamp(), updatedBy: 'w1' }), 'marque réservée au serveur');
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), base, 'up'), { quotaReserved: true }));
   await assertSucceeds(uploadBytes(ref(storageAs('w1'), path), bytes, { contentType: 'application/pdf' }));
   await assertFails(uploadBytes(ref(storageAs('w1'), path), bytes, { contentType: 'application/pdf' }), 'pas de remplacement');
 

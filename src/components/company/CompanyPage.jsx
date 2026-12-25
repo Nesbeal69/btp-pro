@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Building2, CreditCard, Clock, Crown, FileText, Lock, Pencil, Plus, RefreshCw, ShieldCheck, UserCog, Users, Warehouse } from 'lucide-react';
+import { Building2, CreditCard, Clock, Crown, FileText, HardDrive, Lock, Pencil, Plus, RefreshCw, ShieldCheck, UserCog, Users, Warehouse } from 'lucide-react';
+import { formatBytes } from '../documents/documentsModel';
 import { hasFullPlan } from '../../utils/billingPlans';
 import { subscriptionView } from '../../utils/billingSubscription';
 import { companyInitials, companyProfileFromCompany, formatSiret, identityIsFallback } from '../../utils/companyProfile';
@@ -14,6 +15,7 @@ import ChantierAdminsPanel from './ChantierAdminsPanel';
 import CompanyAccounts from './CompanyAccounts';
 import CompanyProfileForm from './CompanyProfileForm';
 import CompanySites from './CompanySites';
+import ProjectChoice from './ProjectChoice';
 
 function Identity({ t, company, canEdit, onSave, onNotify }) {
   const [editing, setEditing] = useState(false);
@@ -90,6 +92,20 @@ function Seats({ t, accounts, onShowAccounts }) {
   );
 }
 
+// Fichiers de l'entreprise, tous chantiers confondus (total tenu par le serveur, recompté chaque nuit).
+function Storage({ t, locale, storage }) {
+  const full = storage.used >= storage.limit;
+  return (
+    <Panel id="company-storage" icon={HardDrive} title={t('companyPage.storage.title')}>
+      <p className="text-sm font-bold tabular-nums text-slate-950">{t('companyPage.storage.used', { used: formatBytes(storage.used, locale), limit: formatBytes(storage.limit, locale) })}</p>
+      <div role="progressbar" aria-labelledby="company-storage" aria-valuemin={0} aria-valuemax={storage.limit} aria-valuenow={Math.min(storage.used, storage.limit)} className="mt-2 h-2 overflow-hidden rounded bg-slate-200">
+        <span className={`block h-full ${full ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, (storage.used / storage.limit) * 100)}%` }} />
+      </div>
+      <p className="mt-2 text-[13px] text-slate-600">{t(full ? 'companyPage.storage.full' : 'companyPage.storage.hint')}</p>
+    </Panel>
+  );
+}
+
 function Admins({ t, people, isOwner, planId, onAdd, onRevoke }) {
   return (
     <Panel
@@ -135,7 +151,7 @@ export default function CompanyPage({
   const data = workspace?.data || null;
   const isOwner = data?.me?.isOwner === true;
   const accounts = companyAccounts(data);
-  const sites = workspace ? data?.chantiers || [] : projects.map(project => ({ ...project, status: project.archived ? 'archived' : 'active' }));
+  const sites = workspace ? data?.chantiers || [] : projects.map(project => ({ ...project, status: project.archived ? 'archived' : project.readOnly ? 'readonly' : 'active' }));
   const stats = workspaceStats({ ...data, chantiers: sites });
   const pendingCount = accounts.filter(account => account.status === 'pending').length;
   const name = company?.name || company?.legalName || data?.company?.name || '';
@@ -158,6 +174,11 @@ export default function CompanyPage({
     setPanel(null);
     const notice = delegationNotice({ action: payload.action, ...result });
     onNotify(t(notice.key, { count: notice.count }), 'success');
+    workspace.reload();
+  };
+  const chooseActive = async codes => {
+    const result = await callFunction('chooseActiveChantiers', { codes });
+    onNotify(t(result.applied ? 'companyPage.choice.applied' : 'companyPage.choice.saved'), 'success');
     workspace.reload();
   };
   const confirmRevoke = async () => {
@@ -209,6 +230,14 @@ export default function CompanyPage({
         />
       )}
 
+      {data?.projectChoice && (
+        <ProjectChoice
+          key={`${data.projectChoice.lockAt}:${data.projectChoice.kept.join()}`}
+          t={t} locale={locale} choice={data.projectChoice} sites={sites} canChoose={!workspace.loading}
+          onChoose={chooseActive} onUpgrade={onUpgrade} onNotify={onNotify}
+        />
+      )}
+
       <div className="grid items-start gap-3 md:gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-3 md:space-y-4 lg:col-span-7">
           {workspace?.error ? (
@@ -235,6 +264,7 @@ export default function CompanyPage({
         </div>
         <div className="min-w-0 space-y-3 md:space-y-4 lg:col-span-5">
           {data?.accounts && <Seats t={t} accounts={data.accounts} onShowAccounts={showAccounts} />}
+          {data?.storage && <Storage t={t} locale={locale} storage={data.storage} />}
           <Subscription t={t} locale={locale} planId={planId} company={company} onOpenBilling={onOpenBilling} />
           {depot && <Panel id="company-depot" icon={Warehouse} title={t('dataScope.depot')} description={t('dataScope.depotHint')}>{depot}</Panel>}
           {data && (
