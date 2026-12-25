@@ -203,7 +203,7 @@ export default function Onboarding({
         <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-indigo-500/20 blur-3xl" />
         <div className="relative mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2">
-            <img src="/logo-off.png" alt="" className="h-9 w-9 rounded-lg bg-white/90 object-contain p-0.5" />
+            <img src="/logo-128.png" alt="" className="h-9 w-9 rounded-lg bg-white/90 object-contain p-0.5" />
             <span className="text-base font-black tracking-tight">BÂTIR+ <span className="font-light text-blue-300">PRO</span></span>
           </div>
           <button type="button" onClick={onLogout} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-100 transition hover:bg-white/10 hover:text-white">

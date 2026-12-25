@@ -1,19 +1,18 @@
-# React + Vite
+# BÂTIR+ PRO
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Coordination de chantier entre le terrain et le bureau : planning, réclamations, matériel, pointage, outillage, quitus, documents et sécurité. Aucun devis, facture client ni comptabilité.
 
-Currently, two official plugins are available:
+- Site et application : React + Vite, publiés par Vercel à chaque fusion dans `main`.
+- Serveur : Firebase (Firestore, Auth, Storage, Cloud Functions) dans `functions/`.
+- Règles de travail et design : `CLAUDE.md`, `docs/design-system.md`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Commande | Rôle |
+|---|---|
+| `npm run emulators`, puis `npm run emulators:seed` et `npm run dev:local` | Application locale avec des comptes fictifs |
+| `npm test` | Tests unitaires |
+| `npm run test:rules`, `test:functions-emulator`, `test:documents-rules`, `test:quitus-rules`, `test:company-rules`, `test:rehab-rules` | Tests sur émulateur |
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Ces tests tournent aussi sur chaque PR (`.github/workflows/tests.yml`). Mise en ligne, en-têtes, suivi des erreurs et mentions légales : [docs/lot4-preproduction.md](docs/lot4-preproduction.md).
 
 ## Notifications push (Firebase Cloud Messaging)
 
@@ -113,12 +112,12 @@ Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une
 - Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
 - Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
 
-## Formules Essentiel (gratuite) / Pro (payante), limites imposées côté serveur
+## Formules Essentiel, Équipe, Pro et Entreprise, limites imposées côté serveur
 
-**Essentiel est gratuit** et s'applique à tout chantier sans abonnement actif ; **Pro est la seule offre payante** (mensuelle ou annuelle, abonnement Stripe de l'entreprise, section suivante). Les limites sont toujours actives et imposées par le serveur ; aucune variable d'environnement ne les désactive.
+**Essentiel est gratuit** et s'applique à tout chantier sans abonnement actif. **Équipe, Pro et Entreprise sont payantes** (abonnement Stripe de l'entreprise, section suivante). Les limites exactes (chantiers, équipes, comptes, stockage) sont dans `functions/billingPlans.js`, seule source de vérité ; aucune variable d'environnement ne les désactive.
 
-- `essentiel` : 1 chantier actif par compte (un chantier archivé ne compte plus), 1 équipe active par chantier, 1 administrateur + **5 membres approuvés au maximum** (6 comptes au total), dont 1 chef d'équipe au plus, profils terrain compagnon / compagnon intérimaire / intervenant uniquement (direction de chantier et bureau de coordination : Pro). `pro` : illimité. Les deux incluent tous les outils terrain.
-- La formule appliquée est sur le chantier (`chantiers/{code}.billingPlan`), écrite par le webhook Stripe d'après l'abonnement de l'entreprise. Chantiers sans le champ (antérieurs aux formules, dits historiques) : **Pro pour eux-mêmes**, et **isolés** : ils ne rendent pas le compte Pro, ne comptent pas dans son quota de chantiers et se réactivent librement. Formule d'un compte (quota de chantiers, formule des nouveaux chantiers) : celle de l'abonnement de son entreprise si elle en a déjà eu un (sans abonnement actif : Essentiel), sinon Pro si l'un de ses chantiers non historiques l'est, sinon Essentiel.
+- La formule appliquée est sur le chantier (`chantiers/{code}.billingPlan`), écrite par le webhook Stripe d'après l'abonnement de l'entreprise. Un chantier sans ce champ est Essentiel.
+- Fin d'abonnement, stockage et alertes : [docs/lot2-abonnements-quotas.md](docs/lot2-abonnements-quotas.md).
 - Source de vérité : Cloud Functions appelables (`functions/projectAdmin.js`, région `europe-west9`), règles partagées dans `functions/billingPlans.js` :
   - `createChantier` : quota de chantiers actifs, code unique, adhésion administrateur (rôle Pro remplacé par chef d'équipe en Essentiel) ;
   - `setChantierArchived` : archivage / désarchivage par l'administrateur ; le désarchivage vérifie le quota du propriétaire ;

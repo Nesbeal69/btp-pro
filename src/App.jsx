@@ -51,6 +51,7 @@ import PasswordLinkSection from './components/PasswordLinkSection';
 import { needsEmailConfirmation } from './utils/emailConfirmation';
 import { formatMobile, isValidMobile, mobileFromEvent } from './utils/phone';
 import { memberAccess } from './utils/memberAccess';
+import { reportClientError } from './utils/clientReport';
 import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
@@ -523,6 +524,7 @@ class AppErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error("Erreur de rendu de l'application :", error, info);
+    reportClientError(error, 'render');
   }
 
   render() {

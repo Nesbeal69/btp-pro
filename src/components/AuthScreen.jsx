@@ -38,7 +38,7 @@ function BrandPanel({ t }) {
         <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white lg:h-12 lg:w-12">
-              <img src="/logo-off.png" alt="" className="h-full w-full object-contain" />
+              <img src="/logo-128.png" alt="" className="h-full w-full object-contain" />
             </span>
             <span className="whitespace-nowrap text-2xl font-bold leading-none tracking-tight lg:text-[1.625rem]">
               BÂTIR+ <span className="font-light">PRO</span>

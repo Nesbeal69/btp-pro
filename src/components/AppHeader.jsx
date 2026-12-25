@@ -348,14 +348,14 @@ export default function AppHeader({
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
       <div className="flex h-14 items-center gap-2 px-2 sm:px-4 lg:h-[calc(var(--app-header)-1px)] lg:gap-3 lg:px-6">
         <button type="button" onClick={() => onNavigate('dashboard')} aria-label={t('nav.home')} className={`hidden shrink-0 items-center gap-2 rounded-lg text-left lg:flex ${FOCUS}`}>
-          <img src="/logo-off.png" alt="" className="h-8 w-8 object-contain" />
+          <img src="/logo-128.png" alt="" className="h-8 w-8 object-contain" />
           <span className="whitespace-nowrap text-[15px] font-bold text-slate-950 max-xl:sr-only">BÂTIR+ <span className="font-medium text-blue-600">PRO</span></span>
         </button>
         <nav aria-label={t('nav.breadcrumb')} className="min-w-0 flex-1">
           <ol className="flex min-w-0 items-center text-[13px]">
             <li className="shrink-0">
               <button type="button" onClick={() => onNavigate('dashboard')} aria-label={t('nav.home')} title={t('nav.home')} className={`w-10 md:w-9 ${ICON_BUTTON}`}>
-                <img src="/logo-off.png" alt="" className="h-8 w-8 object-contain lg:hidden" />
+                <img src="/logo-128.png" alt="" className="h-8 w-8 object-contain lg:hidden" />
                 <Home className="hidden h-4 w-4 lg:block" aria-hidden="true" />
               </button>
             </li>
