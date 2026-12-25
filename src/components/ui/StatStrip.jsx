@@ -1,4 +1,5 @@
 import { FOCUS } from './focus';
+import PendingValue from './PendingValue';
 
 // Sens de l'indicateur : trait à gauche et icône. Le libellé dit toujours la même chose que la couleur.
 export const STAT_TONES = Object.freeze({
@@ -10,14 +11,15 @@ export const STAT_TONES = Object.freeze({
 
 // Synthèse compacte : une carte par indicateur, avec un trait de couleur à gauche.
 // items : { id, label, value, Icon, tone (clé de STAT_TONES, « info » par défaut), onClick }.
+// status : 'loading' ou 'error' remplace le chiffre tant que la donnée n'est pas arrivée (il faut alors `t`).
 // Avec onClick, l'indicateur est un bouton (filtre ou raccourci).
-export default function StatStrip({ items, label }) {
+export default function StatStrip({ t, items, label }) {
   const columns = items.length > 3 ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-3';
   return (
     <section aria-label={label} className={`grid gap-2 md:gap-4 ${columns}`}>
-      {items.map(({ id, label: text, value, Icon, tone = 'info', onClick }) => {
+      {items.map(({ id, label: text, value, status = 'ready', Icon, tone = 'info', onClick }) => {
         const Cell = onClick ? 'button' : 'div';
-        const { edge, icon } = STAT_TONES[tone];
+        const { edge, icon } = STAT_TONES[status === 'ready' ? tone : 'info'];
         return (
           <Cell
             key={id}
@@ -29,7 +31,7 @@ export default function StatStrip({ items, label }) {
               {Icon && <Icon className={`hidden h-4 w-4 shrink-0 sm:block ${icon}`} aria-hidden="true" />}
               <span className="min-w-0">{text}</span>
             </span>
-            <span className="text-xl font-extrabold leading-none tabular-nums text-slate-950">{value}</span>
+            <span className="text-xl font-extrabold leading-none tabular-nums text-slate-950">{status === 'ready' ? value : <PendingValue t={t} status={status} />}</span>
           </Cell>
         );
       })}

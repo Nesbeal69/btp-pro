@@ -67,7 +67,7 @@ function Person({ person, roleLabels, tone, phone, callLabel }) {
 // - Client, référence et réglages restent réservés aux administrateurs (chantier_private, Cloud Functions).
 export default function ProjectPage({
   t, locale, today, project, projectCode, archived = false, readOnly = false, isAdmin = false, memberships = [], roleLabels = {}, phones = new Map(), teamTones = new Map(),
-  counts, taskCount = 0, tools = [], allTools = false, canAccess, onNavigate, company = null,
+  counts, dataStatus = {}, taskCount = 0, tools = [], allTools = false, canAccess, onNavigate, company = null,
   onEditProject = null, scheduleSettings = null, onChangeEntryPolicy = null,
 }) {
   const people = projectPeople(memberships, projectCode);
@@ -108,12 +108,13 @@ export default function ProjectPage({
       </p>
 
       <StatStrip
+        t={t}
         label={t('projectPage.stats.label')}
         items={[
-          canAccess('reclamations') && { id: 'reclamations', label: t('projectPage.stats.complaints'), value: counts.reclamationsOpen, Icon: AlertTriangle, tone: counts.reclamationsUrgent > 0 ? 'problem' : counts.reclamationsOpen > 0 ? 'watch' : 'ok', onClick: () => onNavigate('reclamations') },
-          canAccess('requests') && { id: 'requests', label: t('projectPage.stats.requests'), value: counts.requestsPending, Icon: ClipboardList, tone: counts.requestsPending > 0 ? 'watch' : 'ok', onClick: () => onNavigate('requests') },
-          { id: 'people', label: t('projectPage.stats.people'), value: people.length, Icon: Users, onClick: canAccess('workers') ? () => onNavigate('workers') : undefined },
-          canAccess('tools') && { id: 'tools', label: t(allTools ? 'projectPage.stats.tools' : 'projectPage.stats.myTools'), value: equipment.total, Icon: Wrench, tone: equipment.flagged > 0 ? 'watch' : 'info', onClick: () => onNavigate('tools') },
+          canAccess('reclamations') && { id: 'reclamations', label: t('projectPage.stats.complaints'), value: counts.reclamationsOpen, status: dataStatus.reclamationsOpen, Icon: AlertTriangle, tone: counts.reclamationsUrgent > 0 ? 'problem' : counts.reclamationsOpen > 0 ? 'watch' : 'ok', onClick: () => onNavigate('reclamations') },
+          canAccess('requests') && { id: 'requests', label: t('projectPage.stats.requests'), value: counts.requestsPending, status: dataStatus.requestsPending, Icon: ClipboardList, tone: counts.requestsPending > 0 ? 'watch' : 'ok', onClick: () => onNavigate('requests') },
+          { id: 'people', label: t('projectPage.stats.people'), value: people.length, status: dataStatus.fieldTeam, Icon: Users, onClick: canAccess('workers') ? () => onNavigate('workers') : undefined },
+          canAccess('tools') && { id: 'tools', label: t(allTools ? 'projectPage.stats.tools' : 'projectPage.stats.myTools'), value: equipment.total, status: dataStatus.tools, Icon: Wrench, tone: equipment.flagged > 0 ? 'watch' : 'info', onClick: () => onNavigate('tools') },
         ].filter(Boolean)}
       />
 

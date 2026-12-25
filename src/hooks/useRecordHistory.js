@@ -6,6 +6,7 @@ const NONE = [];
 
 // Fiches datées d'un chantier : période récente en direct, mois anciens ajoutés quand `periods` les demande
 // (gardés jusqu'au changement de `scope`). subscribe(contraintes, onDocuments, onError) → arrêt.
+// status : état de toutes les lectures en cours ; stateOf(période) : état d'une période.
 export function useRecordHistory({ scope, specs = NONE, openSpecs = NONE, since, periods = NONE, subscribe }) {
   const wanted = periods.flatMap(period => olderMonths(period, since));
   const [kept, setKept] = useState({ scope, months: NONE });
@@ -18,6 +19,8 @@ export function useRecordHistory({ scope, specs = NONE, openSpecs = NONE, since,
   const [state, setState] = useState({ scope, values: {} });
   const setRef = useRef(null);
   useEffect(() => {
+    // Nouvelle session sur la même portée : ne rien reprendre de la précédente, erreurs comprises.
+    setState({ scope, values: {} });
     const reads = createDocumentSubscriptionSet(
       (read, publish) => subscribe(JSON.parse(read), documents => publish({ documents }), () => publish({ documents: [], error: true })),
       values => setState({ scope, values }),
@@ -34,5 +37,9 @@ export function useRecordHistory({ scope, specs = NONE, openSpecs = NONE, since,
     period => periodState(values || {}, JSON.parse(specsKey), period, since),
     [values, specsKey, since],
   );
-  return { documents, stateOf };
+  const status = useMemo(() => {
+    const reads = JSON.parse(key).map(read => values?.[read]);
+    return reads.some(read => read?.error) ? 'error' : reads.every(Boolean) ? 'ready' : 'loading';
+  }, [values, key]);
+  return { documents, stateOf, status };
 }

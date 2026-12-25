@@ -1,8 +1,12 @@
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
-import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import {
+  clearIndexedDbPersistence, connectFirestoreEmulator, initializeFirestore, memoryLocalCache,
+  persistentLocalCache, persistentMultipleTabManager, terminate, waitForPendingWrites,
+} from "firebase/firestore";
 import { getMessaging, isSupported as isMessagingSupported } from "firebase/messaging";
+import { createLocalData } from "./utils/localData";
 
 // Mode émulateur (npm run dev:local) : projet fictif « demo-… », Auth / Firestore / Functions locaux.
 // Aucun appel aux services de production : un projet « demo- » n'existe pas côté Google.
@@ -53,11 +57,39 @@ export const appCheck =
     : null;
 
 export const auth = getAuth(app);
-export const db = getFirestore(app);
 if (USE_EMULATORS) {
   connectAuthEmulator(auth, `http://${EMULATOR_HOST}:${EMULATOR_PORTS.auth}`, { disableWarnings: true });
-  connectFirestoreEmulator(db, EMULATOR_HOST, EMULATOR_PORTS.firestore);
 }
+
+// Cache Firestore sur disque, partagé entre les onglets et effacé en fin de session (utils/localData.js).
+// `db` change donc à la déconnexion : l'importer directement, ne pas en garder de copie (voir onDbChange).
+function openFirestore(persistent) {
+  const firestore = initializeFirestore(app, {
+    localCache: persistent ? persistentLocalCache({ tabManager: persistentMultipleTabManager() }) : memoryLocalCache(),
+  });
+  if (USE_EMULATORS) connectFirestoreEmulator(firestore, EMULATOR_HOST, EMULATOR_PORTS.firestore);
+  return firestore;
+}
+export let db;
+let dbListener = null;
+export const localData = createLocalData({
+  storage: () => window.localStorage,
+  session: () => window.sessionStorage,
+  open: openFirestore,
+  close: terminate,
+  erase: clearIndexedDbPersistence,
+  onOpen: firestore => { db = firestore; dbListener?.(firestore); },
+});
+export function onDbChange(listener) {
+  dbListener = listener;
+  listener(db);
+}
+
+// Avant une déconnexion : laisse 3 s aux saisies pas encore envoyées, effacées ensuite avec le cache.
+export const flushPendingWrites = () => Promise.race([
+  waitForPendingWrites(db).catch(() => {}),
+  new Promise(resolve => { setTimeout(resolve, 3000); }),
+]);
 
 // Google Analytics n'est plus chargé automatiquement : il dépose des traceurs soumis
 // au consentement préalable (CNIL). N'appeler enableAnalytics() qu'après un accord

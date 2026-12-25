@@ -1,20 +1,22 @@
 import { CalendarClock } from 'lucide-react';
 import { FOCUS } from '../ui/focus';
+import PendingValue from '../ui/PendingValue';
 import PanelTitle from './PanelTitle';
 import { KPI_VALUE, PANEL_LINK } from './widgetStyle';
 
 // Réclamations en cours et leur nombre de RDV. Les RDV du jour ont leur propre bouton, en orange, pour ne pas être
 // oubliés ; il n'existe pas les autres jours. Le détail est dans l'agenda des réclamations.
-export default function ReclamationsCard({ t, count, appointments, onOpen, onOpenToday }) {
-  const { total, today } = appointments;
+export default function ReclamationsCard({ t, count, status = 'ready', appointments, onOpen, onOpenToday }) {
+  const ready = status === 'ready';
+  const { total, today } = ready ? appointments : { total: 0, today: 0 };
   return (
     <section aria-labelledby="dashboard-reclamations-title" data-kpi="reclamationsOpen" className={`${PANEL_LINK} @container`}>
       <div className="flex h-full flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 items-center gap-4">
-          <span className={KPI_VALUE}>{count}</span>
+          <span className={KPI_VALUE}>{ready ? count : <PendingValue t={t} status={status} />}</span>
           <div className="min-w-0">
             <PanelTitle id="dashboard-reclamations-title" onOpen={onOpen}>{t('dashboard.widgets.reclamationsTitle')}</PanelTitle>
-            <p className="text-[13px] text-slate-700">{total > 0 ? t('dashboard.widgets.rdvIncluded', { count: total }) : t('dashboard.widgets.rdvNone')}</p>
+            {ready && <p className="text-[13px] text-slate-700">{total > 0 ? t('dashboard.widgets.rdvIncluded', { count: total }) : t('dashboard.widgets.rdvNone')}</p>}
           </div>
         </div>
         {today > 0 && (
