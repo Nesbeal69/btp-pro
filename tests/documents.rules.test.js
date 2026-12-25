@@ -207,3 +207,22 @@ test('Storage : envoi par le propriétaire de la fiche, lecture selon partage et
   });
   await assertFails(getBytes(ref(storageAs('w1'), path)), 'propriétaire révoqué');
 });
+
+test('intérimaire et externe : fiches et fichiers partagés fermés après la date de fin', async () => {
+  await env.withSecurityRulesDisabled(context => uploadBytes(
+    ref(context.storage(), `chantierDocs/${CODE}/pub/plan.pdf`), new Uint8Array(5), { contentType: 'application/pdf' }));
+  await seedDoc('pub', item('pub', { kind: 'file', ...fileFields('pub', { uploadState: 'ready' }) }));
+  const seedEnd = (assignmentType, endAt) => env.withSecurityRulesDisabled(context => setDoc(
+    doc(context.firestore(), 'chantier_members', `w1_${CODE}`), member('w1', { assignmentType, endAt })));
+  const file = () => getBytes(ref(storageAs('w1'), `chantierDocs/${CODE}/pub/plan.pdf`));
+  const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  for (const type of ['interim', 'external']) {
+    await seedEnd(type, day(2));
+    await assertSucceeds(getDoc(doc(as('w1'), base, 'pub')));
+    await assertSucceeds(file());
+    await seedEnd(type, day(-2));
+    await assertFails(getDoc(doc(as('w1'), base, 'pub')));
+    await assertFails(getDocs(chantierQuery('w1')));
+    await assertFails(file());
+  }
+});

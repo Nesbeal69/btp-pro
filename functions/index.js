@@ -7,6 +7,8 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const projectAdmin = require("./projectAdmin");
+const accountAdmin = require("./accountAdmin");
+const { appCheckEnforced, requireCallRate } = require("./callGuard");
 const stripeBilling = require("./stripeBilling");
 const onboarding = require("./onboarding");
 const companyAdmin = require("./companyAdmin");
@@ -41,9 +43,15 @@ const invalidTokenCodes = new Set([
 ]);
 
 // Mutations soumises aux limites de la formule : le serveur est la seule source de vérité.
-function adminCallable(handler) {
-  return onCall({ region }, request => handler(db, request.auth, request.data || {}));
+const callableOptions = { region, enforceAppCheck: appCheckEnforced() };
+function adminCallable(handler, options = () => undefined) {
+  return onCall(callableOptions, request => {
+    requireCallRate(request);
+    return handler(db, request.auth, request.data || {}, options());
+  });
 }
+const authAdmin = () => ({ authAdmin: require("firebase-admin/auth").getAuth() });
+const bucketAdmin = () => ({ bucket: require("firebase-admin/storage").getStorage().bucket() });
 exports.createChantier = adminCallable(projectAdmin.createChantier);
 exports.updateChantierDetails = adminCallable(projectAdmin.updateChantierDetails);
 exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
@@ -52,7 +60,11 @@ exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
 exports.revokeMember = adminCallable(projectAdmin.revokeMember);
 exports.updateMemberPermissions = adminCallable(projectAdmin.updateMemberPermissions);
+exports.updateMemberProfile = adminCallable(projectAdmin.updateMemberProfile);
 exports.approveMember = adminCallable(projectAdmin.approveMember);
+// Refus d'une inscription et suppression de son compte : fiche, coordonnées et compte de connexion ensemble.
+exports.rejectAccount = adminCallable(accountAdmin.rejectAccount, authAdmin);
+exports.deleteMyAccount = adminCallable(accountAdmin.deleteMyAccount, authAdmin);
 // Sas d'entrée par code chantier : intérim / mission, politique d'entrée.
 exports.assignInterim = adminCallable(projectAdmin.assignInterim);
 exports.endMission = adminCallable(projectAdmin.endMission);
@@ -74,10 +86,7 @@ exports.listEquipmentHolders = adminCallable(equipmentAssignee.listEquipmentHold
 // Documents du chantier : partage (avec héritage), archivage et suppression définitive, jamais écrits par le navigateur.
 exports.setDocumentShare = adminCallable(chantierDocuments.setDocumentShare);
 exports.setDocumentArchived = adminCallable(chantierDocuments.setDocumentArchived);
-exports.deleteDocumentItem = onCall({ region }, request => {
-  const { getStorage } = require("firebase-admin/storage");
-  return chantierDocuments.deleteDocumentItem(db, request.auth, request.data || {}, { bucket: getStorage().bucket() });
-});
+exports.deleteDocumentItem = adminCallable(chantierDocuments.deleteDocumentItem, bucketAdmin);
 // Changement d'équipe ou fin d'adhésion : équipe recopiée sur les outils détenus (lecture du chef d'équipe).
 exports.syncHolderEquipment = onDocumentWritten(
   { document: "chantier_members/{membershipId}", region, retry: true },
@@ -184,7 +193,8 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
 }
 
 function billingCallable(handler) {
-  return onCall({ region, secrets: [stripeSecretKey] }, async request => {
+  return onCall({ ...callableOptions, secrets: [stripeSecretKey] }, async request => {
+    requireCallRate(request);
     try {
       return await handler(db, request.auth, request.data || {}, stripeConfig());
     } catch (error) {

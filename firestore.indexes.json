@@ -27,6 +27,20 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "endAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "chantier_members",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "projectCode",
           "order": "ASCENDING"
         },

@@ -88,7 +88,7 @@ test('charge utile envoyée au serveur', () => {
   assert.deepEqual(decisionPayload('m1', { type: 'permanent', endAt: '', extraProjectCodes: ['cht-bbbbbb'] }),
     { membershipId: 'm1', type: 'permanent', terrainRole: 'compagnon', extraProjectCodes: ['CHT-BBBBBB'] });
   assert.deepEqual(decisionPayload('m1', { type: 'interim', endAt: '2026-04-30', extraProjectCodes: [] }, { role: 'Compagnon' }),
-    { membershipId: 'm1', type: 'interim', terrainRole: 'compagnon', endAt: '2026-04-30', profile: { role: 'Compagnon' } });
+    { membershipId: 'm1', type: 'interim', terrainRole: 'compagnon', endAt: '2026-04-30', profile: { role: 'Compagnon' }, accessScope: 'membership' });
   // Rôle et équipe choisis transmis ; pas d'équipe pour la direction ou le bureau.
   assert.deepEqual(decisionPayload('m1', { ...EMPTY_DECISION, terrainRole: 'chef_equipe', teamId: 'team-a' }),
     { membershipId: 'm1', type: 'permanent', terrainRole: 'chef_equipe', teamId: 'team-a' });
