@@ -53,7 +53,7 @@ test('premier chargement : fichiers versionnés gardés un an, une seule langue 
   const { headers } = JSON.parse(await root('vercel.json'));
   const assets = headers.find(rule => rule.source === '/assets/(.*)');
   assert.match(assets.headers[0].value, /max-age=31536000, immutable/);
-  for (const file of ['src/App.jsx', 'src/main.jsx', 'src/i18n/I18nProvider.jsx', 'src/i18n/LanguageSelector.jsx', 'src/i18n/dictionaries.js']) {
+  for (const file of ['src/App.jsx', 'src/AppShell.jsx', 'src/main.jsx', 'src/i18n/I18nProvider.jsx', 'src/i18n/LanguageSelector.jsx', 'src/i18n/dictionaries.js']) {
     assert.doesNotMatch(await root(file), /^import .*(\/translations|locales\/(en|pt|ro))/m, file);
   }
 });

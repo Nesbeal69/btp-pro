@@ -92,7 +92,7 @@ test('29 : l’accueil et Réclamations comptent les mêmes urgences', () => {
 
 test('30 : aucune date du jour calculée en UTC dans les écrans et les fonctions', async () => {
   assert.equal(loanOverdue({ dueAt: '2026-12-24' }, '2026-12-25'), true);
-  for (const file of ['src/App.jsx', 'src/components/AccessDecisionSheet.jsx', 'src/components/equipment/equipmentModel.js',
+  for (const file of ['src/App.jsx', 'src/AppShell.jsx', 'src/hooks/useGuestState.js', 'src/utils/browserState.js', 'src/components/AccessDecisionSheet.jsx', 'src/components/equipment/equipmentModel.js',
     'src/components/equipment/EquipmentSheets.jsx', 'src/utils/accessDecision.js', 'functions/projectAdmin.js', 'functions/equipmentAdmin.js']) {
     const source = await readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /new Date\(\)\.toISOString\(\)\.slice\(0, 10\)|now\(\)\.toISOString\(\)\.slice\(0, 10\)/, file);
@@ -103,4 +103,21 @@ test('20 : demande de numéro à un collègue sans numéro interne, rattachée p
   const app = await readFile(new URL('../App.jsx', import.meta.url), 'utf8');
   assert.match(app, /targetUserId: workerId \?\? null/, 'Firestore refuse une valeur undefined');
   assert.match(app, /req\.targetUid\s*\? req\.targetUid === authUserUid/, 'jamais null === null');
+});
+
+test('connexion : la purge et la préparation du cache passent toujours avant, dans App.jsx', async () => {
+  const app = await readFile(new URL('../App.jsx', import.meta.url), 'utf8');
+  const inOrder = (start, end, steps) => {
+    const from = app.indexOf(start);
+    const body = app.slice(from, app.indexOf(end, from));
+    assert.ok(from > 0 && body, start);
+    const positions = steps.map(step => { const at = body.indexOf(step); assert.ok(at >= 0, step); return at; });
+    assert.deepEqual(positions, [...positions].sort((a, b) => a - b), start);
+  };
+  inOrder('onAuthStateChanged(auth, async user', 'setLoadingUser(false);\n        }\n      });', [
+    'localData.claim(user.uid) : localSession.localData.release()', 'if (signupBusyRef.current) return;', 'await localDataReady;',
+    'await signOut(auth);', 'await followProfile(user)', 'setCurrentUser({',
+  ]);
+  inOrder('const handleLogin = async', 'const handleForgotPassword', ['setPersistence(', 'localData.prepare(stayConnected)', 'signInWithEmailAndPassword(', 'getDoc(']);
+  inOrder('const handleRegister = async', 'const handleLogout', ['localData.prepare(', 'createUserWithEmailAndPassword(', 'registrationBatch.commit()']);
 });
