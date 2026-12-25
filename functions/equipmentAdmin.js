@@ -12,7 +12,7 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { LIMIT_REASONS, PLAN_IDS, companyPlanId, hasPaidFeatures, isArchived, projectPlanId } = require("./billingPlans");
+const { LIMIT_REASONS, PLAN_IDS, companyPlanId, hasPaidFeatures, isClosed, projectPlanId } = require("./billingPlans");
 const { canAdministerProject } = require("./projectAdmin");
 
 const clean = value => String(value ?? "").trim();
@@ -127,7 +127,7 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
       if (!fromDepot && targetCode === sourceCode) throw fail("failed-precondition", "same-location", "Déjà à cet emplacement.");
       target = await loadLocation(tx, db, uid, user, targetCode);
       if (!target.project) throw fail("not-found", "project-not-found", "Chantier introuvable.");
-      if (isArchived(target.project)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+      if (isClosed(target.project)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé ou en lecture seule.");
       if (projectCompanyId(target.project) !== companyId) {
         throw fail("failed-precondition", "other-company", "Ce chantier appartient à une autre entreprise.");
       }
@@ -229,7 +229,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
     if (targetCode === sourceCode) throw fail("failed-precondition", "same-location", "Déjà à cet emplacement.");
     const target = (await tx.get(db.collection("chantiers").doc(targetCode))).data();
     if (!target) throw fail("not-found", "project-not-found", "Chantier introuvable.");
-    if (isArchived(target)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+    if (isClosed(target)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé ou en lecture seule.");
     if (projectCompanyId(target) !== companyId) {
       throw fail("failed-precondition", "other-company", "Ce chantier appartient à une autre entreprise.");
     }

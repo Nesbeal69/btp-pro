@@ -81,7 +81,7 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
         <ProjectIcon className="hidden h-4 w-4 shrink-0 text-slate-500 sm:block" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
         <span className={`h-2 w-2 shrink-0 rounded-full ${project.archived ? 'bg-slate-400' : 'bg-emerald-600'}`} aria-hidden="true" />
-        <span className="sr-only">{project.archived ? t('billing.archive.badge') : t('common.active')}</span>
+        <span className="sr-only">{project.archived ? t(project.readOnly ? 'billing.readOnly.badge' : 'billing.archive.badge') : t('common.active')}</span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
 
@@ -100,7 +100,7 @@ function ProjectSwitcher({ t, project, onNavigateHome }) {
                 >
                   <span className="truncate">{item.name}</span>
                   {item.archived && (
-                    <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{t('billing.archive.badge')}</span>
+                    <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{t(item.readOnly ? 'billing.readOnly.badge' : 'billing.archive.badge')}</span>
                   )}
                   {item.isCurrent && !item.archived && (
                     <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">{t('common.active')}</span>

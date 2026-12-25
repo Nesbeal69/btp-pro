@@ -36,7 +36,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
-    await setDoc(doc(db, 'chantiers', CODE), { code: CODE, status: 'active', mode: 'company', companyId: 'co-1' });
+    await setDoc(doc(db, 'chantiers', CODE), { code: CODE, status: 'active', mode: 'company', companyId: 'co-1', billingPlan: 'pro' });
     const members = { adm: { chantierRole: 'admin' }, w1: {}, w2: {}, del: { canManageQuitus: true }, gone: { status: 'revoked', canManageQuitus: true } };
     for (const [uid, extra] of Object.entries(members)) {
       await setDoc(doc(db, 'users', uid), { status: 'approved', companyId: 'co-1', companyRole: 'member' });

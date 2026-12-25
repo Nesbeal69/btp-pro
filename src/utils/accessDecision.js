@@ -59,7 +59,7 @@ export function administeredProjects(projects, myMemberships, currentCode) {
     .map(membership => upper(membership.projectCode)));
   return (projects || [])
     .map(project => ({ code: upper(project?.code || project?.firestoreId), name: clean(project?.name), status: clean(project?.status).toLowerCase() }))
-    .filter(project => project.code && project.code !== current && project.status !== 'archived' && adminCodes.has(project.code))
+    .filter(project => project.code && project.code !== current && !['archived', 'readonly'].includes(project.status) && adminCodes.has(project.code))
     .map(({ code, name }) => ({ code, name: name || code }))
     .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
 }

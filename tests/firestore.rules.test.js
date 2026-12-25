@@ -144,6 +144,7 @@ test.beforeEach(async () => {
       ownerId: 'conductor-a',
       conductorIds: ['conductor-a'],
       createdByUid: 'conductor-a',
+      billingPlan: 'pro',
     });
     await setDoc(doc(db, 'chantiers', 'SITE-2'), {
       code: 'SITE-2',
@@ -152,6 +153,7 @@ test.beforeEach(async () => {
       ownerId: 'conductor-a',
       conductorIds: ['conductor-a'],
       createdByUid: 'conductor-a',
+      billingPlan: 'pro',
     });
     for (const [uid, status] of [
       ['pending-member', 'pending'],
@@ -1714,18 +1716,19 @@ test('Essentiel chantier: Pro-only roles, team leads and direct team creation ar
   await assertFails(updateDoc(doc(adminDb, 'chantier_teams', 'team-a'), { status: 'archived', updatedAt: 'x' }));
 });
 
-test('legacy chantier without billingPlan keeps every Pro role and team creation', async () => {
+test('chantier without billingPlan is Essentiel: no Pro role, no second team, no tools (point 18)', async () => {
+  await testEnv.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan: deleteField() }));
   const adminDb = testEnv.authenticatedContext('admin-a').firestore();
   const member = doc(adminDb, 'chantier_members', `worker-c_${projectCode}`);
-  await assertSucceeds(updateDoc(member, { terrainRole: 'bureau_coordination' }));
-  await assertSucceeds(updateDoc(member, { terrainRole: 'direction_chantier' }));
-  await assertSucceeds(setDoc(doc(adminDb, 'chantier_teams', 'team-legacy'), {
+  await assertFails(updateDoc(member, { terrainRole: 'bureau_coordination' }));
+  await assertFails(updateDoc(member, { terrainRole: 'direction_chantier' }));
+  await assertFails(setDoc(doc(adminDb, 'chantier_teams', 'team-legacy'), {
     projectCode, name: 'Équipe legacy', createdByUid: 'admin-a', status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }));
 });
 
-test('archived chantier stays readable by its members but refuses every client write', async () => {
+for (const closedStatus of ['archived', 'readonly']) test(`${closedStatus} chantier stays readable by its members but refuses every client write`, async () => {
   const leadDb = testEnv.authenticatedContext('lead-a').firestore();
   const plan = {
     projectCode, teamId: 'team-a', scopeType: 'team', createdByUid: 'lead-a',
@@ -1736,7 +1739,7 @@ test('archived chantier stays readable by its members but refuses every client w
   await assertSucceeds(updateDoc(doc(leadDb, 'pointages', 'pointage-a'), { hours: 8 }));
   await assertSucceeds(updateDoc(doc(leadDb, 'reclamations', 'reclamation-a'), { observation: 'Avant' }));
   await testEnv.withSecurityRulesDisabled(async context => {
-    await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { status: 'archived' });
+    await updateDoc(doc(context.firestore(), 'chantiers', projectCode), { status: closedStatus });
   });
   const adminDb = testEnv.authenticatedContext('admin-a').firestore();
   const workerDb = testEnv.authenticatedContext('worker-a').firestore();
@@ -1760,6 +1763,22 @@ test('archived chantier stays readable by its members but refuses every client w
   await assertFails(setDoc(doc(leadDb, 'reclamations', 'after-archive'), {
     projectCode, teamId: 'team-a', targetTeamIds: ['team-a'], scopeType: 'team', createdByUid: 'lead-a', createdBy: 'Chef',
   }));
+});
+
+test('billing alerts and storage usage are server-only; a project admin cannot reopen a read-only chantier (points 14, 16, 17)', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'billingAlerts', 'x'), { status: 'open' });
+    await setDoc(doc(db, 'storageUsage', 'company-a'), { bytes: 1 });
+    await updateDoc(doc(db, 'chantiers', projectCode), { status: 'readonly' });
+  });
+  const adminDb = testEnv.authenticatedContext('admin-a').firestore();
+  for (const path of [['billingAlerts', 'x'], ['storageUsage', 'company-a']]) {
+    await assertFails(getDoc(doc(adminDb, ...path)));
+    await assertFails(setDoc(doc(adminDb, ...path), { bytes: 0 }));
+  }
+  await assertSucceeds(getDoc(doc(adminDb, 'chantiers', projectCode)));
+  await assertFails(updateDoc(doc(adminDb, 'chantiers', projectCode), { status: 'active' }));
 });
 
 test('admin-only chantier details are hidden from team leads and workers and never written by the browser', async () => {

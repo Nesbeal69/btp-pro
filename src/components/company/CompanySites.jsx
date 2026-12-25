@@ -11,6 +11,7 @@ const TAG = 'inline-flex items-center whitespace-nowrap rounded border px-1.5 py
 
 function SiteStatus({ t, locale, today, site }) {
   if (site.status === 'archived') return <span className={`${TAG} border-slate-300 bg-slate-100 text-slate-700`}>{t('companyView.status.archived')}</span>;
+  if (site.status === 'readonly') return <span className={`${TAG} border-amber-300 bg-amber-50 text-amber-900`}>{t('billing.readOnly.badge')}</span>;
   if (startsLater(site, today)) {
     return <span className={`${TAG} border-slate-300 bg-white text-slate-700`}>{t('companyPage.startsOn', { date: formatDay(site.plannedStartDate, locale) })}</span>;
   }

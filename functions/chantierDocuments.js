@@ -11,6 +11,8 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
+const { isArchived, isReadOnly } = require("./billingPlans");
+const { releaseStorage } = require("./storageQuota");
 
 const SCOPES = Object.freeze(["chantier", "selected", "private", "inherit"]);
 const PERMISSIONS = Object.freeze(["read", "edit"]);
@@ -43,7 +45,8 @@ async function loadContext(db, auth, data) {
     throw fail("permission-denied", "not-a-member", "Accès au chantier requis.");
   }
   if (!project.exists) throw fail("not-found", "project-not-found", "Chantier introuvable.");
-  if (project.data()?.status === "archived") throw fail("failed-precondition", "project-archived", "Chantier archivé.");
+  if (isArchived(project.data())) throw fail("failed-precondition", "project-archived", "Chantier archivé.");
+  if (isReadOnly(project.data())) throw fail("failed-precondition", "project-read-only", "Chantier en lecture seule.");
   const items = project.ref.collection("documents");
   const itemSnap = await items.doc(itemId).get();
   if (!itemSnap.exists) throw fail("not-found", "item-not-found", "Élément introuvable.");
@@ -160,6 +163,7 @@ async function deleteDocumentItem(db, auth, data = {}, { bucket = null } = {}) {
     await Promise.all(paths.map(path => bucket.file(path).delete({ ignoreNotFound: true })));
   }
   await commitInChunks(db, all.map(entry => batch => batch.delete(items.doc(entry.id))));
+  await releaseStorage(db, projectCode, all.filter(entry => entry.quotaReserved === true || entry.uploadState === "ready"));
   return { projectCode, itemId: item.id, deleted: all.length, files: paths.length };
 }
 

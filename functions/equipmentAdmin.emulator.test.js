@@ -37,10 +37,10 @@ async function seedWorld() {
   }
   await db.doc(`companies/${companyId}`).set({ ownerUid: `adm-${companyId}`, scope: "company" });
   for (const project of [a, b]) {
-    await db.doc(`chantiers/${project}`).set({ code: project, status: "active", mode: "company", companyId, createdByUid: `adm-${companyId}` });
+    await db.doc(`chantiers/${project}`).set({ code: project, status: "active", billingPlan: "pro", mode: "company", companyId, createdByUid: `adm-${companyId}` });
     await db.doc(`chantier_members/adm-${companyId}_${project}`).set({ userUid: `adm-${companyId}`, projectCode: project, chantierRole: "admin", status: "approved" });
   }
-  await db.doc(`chantiers/${other}`).set({ code: other, status: "active", mode: "company", companyId: "co-autre" });
+  await db.doc(`chantiers/${other}`).set({ code: other, status: "active", billingPlan: "pro", mode: "company", companyId: "co-autre" });
   await db.doc(`chantier_members/out-${companyId}_${other}`).set({ userUid: `out-${companyId}`, projectCode: other, chantierRole: "admin", status: "approved" });
   // Gestionnaire outillage sur A seulement ; chef d'équipe sur A.
   await db.doc(`chantier_members/mgr-${companyId}_${a}`).set({ userUid: `mgr-${companyId}`, projectCode: a, chantierRole: "member", terrainRole: "compagnon", canManageEquipment: true, status: "approved" });
@@ -113,7 +113,7 @@ test("entreprise à la création (déclencheur) et migration : simulation sans �
   assert.equal((await syncEquipmentCompany(db, fresh)).action, "none");
 
   // Ancien outil sans entreprise, outil d'un chantier sans entreprise (reste lisible tel quel).
-  await db.doc(`chantiers/${w.a}-SOLO`).set({ code: `${w.a}-SOLO`, status: "active", createdByUid: "x" });
+  await db.doc(`chantiers/${w.a}-SOLO`).set({ code: `${w.a}-SOLO`, status: "active", billingPlan: "pro", createdByUid: "x" });
   await db.doc(`equipment/legacy-${w.companyId}`).set({ projectCode: w.b, id: "L-1", assignedTo: "Dépôt Central", notes: [{ id: "old" }] });
   await db.doc(`equipment/solo-${w.companyId}`).set({ projectCode: `${w.a}-SOLO`, id: "S-1" });
 
@@ -218,7 +218,7 @@ test("prêt : droits, isolation entre entreprises et contrôles", { skip }, asyn
 
   // Chantier sans entreprise : pas de prêt possible.
   const solo = `${w.a}-SOLO`;
-  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", createdByUid: `adm-${w.companyId}` });
+  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", billingPlan: "pro", createdByUid: `adm-${w.companyId}` });
   await db.doc(`chantier_members/adm-${w.companyId}_${solo}`).set({ userUid: `adm-${w.companyId}`, projectCode: solo, chantierRole: "admin", status: "approved" });
   await db.doc(`equipment/solo-${w.companyId}`).set({ projectCode: solo, id: "S-1" });
   await rejectsWith(lendEquipment(db, w.admin, { equipmentId: `solo-${w.companyId}`, targetProjectCode: w.b }), "no-company");

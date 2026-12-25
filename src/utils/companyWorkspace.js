@@ -10,7 +10,8 @@ const normalize = value => clean(value).normalize('NFD').replace(/[̀-ͯ]/g, '')
 export function filterChantiers(chantiers, { filter = 'active', search = '' } = {}) {
   const needle = normalize(search);
   return (Array.isArray(chantiers) ? chantiers : []).filter(chantier => {
-    if (filter !== 'all' && chantier.status !== filter) return false;
+    // Lecture seule : rangé avec les actifs, pour rester visible sans changer de filtre.
+    if (filter !== 'all' && (chantier.status === 'readonly' ? 'active' : chantier.status) !== filter) return false;
     if (!needle) return true;
     return [chantier.name, chantier.code, chantier.city].some(value => normalize(value).includes(needle));
   });
@@ -131,6 +132,7 @@ const ERROR_KEYS = Object.freeze({
   'creator-required': 'companyView.errors.creatorRequired',
   'not-company-project': 'companyView.errors.notCompanyProject',
   'invalid-delegation': 'companyView.errors.invalid',
+  'invalid-choice': 'companyView.errors.invalid',
   'delegation-requires-pro': 'billing.limitReached.delegateAdmin',
   'limit-accounts': 'billing.limitReached.addAccountShort',
 });
