@@ -1,3 +1,4 @@
+const { memberRight } = require("./memberAccess");
 const { restModeAllowsDelivery } = require("./workSchedule");
 
 const tabPermissions = {
@@ -69,7 +70,7 @@ function hasTabAccess({ project, membership, user, tabName, teamId = null, activ
       || (membership.terrainRole === "chef_equipe" && teamId != null && membership.teamId === teamId)
     ));
   return isProjectAdmin(project, membership, user)
-    || !permissionField || user[permissionField] === true || hasCapability;
+    || !permissionField || memberRight(membership, user, permissionField) || hasCapability;
 }
 
 function selectEligibleRecipients({ projectCode, project, tabName, targetUserId,

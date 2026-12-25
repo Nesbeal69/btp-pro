@@ -31,10 +31,10 @@ test('carte : tous les destinataires d’une feuille partagée, chaque créneau,
   const html = render({});
   assert.match(html, /planning\.for <strong[^>]*>Alice Test, Bruno Test<\/strong>/);
   assert.match(html, /D:2026-12-15/);
-  assert.match(html, /MATIN \(08:00 - 12:00\)/);
+  assert.match(html, /08:00 - 12:00<\/p><p[^>]*>Matin</);
   assert.match(html, /Logement 12/);
   assert.match(html, /Pose radiateur/);
-  assert.match(html, /APRÈS-MIDI \(13:00 - 17:00\)/);
+  assert.match(html, /13:00 - 17:00<\/p><p[^>]*>Après-midi</);
   assert.match(html, /plan\.pdf/);
   assert.match(html, /planning\.openPdf/);
 });
@@ -44,7 +44,7 @@ test('carte : Modifier / Supprimer seulement avec le droit, mise en colonne en m
   const managed = render({ canManage: true, stacked: true, isToday: true });
   assert.match(managed, /common\.edit/);
   assert.match(managed, /common\.delete/);
-  assert.match(managed, /planning\.today/);
+  assert.match(managed, /planning\.matrix\.today/);
   assert.doesNotMatch(managed, /md:flex-row|md:w-72/);
   assert.match(render({}), /md:flex-row/);
 });

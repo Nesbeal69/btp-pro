@@ -10,7 +10,12 @@
     "migrate:legacy-reclamations": "node migrateLegacyReclamations.js",
     "migrate:legacy-equipment": "node migrateLegacyEquipment.js",
     "migrate:equipment-mode": "node migrateEquipmentMode.js",
-    "migrate:notification-expiry": "node migrateNotificationExpiry.js"
+    "migrate:notification-expiry": "node migrateNotificationExpiry.js",
+    "migrate:member-access": "node migrateMemberAccess.js",
+    "audit:billing-plans": "node auditBillingPlans.js",
+    "migrate:billing-plans": "node migrateBillingPlans.js",
+    "audit:numeric-ids": "node auditNumericIds.js",
+    "set:rehab-claim": "node setRehabClaim.js"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",

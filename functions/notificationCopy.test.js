@@ -51,7 +51,7 @@ test('reminders leave the site to the push presentation, push fallbacks exist in
   const claim = renderNotification('reclamations.reminder', {
     time: '09:00', projectCode: 'SITE-1', building: 'B', apartment: '12', floor: '2', observation: 'Fuite',
   }, 'fr');
-  assert.equal(claim.message, 'Bâtiment B · Logement 12 · Étage 2 · 09:00 — Fuite');
+  assert.equal(claim.message, 'Zone B · Lieu 12 · Étage 2 · 09:00 — Fuite');
   assert.equal(renderNotification('reclamations.reminder', { time: '09:00', observation: 'Fuite' }, 'en').message, '09:00 — Fuite');
   const fallbacks = LANGUAGES.map(pushFallbackMessage);
   assert.equal(new Set(fallbacks).size, LANGUAGES.length);

@@ -23,25 +23,25 @@ function formatDate(value, language) {
 
 const LABELS = {
   fr: {
-    allProject: "tout le chantier", building: "Bâtiment", apartment: "Logement", floor: "Étage",
+    allProject: "tout le chantier", building: "Zone", apartment: "Lieu", floor: "Étage",
     conditions: { broken: "en panne", repair: "en réparation", missing: "manquant" },
     serial: "N°", more: n => `et ${n} autre(s)`,
     pushFallback: "Vous avez une nouvelle notification.",
   },
   en: {
-    allProject: "the whole site", building: "Building", apartment: "Unit", floor: "Floor",
+    allProject: "the whole site", building: "Zone", apartment: "Location", floor: "Floor",
     conditions: { broken: "broken", repair: "under repair", missing: "missing" },
     serial: "No.", more: n => `and ${n} more`,
     pushFallback: "You have a new notification.",
   },
   pt: {
-    allProject: "toda a obra", building: "Edifício", apartment: "Fração", floor: "Piso",
+    allProject: "toda a obra", building: "Zona", apartment: "Local", floor: "Piso",
     conditions: { broken: "avariada", repair: "em reparação", missing: "em falta" },
     serial: "N.º", more: n => `e mais ${n}`,
     pushFallback: "Tem uma nova notificação.",
   },
   ro: {
-    allProject: "tot șantierul", building: "Clădire", apartment: "Apartament", floor: "Etaj",
+    allProject: "tot șantierul", building: "Zona", apartment: "Locația", floor: "Etaj",
     conditions: { broken: "defectă", repair: "în reparație", missing: "lipsă" },
     serial: "Nr.", more: n => `și încă ${n}`,
     pushFallback: "Aveți o notificare nouă.",
@@ -74,8 +74,8 @@ const COPY = {
     "planning.reminder": p => [`Tâche à ${p.time} : ${p.task}`, `${p.time} — ${p.task}${detail(p)}`],
     "requests.created": p => ["Nouvelle demande de matériel", `${p.requester} a demandé : ${p.items} (x${p.quantity})`],
     "requests.received": p => ["Matériel disponible au dépôt", `Votre demande de ${p.items} (quantité : ${p.quantity}) est arrivée au dépôt le ${formatDate(p.date, "fr")}.`],
-    "reclamations.created": p => ["Nouvelle réclamation", `Logement ${p.apartment} : ${p.observation}${rdvSuffix(p, "fr", "RDV", "à")}`],
-    "reclamations.transferred": p => ["Réclamation affectée à votre équipe", `Une réclamation concernant le logement ${p.apartment || "concerné"} a été affectée à votre équipe.`],
+    "reclamations.created": p => ["Nouvelle réclamation", `Lieu ${p.apartment} : ${p.observation}${rdvSuffix(p, "fr", "RDV", "à")}`],
+    "reclamations.transferred": p => ["Réclamation affectée à votre équipe", `Une réclamation concernant le lieu ${p.apartment || "indiqué"} a été affectée à votre équipe.`],
     "reclamations.reminder": (p, l) => [`Rendez-vous réclamation à ${p.time}`, reminderLine(p, l)],
     "tools.created": (p, l) => ["Nouvel outil dans le parc", `${toolLabel(p, l)} a été ajouté au parc.`],
     "tools.assigned": (p, l) => [
@@ -91,8 +91,8 @@ const COPY = {
     "planning.reminder": p => [`Task at ${p.time}: ${p.task}`, `${p.time} — ${p.task}${detail(p)}`],
     "requests.created": p => ["New material request", `${p.requester} requested: ${p.items} (x${p.quantity})`],
     "requests.received": p => ["Material available at the depot", `Your request for ${p.items} (quantity: ${p.quantity}) arrived at the depot on ${formatDate(p.date, "en")}.`],
-    "reclamations.created": p => ["New snag", `Unit ${p.apartment}: ${p.observation}${rdvSuffix(p, "en", "Appointment", "at")}`],
-    "reclamations.transferred": p => ["Snag assigned to your team", `A snag for unit ${p.apartment || "concerned"} has been assigned to your team.`],
+    "reclamations.created": p => ["New snag", `Location ${p.apartment}: ${p.observation}${rdvSuffix(p, "en", "Appointment", "at")}`],
+    "reclamations.transferred": p => ["Snag assigned to your team", `A snag for location ${p.apartment || "concerned"} has been assigned to your team.`],
     "reclamations.reminder": (p, l) => [`Snag appointment at ${p.time}`, reminderLine(p, l)],
     "tools.created": (p, l) => ["New tool in the inventory", `${toolLabel(p, l)} has been added to the inventory.`],
     "tools.assigned": (p, l) => [
@@ -108,8 +108,8 @@ const COPY = {
     "planning.reminder": p => [`Tarefa às ${p.time}: ${p.task}`, `${p.time} — ${p.task}${detail(p)}`],
     "requests.created": p => ["Novo pedido de material", `${p.requester} pediu: ${p.items} (x${p.quantity})`],
     "requests.received": p => ["Material disponível no armazém", `O seu pedido de ${p.items} (quantidade: ${p.quantity}) chegou ao armazém em ${formatDate(p.date, "pt")}.`],
-    "reclamations.created": p => ["Nova reclamação", `Fração ${p.apartment}: ${p.observation}${rdvSuffix(p, "pt", "Visita", "às")}`],
-    "reclamations.transferred": p => ["Reclamação atribuída à sua equipa", `Uma reclamação relativa à fração ${p.apartment || "em causa"} foi atribuída à sua equipa.`],
+    "reclamations.created": p => ["Nova reclamação", `Local ${p.apartment}: ${p.observation}${rdvSuffix(p, "pt", "Visita", "às")}`],
+    "reclamations.transferred": p => ["Reclamação atribuída à sua equipa", `Uma reclamação relativa ao local ${p.apartment || "em causa"} foi atribuída à sua equipa.`],
     "reclamations.reminder": (p, l) => [`Visita de reclamação às ${p.time}`, reminderLine(p, l)],
     "tools.created": (p, l) => ["Nova ferramenta no inventário", `${toolLabel(p, l)} foi adicionada ao inventário.`],
     "tools.assigned": (p, l) => [
@@ -125,8 +125,8 @@ const COPY = {
     "planning.reminder": p => [`Sarcină la ${p.time}: ${p.task}`, `${p.time} — ${p.task}${detail(p)}`],
     "requests.created": p => ["Cerere nouă de materiale", `${p.requester} a cerut: ${p.items} (x${p.quantity})`],
     "requests.received": p => ["Materiale disponibile la depozit", `Cererea dvs. pentru ${p.items} (cantitate: ${p.quantity}) a ajuns la depozit pe ${formatDate(p.date, "ro")}.`],
-    "reclamations.created": p => ["Reclamație nouă", `Apartament ${p.apartment}: ${p.observation}${rdvSuffix(p, "ro", "Programare", "la")}`],
-    "reclamations.transferred": p => ["Reclamație atribuită echipei dvs.", `O reclamație privind apartamentul ${p.apartment || "vizat"} a fost atribuită echipei dvs.`],
+    "reclamations.created": p => ["Reclamație nouă", `Locația ${p.apartment}: ${p.observation}${rdvSuffix(p, "ro", "Programare", "la")}`],
+    "reclamations.transferred": p => ["Reclamație atribuită echipei dvs.", `O reclamație privind locația ${p.apartment || "vizată"} a fost atribuită echipei dvs.`],
     "reclamations.reminder": (p, l) => [`Programare reclamație la ${p.time}`, reminderLine(p, l)],
     "tools.created": (p, l) => ["Unealtă nouă în inventar", `${toolLabel(p, l)} a fost adăugată în inventar.`],
     "tools.assigned": (p, l) => [

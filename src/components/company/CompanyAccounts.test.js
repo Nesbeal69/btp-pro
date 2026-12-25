@@ -6,12 +6,12 @@ import { createServer } from 'vite';
 
 let server;
 let CompanyAccounts;
-let ChantierCard;
+let CompanySites;
 let companyAccounts;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   ({ default: CompanyAccounts } = await server.ssrLoadModule('/src/components/company/CompanyAccounts.jsx'));
-  ({ ChantierCard } = await server.ssrLoadModule('/src/pages/CompanyWorkspace.jsx'));
+  ({ default: CompanySites } = await server.ssrLoadModule('/src/components/company/CompanySites.jsx'));
   ({ companyAccounts } = await server.ssrLoadModule('/src/utils/companyWorkspace.js'));
 });
 after(async () => { await server.close(); });
@@ -43,12 +43,11 @@ test('section Comptes : lecture seule, rôles en badges, statut actif / en atten
   assert.equal(html.split('<button').length - 1, 6, 'filter tabs only');
 });
 
-test('section Comptes vide et carte chantier : badge « en attente » seulement s\'il y a des demandes', () => {
+test('section Comptes vide et ligne de chantier : mention « en attente » seulement s\'il y a des demandes', () => {
   const empty = renderToStaticMarkup(React.createElement(CompanyAccounts, { t, accounts: [] }));
   assert.match(empty, /companyView\.accounts\.empty/);
-  const card = pendingCount => renderToStaticMarkup(React.createElement(ChantierCard, {
-    t, chantier: { code: 'CHT-A', name: 'Atelier', status: 'active', billingPlan: 'pro', memberCount: 3, pendingCount, admins: [] },
-    selected: false, onToggle() {}, opening: '', onOpen() {}, onManage() {},
+  const card = pendingCount => renderToStaticMarkup(React.createElement(CompanySites, {
+    t, today: '2026-12-25', sites: [{ code: 'CHT-A', name: 'Atelier', status: 'active', memberCount: 3, pendingCount, admins: [] }], onOpen() {}, onManageAdmins() {},
   }));
   assert.match(card(2), /companyView\.pendingCount:\{&quot;count&quot;:2\}/);
   assert.doesNotMatch(card(0), /companyView\.pendingCount/);

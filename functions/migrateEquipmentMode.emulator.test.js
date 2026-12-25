@@ -26,7 +26,7 @@ async function seedWorld() {
   for (const companyId of Object.values(ids)) await db.doc(`companies/${companyId}`).set({ scope: "company" });
   await db.doc(`companies/${ids.chosen}`).update({ equipmentMode: "project", equipmentModeSource: "admin" });
   await db.doc(`companies/${ids.perso}`).update({ equipmentMode: "assignee" });
-  await db.doc(`chantiers/${code}`).set({ code, status: "active", mode: "company", companyId: ids.perso });
+  await db.doc(`chantiers/${code}`).set({ code, status: "active", billingPlan: "pro", mode: "company", companyId: ids.perso });
   await db.doc(`equipment/mig-equipped-${run}`).set({ projectCode: `DEPOT-${ids.equipped}`, locationType: "depot", companyId: ids.equipped, id: "E-1" });
   await db.doc(`chantier_members/w1-${run}_${code}`).set({ userUid: `w1-${run}`, projectCode: code, status: "approved", teamId: "t2" });
   await db.doc(`chantier_members/w2-${run}_${code}`).set({ userUid: `w2-${run}`, projectCode: code, status: "approved", teamId: "t1" });

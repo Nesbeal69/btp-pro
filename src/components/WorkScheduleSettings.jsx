@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
+import { SECONDARY_BUTTON } from './ui/focus';
 import {
   DAY_KEYS,
   MAX_BREAK_MINUTES,
@@ -24,11 +25,11 @@ export default function WorkScheduleSettings({ t, locale, schedule, isCustom, on
         type="button"
         onClick={() => setDraft(workScheduleDraft(schedule))}
         aria-haspopup="dialog"
-        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+        className={SECONDARY_BUTTON}
       >
-        <CalendarClock className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+        <CalendarClock className="h-4 w-4" aria-hidden="true" />
         {t('workSchedule.button')}
-        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${isCustom ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+        <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${isCustom ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
           {t('workSchedule.weeklyShort', { hours: formatHours(weeklyTargetHours(schedule)) })}
         </span>
       </button>
@@ -96,7 +97,7 @@ function WorkScheduleDialog({ t, formatHours, draft, setDraft, isCustom, onClose
                 type="button"
                 disabled={busy}
                 onClick={() => run(onReset, 'workSchedule.resetDone')}
-                className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
+                className="app-key px-3 py-2 text-xs font-semibold"
               >
                 {t('workSchedule.reset')}
               </button>
@@ -105,7 +106,7 @@ function WorkScheduleDialog({ t, formatHours, draft, setDraft, isCustom, onClose
               type="submit"
               form={formId}
               disabled={!valid || busy}
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="app-cta px-4 py-2 text-xs font-bold"
             >
               {busy ? t('workSchedule.saving') : t('common.save')}
             </button>
@@ -140,7 +141,7 @@ function WorkScheduleDialog({ t, formatHours, draft, setDraft, isCustom, onClose
                         className="h-4 w-4 shrink-0 rounded text-emerald-600"
                         aria-label={`${dayLabel} · ${t('workSchedule.worked')}`}
                       />
-                      <span className={`truncate ${day.worked ? '' : 'text-slate-400'}`}>{dayLabel}</span>
+                      <span className={`truncate ${day.worked ? '' : 'text-slate-500'}`}>{dayLabel}</span>
                     </label>
                     <input
                       type="time"

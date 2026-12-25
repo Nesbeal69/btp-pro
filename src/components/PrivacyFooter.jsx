@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale, Database, Cookie, Clock } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
+import { BILLING_PLANS, PAYMENT_GRACE_DAYS, PROJECT_CHOICE_DAYS } from '../utils/billingPlans';
 import { LEGAL_TABS, OPEN_LEGAL_EVENT } from './legalDocuments';
+import { LEGAL_IDENTITY, OWNER_PLACEHOLDER } from '../legalIdentity';
+import { formatSiret } from '../utils/companyProfile';
 
 const CONTACT_EMAIL = 'contact@batirpluspro.com';
+const storageGo = plan => `${plan.maxStorageBytes / 1024 ** 3}\u00a0Go`;
 
 function MailLink() {
   return (
@@ -25,7 +29,9 @@ function Section({ title, icon: Icon, highlighted = false, children }) {
   );
 }
 
-export default function PrivacyFooter({ showLogo = false }) {
+// `inApp` : pied de page de l'application connectée, sur toute la largeur et sans pictogramme.
+// `slim` : pied de page fin de l'écran de connexion, avec cadenas et liens séparés par des points.
+export default function PrivacyFooter({ showLogo = false, inApp = false, slim = false }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('privacy');
@@ -61,6 +67,7 @@ export default function PrivacyFooter({ showLogo = false }) {
     },
   };
 
+  const wide = inApp || slim;
   const CurrentIcon = tabMeta[activeTab]?.icon || ShieldCheck;
   const tabClass = tab => `px-3.5 py-2 text-xs sm:text-sm font-medium rounded-t-lg transition-colors cursor-pointer ${
     activeTab === tab
@@ -71,29 +78,33 @@ export default function PrivacyFooter({ showLogo = false }) {
   return (
     <>
       {/* Pied de page discret */}
-      <footer className="w-full border-t border-slate-200 bg-slate-50 py-4 px-4 mt-auto">
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <footer className={`w-full border-t border-slate-200 bg-slate-50 mt-auto ${inApp ? 'px-4 py-3.5 lg:px-6' : slim ? 'px-4 py-2 sm:px-8' : 'py-4 px-4'}`}>
+        <div className={`flex flex-col sm:flex-row items-center justify-between gap-2 text-xs ${wide ? 'text-slate-600' : 'max-w-5xl mx-auto text-slate-500'}`}>
           <div className="flex items-center gap-2">
             {showLogo ? (
-              <img src="/logo-vitrine.webp" alt="Logo BÂTIR+ PRO" width="120" height="120" className="h-8 w-8 shrink-0 object-contain" />
-            ) : (
+              <img src="/logo-128.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
+            ) : slim ? (
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : !inApp && (
               <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
             )}
             <span>
-              <strong>BÂTIR+ PRO</strong> — {t('footer.tagline')}
+              {slim ? 'BÂTIR+ PRO' : <strong>BÂTIR+ PRO</strong>} — {t('footer.tagline')}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            {LEGAL_TABS.map(tab => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => openModalWithTab(tab)}
-                className="text-slate-600 hover:text-blue-600 underline underline-offset-2 font-medium transition-colors cursor-pointer"
-              >
-                {t(tab === 'mentions' ? 'footer.legal' : tab === 'privacy' ? 'footer.privacy' : 'footer.terms')}
-              </button>
+          <div className={`flex flex-wrap items-center justify-center gap-y-1 ${slim ? 'gap-x-2' : 'gap-x-4'}`}>
+            {LEGAL_TABS.map((tab, index) => (
+              <Fragment key={tab}>
+                {slim && index > 0 && <span aria-hidden="true">•</span>}
+                <button
+                  type="button"
+                  onClick={() => openModalWithTab(tab)}
+                  className={`text-slate-600 hover:text-blue-600 underline-offset-2 font-medium transition-colors cursor-pointer ${wide ? 'min-h-10 hover:underline sm:min-h-0' : 'underline'}`}
+                >
+                  {t(tab === 'mentions' ? 'footer.legal' : tab === 'privacy' ? 'footer.privacy' : 'footer.terms')}
+                </button>
+              </Fragment>
             ))}
           </div>
         </div>
@@ -152,7 +163,9 @@ export default function PrivacyFooter({ showLogo = false }) {
                     <ul className="space-y-1">
                       <li>Le site et l&apos;application <strong>BÂTIR+ PRO</strong> sont édités par <strong>BÂTIR+ PRO</strong>.</li>
                       <li>Adresse : Allée de Lisbonne, 84300 Cavaillon, France.</li>
-                      <li>SIRET : en cours d&apos;attribution.</li>
+                      <li>Statut : {LEGAL_IDENTITY.status}.</li>
+                      <li>Exploitant et directeur de la publication : {LEGAL_IDENTITY.owner || OWNER_PLACEHOLDER}</li>
+                      <li>SIRET : {LEGAL_IDENTITY.siret ? formatSiret(LEGAL_IDENTITY.siret) : 'en cours d’attribution'}.</li>
                       <li>Contact : <MailLink /></li>
                     </ul>
                   </Section>
@@ -204,8 +217,8 @@ export default function PrivacyFooter({ showLogo = false }) {
                       responsable est <strong>BÂTIR+ PRO</strong> (voir les mentions légales).
                     </p>
                     <p>
-                      Pour les données de chantier (planning, pointage, absences, réclamations, causeries sécurité,
-                      tchat), le responsable est <strong>l&apos;entreprise qui administre le chantier</strong>.
+                      Pour les données de chantier (planning, pointage, absences, réclamations, quitus, causeries
+                      sécurité, tchat), le responsable est <strong>l&apos;entreprise qui administre le chantier</strong>.
                       BÂTIR+ PRO les traite uniquement pour son compte et selon ses instructions, en tant que
                       sous-traitant.
                     </p>
@@ -220,13 +233,34 @@ export default function PrivacyFooter({ showLogo = false }) {
                       </li>
                       <li>
                         <strong>Activité de chantier :</strong> tâches et fichiers du planning, demandes de matériel et
-                        pièces jointes, réclamations (logement, observation, nom de l&apos;occupant, rendez-vous),
+                        pièces jointes, réclamations (zone et lieu, observation, nom de l&apos;occupant, rendez-vous, notes et photos de
+                        suivi),
                         heures et absences, signatures des causeries sécurité, messages du tchat, outillage affecté.
+                      </li>
+                      <li>
+                        <strong>Quitus :</strong> nom du client ou de l&apos;occupant, bâtiment, étage et logement,
+                        description des travaux, réponses au formulaire, photos, nom et signature manuscrite du
+                        signataire, date de signature, et nom du membre qui a créé le quitus. Évitez de photographier
+                        des personnes ou des objets personnels.
+                      </li>
+                      <li>
+                        <strong>Abonnement payant :</strong> nom et adresse de facturation de l&apos;entreprise, e-mail
+                        du propriétaire, numéro de TVA éventuel, offre et état du paiement. Les coordonnées bancaires
+                        sont saisies chez Stripe : nous n&apos;y avons pas accès.
                       </li>
                       <li>
                         <strong>Données techniques :</strong> identifiant de notification et type de navigateur pour
                         les notifications push, données de vérification anti-robot (Google reCAPTCHA), préférences
-                        enregistrées dans votre navigateur (langue, session).
+                        enregistrées dans votre navigateur (langue, session). Si l&apos;application rencontre une
+                        erreur, un rapport technique est envoyé : message d&apos;erreur, page, version et type de
+                        navigateur, sans votre nom ni le contenu saisi ; e-mails et numéros y sont masqués.
+                      </li>
+                      <li>
+                        <strong>Copie sur votre appareil :</strong> si « Rester connecté » est coché, les données que
+                        votre compte a déjà reçues (compte, membres et activité de vos chantiers) sont gardées dans
+                        votre navigateur, pour s&apos;afficher plus vite et rester lisibles en cas de coupure du
+                        réseau. L&apos;application ne chiffre pas cette copie : protégez votre appareil par un code et,
+                        sur un appareil partagé, décochez « Rester connecté ».
                       </li>
                     </ul>
                     <p className="text-slate-600">
@@ -242,8 +276,15 @@ export default function PrivacyFooter({ showLogo = false }) {
                         Permettre à l&apos;entreprise de coordonner ses chantiers, de suivre les heures et la sécurité
                         (obligations et intérêt légitime de l&apos;employeur).
                       </li>
+                      <li>
+                        Faire constater la fin des travaux et en conserver la preuve (intérêt légitime de
+                        l&apos;entreprise ou exécution de son contrat avec le client).
+                      </li>
+                      <li>
+                        Gérer l&apos;abonnement et la facturation (exécution du contrat et obligations comptables).
+                      </li>
                       <li>Vous envoyer des notifications (votre accord, donné dans le navigateur).</li>
-                      <li>Sécuriser l&apos;accès au service (intérêt légitime).</li>
+                      <li>Sécuriser l&apos;accès au service et corriger ses erreurs (intérêt légitime).</li>
                     </ul>
                   </Section>
 
@@ -258,7 +299,10 @@ export default function PrivacyFooter({ showLogo = false }) {
                         situées en France, authentification, notifications push, vérification anti-robot (reCAPTCHA).
                       </li>
                       <li><strong>Vercel Inc.</strong> : hébergement du site et de l&apos;interface.</li>
-                      <li><strong>Unsplash</strong> : image d&apos;illustration de l&apos;écran de connexion.</li>
+                      <li>
+                        <strong>Stripe Payments Europe, Limited</strong> (Irlande) : paiement en ligne, abonnements et
+                        factures.
+                      </li>
                     </ul>
                     <p>
                       Certains de ces prestataires peuvent traiter des données hors de l&apos;Union européenne, dans le
@@ -269,8 +313,8 @@ export default function PrivacyFooter({ showLogo = false }) {
 
                   <Section title="5. Cookies et traceurs" icon={Cookie}>
                     <p>
-                      Seuls les éléments strictement nécessaires au fonctionnement (session, langue, sécurité) sont
-                      utilisés. Aucun outil de mesure d&apos;audience ni outil publicitaire n&apos;est activé à ce
+                      Seuls les éléments nécessaires au fonctionnement (session, langue, sécurité et copie des données
+                      décrite au point 2) sont utilisés. Aucun outil de mesure d&apos;audience ni outil publicitaire n&apos;est activé à ce
                       jour. S&apos;ils l&apos;étaient, ils ne seraient chargés qu&apos;après votre accord, que vous
                       pourriez retirer à tout moment.
                     </p>
@@ -284,11 +328,29 @@ export default function PrivacyFooter({ showLogo = false }) {
                       </li>
                       <li>
                         <strong>Données de chantier :</strong> durée fixée par l&apos;entreprise cliente, dans la limite
-                        de ses obligations légales, puis suppression ou restitution à la fin du contrat.
+                        de ses obligations légales, puis suppression ou restitution à la fin du contrat. Une réclamation archivée, ou un
+                        dossier de quitus archivé sans quitus signé, est supprimé définitivement au bout de 30 jours.
+                      </li>
+                      <li>
+                        <strong>Quitus :</strong> durée fixée par l&apos;entreprise cliente selon ses obligations et les
+                        garanties applicables. Un quitus signé ne peut être ni modifié ni supprimé depuis
+                        l&apos;application ; toute demande d&apos;effacement est examinée avec l&apos;entreprise
+                        concernée.
+                      </li>
+                      <li>
+                        <strong>Factures :</strong> 10 ans, durée légale de conservation des pièces comptables.
                       </li>
                       <li>
                         <strong>Identifiants de notification :</strong> supprimés à la déconnexion ou dès qu&apos;ils
                         ne sont plus valides.
+                      </li>
+                      <li>
+                        <strong>Copie sur votre appareil :</strong> effacée à la déconnexion, au changement de compte,
+                        quand l&apos;application apprend que votre accès à un chantier a été retiré, ou à
+                        l&apos;ouverture suivante si votre session a plus de 24 heures. Un appareil éteint ou sans
+                        réseau garde sa copie jusqu&apos;à la prochaine ouverture de l&apos;application avec du réseau.
+                        Vous pouvez aussi l&apos;effacer vous-même en supprimant les données du site dans votre
+                        navigateur.
                       </li>
                     </ul>
                   </Section>
@@ -342,14 +404,78 @@ export default function PrivacyFooter({ showLogo = false }) {
                     </p>
                   </Section>
 
-                  <Section title="5. Tarifs">
+                  <Section title="5. Offres et tarifs">
+                    <ul className="list-disc pl-5 space-y-1">
+                      <li>
+                        <strong>Essentiel</strong> (gratuit) : {BILLING_PLANS.essentiel.maxAccounts} comptes,
+                        {' '}{BILLING_PLANS.essentiel.maxActiveProjects} chantier actif et {storageGo(BILLING_PLANS.essentiel)} de stockage.
+                      </li>
+                      <li>
+                        <strong>Équipe</strong> (49&nbsp;€ par mois ou 490&nbsp;€ par an) : {BILLING_PLANS.equipe.maxAccounts}
+                        {' '}comptes, {BILLING_PLANS.equipe.maxActiveProjects} chantiers actifs et {storageGo(BILLING_PLANS.equipe)} de stockage.
+                      </li>
+                      <li>
+                        <strong>Pro</strong> (89&nbsp;€ par mois ou 890&nbsp;€ par an) : {BILLING_PLANS.pro.maxAccounts}
+                        {' '}comptes, chantiers sans limite et {storageGo(BILLING_PLANS.pro)} de stockage.
+                      </li>
+                      <li>
+                        <strong>Entreprise</strong> (199&nbsp;€ par mois ou 1&nbsp;990&nbsp;€ par an) :
+                        {' '}{BILLING_PLANS.entreprise.maxAccounts} comptes, chantiers sans limite et
+                        {' '}{storageGo(BILLING_PLANS.entreprise)} de stockage. Au-delà, sur devis.
+                      </li>
+                    </ul>
                     <p>
-                      L&apos;accès est gratuit pendant la phase de lancement. Les offres Multi-chantiers et
-                      Sur-mesure font l&apos;objet de conditions communiquées sur devis.
+                      Les comptes sont comptés par entreprise, administrateurs compris. À la limite, l&apos;ajout est
+                      refusé : aucun dépassement n&apos;est facturé et personne n&apos;est retiré. Les abonnements Pro
+                      souscrits avant l&apos;instauration du plafond de comptes restent sans limite de comptes.
+                    </p>
+                    <p>
+                      Le stockage est compté par entreprise, tous chantiers confondus, archives comprises. À la limite,
+                      l&apos;ajout de nouveaux documents est refusé ; les fichiers déjà enregistrés sont conservés et
+                      restent consultables.
+                    </p>
+                    <p>
+                      TVA non applicable, article 293&nbsp;B du CGI. Si l&apos;éditeur devient redevable de la TVA,
+                      elle s&apos;ajoute aux prix indiqués et les abonnés en sont informés au préalable.
                     </p>
                   </Section>
 
-                  <Section title="6. Disponibilité">
+                  <Section title="6. Abonnement et paiement">
+                    <p>
+                      L&apos;abonnement est réservé aux professionnels. Il est mensuel ou annuel, payable
+                      d&apos;avance, et se renouvelle automatiquement pour la même durée. Le paiement en ligne est
+                      assuré par Stripe : BÂTIR+ PRO n&apos;a pas accès aux coordonnées bancaires. Le bon de commande
+                      et le virement sont acceptés pour l&apos;offre Entreprise annuelle.
+                    </p>
+                    <p>
+                      Le propriétaire de l&apos;entreprise peut résilier à tout moment depuis le menu
+                      «&nbsp;Abonnement&nbsp;». La résiliation prend effet à la fin de la période déjà payée ; les
+                      limites de l&apos;offre Essentiel s&apos;appliquent ensuite.
+                    </p>
+                    <p>
+                      Si l&apos;entreprise a alors plus de chantiers actifs que n&apos;en permet sa nouvelle offre, elle
+                      dispose de {PROJECT_CHOICE_DAYS} jours pour choisir ceux qui restent actifs. Les autres passent
+                      ensuite en lecture seule : ils restent consultables, mais plus rien ne peut y être ajouté ni
+                      modifié. Sans choix de sa part, les chantiers les plus récents restent actifs. Rien n&apos;est
+                      supprimé du fait de ce changement, et une offre suffisante rouvre ces chantiers. La même règle
+                      s&apos;applique au passage à une offre plus petite.
+                    </p>
+                    <p>
+                      En cas de retard de paiement, l&apos;offre reste active {PAYMENT_GRACE_DAYS.charge_automatically} jours
+                      (paiement par carte ou prélèvement) ou {PAYMENT_GRACE_DAYS.send_invoice} jours (facture à régler
+                      par virement), puis les limites de l&apos;offre Essentiel s&apos;appliquent jusqu&apos;à la
+                      régularisation. Les chantiers en trop passent alors en lecture seule dès la fin de ce délai, sans
+                      délai de choix supplémentaire. Tout retard entraîne de plein droit des pénalités au taux de refinancement de
+                      la Banque centrale européenne majoré de 10 points, ainsi qu&apos;une indemnité forfaitaire de
+                      40&nbsp;€ pour frais de recouvrement. Aucun escompte n&apos;est accordé pour paiement anticipé.
+                    </p>
+                    <p>
+                      Toute modification de prix est annoncée aux abonnés avant de s&apos;appliquer, au plus tôt au
+                      renouvellement suivant.
+                    </p>
+                  </Section>
+
+                  <Section title="7. Disponibilité">
                     <p>
                       Nous faisons nos meilleurs efforts pour assurer l&apos;accès au service 24h/24, hors maintenance
                       et incidents des prestataires techniques. BÂTIR+ PRO est un outil d&apos;aide à
@@ -357,14 +483,14 @@ export default function PrivacyFooter({ showLogo = false }) {
                     </p>
                   </Section>
 
-                  <Section title="7. Responsabilité">
+                  <Section title="8. Responsabilité">
                     <p>
                       Notre responsabilité est limitée aux dommages directs prouvés et ne couvre pas l&apos;usage fait
                       des informations par les utilisateurs.
                     </p>
                   </Section>
 
-                  <Section title="8. Suspension et fin">
+                  <Section title="9. Suspension et fin">
                     <p>
                       Un accès peut être suspendu en cas d&apos;usage non conforme. Vous pouvez demander à tout moment
                       la suppression de votre compte à <MailLink />. L&apos;entreprise peut obtenir l&apos;export de
@@ -372,14 +498,14 @@ export default function PrivacyFooter({ showLogo = false }) {
                     </p>
                   </Section>
 
-                  <Section title="9. Évolution">
+                  <Section title="10. Évolution">
                     <p>
                       Les présentes conditions peuvent évoluer. Toute modification importante est signalée dans
                       l&apos;application.
                     </p>
                   </Section>
 
-                  <Section title="10. Droit applicable">
+                  <Section title="11. Droit applicable">
                     <p>
                       Les présentes conditions sont soumises au droit français. Les tribunaux compétents sont ceux du
                       ressort du siège de l&apos;éditeur.

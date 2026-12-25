@@ -9,9 +9,14 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { LIMIT_REASONS, PLAN_IDS, companyPlanId, isArchived, projectPlanId } = require("./billingPlans");
+const { LIMIT_REASONS, PLAN_IDS, accountLimit, accountPlanId, companyPlanId, countsTowardQuota, isArchived, isFullPlan, isReadOnly, PLAN_LIMITS, projectPlanId } = require("./billingPlans");
+const { checkAccounts, countsAsAccount } = require("./accountQuota");
 const { STORED_KEYS, identityChanges, identityLocked, parseCompanyProfile } = require("./companyProfile");
 const { ensureCompany } = require("./stripeBilling");
+const { accessPreset } = require("./memberAccess");
+const { scopeProjectDocs } = require("./companyScope");
+const { applyCompanyPlan } = require("./projectLock");
+const { companyStorage } = require("./storageQuota");
 
 const clean = value => String(value ?? "").trim();
 const MAX_USERS = 20;
@@ -132,12 +137,49 @@ async function companyProjects(db, companyId, company, tx = null) {
   return [...byCode.values()];
 }
 
-// Délégation d'administrateurs réservée à Pro : même forme que les refus de limite (details.reason).
+// Délégation d'administrateurs réservée à Pro et Entreprise : même forme que les refus de limite (details.reason).
 function delegationError(plan) {
   return fail("failed-precondition", LIMIT_REASONS.DELEGATION, "La délégation d'administrateurs est incluse dans la formule Pro.", { plan });
 }
 
 const protectedUids = (company, project) => new Set([clean(company.ownerUid), clean(project?.createdByUid)].filter(Boolean));
+
+// ---------- Chantiers gardés actifs après la fin d'un abonnement ----------
+
+// État affiché dans l'onglet Entreprise ; null quand la formule couvre tous les chantiers non archivés.
+function projectChoice(company, projects) {
+  const plan = companyPlanId(company);
+  const limit = plan ? PLAN_LIMITS[plan].maxActiveProjects : null;
+  const current = projects.filter(project => !isArchived(project));
+  const lockAt = company.projectsLockAt?.toMillis?.() || null;
+  const readOnly = current.filter(isReadOnly).length;
+  if (limit == null || (!readOnly && (!lockAt || current.length <= limit))) return null;
+  const kept = (Array.isArray(company.keptProjectCodes) ? company.keptProjectCodes : []).filter(code => current.some(project => project.code === code));
+  return { limit, lockAt, kept, readOnly };
+}
+
+// { codes } : chantiers à garder actifs, dans la limite de la formule. Avant l'échéance, le choix est seulement
+// enregistré ; ensuite, il s'applique tout de suite (les autres passent en lecture seule). Rien n'est supprimé.
+async function chooseActiveChantiers(db, auth, data = {}, { now = Date.now() } = {}) {
+  const uid = requireUid(auth);
+  const codes = [...new Set((Array.isArray(data.codes) ? data.codes : []).map(code => clean(code).toUpperCase()).filter(Boolean))];
+  return db.runTransaction(async tx => {
+    const { companyId, companyRef, company } = await loadCompanyAdmin(db, uid, tx, { requireCreator: true });
+    const plan = companyPlanId(company, now);
+    const limit = plan ? PLAN_LIMITS[plan].maxActiveProjects : null;
+    if (limit == null) throw fail("failed-precondition", "no-choice-needed", "Aucun chantier à choisir.");
+    if (!codes.length || codes.length > limit) throw fail("invalid-argument", "invalid-choice", "Choix invalide.", { limit });
+    const documents = await scopeProjectDocs(tx, db, { companyId, company });
+    const available = new Set(documents.filter(document => !isArchived(document.data())).map(document => document.id));
+    if (codes.some(code => !available.has(code))) throw fail("failed-precondition", "not-company-project", "Chantier hors de l'entreprise.");
+    const pending = (company.projectsLockAt?.toMillis?.() || 0) > now;
+    const { fields } = applyCompanyPlan(tx, documents, { ...company, keptProjectCodes: codes }, plan, {
+      now, immediate: !pending && documents.some(document => isReadOnly(document.data())), updatedBy: uid,
+    });
+    tx.update(companyRef, { ...fields, keptProjectCodes: codes, keptProjectsUpdatedAt: FieldValue.serverTimestamp(), keptProjectsUpdatedBy: uid });
+    return { codes, applied: !pending };
+  });
+}
 
 // ---------- Liste ----------
 
@@ -212,10 +254,12 @@ async function listCompanyChantiers(db, auth) {
       name: clean(project.name) || project.code,
       city: clean(project.city),
       projectType: clean(project.projectType),
-      status: isArchived(project) ? "archived" : "active",
+      status: isArchived(project) ? "archived" : isReadOnly(project) ? "readonly" : "active",
       billingPlan: projectPlanId(project),
       attached: project.mode === "company" || clean(project.companyId) === companyId,
       createdAt: clean(project.createdAt),
+      plannedStartDate: clean(project.plannedStartDate),
+      plannedEndDate: clean(project.plannedEndDate),
       memberCount: members.length,
       pendingCount: pending.length,
       admins,
@@ -224,6 +268,14 @@ async function listCompanyChantiers(db, auth) {
   }).sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name, "fr") : a.status === "active" ? -1 : 1));
 
   const companyAdmins = new Set([clean(company.ownerUid), ...(Array.isArray(company.adminUids) ? company.adminUids : [])].filter(Boolean));
+  // Comptes de la formule : mêmes règles que checkAccounts, à partir des adhésions déjà lues.
+  const accountUids = new Set(companyAdmins);
+  projects.forEach((project, index) => {
+    if (!countsTowardQuota(project)) return;
+    memberSnaps[index].docs.map(document => document.data()).filter(countsAsAccount)
+      .forEach(member => { if (clean(member.userUid)) accountUids.add(clean(member.userUid)); });
+  });
+  const accountsPlan = companyPlanId(company) || accountPlanId(projects) || PLAN_IDS.ESSENTIEL;
   // Noms des administrateurs « tous chantiers » absents des chantiers.
   const missing = [...companyAdmins].filter(personUid => !people.get(personUid)?.name);
   const missingSnaps = await Promise.all(missing.map(personUid => db.collection("users").doc(personUid).get()));
@@ -239,6 +291,9 @@ async function listCompanyChantiers(db, auth) {
       ownerUid: clean(company.ownerUid),
     },
     me: { uid, isOwner },
+    accounts: { used: accountUids.size, limit: accountLimit(accountsPlan, company) },
+    storage: await companyStorage(db, companyId, company, accountsPlan),
+    projectChoice: projectChoice(company, projects),
     chantiers,
     people: [...people.values()]
       .map(person => ({
@@ -294,7 +349,7 @@ async function ensureCompanyAccess(db, auth, data = {}) {
     if (member?.status === "approved" && member.chantierRole === "admin") return { projectCode, created: false };
     // Ajouter un administrateur à un chantier Essentiel (1 administrateur) : réservé à Pro.
     const project = projects.find(item => item.code === projectCode);
-    if (projectPlanId(project) !== PLAN_IDS.PRO && clean(project.createdByUid) !== uid) throw delegationError(projectPlanId(project));
+    if (!isFullPlan(projectPlanId(project)) && clean(project.createdByUid) !== uid) throw delegationError(projectPlanId(project));
     const now = new Date().toISOString();
     if (member) {
       tx.update(memberRef, {
@@ -340,9 +395,9 @@ async function setChantierAdmins(db, auth, data = {}) {
     // Nommer : réservé à Pro (« Tous » : abonnement Pro de l'entreprise ; sinon chaque chantier visé en Pro).
     // Retirer reste toujours possible, par exemple après un retour en Essentiel.
     if (action === "grant") {
-      if (all && companyPlanId(company) !== PLAN_IDS.PRO) throw delegationError(companyPlanId(company) || PLAN_IDS.ESSENTIEL);
-      const essentiel = targets.find(project => projectPlanId(project) !== PLAN_IDS.PRO);
-      if (essentiel) throw delegationError(projectPlanId(essentiel));
+      if (all && !isFullPlan(companyPlanId(company))) throw delegationError(companyPlanId(company) || PLAN_IDS.ESSENTIEL);
+      const limited = targets.find(project => !isFullPlan(projectPlanId(project)));
+      if (limited) throw delegationError(projectPlanId(limited));
     }
 
     // Personnes connues de l'entreprise : membres approuvés d'un de ses chantiers ou déjà rattachées.
@@ -365,6 +420,15 @@ async function setChantierAdmins(db, auth, data = {}) {
       }
       if (all && action === "grant" && clean(person.data.companyId) && clean(person.data.companyId) !== companyId) {
         throw fail("failed-precondition", "other-company", "Cette personne administre déjà une autre entreprise.", { uid: person.uid });
+      }
+    }
+
+    // Un administrateur occupe un compte : nommer un intérimaire ou un externe ne contourne pas le plafond.
+    const counted = action === "grant" ? targets.find(countsTowardQuota) : null;
+    if (counted) {
+      const check = await checkAccounts(tx, db, { project: counted, projectCode: counted.code, uids: userUids });
+      if (check.exceeded) {
+        throw fail("failed-precondition", LIMIT_REASONS.ACCOUNTS, "Limite de la formule atteinte.", { plan: projectPlanId(counted), limit: check.limit });
       }
     }
 
@@ -423,6 +487,8 @@ async function setChantierAdmins(db, auth, data = {}) {
         ? { status: "revoked", chantierRole: "member", removedAt: now, removedBy: uid, grantedVia: FieldValue.delete() }
         : { chantierRole: "member", grantedVia: FieldValue.delete() };
       if (member.terrainRole === "direction_chantier") update.terrainRole = "compagnon";
+      // Redevenu simple membre : droits de son rôle, jamais ceux (complets) d'un compte créateur.
+      if (!all) Object.assign(update, accessPreset(update.terrainRole || member.terrainRole));
       tx.update(snap.ref, update);
       revoked.add(snap.id);
       changed += 1;
@@ -470,6 +536,7 @@ async function updateCompanyProfile(db, auth, data = {}) {
 }
 
 module.exports = {
+  chooseActiveChantiers,
   updateCompanyProfile,
   companyProjects,
   listCompanyChantiers,

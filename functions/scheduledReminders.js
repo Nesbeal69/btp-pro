@@ -2,7 +2,7 @@ const { createHash } = require("node:crypto");
 const { notificationLifecycle } = require("./notificationExpiry");
 const { renderNotification } = require("./notificationCopy");
 const { buildRecipientNotifications, selectRecipients } = require("./notificationAudience");
-const { isArchived } = require("./billingPlans");
+const { isClosed } = require("./billingPlans");
 
 const parisParts = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Paris",
@@ -16,11 +16,6 @@ const parisParts = new Intl.DateTimeFormat("en-CA", {
 
 function localParts(date) {
   return Object.fromEntries(parisParts.formatToParts(date).map(part => [part.type, part.value]));
-}
-
-function parisDate(date) {
-  const parts = localParts(date);
-  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 function parseStartTime(value) {
@@ -59,12 +54,6 @@ function reminderConfig(env = process.env) {
     throw new Error("SCHEDULED_REMINDER_LEAD_MINUTES must be an integer between 0 and 1440");
   }
   return { enabled: enabled === "true", leadMinutes: Number(minutes) };
-}
-
-function reminderDateRange(now, leadMinutes, catchupMinutes = 5) {
-  const end = now.getTime() + leadMinutes * 60000;
-  const dates = [parisDate(new Date(end - catchupMinutes * 60000)), parisDate(new Date(end))].sort();
-  return { start: dates[0], end: dates[1] };
 }
 
 function isDue(instant, now, leadMinutes, catchupMinutes = 5) {
@@ -126,10 +115,14 @@ function planReminders(plan, planId, now, leadMinutes) {
   return results;
 }
 
-function reclamationReminders(reclamation, documentId, now, leadMinutes) {
+function isClosedReclamation(reclamation) {
   const status = String(reclamation.status || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-  if (reclamation.hasRdv !== true || reclamation.isArchived || reclamation.archivedAt
-    || ["fait", "termine", "terminee", "clos", "cloture", "cloturee", "annule", "annulee"].includes(status)
+  return Boolean(reclamation.isArchived || reclamation.archivedAt)
+    || ["fait", "termine", "terminee", "clos", "cloture", "cloturee", "annule", "annulee"].includes(status);
+}
+
+function reclamationReminders(reclamation, documentId, now, leadMinutes) {
+  if (reclamation.hasRdv !== true || isClosedReclamation(reclamation)
     || typeof reclamation.projectCode !== "string" || !reclamation.projectCode.trim()) return [];
   const time = parseStartTime(reclamation.rdvTime);
   const instant = parisInstant(reclamation.rdvDate, time);
@@ -222,8 +215,8 @@ async function queueReminder({ db, sourceRef, candidateId, kind, now, leadMinute
       transaction.get(db.doc(`chantiers/${projectCode}`)),
       transaction.get(db.collection("chantier_teams").where("projectCode", "==", projectCode).where("status", "==", "active")),
     ]);
-    // Chantier archivé : aucun rappel, l'historique reste consultable.
-    if (projectSnapshot.exists && isArchived(projectSnapshot.data())) return false;
+    // Chantier archivé ou en lecture seule : aucun rappel, l'historique reste consultable.
+    if (projectSnapshot.exists && isClosed(projectSnapshot.data())) return false;
     const memberships = membershipSnapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }));
     const userRefs = [...new Set(memberships.map(membership => membership.userUid).filter(uid => typeof uid === "string" && uid))]
       .map(uid => db.collection("users").doc(uid));
@@ -312,6 +305,6 @@ async function claimReminderPush({ db, notificationRef, now, claimedAt }) {
 }
 
 module.exports = {
-  parseStartTime, parisInstant, reminderConfig, reminderDateRange, isDue,
+  parseStartTime, parisInstant, reminderConfig, isDue, isClosedReclamation,
   planReminders, reclamationReminders, queueReminder, claimReminderPush, reminderRecipients,
 };

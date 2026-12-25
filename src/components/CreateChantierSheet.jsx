@@ -4,6 +4,7 @@ import {
   SlidersHorizontal, Tag, Users, Wrench,
 } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
+import { FOCUS } from './ui/focus';
 import WorkScheduleSettings from './WorkScheduleSettings';
 import { ChantierDateFields, ChantierIdentityFields, Field } from './ChantierDetailsFields';
 import {
@@ -12,14 +13,13 @@ import {
 
 const STEP_ONE_FIELDS = new Set(['name', 'city', 'address', 'projectType', 'clientName', 'reference']);
 
-// Boutons du pied de fenêtre : discret, secondaire, principal (émeraude, mis en valeur).
+// Boutons du pied de fenêtre : discret, secondaire, principal.
 // Sans classe d'affichage : chaque usage ajoute `inline-flex` (ou `hidden sm:inline-flex`), sinon les deux se contredisent.
-const ghostButton = 'min-h-11 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 disabled:opacity-60';
-const secondaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-center text-sm font-semibold leading-tight text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60';
-const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 py-2 text-center text-sm font-bold leading-tight text-white shadow-lg shadow-emerald-600/25 transition hover:from-emerald-700 hover:to-emerald-600 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/30 disabled:opacity-70';
+const ghostButton = 'app-cancel min-h-11 items-center justify-center gap-1.5 px-3 text-sm font-semibold';
+const secondaryButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3.5 text-center text-sm font-semibold leading-tight transition-colors';
+const primaryButton = `app-cta inline-flex min-h-11 items-center justify-center gap-2 px-4 text-center text-sm font-semibold leading-tight transition-colors ${FOCUS}`;
 
-// Indicateur d'étapes cliquable, posé sur l'en-tête sombre : étape en cours en blanc,
-// étape franchie en émeraude (coche), étape à venir en translucide.
+// Indicateur d'étapes cliquable, sous le titre : étape en cours en bleu, étape franchie avec une coche verte.
 function Stepper({ t, step, onStep, disabled }) {
   const steps = [
     { index: 1, label: t('projectForm.steps.identity') },
@@ -34,7 +34,7 @@ function Stepper({ t, step, onStep, disabled }) {
           return (
             <Fragment key={index}>
               {index > 1 && (
-                <li aria-hidden="true" className={`h-px w-3 shrink-0 sm:w-6 ${step >= index ? 'bg-emerald-300/70' : 'bg-white/25'}`} />
+                <li aria-hidden="true" className={`h-px w-3 shrink-0 sm:w-6 ${step >= index ? 'bg-emerald-600' : 'bg-slate-300'}`} />
               )}
               <li className="min-w-0 flex-1">
                 <button
@@ -44,16 +44,16 @@ function Stepper({ t, step, onStep, disabled }) {
                   aria-current={active ? 'step' : undefined}
                   className={`flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                     active
-                      ? 'bg-white text-slate-900 shadow-md shadow-slate-950/20'
+                      ? 'border border-blue-600 bg-blue-50 text-blue-800'
                       : done
-                        ? 'bg-emerald-400/15 text-emerald-50 ring-1 ring-inset ring-emerald-300/35 hover:bg-emerald-400/25'
-                        : 'bg-white/5 text-blue-100/85 ring-1 ring-inset ring-white/15 hover:bg-white/10'
+                        ? 'border border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50'
+                        : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <span
                     aria-hidden="true"
                     className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
-                      active ? 'bg-indigo-600 text-white' : done ? 'bg-emerald-400 text-emerald-950' : 'bg-white/15 text-white'
+                      active ? 'bg-blue-600 text-white' : done ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
                     }`}
                   >
                     {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : index}
@@ -125,7 +125,6 @@ export default function CreateChantierSheet({ t, locale, onCreate, onOpenProject
   return (
     <Sheet
       placement="wide"
-      tone="brand"
       icon={HardHat}
       title={t('projectForm.createTitle')}
       subtitle={t('projectForm.createSubtitle')}
@@ -145,7 +144,7 @@ export default function CreateChantierSheet({ t, locale, onCreate, onOpenProject
           <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
             {step === 1 && (
               <button type="button" disabled={busy} onClick={() => setStep(2)} className={`${secondaryButton} flex-1 sm:flex-none`}>
-                <SlidersHorizontal className="hidden h-4 w-4 shrink-0 text-indigo-600 sm:block" aria-hidden="true" />
+                <SlidersHorizontal className="hidden h-4 w-4 shrink-0 text-blue-600 sm:block" aria-hidden="true" />
                 {t('projectForm.organise')}
               </button>
             )}
@@ -213,8 +212,8 @@ export default function CreateChantierSheet({ t, locale, onCreate, onOpenProject
 
       {step === 2 && (
         // Hors du formulaire : l'éditeur d'horaires ouvre sa propre fenêtre avec son propre formulaire.
-        <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-700 ring-1 ring-inset ring-indigo-500/20">
+        <section className="flex flex-wrap items-center gap-3 app-panel p-3.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-700 ring-1 ring-inset ring-blue-500/20">
             <Clock className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
@@ -266,12 +265,11 @@ function CreatedCard({ t, created, onOpenProject, onClose }) {
     await copy(shareMessage, 'projectForm.success.messageCopied');
   };
 
-  const actionButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50';
+  const actionButton = 'app-key inline-flex min-h-11 items-center justify-center gap-2 px-3 text-sm font-semibold';
 
   return (
     <Sheet
       placement="center"
-      tone="brand"
       icon={CheckCircle2}
       title={t('projectForm.success.title')}
       subtitle={[created.name, created.city].filter(Boolean).join(' · ')}
@@ -284,17 +282,17 @@ function CreatedCard({ t, created, onOpenProject, onClose }) {
         </button>
       )}
     >
-      <div className="rounded-2xl bg-gradient-to-br from-slate-900 to-indigo-950 p-4 text-center text-white ring-1 ring-indigo-900/50">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200/70">{t('projectForm.success.codeLabel')}</p>
+      <div className="app-well p-4 text-center text-slate-950">
+        <p className="text-xs text-slate-600">{t('projectForm.success.codeLabel')}</p>
         <p className="mt-1 select-all break-all font-mono text-2xl font-black tracking-[0.2em]">{created.code}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => copy(created.code, 'projectForm.success.codeCopied')} className={actionButton}>
-          <Copy className="h-4 w-4 text-indigo-600" aria-hidden="true" /> {t('projectForm.success.copy')}
+          <Copy className="h-4 w-4" aria-hidden="true" /> {t('projectForm.success.copy')}
         </button>
         <button type="button" onClick={share} className={actionButton}>
-          <Share2 className="h-4 w-4 text-indigo-600" aria-hidden="true" /> {t('projectForm.success.share')}
+          <Share2 className="h-4 w-4" aria-hidden="true" /> {t('projectForm.success.share')}
         </button>
       </div>
       <p className="min-h-4 text-center text-xs font-semibold text-emerald-700" aria-live="polite">{feedback}</p>

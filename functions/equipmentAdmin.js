@@ -11,8 +11,9 @@
 // Un outil sans companyId reste lu selon son projectCode actuel (règles Firestore inchangées pour lui).
 
 const { FieldValue } = require("firebase-admin/firestore");
+const { parisToday } = require("./parisDate");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { isArchived } = require("./billingPlans");
+const { LIMIT_REASONS, PLAN_IDS, companyPlanId, hasPaidFeatures, isClosed, projectPlanId } = require("./billingPlans");
 const { canAdministerProject } = require("./projectAdmin");
 
 const clean = value => String(value ?? "").trim();
@@ -29,6 +30,27 @@ function lastSeenProjectCode(equipment, nextCode) {
 
 function fail(code, reason, message, details = {}) {
   return new HttpsError(code, message, { reason, ...details });
+}
+
+// Outillage : à partir de la première formule payante. Mêmes chantiers fermés que dans firestore.rules.
+const paidFeatureError = () => fail("failed-precondition", LIMIT_REASONS.PAID_FEATURE, "L'outillage est inclus à partir de la formule Équipe.", { plan: PLAN_IDS.ESSENTIEL });
+
+function requirePaidProject(project) {
+  if (project && !hasPaidFeatures(projectPlanId(project))) throw paidFeatureError();
+}
+
+// Actions sur tout le parc : formule de l'abonnement ; entreprise qui n'a jamais souscrit : il suffit d'un chantier
+// ouvert (historique compris). Sans chantier, rien n'est bloqué ici.
+async function requirePaidCompany(db, companyId, company) {
+  const plan = companyPlanId(company);
+  if (plan) {
+    if (!hasPaidFeatures(plan)) throw paidFeatureError();
+    return;
+  }
+  const snapshots = await Promise.all(["companyId", "billingCompanyId"].map(field =>
+    db.collection("chantiers").where(field, "==", companyId).select("billingPlan").get()));
+  const projects = snapshots.flatMap(snapshot => snapshot.docs.map(doc => doc.data()));
+  if (projects.length && !projects.some(project => hasPaidFeatures(projectPlanId(project)))) throw paidFeatureError();
 }
 
 // Entreprise d'un chantier : celle qui l'administre, sinon celle qui paie son abonnement.
@@ -96,6 +118,7 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
       ? isCompanyAdmin(user, companyId)
       : Boolean(source.project) && canManageProjectTools({ uid, user, ...source });
     if (!sourceAllowed) throw denied();
+    requirePaidProject(source?.project);
 
     let target = null;
     if (toDepot) {
@@ -105,11 +128,12 @@ async function transferEquipment(db, auth, data = {}, { now = () => new Date() }
       if (!fromDepot && targetCode === sourceCode) throw fail("failed-precondition", "same-location", "Déjà à cet emplacement.");
       target = await loadLocation(tx, db, uid, user, targetCode);
       if (!target.project) throw fail("not-found", "project-not-found", "Chantier introuvable.");
-      if (isArchived(target.project)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+      if (isClosed(target.project)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé ou en lecture seule.");
       if (projectCompanyId(target.project) !== companyId) {
         throw fail("failed-precondition", "other-company", "Ce chantier appartient à une autre entreprise.");
       }
       if (!canManageProjectTools({ uid, user, ...target })) throw denied();
+      requirePaidProject(target.project);
     }
 
     // Personne qui détient l'outil : conservée seulement si elle est membre validé du chantier cible.
@@ -182,7 +206,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
   const targetCode = clean(data.targetProjectCode).toUpperCase();
   const toUid = clean(data.toUid) || null;
   const at = now().toISOString();
-  const dueAt = validDueAt(data.dueAt, at.slice(0, 10));
+  const dueAt = validDueAt(data.dueAt, parisToday(new Date(at)));
   if (!equipmentId || !/^[A-Z0-9_-]{3,40}$/.test(targetCode) || dueAt === undefined) {
     throw fail("invalid-argument", "invalid-loan", "Prêt invalide.");
   }
@@ -200,15 +224,17 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
     if (!source.project || !canManageProjectTools({ uid, user, ...source })) {
       throw fail("permission-denied", "not-tool-manager", "Action réservée au gestionnaire du parc.");
     }
+    requirePaidProject(source.project);
     const companyId = clean(equipment.companyId) || projectCompanyId(source.project);
     if (!companyId) throw fail("failed-precondition", "no-company", "Outil sans entreprise : prêt impossible.");
     if (targetCode === sourceCode) throw fail("failed-precondition", "same-location", "Déjà à cet emplacement.");
     const target = (await tx.get(db.collection("chantiers").doc(targetCode))).data();
     if (!target) throw fail("not-found", "project-not-found", "Chantier introuvable.");
-    if (isArchived(target)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+    if (isClosed(target)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé ou en lecture seule.");
     if (projectCompanyId(target) !== companyId) {
       throw fail("failed-precondition", "other-company", "Ce chantier appartient à une autre entreprise.");
     }
+    requirePaidProject(target);
     let toTeamId = null;
     if (toUid) {
       const [borrower, membership] = await Promise.all([
@@ -249,7 +275,7 @@ async function lendEquipment(db, auth, data = {}, { now = () => new Date() } = {
 }
 
 // { equipmentId } : retour confirmé du prêt, par le gestionnaire du parc du chantier d'origine ou du chantier
-// emprunteur (jamais par l'emprunteur seul). L'outil retrouve son affectation d'origine, inchangée.
+// emprunteur (jamais par l'emprunteur seul). Jamais bloqué par la formule : un outil prêté doit pouvoir rentrer. L'outil retrouve son affectation d'origine, inchangée.
 async function returnEquipment(db, auth, data = {}, { now = () => new Date() } = {}) {
   const uid = clean(auth?.uid);
   if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
@@ -304,5 +330,5 @@ async function syncEquipmentCompany(db, equipmentId) {
 
 module.exports = {
   DEPOT_PREFIX, depotCode, lastSeenProjectCode, projectCompanyId, equipmentCompanyUpdate, isCompanyAdmin, canManageProjectTools, transferEquipment,
-  lendEquipment, returnEquipment, syncEquipmentCompany,
+  lendEquipment, returnEquipment, syncEquipmentCompany, requirePaidProject, requirePaidCompany,
 };

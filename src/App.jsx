@@ -1,37 +1,66 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField } from 'firebase/firestore';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocFromServer, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   deleteUser,
+  sendEmailVerification,
   sendPasswordResetEmail,
+  EmailAuthProvider,
+  getIdTokenResult,
+  reauthenticateWithCredential,
   signOut,
   onAuthStateChanged,
   updatePassword,
+  setPersistence,
+  browserSessionPersistence,
+  indexedDBLocalPersistence,
 } from 'firebase/auth';
 
 import PrivacyFooter from './components/PrivacyFooter';
 import AppHeader from './components/AppHeader';
 import AppSidebar from './components/AppSidebar';
-import DashboardActivity from './components/DashboardActivity';
-import { openLegalDocument } from './components/legalDocuments';
-import DashboardToday from './components/DashboardToday';
-import { buildTodayDashboard, dashboardProfile } from './utils/dashboardToday';
+import WorkerCard from './components/workers/WorkerCard';
+import { initials, teamTones } from './components/workers/workerStyle';
+import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
+import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
+import { reclamationOrigin } from './utils/reclamationQuitus';
+import { placeName } from './utils/reclamationText';
+import { useDashboardPreferences } from './hooks/useDashboardPreferences';
+import { buildFieldTeam, buildWeekHours, countReclamationAppointments } from './utils/dashboardData';
+import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
+import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
-import Vitrine from './vitrine/Vitrine';
+import {
+  BillingPanel, CompanyEquipmentView, DashboardActivity, DashboardCustomizeSheet, DashboardHeader, DashboardPlanning,
+  DashboardToday, DashboardWidgets, DaySummary, EquipmentModeGate, EquipmentSettings, EquipmentTab, PlanAttachedFiles,
+  PlanCategoryField, PlanSlotSelect, PlanningMatrix, PlanningMemberSheet, PlanningPlanCard, PlanningTable, PointageTab,
+  ReclamationUpdateSheet, ReclamationsPage, RequestsPage, preloadPrivateViews,
+} from './privateViews';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
+import DeleteAccountSection from './components/DeleteAccountSection';
+import EmailConfirmationBanner from './components/EmailConfirmationBanner';
+import PasswordLinkSection from './components/PasswordLinkSection';
+import { needsEmailConfirmation } from './utils/emailConfirmation';
+import { formatMobile, isValidMobile, mobileFromEvent } from './utils/phone';
+import { memberAccess } from './utils/memberAccess';
+import { isAppCheckError } from './utils/appCheckError';
+import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
-const CompanyWorkspace = React.lazy(() => import('./pages/CompanyWorkspace'));
+const CompanyPage = React.lazy(() => import('./components/company/CompanyPage'));
+const ProjectPage = React.lazy(() => import('./components/project/ProjectPage'));
+const QuitusPanel = React.lazy(() => import('./components/quitus/QuitusPanel'));
 const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
-import { supportedLanguages } from './i18n/translations';
+import { supportedLanguages } from './i18n/languages';
 import {
   buildProjectMembershipFields,
   canonicalMembershipId,
   canManageProjectScope,
+  roleDependsOnProject,
   filterProjectReclamationsForTeams,
   filterProjectPlansForTeam,
   filterProjectPlansForTeamLead,
@@ -47,7 +76,9 @@ import {
   getReadableProjectMemberships,
   getTerrainRole,
   normalizeTerrainRole,
+  hasFullProjectAdminRights,
   isFieldWorkerRole,
+  PILOT_TERRAIN_ROLES,
   isUnassignedLegacyReclamation,
   hasProjectTabPermission,
   normalizeProjectMembership,
@@ -57,11 +88,7 @@ import {
   TERRAIN_ROLES,
   PROJECT_TEAM_COLLECTION,
 } from './utils/projectScope';
-import EquipmentTab from './components/equipment/EquipmentTab';
 import { isDocumentManager } from './components/documents/documentsModel';
-import EquipmentModeGate from './components/equipment/EquipmentModeGate';
-import CompanyEquipmentView from './components/equipment/CompanyEquipmentView';
-import EquipmentSettings from './components/equipment/EquipmentSettings';
 import { equipmentModesEnabled } from './components/equipment/equipmentMode';
 import {
   CONDITIONS as EQUIPMENT_CONDITIONS,
@@ -97,27 +124,27 @@ import {
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
 import {
-  COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, pathUrl, showVitrineForPath,
+  currentPathname, pushAppPath, readLocalStorage, removeLocalStorage, replaceAppPath, writeLocalStorage, writeSignupStep,
+} from './utils/browserState';
+import { signupNumericId } from './utils/signupNumericId';
+import {
+  COMPANY_PATH, HOME_PATH, expectedPath, isCompanyPath,
 } from './utils/appRoute';
-import { onboardingPending } from './utils/onboarding';
+import { emptyDraft, onboardingPending, onboardingSteps, saveDraft } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, isoWeekday, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
 import {
   NOTIFICATION_QUERY_LIMIT, isNotificationForUser, isNotificationRead, isPersonalNotification,
   legacyNotificationsActive, notificationsToMarkRead,
 } from './utils/notificationState';
-import PointageTab from './components/pointage/PointageTab';
-import PlanSlotSelect from './components/PlanSlotSelect';
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
-import BillingPanel from './components/BillingPanel';
-import AuthScreen from './components/AuthScreen';
+import LockedTab, { PlanLockDialog } from './components/PlanLock';
 import { helpAudience } from './help/helpContent';
 import {
   BILLING_ACTIONS,
   BILLING_PLAN_IDS,
   BILLING_PLANS,
   effectiveAccountPlanId,
-  isLegacyProject,
   canUpgradeToPro,
   checkBillingLimit,
   projectBillingPlanId,
@@ -126,26 +153,45 @@ import {
   countTeamLeads,
   countApprovedMembers,
   countActiveMissions,
+  accountsNearLimit,
+  hasFullPlan,
+  suggestedPlanId,
   billingActionFromError,
-  isArchivedProject,
+  FIRST_PAID_PLAN_ID,
+  isPaidFeatureLocked,
+  isClosedProject,
+  isReadOnlyProject,
   isTerrainRoleAllowed,
   resolveBillingPlan,
 } from './utils/billingPlans';
 import { callProjectAdmin } from './utils/projectAdminApi';
 import { generateChantierCode } from './utils/chantierCode';
+import { parseChantierDetails } from './utils/chantierDetails';
+import {
+  EMPTY_SIGNUP, normalizeSignupCode, reachableSignupStep, signupSpecialty, signupStepErrors,
+  signupSteps, stepForSignupError,
+} from './utils/signupWizard';
 import { billingReturnState } from './utils/billingSubscription';
 import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
-import CompanyProjectPage from './components/CompanyProjectPage';
-import AccessDecisionSheet, { AccessDecisionFields, MissionSheet } from './components/AccessDecisionSheet';
+import AccessDecisionSheet, { AccessDecisionFields, AccessRoleOption, MissionSheet } from './components/AccessDecisionSheet';
 import ScopedOverview, { ProjectField, ScopeBar } from './components/ScopedOverview';
 import { useScopedDocuments } from './hooks/useScopedDocuments';
 import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scopeProjects, validScope } from './utils/dataScope';
-import { EMPTY_DECISION, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
+import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
+import PendingValue from './components/ui/PendingValue';
+import { useLiveQueries } from './hooks/useLiveQueries';
+import { useRecordHistory } from './hooks/useRecordHistory';
+import { useSubmitLock } from './hooks/useSubmitLock';
+import { mergeLiveProfile } from './utils/liveProfile';
+import { liveSince, weekPeriod } from './utils/recordHistory';
+import { openPointageSpecs, planSpecs, pointageSpecs } from './utils/recordQueries';
+import { isUrgent } from './utils/urgency';
+import { useCompanyWorkspace } from './hooks/useCompanyWorkspace';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -172,23 +218,29 @@ import {
   isWorkingDay,
   normalizePointage,
 } from './components/pointage/pointageModel';
-import PlanningMatrix from './components/PlanningMatrix';
-import PlanningMemberSheet from './components/PlanningMemberSheet';
-import PlanningPlanCard from './components/PlanningPlanCard';
-import PlanCategoryField from './components/PlanCategoryField';
+import EmptyState from './components/ui/EmptyState';
+import PageHeader from './components/ui/PageHeader';
+import SearchField from './components/ui/SearchField';
+import Segmented from './components/ui/Segmented';
+import StatStrip from './components/ui/StatStrip';
+import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from './components/ui/focus';
+import { planRow, rowCounts, searchRows } from './utils/dispatchRows';
 import usePlanCategories from './hooks/usePlanCategories';
 import { applyCategoryToTask } from './utils/planCategories';
+import { selectPlanFiles } from './utils/planAttachments';
 import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
-import { APPROVAL_ROLES, approvalAccessPreset, isAllowedProfileRole } from './utils/approvalRoles';
+import { APPROVAL_ROLES, approvalAccessPreset, approvalRoleOptions, approvalTerrainRole, isAllowedProfileRole } from './utils/approvalRoles';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
+import { subscribeQuery } from './utils/liveReads';
+import { combineStatus } from './utils/readStatus';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, plansForDay, searchPlanningMembers,
   teamLeadAssignment,
 } from './utils/planningAssignments';
-import { isOwnRequest, legacyRequesterId } from './utils/materialRequests';
+import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
 import {
   buildSecurityTalkQueryScopes,
   canPublishSecurityTalkToProject,
@@ -201,31 +253,24 @@ import {
 
 import { 
   Users, 
-  ChevronDown,
   Wrench, 
   ClipboardList, 
   UserCheck, 
   Plus, 
   X, 
+  Trash2,
   Clock, 
-  Briefcase,
+  Building2,
+  HardHat,
   Copy,
   Calendar as CalendarIcon,
-  FileText,
-  Download,
-  Eye,
-  EyeOff,
   Phone,
   Search,
-  ArrowUpRight,
-  Key,
+  ClipboardSignature,
   FolderOpen,
   Archive,
   AlertTriangle,
-  CheckCircle2,
-  History,
   Home,
-  Edit3,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
@@ -240,15 +285,12 @@ import {
   PenLine,
   Eraser,
   Lock,
-  MapPin,
-  CalendarRange,
-  Pencil
+  CheckCircle2,
+  Download,
+  FileText,
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
-// Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
-const SHOW_LANDING_PAGE = true;
-const CALENDAR_WEEKDAY_DATES = Array.from({ length: 7 }, (_, index) => new Date(2024, 0, index + 1));
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
@@ -290,6 +332,20 @@ function buildRdvMonthCalendar(todayString, monthOffset, locale) {
   };
 }
 
+// Formulaires vides, aussi remis en place au changement de chantier.
+const emptyRequest = () => ({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
+const emptyReclamation = () => ({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
+const emptyPlan = () => ({
+  targetUserId: 'all',
+  targetUserIds: ['all'],
+  teamId: '',
+  date: getTodayDateString(),
+  tasksList: [
+    { slotType: PLAN_SLOT_TYPES.FULL_DAY, timeLabel: fallbackPlanTimeLabel(DEFAULT_WORK_SCHEDULE, getTodayDateString()), title: '', description: '' }
+  ],
+  files: []
+});
+
 const normalizeProjectCode = value => String(value || '').trim().toUpperCase();
 const getProjectMembershipRoleKey = user => {
   if (String(user?.projectMembership?.chantierRole || user?.chantierRole || '').trim().toLowerCase() === 'admin') {
@@ -297,11 +353,20 @@ const getProjectMembershipRoleKey = user => {
   }
   return getTerrainRole(user?.projectMembership, user);
 };
+// Fiches datées (plannings, pointages) : voir useRecordHistory.
+const subscribeRecords = name => (constraints, onDocuments, onError) => subscribeQuery(name, { where: constraints }, onDocuments, error => {
+  console.error(`Impossible de charger ${name} :`, error);
+  onError(error);
+});
+const subscribePlans = subscribeRecords('plans');
+const subscribePointages = subscribeRecords('pointages');
+
 const phoneRequestDocumentId = (projectCode, requesterUid, targetUid) =>
   `${normalizeProjectCode(projectCode)}_${String(requesterUid || '').trim()}_${String(targetUid || '').trim()}`;
 
 let db;
 let auth;
+let localSession; // module firebase : cache local et envois en attente
 
 const PUSH_PROMPT_SNOOZE_KEY = 'batirplus_push_prompt_snooze_until';
 const PUSH_PROMPT_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -323,50 +388,7 @@ const getPushPromptMode = () => {
   return null;
 };
 
-const readLocalStorage = key => {
-  try {
-    return window.localStorage.getItem(key);
-  } catch (error) {
-    console.warn(`Impossible de lire le stockage local (${key}) :`, error);
-    return null;
-  }
-};
-
-const writeLocalStorage = (key, value) => {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch (error) {
-    console.warn(`Impossible d'écrire dans le stockage local (${key}) :`, error);
-  }
-};
-
-const removeLocalStorage = key => {
-  try {
-    window.localStorage.removeItem(key);
-  } catch (error) {
-    console.warn(`Impossible de supprimer la donnée locale (${key}) :`, error);
-  }
-};
-
-const currentPathname = () => (typeof window === 'undefined' ? HOME_PATH : window.location.pathname);
-
-// Remplace l'entrée d'historique (aucune entrée « Précédent » créée) ; garde paramètres et ancre.
-const replaceAppPath = path => {
-  if (typeof window === 'undefined' || window.location.pathname === path) return;
-  window.history.replaceState(
-    window.history.state,
-    '',
-    pathUrl(path, { search: window.location.search, hash: window.location.hash })
-  );
-};
-
-// Ajoute une entrée d'historique pour une navigation choisie par l'utilisateur.
-const pushAppPath = path => {
-  if (typeof window === 'undefined' || window.location.pathname === path) return;
-  window.history.pushState(null, '', pathUrl(path, { search: window.location.search }));
-};
-
-const subscribeToSnapshot = (reference, onNext, onError) => {
+const subscribeToSnapshot = (reference, onNext, onError, options = {}) => {
   const reportError = error => {
     if (onError) {
       onError(error);
@@ -376,7 +398,7 @@ const subscribeToSnapshot = (reference, onNext, onError) => {
   };
 
   try {
-    return onSnapshot(reference, snapshot => {
+    return onSnapshot(reference, options, snapshot => {
       try {
         onNext(snapshot);
       } catch (error) {
@@ -410,42 +432,9 @@ function usePrivateDocumentSubscriptions(collectionName, idsKey, scopeKey, setDo
   }, [scopeKey, idsKey]);
 }
 
-class AppErrorBoundary extends React.Component {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error, info) {
-    console.error("Erreur de rendu de l'application :", error, info);
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-white">
-          <section role="alert" className="max-w-lg rounded-2xl border border-red-400/30 bg-slate-900 p-6 text-center shadow-xl">
-            <h1 className="text-lg font-bold">L'interface n'a pas pu s'afficher</h1>
-            <p className="mt-2 text-sm text-slate-300">
-              Une erreur est survenue. Rechargez la page ou réessayez plus tard.
-            </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-            >
-              Recharger la page
-            </button>
-          </section>
-        </main>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function AppContent() {
+// Rendue par la coque (AppShell.jsx), qui affiche l'attente, la vitrine et l'écran de connexion.
+// `guest` : saisie et écran d'un visiteur ; `onStage` : 'loading', 'guest' ou 'user' ; `actionsRef` : actions du formulaire.
+export default function App({ guest, onStage, actionsRef }) {
   const { t, dateLocale, language, setLanguage } = useTranslation();
   // Dernière fonction de traduction, pour les effets qui ne doivent pas se relancer au changement de langue.
   const translateRef = useRef(t);
@@ -455,15 +444,13 @@ function AppContent() {
   const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
-  const [showVitrine, setShowVitrine] = useState(
-    () => initialShowVitrine({
-      pathname: currentPathname(),
-      knownAccount: readLocalStorage('batirplus_has_account') === 'true',
-      landingEnabled: SHOW_LANDING_PAGE,
-    })
-  );
-  const [authMode, setAuthMode] = useState('login'); 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const {
+    showVitrine, setShowVitrine, authMode, setAuthMode, setAuthError,
+    loginEmail, setLoginEmail, loginPassword, setLoginPassword, stayConnected, setResetSent,
+    signup, setSignup, signupStep, setSignupStep, signupBusyRef, setSignupBusy, setShowRegPassword,
+  } = guest;
+  const sessionOnlyRef = useRef(false);
+  const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
   const [chatUnreadCounts, setChatUnreadCounts] = useState({});
@@ -497,14 +484,22 @@ function AppContent() {
   useEffect(() => () => {
     if (feedbackToastTimerRef.current) clearTimeout(feedbackToastTimerRef.current);
   }, []);
+  // Droits du compte confirmés par le serveur. Avant, un refus vient de droits gardés en cache et déjà périmés :
+  // la bonne lecture est relancée dès que les droits à jour arrivent, il n'y a rien à signaler.
+  const rightsConfirmedRef = useRef(false);
   const reportFirebaseError = useCallback((context, error) => {
+    // Session fermée : la base locale est fermée volontairement, et ses écoutes avec elle (utils/localData.js).
+    if (error?.code === 'aborted' && /shutting down/i.test(error.message || '')) return;
+    if (error?.code === 'permission-denied' && !rightsConfirmedRef.current) {
+      console.warn(`${context} (droits en cours de vérification)`);
+      return;
+    }
     console.error(`${context} :`, error);
     const errorCode = error?.code ? ` (${error.code})` : '';
     setFirebaseError(`${context}${errorCode}. Les données concernées peuvent être indisponibles, mais le reste de l'interface reste accessible.`);
   }, []);
   
   // État pour la cloche de notifications
-  const [notifications, setNotifications] = useState([]);
   const [showNotifPanel, setShowNotifPanel] = useState(false);
 
   const [activeToast, setActiveToast] = useState(null);
@@ -532,6 +527,8 @@ function AppContent() {
       setChatLoading(true);
       setChatError('');
     }
+    // Seul l'onglet Entreprise a son adresse (/entreprise) : Précédent / Suivant y ramène.
+    pushAppPath(tab === 'company' ? COMPANY_PATH : HOME_PATH);
     setActiveTab(tab);
   };
 
@@ -543,21 +540,6 @@ function AppContent() {
     setChatError('');
   };
   
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
-  
-  const [regName, setRegName] = useState('');
-  const [regFirstName, setRegFirstName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPhone, setRegPhone] = useState('');
-  const [regSharePhone, setRegSharePhone] = useState(true);
-  const [regPassword, setRegPassword] = useState('');
-  const [regAcceptTerms, setRegAcceptTerms] = useState(false);
-  const [showRegPassword, setShowRegPassword] = useState(false);
-  
-  const [registrationType, setRegistrationType] = useState('join');
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
   // Panneau d'abonnement Stripe de l'entreprise : { reason, highlight } quand il est ouvert.
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
@@ -570,16 +552,13 @@ function AppContent() {
       : null
   ));
   const openBillingPanel = ({ reason = '', highlight = '', welcome = false } = {}) => setBillingPanel({ reason, highlight, welcome });
-  // Vue Entreprise (/entreprise) ouverte ; chantier ouvert depuis cette vue, en attente de l'adhésion.
-  const [companyViewOpen, setCompanyViewOpen] = useState(() => isCompanyPath(currentPathname()));
+  // Chantier ouvert depuis l'onglet Entreprise, en attente de l'adhésion.
   const [companySwitchTarget, setCompanySwitchTarget] = useState('');
   // Dernier état lu de companies/{companyId} : { id, data } (pendant que le panneau est ouvert).
   const [billingCompanySnapshot, setBillingCompanySnapshot] = useState(null);
   // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
   const [archiveDialog, setArchiveDialog] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
-  const [regProjectCode, setRegProjectCode] = useState('');
-  const [authError, setAuthError] = useState('');
 
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
@@ -628,7 +607,6 @@ function AppContent() {
   }, [showProjectCode]);
 
 
-  const [phoneRequests, setPhoneRequests] = useState([]); 
   const [showPhoneRequestModal, setShowPhoneRequestModal] = useState(false);
 
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -664,18 +642,11 @@ function AppContent() {
   });
 
   const [projectUserProfiles, setProjectUserProfiles] = useState([]);
-  const [membershipUserProfiles, setMembershipUserProfiles] = useState([]);
+  const [projectProfilesLoaded, setProjectProfilesLoaded] = useState(false);
+  const [memberProfileAnswers, setMemberProfileAnswers] = useState({}); // uid → { profile } : fiches reçues, même absentes ou refusées
   const [privateContactsByUid, setPrivateContactsByUid] = useState({});
   const [privateEmailsByUid, setPrivateEmailsByUid] = useState({});
   const [archivedUsers, setArchivedUsers] = useState([]);
-  const [equipment, setEquipment] = useState([]);
-  // Outils d'autres chantiers prêtés au chantier actif ou au compte (lendEquipment) : hors parc du chantier.
-  const [loanedInEquipment, setLoanedInEquipment] = useState([]);
-  const [equipmentModels, setEquipmentModels] = useState([]);
-  const [requests, setRequests] = useState([]);
-  const [plans, setPlans] = useState([]);
-  const [reclamations, setReclamations] = useState([]);
-  const [pointages, setPointages] = useState([]);
 
   const [selectedYear, setSelectedYear] = useState(() => isoWeekOf(getTodayDateString()).year);
   const [selectedWeek, setSelectedWeek] = useState(() => isoWeekOf(getTodayDateString()).week);
@@ -689,42 +660,40 @@ function AppContent() {
 
   const [showAddPlanModal, setShowAddPlanModal] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showDashboardCustomize, setShowDashboardCustomize] = useState(false);
+  const [dashboardReordering, setDashboardReordering] = useState(null); // mise en page de départ, ou null
+  // Quitter l'accueil abandonne la réorganisation en cours.
+  if (dashboardReordering && activeTab !== 'dashboard') setDashboardReordering(null);
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
   const [planningAssigneeSearch, setPlanningAssigneeSearch] = useState('');
-  const [newPlanData, setNewPlanData] = useState({
-    targetUserId: 'all',
-    targetUserIds: ['all'],
-    teamId: '',
-    date: getTodayDateString(),
-    tasksList: [
-      { slotType: PLAN_SLOT_TYPES.FULL_DAY, timeLabel: fallbackPlanTimeLabel(DEFAULT_WORK_SCHEDULE, getTodayDateString()), title: '', description: '' }
-    ],
-    files: []
-  });
+  const [newPlanData, setNewPlanData] = useState(emptyPlan);
 
   const [showAddRequestModal, setShowAddRequestModal] = useState(false);
+  const { run: runLocked, submit: submitLocked, isBusy } = useSubmitLock();
   const [requestStatusFilter, setRequestStatusFilter] = useState('all');
   const [requestWorkerFilter, setRequestWorkerFilter] = useState('all');
   const [requestSearch, setRequestSearch] = useState('');
   const [markingRequestReceivedId, setMarkingRequestReceivedId] = useState(null);
 
-  const [newRequestData, setNewRequestData] = useState({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
+  const [newRequestData, setNewRequestData] = useState(emptyRequest);
 
   const [showAddReclamationModal, setShowAddReclamationModal] = useState(false);
-  const [newReclamation, setNewReclamation] = useState({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
+  const [newReclamation, setNewReclamation] = useState(emptyReclamation);
   const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
   const [dispatchDraft, setDispatchDraft] = useState({});
-  const [reclamationStatusFilter, setReclamationStatusFilter] = useState('all');
+  const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
   const [reclamationSearch, setReclamationSearch] = useState('');
   const [reclamationView, setReclamationView] = useState('cards');
   const [rdvCalendarOffset, setRdvCalendarOffset] = useState(0);
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
   
-  const [selectedReclamationHistory, setSelectedReclamationHistory] = useState(null);
   const [resolvingReclamation, setResolvingReclamation] = useState(null);
-  const [resolutionText, setResolutionText] = useState('');
+  // Saisie en cours ({ id, status, details, photo }) : gardée pendant la signature du quitus.
+  const [resolutionDraft, setResolutionDraft] = useState(null);
+  const [lockedShortcut, setLockedShortcut] = useState(''); // onglet payant demandé depuis un raccourci, chantier Essentiel
+  const [quitusOrigin, setQuitusOrigin] = useState(null); // réclamation d'où l'onglet Quitus a été ouvert
   
   const [editingSignalement, setEditingSignalement] = useState(null);
   const [editReclamationTeamIds, setEditReclamationTeamIds] = useState([]);
@@ -736,6 +705,7 @@ function AppContent() {
   const [planningTeamFilter, setPlanningTeamFilter] = useState('all');
   // Planning : vue Liste (par défaut) ou Grille membres × jours (ordinateur uniquement).
   const [planningView, setPlanningView] = useState('list');
+  const [planningSearch, setPlanningSearch] = useState('');
   const [planningMatrixFilter, setPlanningMatrixFilter] = useState(MATRIX_FILTERS.ALL);
   const [planningMatrixSaturday, setPlanningMatrixSaturday] = useState(false);
   // Fiche « Assignations de [Nom] » ouverte depuis une ligne de la grille.
@@ -743,10 +713,13 @@ function AppContent() {
   const [expandedWorkerCards, setExpandedWorkerCards] = useState({});
 
   // --- BLOC 1 : MULTI-CHANTIERS & BADGE CRÉATEUR / MEMBRE ---
-  const [chantiers, setChantiers] = useState([]);
+  const [projectAnswers, setProjectAnswers] = useState({}); // code → { project } : fiches de chantier reçues, leur formule est connue
+  const chantiers = useMemo(() => Object.values(projectAnswers).map(({ project }) => project).filter(Boolean), [projectAnswers]);
+  const [sessionUid, setSessionUid] = useState(''); // session ouverte, profil peut-être encore en route
   const [myMembershipRecords, setMyMembershipRecords] = useState([]);
   const [projectMembershipRecords, setProjectMembershipRecords] = useState([]);
   const [projectTeams, setProjectTeams] = useState([]);
+  const [projectTeamsLoadedFor, setProjectTeamsLoadedFor] = useState('');
   const [securityTalkData, setSecurityTalkData] = useState({
     projectCode: null,
     queryKey: '',
@@ -848,9 +821,14 @@ const isCreator = Boolean(
   const myProjectCode = currentUser
     ? (currentUser.activeChantierCode || currentUser.projectCode || currentUser.adminProjectCode)
     : null;
+  const activeProjectAnswered = Boolean(projectAnswers[String(myProjectCode || '').trim().toUpperCase()]);
   // Catégories facultatives des tâches du planning : stockage local par chantier, sans Firestore.
   const planCategories = usePlanCategories(myProjectCode);
 
+  const membershipUserProfiles = useMemo(
+    () => Object.values(memberProfileAnswers).map(({ profile }) => profile).filter(Boolean),
+    [memberProfileAnswers]
+  );
   const users = useMemo(() => {
     const profilesById = new Map();
     [currentUser, ...projectUserProfiles, ...membershipUserProfiles].forEach(profile => {
@@ -905,7 +883,7 @@ const isCreator = Boolean(
   const openBillingLimit = (messageKey, limit) => {
     const message = t(`billing.limitReached.${messageKey}`, { limit: limit ?? 1 });
     if (canManageBilling) {
-      openBillingPanel({ reason: message, highlight: BILLING_PLAN_IDS.PRO });
+      openBillingPanel({ reason: message, highlight: suggestedPlanId(messageKey, newChantierPlanId) });
     } else {
       showFeedbackToast(message, 'error');
     }
@@ -923,6 +901,12 @@ const isCreator = Boolean(
     return true;
   };
 
+  // Ajout réussi : prévient dès 80 % des comptes de la formule (chiffres renvoyés par le serveur, aucune lecture).
+  const withAccountsNotice = (message, result) => {
+    const near = accountsNearLimit(result?.accounts);
+    return near ? `${message} ${t('billing.accountsNear', near)}`.trim() : message;
+  };
+
   const myMemberships = useMemo(() => {
     if (!currentUser) return [];
     const uid = String(currentUser.uid || currentUser.firestoreId || '').trim();
@@ -935,27 +919,36 @@ const isCreator = Boolean(
     return myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === activeCode);
   }, [myMemberships, myProjectCode]);
 
-  const hasProjectAccess = useMemo(() => {
+  const activeMembershipApproved = useMemo(() => {
     if (!currentUser || !myProjectCode || !membershipsLoaded
       || membershipsLoadedForUserId !== authenticatedUserId) return false;
     if (String(currentUser.status || '').trim().toLowerCase() !== 'approved') return false;
-    const activeMembership = getEffectiveMembership(activeProjectMemberships);
-    const membershipApproved = String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
-      && activeMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
-    if (!membershipApproved) return false;
+    const membership = getEffectiveMembership(activeProjectMemberships);
+    return String(membership?.status || '').trim().toLowerCase() === 'approved'
+      && membership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, myProjectCode);
+  }, [currentUser, authenticatedUserId, myProjectCode, membershipsLoaded, membershipsLoadedForUserId, activeProjectMemberships]);
+  // Si la fiche du chantier peut changer le rôle, l'accès attend qu'elle soit reçue : les lectures partent une
+  // seule fois, avec les bons droits. Sinon l'adhésion suffit.
+  const projectRoleKnown = activeProjectAnswered
+    || (activeMembershipApproved && !roleDependsOnProject(currentUser, getEffectiveMembership(activeProjectMemberships)));
+  const projectAccessPending = Boolean(currentUser && myProjectCode)
+    && (!membershipsLoaded || (activeMembershipApproved && !projectRoleKnown));
+  const hasProjectAccess = useMemo(() => {
+    if (!activeMembershipApproved || !projectRoleKnown) return false;
 
     // Conducteur de travaux : limité aux chantiers qui lui sont confiés. Un administrateur d'entreprise
     // garde, comme tout membre, l'accès aux chantiers d'autres entreprises où il est adhérent.
     if (companyRole === 'conducteur_travaux') {
-      return canManageProjectScope(activeChantierObj, currentUser, activeMembership);
+      return canManageProjectScope(activeChantierObj, currentUser, getEffectiveMembership(activeProjectMemberships));
     }
     return true;
-  }, [currentUser, authenticatedUserId, myProjectCode, membershipsLoaded, membershipsLoadedForUserId, activeProjectMemberships, activeChantierObj, companyRole]);
+  }, [currentUser, activeMembershipApproved, projectRoleKnown, activeProjectMemberships, activeChantierObj, companyRole]);
 
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
       myMemberships
-        .filter(membership => ['approved', 'pending'].includes(String(membership.status || '').trim().toLowerCase()))
+        // Demande en attente : la fiche du chantier n'est pas lisible avant validation.
+        .filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
         .filter(membership => membership.firestoreId === canonicalMembershipId(membership.userUid, membership.projectCode))
         .map(membership => String(membership.projectCode || '').trim().toUpperCase())
         .filter(Boolean)
@@ -1002,11 +995,12 @@ const myApprovedChantiers = useMemo(() => {
   const [dataScopes, setDataScopes] = useState({ tools: ACTIVE_SCOPE, requests: ACTIVE_SCOPE, reclamations: ACTIVE_SCOPE });
   const [transferBusyId, setTransferBusyId] = useState('');
   const scopeManaged = useMemo(() => Object.fromEntries(SCOPE_KINDS.map(kind => [kind, scopeProjects(kind, {
-    projects: myApprovedChantiers,
+    // Outillage : un chantier Essentiel ferait refuser toute la requête.
+    projects: kind === 'tools' ? myApprovedChantiers.filter(project => !isPaidFeatureLocked(project, 'tools')) : myApprovedChantiers,
     memberships: myMemberships,
     canManageProject: (project, membership) => canManageProjectScope(project, currentUser, membership),
   })])), [myApprovedChantiers, myMemberships, currentUser]);
-  const depotCompanyId = isCompanyAdmin ? billingCompanyId : '';
+  const depotCompanyId = isCompanyAdmin && myApprovedChantiers.some(project => !isPaidFeatureLocked(project, 'tools')) ? billingCompanyId : '';
   const scopeChoiceLists = Object.fromEntries(SCOPE_KINDS.map(kind => [kind, scopeChoices(kind, {
     managed: scopeManaged[kind], activeCode: myProjectCode,
   })]));
@@ -1016,7 +1010,7 @@ const myApprovedChantiers = useMemo(() => {
       codes: scopeCodes(currentScope('tools'), scopeManaged.tools),
       enabled: currentScope('tools') !== ACTIVE_SCOPE,
     }),
-    // Dépôt de l'entreprise : lu seulement dans « Entreprise / Projet », pour l'administrateur d'entreprise.
+    // Dépôt de l'entreprise : lu seulement dans l'onglet Entreprise, pour l'administrateur d'entreprise.
     depot: useScopedDocuments('equipment', { depotCompanyId, enabled: activeTab === 'company' && Boolean(depotCompanyId) }),
     requests: useScopedDocuments('requests', {
       codes: scopeCodes(currentScope('requests'), scopeManaged.requests), enabled: currentScope('requests') !== ACTIVE_SCOPE,
@@ -1030,7 +1024,7 @@ const myApprovedChantiers = useMemo(() => {
   ])), [myApprovedChantiers]);
   // Chantiers proposés dans une création / demande : ceux où le compte est validé (non archivés).
   const creationProjects = useMemo(() => myApprovedChantiers
-    .filter(project => String(project.status || '').toLowerCase() !== 'archived')
+    .filter(project => !isClosedProject(project))
     .map(project => ({ code: String(project.code || project.firestoreId || '').trim().toUpperCase(), name: String(project.name || project.code || '').trim() })),
   [myApprovedChantiers]);
 
@@ -1047,6 +1041,8 @@ const myApprovedChantiers = useMemo(() => {
 
   const activeMembership = getEffectiveMembership(activeProjectMemberships);
   const activeTerrainRole = getTerrainRole(activeMembership, currentUser);
+  // Droits par module sur le chantier actif : ceux de l'adhésion, sinon ceux du compte (adhésion non migrée).
+  const myAccess = memberAccess(activeMembership, currentUser);
   const activeMembershipIsCanonical = Boolean(
     authenticatedUserId
     && String(activeMembership?.status || '').trim().toLowerCase() === 'approved'
@@ -1054,8 +1050,21 @@ const myApprovedChantiers = useMemo(() => {
   );
   const canManageActiveProject = canManageProjectScope(activeChantierObj, currentUser, activeMembership);
   const isAdmin = Boolean(activeMembershipIsCanonical && hasProjectAccess && canManageActiveProject);
+  // Rôles de pilotage et administrateurs : affichage seulement, le serveur et les règles le vérifient.
+  const canAssignPilotRoles = isAdmin && hasFullProjectAdminRights(activeChantierObj, currentUser, activeMembership);
+  const isProtectedMember = member => member?.chantierRole === 'admin' || PILOT_TERRAIN_ROLES.includes(member?.terrainRole);
+  // Droit Réhab lu dans le jeton déjà en mémoire (aucune lecture Firestore).
+  const [rehabClaim, setRehabClaim] = useState({ uid: '', enabled: false });
+  useEffect(() => {
+    if (!authUser) return undefined;
+    let current = true;
+    getIdTokenResult(authUser)
+      .then(token => { if (current) setRehabClaim({ uid: authUser.uid, enabled: isRehabEnabled(token.claims) }); })
+      .catch(error => console.error('Droits du compte non lus :', error));
+    return () => { current = false; };
+  }, [authUser]);
   const rehabEnabled = Boolean(currentUser && authUserUid && currentUser.firestoreId === authUserUid && hasProjectAccess)
-    && isRehabEnabled({ uid: authUserUid });
+    && rehabClaim.enabled && rehabClaim.uid === authUserUid;
   useEffect(() => {
     if (!rehabEnabled) setActiveTab((tab) => tab === 'rehab' ? 'dashboard' : tab);
   }, [rehabEnabled]);
@@ -1122,6 +1131,8 @@ const myApprovedChantiers = useMemo(() => {
     && activeMembership.canManageEquipment === true
     && (isAdmin || activeTerrainRole !== 'chef_equipe')
   );
+  // Droit délégué par l'administrateur, pour ce chantier seulement (dossiers, formulaires et suivi des quitus).
+  const hasQuitusManagementCapability = Boolean(activeMembershipIsCanonical && hasProjectAccess && activeMembership.canManageQuitus === true);
   const isTeamLead = Boolean(
     activeMembershipIsCanonical
     && !isAdmin
@@ -1155,7 +1166,7 @@ const myApprovedChantiers = useMemo(() => {
       const teamIds = Array.isArray(item.targetTeamIds) ? item.targetTeamIds : [];
       return Boolean(activeTeamId && (item.teamId === activeTeamId || teamIds.includes(activeTeamId)));
     }
-    if (!hasProjectTabPermission(currentUser, 'reclamations') && !canDispatchReclamations) return false;
+    if (!hasProjectTabPermission(myAccess, 'reclamations') && !canDispatchReclamations) return false;
 
     const uid = String(authenticatedUserId || currentUser.uid || currentUser.firestoreId || '').trim();
     if (uid && String(item.createdByUid || '').trim() === uid) return true;
@@ -1170,7 +1181,7 @@ const myApprovedChantiers = useMemo(() => {
       && targetTeamIds.every(teamId => allowedReclamationTeamIds.includes(String(teamId || '').trim()));
     return permittedDispatch || (sameTeam && (
       isTeamLead
-      || currentUser.canAddReclamation === true
+      || myAccess.canAddReclamation
     ));
   };
   const canUpdateReclamationStatus = item => canUpdateReclamation(item)
@@ -1184,7 +1195,7 @@ const myApprovedChantiers = useMemo(() => {
   const companyRoleApplies = companyRole === 'conducteur_travaux'
     || (companyRole === 'company_admin' && Boolean(billingCompanyId) && activeProjectCompanyId === billingCompanyId);
   const activeRoleKey = (companyRoleApplies ? companyRole : '') || (isAdmin ? 'admin' : activeTerrainRole);
-  const activeRoleLabel = {
+  const roleLabels = {
     admin: t('accounts.adminRole'),
     company_admin: t('scope.roles.companyAdmin'),
     conducteur_travaux: t('scope.roles.conductor'),
@@ -1194,8 +1205,9 @@ const myApprovedChantiers = useMemo(() => {
     intervenant: t('scope.roles.intervenant'),
     direction_chantier: t('scope.roles.siteDirection'),
     bureau_coordination: t('scope.roles.officeCoordination'),
-  }[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
-  // « Chantiers accessibles » : même périmètre que la vue Entreprise (rattachés, payés par l'entreprise
+  };
+  const activeRoleLabel = roleLabels[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
+  // « Chantiers accessibles » : même périmètre que l'onglet Entreprise (rattachés, payés par l'entreprise
   // ou créés par son propriétaire), parmi les chantiers où l'utilisateur a accès.
   // Chantiers créés par ce compte (createdByUid / createdBy ; anciens chantiers sans champ créateur :
   // adhésion d'administrateur), parmi ceux où il a accès.
@@ -1211,17 +1223,31 @@ const myApprovedChantiers = useMemo(() => {
     const foreign = chantier => [chantier.companyId, chantier.billingCompanyId].some(value => String(value || '').trim() && String(value).trim() !== billingCompanyId);
     return [...listed, ...myCreatedChantiers.filter(chantier => !codes.has(chantier.code || chantier.firestoreId) && !foreign(chantier))];
   })();
-  // Vue Entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
+  // Chantiers et comptes de l'entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
   // requireCreator). Compagnons, intérimaires, dispatchers, conducteurs et administrateurs délégués sans
   // chantier créé : jamais. Le serveur cloisonne par companyId.
   const isEnterpriseCompany = canOpenCompanyWorkspace({
     user: currentUser, uid: authUserUid, companyRole, chantiers: myApprovedChantiers, memberships: myMemberships,
   });
   const companyLoading = watchBillingCompany && billingCompanySnapshot?.id !== billingCompanyId;
-  // La vue se ferme d'elle-même quand le chantier ouvert depuis elle est accessible.
+  // Onglet Entreprise : créateur ou administrateur d'entreprise. Droits encore inconnus : écran d'attente ; refusés :
+  // retour à l'accueil, même en ouvrant /entreprise directement.
+  const canSeeCompany = canOpenCompanyPage({ isCompanyAdmin, companyId: billingCompanyId, isCreatorWorkspace: isEnterpriseCompany });
+  const companyAccessUnknown = !canSeeCompany && (!membershipsLoaded || (myMemberships.length > 0 && chantiers.length === 0));
+  const companyTabOpen = activeTab === 'company' && (canSeeCompany || companyAccessUnknown);
+  const companyDenied = Boolean(currentUser) && activeTab === 'company' && !companyTabOpen;
+  useEffect(() => { if (companyDenied) setActiveTab('dashboard'); }, [companyDenied]);
+  // Chantier ouvert depuis l'onglet : tableau de bord dès que l'adhésion est arrivée.
   const companySwitchDone = Boolean(companySwitchTarget) && myProjectCode === companySwitchTarget && hasProjectAccess;
-  const companyViewPending = companyViewOpen && companyLoading && !showOnboarding;
-  const showCompanyView = companyViewOpen && isEnterpriseCompany && !showOnboarding && !companySwitchDone;
+  useEffect(() => {
+    if (!companySwitchDone) return;
+    setCompanySwitchTarget('');
+    setActiveTab(tab => (tab === 'company' ? 'dashboard' : tab));
+  }, [companySwitchDone]);
+  const companyWorkspace = useCompanyWorkspace((name, data) => callProjectAdmin(name, data), {
+    enabled: activeTab === 'company' && isEnterpriseCompany && !showOnboarding,
+    scopeKey: [authUserUid, billingCompanyId, myCreatedChantiers.length].join('|'),
+  });
 
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
   // Une alerte (toast, push au premier plan) s'affiche si le mode repos le permet, selon l'horaire
@@ -1277,12 +1303,29 @@ const myApprovedChantiers = useMemo(() => {
     }, [isTeamLead, activeTeamId, myProjectCode, isAdmin]);
 
 const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
-const activeProjectArchived = isArchivedProject(activeChantierObj);
+// Archivé, ou en lecture seule après la fin d'un abonnement : plus aucune écriture.
+const activeProjectArchived = isClosedProject(activeChantierObj);
+const activeProjectReadOnly = isReadOnlyProject(activeChantierObj);
+// Outillage et Quitus : fermés en Essentiel (même contrôle dans les règles Firestore). Tant que la fiche du chantier
+// n'est pas reçue, la formule est inconnue : rien n'est lu ni affiché.
+const activePlanKnown = activeProjectAnswered;
+const isTabLocked = tab => activePlanKnown && isPaidFeatureLocked(activeChantierObj, tab);
+const isPaidTabOpen = tab => activePlanKnown && !isPaidFeatureLocked(activeChantierObj, tab);
+const toolsOpen = isPaidTabOpen('tools');
+// Seulement sur un chantier payé par l'entreprise de l'utilisateur (le sien ou rattaché).
+const canUpgradeActiveProject = canManageBilling && canUpgradeToPro(activeBillingPlanId) && (
+  String(activeChantierObj?.createdByUid || '').trim() === authUserUid
+  || Boolean(billingCompanyId && String(activeChantierObj?.billingCompanyId || '').trim() === billingCompanyId)
+);
+const openPaidTabUpgrade = canUpgradeActiveProject ? () => {
+  setLockedShortcut('');
+  openBillingPanel({ highlight: FIRST_PAID_PLAN_ID });
+} : null;
 
 // Même condition que la Cloud Function createChantier : compte créateur / entreprise (ou droit explicite).
 // Être administrateur d'un chantier ne suffit pas.
 const canCreateChantiers = isCreator;
-const ownedProjectsScope = { uid: authUserUid };
+const ownedProjectsScope = { uid: authUserUid, companyId: billingCompany ? billingCompanyId : '', ownerUid: billingCompany?.ownerUid };
 // Formule réelle du compte (même source que l'abonnement, comme le serveur) : affichage et quota de création.
 const newChantierPlanId = effectiveAccountPlanId({ company: billingCompany, projects: chantiers, uid: authUserUid });
 // Pendant le chargement de l'entreprise, pas de blocage anticipé (le serveur décide de toute façon).
@@ -1293,21 +1336,65 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 }).allowed;
 
   // --- BLOC 2A : FONCTIONS MULTI-CHANTIERS ---
+  // Changement de chantier (menu, notification, onglet Entreprise) : aucun filtre, recherche, sélection ou brouillon
+  // de l'ancien chantier ne reste. keepDraftRef : formulaire volontairement emporté (switchChantierAndReopen).
+  const shownProjectRef = useRef('');
+  const keepDraftRef = useRef(false);
+  useEffect(() => {
+    const previous = shownProjectRef.current;
+    if (!myProjectCode || previous === myProjectCode) return;
+    shownProjectRef.current = myProjectCode;
+    if (!previous) return;
+    const keepDraft = keepDraftRef.current;
+    keepDraftRef.current = false;
+    [setSelectedWorkerFilter, setPlanningTeamFilter, setProjectSpecialtyFilter, setWorkerRoleFilter, setRequestStatusFilter,
+      setRequestWorkerFilter, setSecurityTalkFilter, setSecurityTalkTeamFilter].forEach(reset => reset('all'));
+    [setPlanningSearch, setPlanningAssigneeSearch, setWorkerSearch, setRequestSearch, setReclamationSearch, setSelectedRdvDate,
+      setChatDraft, setChatError, setEditSignalementText, setSecuritySigningTalkId, setSecuritySignatureError, setSecurityTalkFormError,
+      setNewProjectTeamName, setNewProjectTeamSpecialty, setNewProjectTeamZone, setNewProjectTeamLeadId,
+      setProjectTeamMemberSearch, setRenamingProjectTeamName].forEach(clear => clear(''));
+    [setEditingPlan, setPlanningMemberRow, setResolvingReclamation, setResolutionDraft, setQuitusOrigin, setEditingSignalement,
+      setRenamingProjectTeamId, setAccessDecisionFor, setMissionFor].forEach(clear => clear(null));
+    [setNewReclamationTargetTeamIds, setEditReclamationTeamIds, setNewProjectTeamMemberIds].forEach(clear => clear([]));
+    [setShowAddPlanModal, setShowCreateProjectTeamModal, setShowPhoneRequestModal, setShowNotifPanel].forEach(close => close(false));
+    setActiveChatChannelId('general');
+    setPlanningMatrixFilter(MATRIX_FILTERS.ALL);
+    setReclamationStatusFilter('À faire');
+    setReclamationView('cards');
+    setRdvCalendarOffset(0);
+    setDispatchDraft({});
+    setExpandedWorkerCards({});
+    setDataScopes({ tools: ACTIVE_SCOPE, requests: ACTIVE_SCOPE, reclamations: ACTIVE_SCOPE });
+    setNewPlanData(emptyPlan());
+    setSecurityTalkForm(form => ({ ...form, title: '', summary: '', shareScope: 'all', teamId: '', attendeeUids: [] }));
+    if (keepDraft) return;
+    setShowAddRequestModal(false);
+    setShowAddReclamationModal(false);
+    setNewRequestData(emptyRequest());
+    setNewReclamation(emptyReclamation());
+  }, [myProjectCode]);
+
+  // Renvoie true si le chantier demandé est actif. Filtres et brouillons : voir l'effet sur myProjectCode.
   const handleSwitchChantier = async (targetCode) => {
-    if (!currentUser?.firestoreId || !targetCode || targetCode === myProjectCode || !membershipsLoaded) return;
+    if (targetCode && targetCode === myProjectCode) return true;
+    const refuse = () => {
+      showFeedbackToast(t('accounts.switchFailed'), 'error');
+      return false;
+    };
+    if (!currentUser?.firestoreId || !targetCode || !membershipsLoaded) return refuse();
     const targetNorm = String(targetCode).trim().toUpperCase();
     const targetMemberships = myMemberships.filter(m => String(m.projectCode || '').trim().toUpperCase() === targetNorm);
     const effectiveTargetMembership = getEffectiveMembership(targetMemberships);
     const targetAllowed = String(effectiveTargetMembership?.status || '').trim().toLowerCase() === 'approved'
       && effectiveTargetMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, targetNorm);
-    if (!targetAllowed) return;
+    if (!targetAllowed) return refuse();
     const targetProject = chantiers.find(project =>
       String(project.code || project.firestoreId || '').trim().toUpperCase() === targetNorm
     );
     if (
       companyRole === 'conducteur_travaux'
       && !canManageProjectScope(targetProject, currentUser, effectiveTargetMembership)
-    ) return;
+    ) return refuse();
     try {
       await updateDoc(doc(db, "users", currentUser.firestoreId), {
         activeChantierCode: targetCode,
@@ -1318,25 +1405,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         activeChantierCode: targetCode,
         projectCode: targetCode
       }));
-      setProjectSpecialtyFilter('all');
-      setPlanningTeamFilter('all');
       setActiveTab('dashboard');
+      return true;
     } catch (e) {
       console.error("Erreur changement chantier :", e);
+      return refuse();
     }
   };
 
-  const openCompanyView = () => {
-    setCompanySwitchTarget('');
-    setCompanyViewOpen(true);
-    pushAppPath(COMPANY_PATH);
-  };
-  const closeCompanyView = () => {
-    setCompanyViewOpen(false);
-    pushAppPath(HOME_PATH);
-  };
   // Tableau de bord d'un chantier de l'entreprise : accès (adhésion d'administrateur créée côté serveur
-  // si besoin), puis bascule ; la vue se ferme quand l'adhésion est arrivée (companySwitchDone).
+  // si besoin), puis bascule ; l'accueil s'ouvre quand l'adhésion est arrivée (companySwitchDone).
   const openCompanyChantier = async code => {
     const target = String(code || '').trim().toUpperCase();
     await callProjectAdmin('ensureCompanyAccess', { projectCode: target });
@@ -1344,9 +1422,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       await updateDoc(doc(db, 'users', currentUser.firestoreId), { activeChantierCode: target, projectCode: target });
       setCurrentUser(previous => ({ ...previous, activeChantierCode: target, projectCode: target }));
     }
-    setProjectSpecialtyFilter('all');
-    setPlanningTeamFilter('all');
-    setActiveTab('dashboard');
     setCompanySwitchTarget(target);
   };
 
@@ -1500,21 +1575,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
+  const { canViewPlanning, canViewRequests, canViewReclamations, canViewTools, canViewPointage } = myAccess;
+  const canViewWorkersRight = myAccess.canViewWorkers;
   const permissionProfile = useMemo(() => ({
-    canViewPlanning: currentUser?.canViewPlanning,
-    canViewRequests: currentUser?.canViewRequests,
-    canViewReclamations: currentUser?.canViewReclamations,
-    canViewWorkers: currentUser?.canViewWorkers,
-    canViewTools: currentUser?.canViewTools,
-    canViewPointage: currentUser?.canViewPointage,
-  }), [
-    currentUser?.canViewPlanning,
-    currentUser?.canViewRequests,
-    currentUser?.canViewReclamations,
-    currentUser?.canViewWorkers,
-    currentUser?.canViewTools,
-    currentUser?.canViewPointage,
-  ]);
+    canViewPlanning, canViewRequests, canViewReclamations, canViewWorkers: canViewWorkersRight, canViewTools, canViewPointage,
+  }), [canViewPlanning, canViewRequests, canViewReclamations, canViewWorkersRight, canViewTools, canViewPointage]);
   const hasCurrentUser = Boolean(currentUser);
   const hasAccess = useCallback((tabName) => {
     if (!hasProjectAccess) return false;
@@ -1535,7 +1600,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     isTeamLead,
     activeTeamId,
   ]);
-  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || currentUser?.canViewWorkers === true);
+  const canViewWorkers = hasProjectAccess && (isAdmin || (isTeamLead && activeTeamId) || myAccess.canViewWorkers);
+  const canAddRequest = Boolean(isAdmin || isTeamLead || myAccess.canAddRequest);
 
   useEffect(() => {
     if (typeof window === 'undefined' || pushRouteHandlingRef.current) return;
@@ -1584,7 +1650,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     const isRequestedProjectAdmin =
       String(requestedMembership.chantierRole || '').trim().toLowerCase() === 'admin';
-    const permissionValue = permissionField ? currentUser[permissionField] : true;
+    const permissionValue = permissionField ? memberAccess(requestedMembership, currentUser)[permissionField] : true;
     if (!isRequestedProjectAdmin
       && permissionValue !== undefined
       && permissionValue !== true) {
@@ -1627,27 +1693,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const formatPhoneFr = (phoneStr) => {
     if (!phoneStr) return 'Non renseigné';
-    const cleaned = phoneStr.replace(/\s+/g, '');
-    const match = cleaned.match(/.{1,2}/g);
-    return match ? match.join(' ') : phoneStr;
+    return formatMobile(phoneStr);
   };
 
-  const translateRequestStatus = (status) => {
-    switch (status) {
-      case 'En attente': return t('requests.pending');
-      case 'Validé / Commandé':
-      case 'Reçu au dépôt': return t('requests.validated');
-      case 'Refusé': return t('requests.rejected');
-      default: return status || t('requests.pending');
-    }
-  };
-
-  const translateUrgency = (urgency) => {
-    switch (urgency) {
-      case 'Critique': return t('requests.critical');
-      case 'Urgent': return t('requests.urgent');
-      default: return t('requests.normal');
-    }
+  // « Lundi 21 décembre 2026 », dans la langue de l'utilisateur.
+  const planningDateText = date => (date
+    ? new Date(`${date}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    : '');
+  const planningDateLabel = date => {
+    const label = planningDateText(date);
+    return label.charAt(0).toLocaleUpperCase(dateLocale) + label.slice(1);
   };
 
   const translatePlanSlot = (slotType) => {
@@ -1657,12 +1712,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       case 'Journée complète': return t('planning.fullDay');
       default: return slotType;
     }
-  };
-
-  const translateReclamationStatus = (status) => {
-    if (status === 'À faire') return t('complaints.inProgress');
-    if (status === 'Fait') return t('complaints.resolved');
-    return status;
   };
 
   const formatDateFr = (dateString) => {
@@ -1690,7 +1739,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }
       if (!active) return;
       auth = firebase.auth;
-      db = firebase.db;
+      firebase.onDbChange(next => { db = next; });
+      localSession = firebase;
       setFirebaseError('');
       setFirebaseReady(true);
     }).catch(error => {
@@ -1713,6 +1763,36 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     let active = true;
     let authGeneration = 0;
     let unsubscribeAuth;
+    let stopProfile = () => {};
+    // Première réponse : le profil de connexion (même lecture qu'avant). Ensuite : droits et statut en direct.
+    const followProfile = user => new Promise((resolve, reject) => {
+      let started = false;
+      let last = '';
+      stopProfile = subscribeToSnapshot(doc(db, 'users', user.uid), snapshot => {
+        const missing = !snapshot.exists();
+        if (missing && snapshot.metadata.fromCache) {
+          if (!started) reject(new Error('Profil indisponible hors connexion.'));
+          return;
+        }
+        const data = missing ? null : snapshot.data();
+        // Compte validé depuis la dernière visite : le statut gardé en cache ne doit pas le déconnecter.
+        if (!started && snapshot.metadata.fromCache && data?.status === 'pending') return;
+        const fingerprint = JSON.stringify(data);
+        if (!started) {
+          started = true;
+          last = fingerprint;
+          resolve(snapshot);
+          return;
+        }
+        if (!active || fingerprint === last) return;
+        last = fingerprint;
+        if (missing) signOut(auth).catch(error => console.error('Erreur de déconnexion :', error));
+        else setCurrentUser(previous => mergeLiveProfile(previous, user.uid, data));
+      }, error => {
+        if (started) console.warn('Suivi du profil interrompu :', error);
+        else reject(error);
+      }, { includeMetadataChanges: true });
+    });
     const reportAuthError = error => {
       console.error("Erreur de suivi de la session utilisateur :", error);
       if (!active) return;
@@ -1724,10 +1804,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     try {
       unsubscribeAuth = onAuthStateChanged(auth, async user => {
+        // Cache de l'appareil : réservé à ce compte, ou effacé si la session est fermée. Avant toute lecture.
+        const localDataReady = user ? localSession.localData.claim(user.uid) : localSession.localData.release();
+        // Inscription en cours : handleRegister décide seul de la suite. Lire le profil ici renverrait l'écriture
+        // locale pas encore acceptée, et annoncerait « compte en attente » même si le serveur la refuse ensuite.
+        if (signupBusyRef.current) return;
         const callbackGeneration = ++authGeneration;
+        stopProfile();
         setCurrentUser(null);
+        setSessionUid('');
         setLoadingUser(true);
         try {
+          await localDataReady;
+          if (!active || callbackGeneration !== authGeneration) return;
           if (user) {
             const loginTimestamp = readLocalStorage('loginTimestamp');
             const parsedLoginTimestamp = Number.parseInt(loginTimestamp || '', 10);
@@ -1744,7 +1833,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               return;
             }
 
-            const userSnap = await getDoc(doc(db, "users", user.uid));
+            setSessionUid(user.uid); // adhésions demandées en même temps que le profil
+            const userSnap = await followProfile(user);
             if (!active || callbackGeneration !== authGeneration) return;
             if (!userSnap.exists()) {
               setAuthError('auth.errors.profileMissing');
@@ -1786,9 +1876,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     return () => {
       active = false;
+      stopProfile();
       unsubscribeAuth?.();
     };
   }, [firebaseReady]);
+
+  // Écrans privés : téléchargés une fois la session ouverte, jamais pour un visiteur.
+  useEffect(() => {
+    if (authenticatedUserId) preloadPrivateViews();
+  }, [authenticatedUserId]);
 
   // Garde l'URL alignée sur l'écran affiché, sans créer d'entrée d'historique :
   // compte connu non connecté sur `/` → `/login` ; utilisateur connecté sur `/login` → `/`.
@@ -1796,15 +1892,21 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   useEffect(() => {
     if (loadingUser) return;
     replaceAppPath(expectedPath({
-      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: showCompanyView || companyViewPending,
+      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: companyTabOpen,
     }));
-  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, showCompanyView, companyViewPending]);
+  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, companyTabOpen]);
 
-  // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
+  // L'étape d'inscription n'est dans l'URL que lorsque le parcours est à l'écran.
+  useEffect(() => {
+    if (loadingUser) return;
+    writeSignupStep(!isAuthenticatedView && !showVitrine && authMode === 'register' ? signupStep : 0);
+  }, [loadingUser, isAuthenticatedView, showVitrine, authMode, signupStep]);
+
+  // Boutons Précédent / Suivant : onglet Entreprise. Vitrine, connexion et inscription : useGuestState.js.
   useEffect(() => {
     const handlePopState = () => {
-      setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
-      setCompanyViewOpen(isCompanyPath(currentPathname()));
+      const toCompany = isCompanyPath(currentPathname());
+      setActiveTab(tab => (toCompany ? 'company' : tab === 'company' ? 'dashboard' : tab));
       setCompanySwitchTarget('');
     };
     window.addEventListener('popstate', handlePopState);
@@ -1897,40 +1999,41 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   useEffect(() => {
     setProjectUserProfiles([]);
-    setMembershipUserProfiles([]);
     setArchivedUsers([]);
-    setChantiers([]);
-    setMyMembershipRecords([]);
     setProjectMembershipRecords([]);
-    setMembershipsLoaded(false);
-    setMembershipsLoadedForUserId(null);
     setProjectMembershipsLoaded(false);
-    setMembershipVerificationFailed(false);
   }, [authenticatedUserId]);
 
+  // Adhésions du compte : demandées dès l'ouverture de la session, sans attendre le profil.
+  const membershipsUid = authenticatedUserId || sessionUid;
   useEffect(() => {
     setMyMembershipRecords([]);
     setMembershipsLoaded(false);
     setMembershipsLoadedForUserId(null);
     setMembershipVerificationFailed(false);
-    if (!authenticatedUserId) return undefined;
+    rightsConfirmedRef.current = false;
+    if (!membershipsUid) return undefined;
 
-    const membershipsQuery = query(
-      collection(db, "chantier_members"),
-      where("userUid", "==", authenticatedUserId)
-    );
-    return subscribeToSnapshot(membershipsQuery, (snapshot) => {
-      setMyMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
-      setMembershipsLoadedForUserId(authenticatedUserId);
+    return subscribeQuery('chantier_members', { where: [['userUid', '==', membershipsUid]] }, documents => {
+      // Accès retiré à un chantier : la copie gardée sur l'appareil est effacée au rechargement (utils/localData.js).
+      const approvedCodes = documents.filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
+        .map(membership => String(membership.projectCode || '').trim().toUpperCase());
+      if (localSession.localData.noteProjects(approvedCodes, rightsConfirmedRef.current)) {
+        localSession.flushPendingWrites().finally(() => window.location.reload());
+      }
+      setMyMembershipRecords(documents.map(normalizeProjectMembership));
+      setMembershipsLoadedForUserId(membershipsUid);
       setMembershipsLoaded(true);
       setMembershipVerificationFailed(false);
     }, (error) => {
-      setMembershipsLoadedForUserId(authenticatedUserId);
+      if (auth?.currentUser?.uid !== membershipsUid) return; // session fermée entre-temps
+      rightsConfirmedRef.current = true;
+      setMembershipsLoadedForUserId(membershipsUid);
       setMembershipsLoaded(true);
       setMembershipVerificationFailed(true);
       reportFirebaseError("Impossible de vérifier les adhésions personnelles", error);
-    });
-  }, [authenticatedUserId, reportFirebaseError]);
+    }, { onServer: () => { rightsConfirmedRef.current = true; } });
+  }, [membershipsUid, reportFirebaseError]);
 
   useEffect(() => {
     setProjectMembershipRecords([]);
@@ -1939,54 +2042,53 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return undefined;
     }
 
-    const projectMembershipsQuery = isAdmin
-      ? query(
-        collection(db, "chantier_members"),
-        where("projectCode", "==", myProjectCode)
-      )
-      : query(
-        collection(db, "chantier_members"),
-        where("projectCode", "==", myProjectCode),
-        where("status", "==", "approved")
-      );
-    return subscribeToSnapshot(projectMembershipsQuery, (snapshot) => {
-      setProjectMembershipRecords(snapshot.docs.map(d => normalizeProjectMembership({ ...d.data(), firestoreId: d.id })));
+    return subscribeQuery('chantier_members', {
+      where: [['projectCode', '==', myProjectCode], ...(isAdmin ? [] : [['status', '==', 'approved']])],
+    }, documents => {
+      setProjectMembershipRecords(documents.map(normalizeProjectMembership));
       setProjectMembershipsLoaded(true);
     }, (error) => {
       setProjectMembershipsLoaded(true);
-      reportFirebaseError("Impossible de charger les adhésions du chantier", error);
+      const report = () => reportFirebaseError("Impossible de charger les adhésions du chantier", error);
+      if (error?.code !== 'permission-denied') { report(); return; }
+      // Refus alors que l'accès semblait valide : sans doute une révocation, que l'écoute des adhésions peut manquer.
+      // Relire sa propre fiche (une lecture, dans ce seul cas) la met à jour et ferme le chantier.
+      getDocFromServer(doc(db, 'chantier_members', canonicalMembershipId(authenticatedUserId, myProjectCode)))
+        .then(membership => { if (membership.data()?.status === 'approved') report(); }, report);
     });
-  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, isTeamLead, activeTeamId, reportFirebaseError]);
+  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, reportFirebaseError]);
 
   useEffect(() => {
     setProjectTeams([]);
   }, [authenticatedUserId, myProjectCode]);
 
+  const readsAllTeams = hasProjectAccess
+    && (isAdmin || isTeamLead || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools'));
+  const visibleTeamIdsKey = JSON.stringify(!hasProjectAccess || readsAllTeams ? [] : [...new Set([
+    activeTeamId,
+    ...(canDispatchReclamations ? allowedReclamationTeamIdsFromMembership : []),
+  ].filter(Boolean))]);
+  const recordScope = `${authenticatedUserId || ''}:${myProjectCode || ''}`;
   useEffect(() => {
-    if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
-      return undefined;
+    if (readsAllTeams) {
+      return subscribeQuery(PROJECT_TEAM_COLLECTION, { where: [['projectCode', '==', myProjectCode]] }, documents => {
+        setProjectTeams(documents.map(document => normalizeProjectTeam(document, document.firestoreId)));
+        setProjectTeamsLoadedFor(recordScope);
+      }, (error) => {
+        setProjectTeamsLoadedFor(recordScope);
+        reportFirebaseError("Impossible de charger les équipes du chantier", error);
+      });
     }
 
-    if (isAdmin || isTeamLead || canManageAllChatTeams || hasEquipmentManagementCapability || hasAccess('tools')) {
-      const teamsQuery = query(
-        collection(db, PROJECT_TEAM_COLLECTION),
-        where("projectCode", "==", myProjectCode)
-      );
-      return subscribeToSnapshot(teamsQuery, (snapshot) => {
-        setProjectTeams(snapshot.docs.map(document =>
-          normalizeProjectTeam({ ...document.data(), firestoreId: document.id }, document.id)
-        ));
-      }, (error) => reportFirebaseError("Impossible de charger les équipes du chantier", error));
-    }
-
-    const visibleTeamIds = [...new Set([
-      activeTeamId,
-      ...(canDispatchReclamations ? allowedReclamationTeamIdsFromMembership : []),
-    ].filter(Boolean))];
+    const visibleTeamIds = JSON.parse(visibleTeamIdsKey);
     if (visibleTeamIds.length === 0) return undefined;
 
     const teamsById = new Map();
-    const publishTeams = () => setProjectTeams([...teamsById.values()]);
+    const answered = new Set();
+    const publishTeams = teamId => {
+      setProjectTeams([...teamsById.values()]);
+      if (answered.add(teamId).size === visibleTeamIds.length) setProjectTeamsLoadedFor(recordScope);
+    };
     const unsubscribers = visibleTeamIds.map(teamId =>
       subscribeToSnapshot(doc(db, PROJECT_TEAM_COLLECTION, teamId), (teamSnapshot) => {
         if (teamSnapshot.exists()
@@ -1995,25 +2097,75 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         } else {
           teamsById.delete(teamId);
         }
-        publishTeams();
-      }, (error) => reportFirebaseError("Impossible de charger une équipe autorisée", error))
+        publishTeams(teamId);
+      }, (error) => {
+        publishTeams(teamId);
+        reportFirebaseError("Impossible de charger une équipe autorisée", error);
+      })
     );
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [
-    isAdmin,
-    isTeamLead,
-    canManageAllChatTeams,
-    hasEquipmentManagementCapability,
-    hasAccess,
-    hasProjectAccess,
-    canDispatchReclamations,
-    allowedReclamationTeamIdsFromMembership,
-    activeTeamId,
-    authenticatedUserId,
-    myProjectCode,
-    membershipsLoaded,
-    reportFirebaseError
-  ]);
+  }, [readsAllTeams, visibleTeamIdsKey, recordScope, myProjectCode, reportFirebaseError]);
+  const teamsLoaded = projectTeamsLoadedFor === recordScope || (!readsAllTeams && visibleTeamIdsKey === '[]');
+  // Droits connus en entier : ceux d'un chef d'équipe ou d'un répartiteur dépendent aussi des équipes du chantier.
+  const rightsStatus = hasProjectAccess && (isAdmin || teamsLoaded) ? 'ready' : 'loading';
+
+  const currentUserNumericId = currentUser?.userIdNum;
+  const currentUserLegacyId = currentUser?.id;
+  const inProject = (...constraints) => ({ where: [['projectCode', '==', myProjectCode], ...constraints] });
+  // Outillage : lu seulement si la formule du chantier l'ouvre.
+  const readsTools = hasProjectAccess && toolsOpen && hasAccess('tools');
+  const readsAllTools = isAdmin || hasEquipmentManagementCapability;
+  // Chef d'équipe : son équipe et les outils du chantier sans affectation. Compagnon / intérimaire :
+  // seulement les outils qui lui sont affectés (règles Firestore identiques).
+  const equipmentRead = useLiveQueries('equipment', !readsTools ? [] : readsAllTools ? [inProject()] : [
+    ...(isTeamLead && activeTeamId ? [
+      inProject(['teamId', '==', activeTeamId]),
+      inProject(['assignedTeamId', '==', activeTeamId]),
+      inProject(['teamId', '==', null], ['assignedUid', '==', null]),
+    ] : []),
+    ...(!isTeamLead ? [
+      inProject(['assignedUid', '==', authenticatedUserId]),
+      inProject(['assignedUserId', '==', authenticatedUserId]),
+    ] : []),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger matériel", error) });
+  const equipment = equipmentRead.documents;
+  // Outils d'autres chantiers prêtés au chantier actif (administration, gestionnaire outillage) ou au compte : hors parc.
+  // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
+  const { documents: loanedInEquipment } = useLiveQueries('equipment', !readsTools ? [] : [
+    ...(readsAllTools ? [{ where: [['loan.toProjectCode', '==', myProjectCode], ['loan.active', '==', true]] }] : []),
+    { where: [['loan.toUid', '==', authenticatedUserId], ['loan.active', '==', true]] },
+  ], { scope: recordScope, onError: error => console.error("Prêts d'outillage indisponibles :", error) });
+  // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
+  const { documents: equipmentModels } = useLiveQueries('equipment_models', readsTools ? [inProject()] : [], {
+    scope: recordScope, onError: error => console.error("Photos des modèles d'outils indisponibles :", error),
+  });
+
+  const ownRequesterId = currentUserNumericId || currentUserLegacyId;
+  const requestsRead = useLiveQueries('requests', !hasAccess('requests') ? [] : isAdmin ? [inProject()] : isTeamLead
+    ? (activeTeamId ? [inProject(['teamId', '==', activeTeamId])] : [])
+    : [
+      ...(authenticatedUserId ? [inProject(['requesterUid', '==', authenticatedUserId])] : []),
+      ...(ownRequesterId == null ? [] : [inProject(['requesterId', '==', ownRequesterId])]),
+    ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger requests", error) });
+  const requests = requestsRead.documents;
+
+  const readableReclamationTeamIds = [...new Set([
+    ...(activeTeamId ? [activeTeamId] : []),
+    ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
+  ])];
+  const reclamationsRead = useLiveQueries('reclamations', !hasAccess('reclamations') ? [] : isAdmin ? [inProject()] : [
+    ...(!isTeamLead ? [inProject(['teamId', '==', null], ['targetTeamIds', '==', []], ['scopeType', '==', null])] : []),
+    inProject(['teamId', '==', null], ['targetTeamIds', '==', []], ['scopeType', '==', 'project']),
+    ...readableReclamationTeamIds.map(teamId => inProject(['teamId', '==', teamId])),
+    ...readableReclamationTeamIds.map(teamId => inProject(['targetTeamIds', 'array-contains', teamId])),
+    ...(!isTeamLead && authenticatedUserId ? [inProject(['createdByUid', '==', authenticatedUserId])] : []),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger réclamations", error) });
+  const reclamations = reclamationsRead.documents;
+
+  const { documents: phoneRequests } = useLiveQueries('phoneRequests', !hasAccess('workers') ? [] : isAdmin ? [inProject()] : [
+    inProject(['requesterUid', '==', authenticatedUserId]),
+    inProject(['targetUid', '==', authenticatedUserId]),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger phoneRequests", error) });
 
   const projectMembershipProfileUids = useMemo(() => [...new Set(
     getReadableProjectMemberships(projectMembershipRecords, {
@@ -2021,43 +2173,51 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     })
       .map(membership => String(membership.userUid || '').trim())
       .filter(uid => uid && uid !== String(authenticatedUserId || '').trim())
-  )].sort(), [projectMembershipRecords, authenticatedUserId, myProjectCode, isTeamLead, activeTeamId]);
+  )].sort(), [projectMembershipRecords, authenticatedUserId, myProjectCode]);
   const projectMembershipProfileUidKey = projectMembershipProfileUids.join('\n');
 
+  // Une fiche par membre (les règles les autorisent une à une), toutes demandées ensemble et publiées en une fois.
+  // Un membre ajouté ou retiré ne relit pas les autres.
+  const readsMemberProfiles = Boolean(authenticatedUserId && hasProjectAccess && canViewWorkers);
+  const memberProfileSetRef = useRef(null);
+  const wantedMemberProfilesRef = useRef([]);
   useEffect(() => {
-    setMembershipUserProfiles([]);
-    if (!authenticatedUserId || !hasProjectAccess || !canViewWorkers || !projectMembershipsLoaded || !projectMembershipProfileUidKey) {
-      return undefined;
-    }
-
-    const profilesByUid = new Map();
-    const publishProfiles = () => setMembershipUserProfiles([...profilesByUid.values()]);
-    const unsubscribers = projectMembershipProfileUidKey.split('\n').map(uid =>
-      subscribeToSnapshot(doc(db, "users", uid), (profileSnapshot) => {
-        if (profileSnapshot.exists()) {
-          profilesByUid.set(uid, { ...profileSnapshot.data(), uid: profileSnapshot.id, firestoreId: profileSnapshot.id });
-        } else {
-          profilesByUid.delete(uid);
-          console.warn("Profil membre introuvable pour une adhésion approuvée :", { uid, projectCode: myProjectCode });
-        }
-        publishProfiles();
-      }, (error) => {
-        profilesByUid.delete(uid);
-        publishProfiles();
-        if (error?.code === 'permission-denied') {
-          // Profil volontairement illisible (coordonnées en clair non migrées, hors périmètre) : l'adhésion reste utilisable.
-          console.warn("Profil membre non lisible, ignoré :", { uid, projectCode: myProjectCode });
-          return;
-        }
-        reportFirebaseError("Impossible de charger un profil membre", error);
-      })
-    );
-
-    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [authenticatedUserId, hasProjectAccess, canViewWorkers, projectMembershipsLoaded, projectMembershipProfileUidKey, myProjectCode, reportFirebaseError]);
+    setMemberProfileAnswers({});
+    if (!readsMemberProfiles) return undefined;
+    const profiles = createDocumentSubscriptionSet((uid, publish) => subscribeToSnapshot(doc(db, "users", uid), (profileSnapshot) => {
+      if (!profileSnapshot.exists()) {
+        console.warn("Profil membre introuvable pour une adhésion approuvée :", { uid, projectCode: myProjectCode });
+      }
+      publish({ profile: profileSnapshot.exists() ? { ...profileSnapshot.data(), uid, firestoreId: uid } : null });
+    }, (error) => {
+      publish({ profile: null });
+      if (error?.code === 'permission-denied') {
+        // Profil volontairement illisible (coordonnées en clair non migrées, hors périmètre) : l'adhésion reste utilisable.
+        console.warn("Profil membre non lisible, ignoré :", { uid, projectCode: myProjectCode });
+        return;
+      }
+      reportFirebaseError("Impossible de charger un profil membre", error);
+    }), answers => {
+      if (wantedMemberProfilesRef.current.every(uid => answers[uid])) setMemberProfileAnswers(answers);
+    }, () => {});
+    memberProfileSetRef.current = profiles;
+    return () => { memberProfileSetRef.current = null; profiles.dispose(); };
+  }, [readsMemberProfiles, recordScope, myProjectCode, reportFirebaseError]);
+  useEffect(() => {
+    wantedMemberProfilesRef.current = projectMembershipProfileUidKey ? projectMembershipProfileUidKey.split('\n') : [];
+    memberProfileSetRef.current?.reconcile(wantedMemberProfilesRef.current);
+  }, [projectMembershipProfileUidKey, readsMemberProfiles, recordScope, myProjectCode, reportFirebaseError]);
+  // Effectif exact dès que chaque membre a sa fiche, par l'une ou l'autre lecture. Une fiche absente ou refusée ne
+  // compte comme réponse qu'une fois les profils du chantier reçus (administrateur) : ils peuvent encore la donner.
+  const memberProfileKnown = uid => Boolean(memberProfileAnswers[uid]?.profile)
+    || projectUserProfiles.some(profile => profile.uid === uid)
+    || Boolean(memberProfileAnswers[uid] && (!isAdmin || projectProfilesLoaded));
+  const membersStatus = rightsStatus === 'ready' && projectMembershipsLoaded
+    && (!canViewWorkers || projectMembershipProfileUids.every(memberProfileKnown)) ? 'ready' : 'loading';
 
   useEffect(() => {
     setProjectUserProfiles([]);
+    setProjectProfilesLoaded(false);
     if (!authenticatedUserId || !myProjectCode || !hasProjectAccess || !canViewWorkers || !isAdmin) return undefined;
 
     const profilesByField = new Map();
@@ -2069,16 +2229,21 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setProjectUserProfiles([...mergedProfiles.values()]);
     };
     const profileFields = ['projectCode', 'activeChantierCode', 'adminProjectCode'];
+    const answered = new Set();
+    const markAnswered = field => { if (answered.add(field).size === profileFields.length) setProjectProfilesLoaded(true); };
     const unsubscribers = profileFields.map(field => {
-      const projectUsersQuery = query(collection(db, "users"), where(field, "==", myProjectCode));
       // Juste après l'inscription ou l'onboarding, un premier refus passager est relancé
       // (sinon l'écoute s'arrête et un bandeau d'erreur reste affiché jusqu'au rechargement).
-      return subscribeWithRetry((onNext, onError) => subscribeToSnapshot(projectUsersQuery, onNext, onError), {
-        onNext: snapshot => {
-          profilesByField.set(field, snapshot.docs.map(d => ({ ...d.data(), uid: d.id, firestoreId: d.id })));
+      return subscribeWithRetry((onNext, onError) => subscribeQuery('users', { where: [[field, '==', myProjectCode]] }, onNext, onError), {
+        onNext: documents => {
+          profilesByField.set(field, documents.map(document => ({ ...document, uid: document.firestoreId })));
           publishProfiles();
+          markAnswered(field);
         },
-        onError: error => reportFirebaseError("Impossible de charger les profils du chantier", error),
+        onError: error => {
+          markAnswered(field);
+          reportFirebaseError("Impossible de charger les profils du chantier", error);
+        },
       });
     });
 
@@ -2120,439 +2285,56 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const chantierCodeKey = chantierCodesToListen.join('\n');
   const currentUserStatus = currentUser?.status;
- useEffect(() => {
-  setChantiers([]);
-  if (
-    !authenticatedUserId ||
-    currentUserStatus !== 'approved' ||
-    !membershipsLoaded ||
-    !chantierCodeKey
-  ) {
-    return undefined;
-  }
-
-  const chantiersByCode = new Map();
-  const publishChantiers = () => setChantiers([...chantiersByCode.values()]);
-  const unsubscribers = chantierCodeKey.split('\n').map(code =>
-    subscribeToSnapshot(
-      doc(db, "chantiers", code),
-      (chantierSnapshot) => {
-        if (chantierSnapshot.exists()) {
-          chantiersByCode.set(
-            code,
-            normalizeProjectScope({ ...chantierSnapshot.data(), firestoreId: chantierSnapshot.id })
-          );
-        } else {
-          chantiersByCode.delete(code);
-        }
-        publishChantiers();
-      },
-      (error) => {
-        if (error?.code === 'permission-denied' && (!auth?.currentUser || currentUserStatus !== 'approved')) {
-          return;
-        }
+  const readsProjects = Boolean(authenticatedUserId) && currentUserStatus === 'approved';
+  const projectSetRef = useRef(null);
+  useEffect(() => {
+    setProjectAnswers({});
+    if (!readsProjects) return undefined;
+    const projects = createDocumentSubscriptionSet((code, publish) => {
+      let last = '';
+      return subscribeToSnapshot(doc(db, "chantiers", code), (chantierSnapshot) => {
+        // Absent du cache local seulement : on attend la réponse du serveur.
+        if (!chantierSnapshot.exists() && chantierSnapshot.metadata.fromCache) return;
+        const data = chantierSnapshot.exists() ? chantierSnapshot.data() : null;
+        const fingerprint = JSON.stringify(data);
+        if (fingerprint === last) return;
+        last = fingerprint;
+        publish({ project: data && normalizeProjectScope({ ...data, firestoreId: chantierSnapshot.id }) });
+      }, (error) => {
+        if (error?.code === 'permission-denied' && !auth?.currentUser) return;
+        publish({ project: null });
         reportFirebaseError("Impossible de charger un chantier", error);
-      }
-    )
-  );
-
-  return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-}, [authenticatedUserId, currentUserStatus, membershipsLoaded, chantierCodeKey, reportFirebaseError]);
-  const projectTeamsQueryKey = JSON.stringify(isAdmin ? [] : projectTeams
-    .map(team => ({
-      firestoreId: team.firestoreId,
-      projectCode: team.projectCode,
-      status: team.status,
-    }))
-    .sort((a, b) => String(a.firestoreId).localeCompare(String(b.firestoreId))));
-  const currentUserNumericId = currentUser?.userIdNum;
-  const currentUserLegacyId = currentUser?.id;
+      }, { includeMetadataChanges: true });
+    }, setProjectAnswers, () => {});
+    projectSetRef.current = projects;
+    return () => { projectSetRef.current = null; projects.dispose(); };
+  }, [readsProjects, authenticatedUserId, reportFirebaseError]);
+  // Un chantier rejoint ou quitté n'interrompt pas le suivi des autres.
   useEffect(() => {
-    if (!authenticatedUserId) {
-      setEquipment([]);
-      setEquipmentModels([]);
-      setRequests([]);
-      setPlans([]);
-      setReclamations([]);
-      setPointages([]);
-      setPhoneRequests([]);
-      setNotifications([]);
-      setActiveToast(null);
-      return undefined;
-    }
-
-    setEquipment([]);
-    setEquipmentModels([]);
-    setRequests([]);
-    setPlans([]);
-    setReclamations([]);
-    setPointages([]);
-    setPhoneRequests([]);
-    setNotifications([]);
-
-    return undefined;
-  }, [authenticatedUserId, myProjectCode]);
-
-  useEffect(() => {
-    if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
-      setEquipment([]);
-      setEquipmentModels([]);
-      setRequests([]);
-      setPlans([]);
-      setReclamations([]);
-      setPointages([]);
-      setPhoneRequests([]);
-      setNotifications([]);
-      setActiveToast(null);
-      return undefined;
-    }
-
-    setEquipment([]);
-    setEquipmentModels([]);
-    setRequests([]);
-    setPlans([]);
-    setReclamations([]);
-    setPointages([]);
-    setPhoneRequests([]);
-    setNotifications([]);
-    setActiveToast(null);
-
-    const projectQuery = (collectionName, ...constraints) =>
-      query(collection(db, collectionName), where("projectCode", "==", myProjectCode), ...constraints);
-    const unsubscribers = [];
-    let toastTimeout;
-    let lastToastNotificationId = null;
-
-    const myId = currentUserNumericId || currentUserLegacyId;
-    const notificationTeams = JSON.parse(projectTeamsQueryKey);
-    const subscribeMergedQueries = (queries, setState, label, onDocuments, queryLabels = []) => {
-      if (queries.length === 0) {
-        setState([]);
-        return;
-      }
-
-      const documentsByQuery = new Map();
-      const subscriptions = queries.map((firestoreQuery, index) => subscribeToSnapshot(firestoreQuery, (snapshot) => {
-        documentsByQuery.set(index, snapshot.docs.map(document => ({
-          ...document.data(),
-          firestoreId: document.id
-        })));
-        const mergedDocuments = new Map();
-        documentsByQuery.forEach(documents => documents.forEach(document => {
-          mergedDocuments.set(document.firestoreId, document);
-        }));
-        const documents = [...mergedDocuments.values()];
-        setState(documents);
-        onDocuments?.(documents);
-      }, error => reportFirebaseError(
-        `Impossible de charger ${label}${queryLabels[index] ? ` (${queryLabels[index]})` : ''}`,
-        error
-      )));
-      unsubscribers.push(...subscriptions);
-    };
-
-    if (hasAccess('tools')) {
-      const equipmentQueries = isAdmin || hasEquipmentManagementCapability
-        ? [projectQuery("equipment")]
-        : [
-          // Chef d'équipe : son équipe et les outils du chantier sans affectation. Compagnon / intérimaire :
-          // seulement les outils qui lui sont affectés (règles Firestore identiques).
-          ...(isTeamLead && activeTeamId ? [
-            projectQuery("equipment", where("teamId", "==", activeTeamId)),
-            projectQuery("equipment", where("assignedTeamId", "==", activeTeamId)),
-            projectQuery("equipment", where("teamId", "==", null), where("assignedUid", "==", null)),
-          ] : []),
-          ...(!isTeamLead && authenticatedUserId ? [
-            projectQuery("equipment", where("assignedUid", "==", authenticatedUserId)),
-            projectQuery("equipment", where("assignedUserId", "==", authenticatedUserId)),
-          ] : []),
-        ];
-      subscribeMergedQueries(equipmentQueries, setEquipment, "matériel");
-      // Prêts en cours vers ce chantier (administration, gestionnaire outillage) ou vers le compte (emprunteur).
-      // Requêtes bornées par loan.active == true (règles Firestore) ; un échec laisse simplement la liste vide.
-      setLoanedInEquipment([]);
-      const loanQueries = [
-        ...(isAdmin || hasEquipmentManagementCapability ? [query(collection(db, "equipment"),
-          where("loan.toProjectCode", "==", myProjectCode), where("loan.active", "==", true))] : []),
-        ...(authenticatedUserId ? [query(collection(db, "equipment"),
-          where("loan.toUid", "==", authenticatedUserId), where("loan.active", "==", true))] : []),
-      ];
-      const loansByQuery = new Map();
-      loanQueries.forEach((loanQuery, index) => unsubscribers.push(subscribeToSnapshot(loanQuery, snapshot => {
-        loansByQuery.set(index, snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id })));
-        const merged = new Map();
-        loansByQuery.forEach(documents => documents.forEach(document => merged.set(document.firestoreId, document)));
-        setLoanedInEquipment([...merged.values()]);
-      }, error => console.error("Prêts d'outillage indisponibles :", error))));
-      // Photos de regroupement (marque + modèle) : un échec de lecture laisse simplement les cartes sans photo.
-      unsubscribers.push(subscribeToSnapshot(
-        projectQuery("equipment_models"),
-        snapshot => setEquipmentModels(snapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }))),
-        error => {
-          console.error("Photos des modèles d'outils indisponibles :", error);
-          setEquipmentModels([]);
-        }
-      ));
-    }
-
-    if (hasAccess('requests')) {
-      const requestQueries = isAdmin
-        ? [projectQuery("requests")]
-        : isTeamLead
-          ? [
-            ...(activeTeamId ? [projectQuery("requests", where("teamId", "==", activeTeamId))] : []),
-          ]
-        : [
-          ...(authenticatedUserId ? [projectQuery("requests", where("requesterUid", "==", authenticatedUserId))] : []),
-          ...(myId == null ? [] : [projectQuery("requests", where("requesterId", "==", myId))]),
-        ];
-      subscribeMergedQueries(requestQueries, setRequests, "requests");
-    }
-
-    if (hasAccess('planning')) {
-      // Seule la requête `in` sur targetUserId est prouvable par les règles (array-contains est refusé).
-      const buildPlanQueries = (scopeType, targetIds, extraConstraints = []) => {
-        if (targetIds.length === 0) return [];
-        return [
-          projectQuery(
-            "plans",
-            where("scopeType", "==", scopeType),
-            ...extraConstraints,
-            where("targetUserId", "in", targetIds)
-          ),
-        ];
-      };
-      const globalPlanConstraints = [
-        where("isGlobalAdminBroadcast", "==", true),
-        where("teamId", "==", null),
-      ];
-      const globalPlanQueries = buildPlanQueries('project', ['all'], globalPlanConstraints);
-      const personalPlanConstraints = isTeamLead ? [where("teamId", "==", null)] : [];
-      const teamPlanQueries = activeTeamId
-        ? isTeamLead
-          ? [projectQuery(
-            "plans",
-            where("scopeType", "==", "team"),
-            where("teamId", "==", activeTeamId)
-          )]
-          : buildPlanQueries('team', myId == null ? ['all'] : [myId, 'all'], [
-            where("teamId", "==", activeTeamId),
-          ])
-        : [];
-      const planQueries = isAdmin || canViewAllPlanning
-        ? [projectQuery("plans")]
-        : [
-          ...buildPlanQueries('user', myId == null ? [] : [myId], personalPlanConstraints),
-          ...teamPlanQueries,
-          ...globalPlanQueries,
-          ...buildPlanQueries(null, myId == null ? [] : [myId], personalPlanConstraints),
-        ];
-      subscribeMergedQueries(planQueries, setPlans, "plans");
-    }
-
-    if (hasAccess('reclamations')) {
-      const reclamationTeamIds = [...new Set([
-        ...(activeTeamId ? [activeTeamId] : []),
-        ...(canDispatchReclamations ? allowedReclamationTeamIds : []),
-      ])];
-      const reclamationQueries = isAdmin
-        ? [projectQuery("reclamations")]
-        : [
-          ...(!isTeamLead ? [projectQuery("reclamations", where("teamId", "==", null),
-            where("targetTeamIds", "==", []), where("scopeType", "==", null))] : []),
-          ...reclamationTeamIds.map(teamId =>
-            projectQuery("reclamations", where("teamId", "==", teamId))),
-          ...reclamationTeamIds.map(teamId =>
-            projectQuery("reclamations", where("targetTeamIds", "array-contains", teamId))),
-          ...(!isTeamLead && authenticatedUserId
-            ? [projectQuery("reclamations", where("createdByUid", "==", authenticatedUserId))]
-            : []),
-        ];
-      subscribeMergedQueries(reclamationQueries, setReclamations, "réclamations");
-    }
-
-    if (hasAccess('pointage')) {
-      const pointageQueries = isAdmin
-        ? [projectQuery("pointages")]
-        : isTeamLead
-          ? [
-            ...(activeTeamId ? [projectQuery("pointages", where("teamId", "==", activeTeamId))] : []),
-            ...(myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))]),
-            ...(authenticatedUserId ? [projectQuery("pointages", where("userUid", "==", authenticatedUserId))] : []),
-          ]
-        : myId == null ? [] : [projectQuery("pointages", where("userId", "==", myId))];
-      subscribeMergedQueries(pointageQueries, setPointages, "pointages");
-    }
-
-    if (hasAccess('workers')) {
-      const phoneRequestQueries = isAdmin
-        ? [projectQuery("phoneRequests")]
-        : !authenticatedUserId ? [] : [
-          projectQuery("phoneRequests", where("requesterUid", "==", authenticatedUserId)),
-          projectQuery("phoneRequests", where("targetUid", "==", authenticatedUserId))
-        ];
-      subscribeMergedQueries(phoneRequestQueries, setPhoneRequests, "phoneRequests");
-    }
-
-    const notificationTabs = notificationAccessReady ? [
-      ['planning', 'planning'],
-      ['requests', 'requests'],
-      ['reclamations', 'reclamations'],
-      ['workers', 'workers'],
-      ['tools', 'tools'],
-      ['security', 'security'],
-      ['pointage', 'pointage']
-    ].filter(([, tabName]) => hasAccess(tabName)) : [];
-    const profileUserIdNum = currentUserNumericId;
-    const notificationUserId = (
-      (Number.isInteger(profileUserIdNum) && profileUserIdNum > 0)
-      || (typeof profileUserIdNum === 'string' && profileUserIdNum !== '')
-    )
-      ? profileUserIdNum
-      : currentUserLegacyId ?? null;
-    const scalarNotificationRecipients = notificationUserId == null
-      ? ["all"]
-      : [notificationUserId, "all"];
-    const buildNotificationQueries = (tabName, scopeType, recipients, extraConstraints = []) => {
-      if (recipients.length === 0) return [];
-      const baseConstraints = [
-        where("tabName", "==", tabName),
-        where("scopeType", "==", scopeType),
-        ...(scopeType === 'user' ? [where("teamId", "==", null)] : []),
-        ...extraConstraints,
-      ];
-      return [{
-        label: `${tabName}, destinataire scalaire (${scopeType || 'legacy'})`,
-        firestoreQuery: projectQuery(
-          "notifications",
-          ...baseConstraints,
-          where("targetUserId", "in", recipients),
-          orderBy("createdAt", "desc"),
-          limit(NOTIFICATION_QUERY_LIMIT)
-        )
-      }];
-    };
-    // Modèle serveur : un document par destinataire, visé par son UID (in-app et push sur la même liste).
-    const personalNotificationQueries = notificationAccessReady && authUserUid ? [{
-      label: 'destinataire UID',
-      firestoreQuery: projectQuery(
-        "notifications",
-        where("targetUserUid", "==", authUserUid),
-        orderBy("createdAt", "desc"),
-        limit(NOTIFICATION_QUERY_LIMIT)
-      )
-    }] : [];
-    // Anciennes notifications partagées, lues jusqu'à leur expiration (voir LEGACY_NOTIFICATIONS_UNTIL).
-    const legacyNotificationQueries = !legacyNotificationsActive() ? [] : notificationTabs.flatMap(([, tabName]) => {
-      if (isAdmin) {
-        return [
-          ...buildNotificationQueries(
-            tabName,
-            'user',
-            notificationUserId == null ? [] : [notificationUserId]
-          ),
-          ...['team', 'project', null].flatMap(scopeType =>
-            buildNotificationQueries(tabName, scopeType, scalarNotificationRecipients)
-          ),
-        ];
-      }
-
-      const queries = [
-        ...buildNotificationQueries(tabName, 'user', notificationUserId == null ? [] : [notificationUserId]),
-        ...buildNotificationQueries(tabName, 'project', ['all'], [
-          where("isGlobalAdminBroadcast", "==", true),
-          where("teamId", "==", null),
-        ]),
-      ];
-      const teamNotificationIds = new Set(activeTeamId ? [activeTeamId] : []);
-      if (tabName === 'reclamations' && canDispatchReclamations) {
-        allowedReclamationTeamIds.forEach(teamId => teamNotificationIds.add(teamId));
-      }
-      if (tabName === 'tools' && hasEquipmentManagementCapability) {
-        notificationTeams
-          .filter(team => String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase())
-          .forEach(team => teamNotificationIds.add(team.firestoreId));
-      }
-      if (tabName === 'security') {
-        notificationTeams
-          .filter(team =>
-            String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase()
-            && String(team.status || 'active').trim().toLowerCase() === 'active'
-            && (
-              isAdmin
-              || canManageAllChatTeams
-              || String(team.firestoreId || '') === String(activeTeamId || '')
-            )
-          )
-          .forEach(team => teamNotificationIds.add(team.firestoreId));
-      }
-      teamNotificationIds.forEach(teamId => {
-        queries.push(...buildNotificationQueries(
-          tabName,
-          'team',
-          notificationUserId == null ? ['all'] : [notificationUserId, 'all'],
-          [where("teamId", "==", teamId)]
-        ));
-      });
-      if (!isTeamLead) {
-        queries.push(...buildNotificationQueries(
-          tabName,
-          null,
-          notificationUserId == null ? ['all'] : [notificationUserId, 'all']
-        ));
-      }
-      return queries;
-    });
-    const notificationQueries = [...personalNotificationQueries, ...legacyNotificationQueries];
-
-    subscribeMergedQueries(
-      notificationQueries.map(({ firestoreQuery }) => firestoreQuery),
-      setNotifications,
-      "notifications",
-      (projectNotifications) => {
-        const latest = projectNotifications
-          .filter(notification => !isNotificationRead(notification, authUserUid))
-          .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
-
-        if (latest?.firestoreId && latest.firestoreId !== lastToastNotificationId
-          && latest.createdAt && Date.now() - new Date(latest.createdAt).getTime() < 5000) {
-          lastToastNotificationId = latest.firestoreId;
-          if (notificationDeliveryAllowedRef.current(latest.projectCode)) {
-            clearTimeout(toastTimeout);
-            setActiveToast(latest);
-            toastTimeout = setTimeout(() => setActiveToast(null), 4000);
-          }
-        }
-      },
-      notificationQueries.map(({ label }) => label)
-    );
-
-    return () => {
-      unsubscribers.forEach(unsubscribe => unsubscribe());
-      clearTimeout(toastTimeout);
-    };
-  }, [
-    authenticatedUserId,
-    authUserUid,
-    currentUserNumericId,
-    currentUserLegacyId,
-    myProjectCode,
-    membershipsLoaded,
-    membershipsLoadedForUserId,
-    hasProjectAccess,
-    notificationAccessReady,
-    isAdmin,
-    isTeamLead,
-    activeTeamId,
-    hasAccess,
-    canDispatchReclamations,
-    allowedReclamationTeamIds,
-    hasEquipmentManagementCapability,
-    projectTeamsQueryKey,
-    canManageAllChatTeams,
-    canViewAllPlanning,
-    reportFirebaseError,
-  ]);
+    projectSetRef.current?.reconcile(chantierCodeKey ? chantierCodeKey.split('\n') : []);
+  }, [chantierCodeKey, readsProjects, authenticatedUserId, reportFirebaseError]);
+  // Plannings et pointages : période récente en direct, semaines plus anciennes lues seulement si elles sont affichées.
+  const [reportPeriod, setReportPeriod] = useState(null);
+  const recordsReady = Boolean(authenticatedUserId && myProjectCode && membershipsLoaded && hasProjectAccess);
+  const recordAccess = {
+    projectCode: myProjectCode, isAdmin, canViewAll: canViewAllPlanning, isTeamLead, teamId: activeTeamId,
+    userId: currentUserNumericId || currentUserLegacyId, userUid: authenticatedUserId,
+  };
+  const recordsSince = liveSince(getTodayDateString());
+  const planningPeriod = weekPeriod({ year: selectedYear, week: selectedWeek });
+  const readsPointages = recordsReady && hasAccess('pointage');
+  const planHistory = useRecordHistory({
+    scope: recordScope, since: recordsSince, subscribe: subscribePlans,
+    specs: recordsReady && hasAccess('planning') ? planSpecs(recordAccess) : [], periods: [planningPeriod],
+  });
+  const pointageHistory = useRecordHistory({
+    scope: recordScope, since: recordsSince, subscribe: subscribePointages,
+    specs: readsPointages ? pointageSpecs(recordAccess) : [], openSpecs: readsPointages ? openPointageSpecs(recordAccess) : [],
+    periods: [weekPeriod(pointageWeek), ...(planningView === 'grid' ? [planningPeriod] : []), ...(reportPeriod ? [reportPeriod] : [])],
+  });
+  const plans = planHistory.documents;
+  const pointages = pointageHistory.documents;
+  const planningWeekState = combineStatus(rightsStatus, planHistory.stateOf(planningPeriod));
 
   const activeProjectTeams = useMemo(() => projectTeams.filter(team =>
     String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode || '').trim().toUpperCase()
@@ -2570,6 +2352,85 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     teamOptions: securityTalkTeamOptions,
   });
 
+  // Les anciennes notifications (une vingtaine de requêtes) passent après les données affichées : Firestore traite
+  // les demandes l'une après l'autre, elles retardaient l'effectif, le planning et les heures.
+  const [mainDataLoadedFor, setMainDataLoadedFor] = useState(null);
+  const mainDataLoaded = mainDataLoadedFor === recordScope;
+  const mainDataSettled = ![rightsStatus, requestsRead.status, reclamationsRead.status, equipmentRead.status, membersStatus,
+    planHistory.status, pointageHistory.status].includes('loading');
+  useEffect(() => { if (mainDataSettled) setMainDataLoadedFor(recordScope); }, [mainDataSettled, recordScope]);
+
+  const notificationUserId = (
+    (Number.isInteger(currentUserNumericId) && currentUserNumericId > 0)
+    || (typeof currentUserNumericId === 'string' && currentUserNumericId !== '')
+  )
+    ? currentUserNumericId
+    : currentUserLegacyId ?? null;
+  const ownNotificationRecipients = notificationUserId == null ? [] : [notificationUserId];
+  const sharedNotificationRecipients = [...ownNotificationRecipients, 'all'];
+  const latestNotifications = (...constraints) => ({
+    ...inProject(...constraints), orderBy: ['createdAt', 'desc'], limit: NOTIFICATION_QUERY_LIMIT,
+  });
+  const legacyNotificationReads = (tabName, scopeType, recipients, constraints = []) => (recipients.length === 0 ? [] : [
+    latestNotifications(
+      ['tabName', '==', tabName],
+      ['scopeType', '==', scopeType],
+      ...(scopeType === 'user' ? [['teamId', '==', null]] : []),
+      ...constraints,
+      ['targetUserId', 'in', recipients],
+    ),
+  ]);
+  // Anciennes notifications partagées, lues jusqu'à leur expiration (voir LEGACY_NOTIFICATIONS_UNTIL).
+  const legacyTabNotificationReads = tabName => {
+    if (isAdmin) {
+      return [
+        ...legacyNotificationReads(tabName, 'user', ownNotificationRecipients),
+        ...['team', 'project', null].flatMap(scopeType => legacyNotificationReads(tabName, scopeType, sharedNotificationRecipients)),
+      ];
+    }
+    const teamIds = new Set(activeTeamId ? [activeTeamId] : []);
+    const teamsHere = projectTeams.filter(team =>
+      String(team.projectCode || '').trim().toUpperCase() === String(myProjectCode).trim().toUpperCase());
+    if (tabName === 'reclamations' && canDispatchReclamations) allowedReclamationTeamIds.forEach(teamId => teamIds.add(teamId));
+    if (tabName === 'tools' && hasEquipmentManagementCapability) teamsHere.forEach(team => teamIds.add(team.firestoreId));
+    if (tabName === 'security') {
+      teamsHere
+        .filter(team => String(team.status || 'active').trim().toLowerCase() === 'active'
+          && (canManageAllChatTeams || String(team.firestoreId || '') === String(activeTeamId || '')))
+        .forEach(team => teamIds.add(team.firestoreId));
+    }
+    return [
+      ...legacyNotificationReads(tabName, 'user', ownNotificationRecipients),
+      ...legacyNotificationReads(tabName, 'project', ['all'], [['isGlobalAdminBroadcast', '==', true], ['teamId', '==', null]]),
+      ...[...teamIds].flatMap(teamId => legacyNotificationReads(tabName, 'team', sharedNotificationRecipients, [['teamId', '==', teamId]])),
+      ...(!isTeamLead ? legacyNotificationReads(tabName, null, sharedNotificationRecipients) : []),
+    ];
+  };
+  const { documents: notifications } = useLiveQueries('notifications', !notificationAccessReady ? [] : [
+    // Modèle serveur : un document par destinataire, visé par son UID (in-app et push sur la même liste).
+    latestNotifications(['targetUserUid', '==', authUserUid]),
+    ...(mainDataLoaded && legacyNotificationsActive()
+      ? ['planning', 'requests', 'reclamations', 'workers', 'tools', 'security', 'pointage'].filter(hasAccess).flatMap(legacyTabNotificationReads)
+      : []),
+  ], { scope: recordScope, onError: error => reportFirebaseError("Impossible de charger notifications", error) });
+
+  // Bandeau d'une notification tout juste arrivée.
+  const lastToastNotificationIdRef = useRef(null);
+  useEffect(() => { setActiveToast(null); }, [recordScope]);
+  useEffect(() => {
+    const latest = notifications
+      .filter(notification => !isNotificationRead(notification, authUserUid))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+    if (!latest?.firestoreId || latest.firestoreId === lastToastNotificationIdRef.current
+      || !latest.createdAt || Date.now() - new Date(latest.createdAt).getTime() >= 5000) return;
+    lastToastNotificationIdRef.current = latest.firestoreId;
+    if (notificationDeliveryAllowedRef.current(latest.projectCode)) setActiveToast(latest);
+  }, [notifications, authUserUid]);
+  useEffect(() => {
+    if (!activeToast) return undefined;
+    const timer = setTimeout(() => setActiveToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [activeToast]);
   // Filtrage ultra-strict des notifications dans la cloche pour chaque utilisateur
   const projectNotifications = useMemo(() => {
     if (!myProjectCode || !currentUser || !hasProjectAccess) return [];
@@ -3471,8 +3332,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const myIncomingPhoneRequests = useMemo(() => {
     if (!currentUser) return [];
     const myId = currentUser.userIdNum || currentUser.id;
-    return phoneRequests.filter(req => (req.targetUserId === myId || req.targetUserId?.toString() === myId?.toString()) && req.status === 'pending');
-  }, [phoneRequests, currentUser]);
+    return phoneRequests.filter(req => (req.targetUid
+      ? req.targetUid === authUserUid
+      : myId != null && String(req.targetUserId) === String(myId)) && req.status === 'pending');
+  }, [phoneRequests, currentUser, authUserUid]);
 
   const currentWeekDays = useMemo(() => isoWeekDates(selectedYear, selectedWeek).map((dateStr, index) => {
     const date = new Date(`${dateStr}T12:00:00Z`);
@@ -3593,34 +3456,37 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return Boolean(isTeamLead && activeTeamId && pointageWorkerTeamId(worker) === activeTeamId);
   };
 
+  const saveReviewedPointage = async (worker, date, buildPatch, existing) => {
+    const reviewerUid = String(authUserUid || '').trim();
+    const patch = buildPatch(reviewerUid, new Date().toISOString());
+    if (!patch) throw new Error('empty-patch');
+    if (existing?.firestoreId) {
+      await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
+      return;
+    }
+    const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
+    await setDoc(pointageDocRef(worker.userId, date), {
+      userId: worker.userId,
+      userName: worker.name,
+      projectCode: myProjectCode,
+      date,
+      userUid: worker.uid || null,
+      teamId,
+      scopeType: teamId ? 'team' : 'project',
+      createdByUid: reviewerUid,
+      submittedAt: null,
+      ...patch,
+    });
+  };
+
   const writeReviewedPointage = async (worker, date, buildPatch, existing, successKey) => {
     if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
     if (!reviewerCanHandle(worker)) {
       showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
       return false;
     }
-    const reviewerUid = String(authUserUid || '').trim();
-    const now = new Date().toISOString();
-    const patch = buildPatch(reviewerUid, now);
-    if (!patch) return reportPointageError(new Error('empty-patch'));
     try {
-      if (existing?.firestoreId) {
-        await updateDoc(doc(db, 'pointages', existing.firestoreId), withReviewerScope(patch, existing, worker));
-      } else {
-        const teamId = isTeamLead ? activeTeamId : pointageWorkerTeamId(worker) || null;
-        await setDoc(pointageDocRef(worker.userId, date), {
-          userId: worker.userId,
-          userName: worker.name,
-          projectCode: myProjectCode,
-          date,
-          userUid: worker.uid || null,
-          teamId,
-          scopeType: teamId ? 'team' : 'project',
-          createdByUid: reviewerUid,
-          submittedAt: null,
-          ...patch,
-        });
-      }
+      await saveReviewedPointage(worker, date, buildPatch, existing);
       showFeedbackToast(t(successKey), 'success');
       return true;
     } catch (error) {
@@ -3628,30 +3494,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  // Validation groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
+  // Action groupée : une écriture par journée (les règles lisent le profil de chaque compagnon,
   // ce qui dépasserait la limite de lectures d'un lot unique).
-  const handlePointageValidateMany = async items => {
+  const writePointageBatch = async (items, buildPatch, successKey, partialKey) => {
+    if (!db || !myProjectCode || (!isAdmin && !isTeamLead)) return reportPointageError(new Error('not-reviewer'));
     const allowed = items.filter(({ worker }) => reviewerCanHandle(worker));
     if (!allowed.length) {
       showFeedbackToast(t('planning.assigneeOutsideTeam'), 'error');
       return false;
     }
-    const reviewerUid = String(authUserUid || '').trim();
-    const now = new Date().toISOString();
-    const results = await Promise.allSettled(allowed.map(({ record, worker }) => updateDoc(
-      doc(db, 'pointages', record.firestoreId),
-      withReviewerScope(buildValidation(record, reviewerUid, now), record, worker)
-    )));
+    const results = await Promise.allSettled(allowed.map(item =>
+      saveReviewedPointage(item.worker, item.date, (uid, now) => buildPatch(item, uid, now), item.record)));
     const failed = results.filter(result => result.status === 'rejected');
     if (failed.length) {
-      console.error('Erreur validation groupée du pointage :', failed.map(result => result.reason));
-      showFeedbackToast(t('attendance.toast.partialValidation', {
-        done: results.length - failed.length,
-        total: results.length,
-      }), 'error');
+      console.error('Erreur pointage groupé :', failed.map(result => result.reason));
+      showFeedbackToast(t(partialKey, { done: results.length - failed.length, total: results.length }), 'error');
       return false;
     }
-    showFeedbackToast(t('attendance.toast.validatedMany', { count: results.length }), 'success');
+    showFeedbackToast(t(successKey, { count: results.length }), 'success');
     return true;
   };
 
@@ -3682,67 +3542,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     rejectChange: (record, worker, reason) => writeReviewedPointage(
       worker, record.date, (uid, now) => buildRejectChange(record, reason, uid, now), record, 'attendance.toast.changeRefused'
     ),
-    validateMany: handlePointageValidateMany,
+    validateMany: items => writePointageBatch(
+      items, ({ record }, uid, now) => buildValidation(record, uid, now), 'attendance.toast.validatedMany', 'attendance.toast.partialValidation'
+    ),
+    // Journées sans saisie seulement (oublis, congés, absences) : jamais de `record` à remplacer.
+    correctMany: items => writePointageBatch(
+      items.map(({ worker, date, value }) => ({ worker, date, value })), ({ value }, uid, now) => buildCorrection(value, uid, now), 'attendance.toast.savedMany', 'attendance.toast.partialSave'
+    ),
   };
-
-  const filteredGroupedReclamations = useMemo(() => {
-    const showArchived = reclamationView === 'archives';
-    const sourceReclamations = showArchived ? projectArchivedReclamations : projectActiveReclamations;
-    const grouped = {};
-    sourceReclamations.forEach(rec => {
-      const key = `${rec.building || 'Sans Bât'}_${rec.apartment || 'Sans Apt'}`;
-      if (!grouped[key]) {
-        grouped[key] = {
-          key,
-          building: rec.building || '',
-          apartment: rec.apartment || 'Inconnu',
-          floor: rec.floor || '',
-          clientName: rec.clientName || '',
-          items: []
-        };
-      }
-      grouped[key].items.push(rec);
-    });
-
-    return Object.values(grouped).map(group => {
-      group.items.sort((a, b) => {
-        if (showArchived) return new Date(b.archivedAt || b.createdAt || 0) - new Date(a.archivedAt || a.createdAt || 0);
-        const aDone = a.status === 'Fait';
-        const bDone = b.status === 'Fait';
-        if (aDone !== bDone) return aDone ? 1 : -1;
-        if (!aDone) {
-          const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
-          const urgencyDifference = (urgencyRank[a.urgency] ?? 2) - (urgencyRank[b.urgency] ?? 2);
-          if (urgencyDifference) return urgencyDifference;
-        }
-        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-      });
-
-      const unresolvedItems = group.items.filter(item => item.status !== 'Fait');
-      const resolvedItems = group.items.filter(item => item.status === 'Fait');
-      group.displayItems = showArchived ? group.items : [...unresolvedItems, ...resolvedItems.slice(0, 2)];
-      group.pendingCount = unresolvedItems.length;
-      group.highestPriorityItem = unresolvedItems[0] || group.items[0];
-      return group;
-    }).filter(group => {
-      const query = reclamationSearch.toLowerCase().trim();
-      const matchesSearch = (
-        group.apartment.toLowerCase().includes(query) ||
-        group.building.toLowerCase().includes(query) ||
-        group.clientName.toLowerCase().includes(query) ||
-        group.items.some(i => i.observation?.toLowerCase().includes(query))
-      );
-
-      let matchesStatus = true;
-      if (!showArchived && reclamationStatusFilter === 'À faire') {
-        matchesStatus = group.items.some(i => i.status !== 'Fait');
-      } else if (!showArchived && reclamationStatusFilter === 'Fait') {
-        matchesStatus = group.items.every(i => i.status === 'Fait');
-      }
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [projectActiveReclamations, projectArchivedReclamations, reclamationSearch, reclamationStatusFilter, reclamationView]);
 
   const today = getTodayDateString();
   const todayPlanTasks = useMemo(() => {
@@ -3750,21 +3557,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const userId = String(currentUser.userIdNum || currentUser.id || '');
     if (!userId && !isAdmin) return [];
 
-    const todayPlans = projectPlans.filter(plan => {
-        if (plan.date !== today) return false;
-        const isTeamPlanForLead = isTeamLead
-          && plan.scopeType === 'team'
-          && String(plan.teamId || '') === activeTeamId;
-        const isGlobalAdminBroadcast = plan.scopeType === 'project'
-          && plan.isGlobalAdminBroadcast === true
-          && plan.teamId == null;
-        if (isAdmin || canViewAllPlanning || isTeamPlanForLead || isGlobalAdminBroadcast) return true;
-        const targets = [
-          ...(plan.targetUserId == null ? [] : [plan.targetUserId]),
-          ...(Array.isArray(plan.targetUserIds) ? plan.targetUserIds : []),
-        ];
-        return targets.some(targetId => targetId !== 'all' && String(targetId) === userId);
-      });
+    // Même périmètre que l'onglet Planning : tâches d'équipe comprises, sans lecture supplémentaire.
+    const todayPlans = plansForDay(projectPlans, {
+      date: today,
+      canViewAll: isAdmin || canViewAllPlanning,
+      projectCode: myProjectCode,
+      userId,
+      teamId: activeTeamId,
+      isTeamLead,
+    });
     return groupPlanningAssignments(todayPlans)
       .flatMap(plan => {
         const tasks = Array.isArray(plan.tasksList) && plan.tasksList.length > 0
@@ -3777,7 +3578,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           }];
         return tasks.map(task => ({ ...task, plan }));
       });
-  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, today, workSchedule]);
+  }, [projectPlans, currentUser, isAdmin, canViewAllPlanning, isTeamLead, activeTeamId, myProjectCode, today, workSchedule]);
 
   const pendingRequests = useMemo(() => {
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
@@ -3790,40 +3591,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )
     );
   }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead, activeTeamId]);
-  const pendingRequestCount = pendingRequests.length;
 
-  const reclamationRdvSummary = useMemo(() => {
-    const activeAppointments = projectActiveReclamations.filter(rec =>
-      rec.hasRdv && rec.rdvDate && rec.status !== 'Fait'
-    );
-    const upcomingAppointments = activeAppointments
-      .filter(rec => rec.rdvDate >= today)
-      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
-
-    return {
-      upcomingCount: upcomingAppointments.length,
-      overdueCount: activeAppointments.filter(rec => rec.rdvDate < today).length,
-      nextAppointment: upcomingAppointments[0] || null
-    };
-  }, [projectActiveReclamations, today]);
-  const upcomingAppointmentDetails = reclamationRdvSummary.nextAppointment
-    ? [
-        reclamationRdvSummary.nextAppointment.rdvDate.split('-').reverse().join('/'),
-        reclamationRdvSummary.nextAppointment.rdvTime,
-        reclamationRdvSummary.nextAppointment.building
-          ? `${t('dashboard.buildingShort')} ${reclamationRdvSummary.nextAppointment.building}`
-          : '',
-        reclamationRdvSummary.nextAppointment.apartment
-          ? `${t('dashboard.unit')} ${reclamationRdvSummary.nextAppointment.apartment}`
-          : '',
-      ].filter(Boolean).join(' · ')
-    : '';
-  const upcomingAppointmentReminder = reclamationRdvSummary.nextAppointment
-    ? t('dashboard.appointmentReminder', {
-        count: reclamationRdvSummary.upcomingCount,
-        details: upcomingAppointmentDetails,
-      })
-    : t('dashboard.noUpcomingAppointments');
+  const dashboardAppointments = useMemo(
+    () => countReclamationAppointments(projectActiveReclamations, today),
+    [projectActiveReclamations, today]
+  );
   const reclamationAppointments = useMemo(() => {
     const query = reclamationSearch.toLowerCase().trim();
     return projectActiveReclamations
@@ -3853,16 +3625,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     isFieldWorker: currentUserIsFieldWorker,
   });
   // Calcul léger : pas de useMemo (évite de bloquer l'optimisation du React Compiler).
-  const dashboardTodayView = (() => {
-    const urgent = item => ['Urgent', 'Critique'].includes(item?.urgency);
+  const dashboardCounts = (() => {
     const openReclamations = projectActiveReclamations.filter(item => item.status !== 'Fait');
-    const counts = {
+    return {
       reclamationsOpen: openReclamations.length,
-      rdvToday: openReclamations.filter(item => item.hasRdv && item.rdvDate === today).length,
-      rdvOverdue: reclamationRdvSummary.overdueCount,
-      reclamationsUrgent: openReclamations.filter(urgent).length,
+      rdvToday: dashboardAppointments.today,
+      rdvOverdue: dashboardAppointments.overdue,
+      reclamationsUrgent: openReclamations.filter(isUrgent).length,
       requestsPending: pendingRequests.length,
-      requestsUrgent: pendingRequests.filter(urgent).length,
+      requestsUrgent: pendingRequests.filter(isUrgent).length,
       pointagesToReview: pointageMode === 'team' ? pointageBadge : 0,
       myPointagesRejected: pointageMode === 'worker' ? pointageBadge : 0,
       membershipsPending: isAdmin ? pendingUsers.length + standalonePendingMemberships.length : 0,
@@ -3870,8 +3641,82 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       mySignatures: pendingSecurityTalkSignatureCount,
       myPhoneRequests: myIncomingPhoneRequests.length,
     };
-    return buildTodayDashboard({ profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts });
   })();
+  // Lecture de chaque chiffre : 'loading', 'error' ou 'ready'. Un 0 n'est affiché qu'une fois la donnée reçue.
+  const todayPeriod = { from: today, to: today };
+  const hoursStatus = combineStatus(
+    rightsStatus, pointageHistory.stateOf(weekPeriod(isoWeekOf(today))), pointageMode === 'team' ? membersStatus : 'ready',
+  );
+  const dashboardStatus = {
+    planning: combineStatus(rightsStatus, planHistory.stateOf(todayPeriod)),
+    reclamationsOpen: combineStatus(rightsStatus, reclamationsRead.status),
+    requestsPending: combineStatus(rightsStatus, requestsRead.status),
+    tools: combineStatus(rightsStatus, activePlanKnown ? 'ready' : 'loading', equipmentRead.status),
+    hoursWeek: hoursStatus,
+    fieldTeam: membersStatus,
+  };
+  const dashboardTodayStatus = combineStatus(
+    dashboardStatus.reclamationsOpen, dashboardStatus.requestsPending, dashboardStatus.tools, pointageHistory.status, membersStatus,
+  );
+  const dashboardTodayView = buildTodayDashboard({
+    profile: dashboardTodayProfile, canAccess: hasAccess, isAdmin, counts: dashboardCounts,
+  });
+
+  // Widgets de l'accueil : mêmes données que les onglets, affichage choisi par l'utilisateur.
+  const dashboardHours = useMemo(() => buildWeekHours(projectPointages, {
+    today,
+    workerKeys: pointageMode === 'team' ? pointageWorkers.map(worker => worker.key) : null,
+    schedule: workSchedule,
+  }), [projectPointages, today, pointageMode, pointageWorkers, workSchedule]);
+  const dashboardTeam = useMemo(
+    () => buildFieldTeam(projectRoster, { teamId: isTeamLead ? activeTeamId : null, locale: dateLocale }),
+    [projectRoster, isTeamLead, activeTeamId, dateLocale]
+  );
+  const saveDashboardPreferences = useCallback(
+    preferences => updateDoc(doc(db, 'users', authUserUid), { dashboardPrefs: preferences }),
+    [authUserUid]
+  );
+  const saveQuitusColumns = useCallback(
+    columns => updateDoc(doc(db, 'users', authUserUid), { quitusColumns: columns }),
+    [authUserUid]
+  );
+  // Un seul modèle écrit à la fois : ceux enregistrés depuis un autre appareil sont gardés.
+  const saveQuitusTemplate = useCallback(async (id, template) => {
+    await updateDoc(doc(db, 'users', authUserUid), new FieldPath('quitusTemplates', id), template || deleteField());
+    setCurrentUser(previous => {
+      if (!previous) return previous;
+      const { [id]: _replaced, ...others } = previous.quitusTemplates || {};
+      return { ...previous, quitusTemplates: template ? { ...others, [id]: template } : others };
+    });
+  }, [authUserUid]);
+  const { preferences: dashboardPreferences, save: saveDashboardLayout } = useDashboardPreferences({
+    uid: authUserUid, remote: currentUser?.dashboardPrefs, saveRemote: saveDashboardPreferences,
+    fieldFirst: dashboardTodayProfile === 'terrain',
+  });
+  const dashboardDefaultPreset = defaultPresetFor({ roleKey: activeRoleKey, terrainRole: activeTerrainRole, isAdmin });
+  const dashboardLayout = dashboardPreferences || presetLayout(dashboardDefaultPreset);
+  // Sans pointage à saisir ni à valider (bureau, coordination), les heures n'ont rien à montrer.
+  const canShowDashboardModule = module => hasAccess(module) && (module !== 'pointage' || pointageMode !== 'none');
+  // Noms dans le tiroir : les mêmes que sur les cartes de ce compte.
+  const dashboardWidgetLabels = {
+    ...(dashboardTodayProfile === 'terrain' ? { today: t('dashboard.today.myTitle') } : {}),
+    ...(pointageMode !== 'team' ? { hoursWeek: t('dashboard.widgets.hoursMine') } : {}),
+  };
+  const dashboardVisibleIds = visibleWidgets(dashboardLayout, canShowDashboardModule);
+  const dashboardReorderActive = Boolean(dashboardReordering);
+  // Bienvenue et résumé du jour, puis les autres widgets. « Réorganiser » garde la liste complète.
+  const showDaySummary = !dashboardReorderActive && dashboardVisibleIds.length > 0;
+  const dashboardWidgetIds = showDaySummary ? dashboardVisibleIds.filter(id => !DAY_SUMMARY_IDS.includes(id)) : dashboardVisibleIds;
+  const closeDashboardReorder = () => {
+    setDashboardReordering(null);
+    requestAnimationFrame(() => document.getElementById('dashboard-customize-button')?.focus({ preventScroll: true }));
+  };
+  const handleSaveDashboardLayout = async layout => {
+    setShowDashboardCustomize(false);
+    const result = await saveDashboardLayout(layout);
+    if (result === 'synced') showFeedbackToast(t('dashboard.customize.saved'), 'success');
+    else showFeedbackToast(t(result === 'local' ? 'dashboard.customize.savedLocal' : 'dashboard.customize.saveFailed'), result === 'local' ? 'info' : 'error');
+  };
   // Places restantes d'un chantier Essentiel, affichées sous les demandes d'adhésion.
   const essentielPlacesLeft = activeBillingPlanId === 'essentiel'
     ? Math.max(0, (BILLING_PLANS.essentiel.maxMembersPerProject || 0) - countApprovedMembers(memberships, myProjectCode))
@@ -3880,16 +3725,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     membershipsPending: t('dashboard.today.placesLeft', { count: essentielPlacesLeft }),
   };
   // Cible d'une ligne ou d'un indicateur → onglet avec le bon filtre (mêmes réglages que les cartes existantes).
+  const openReclamationAgenda = date => {
+    setReclamationView('agenda');
+    setSelectedRdvDate(date);
+    setRdvCalendarOffset(getMonthOffset(today, date));
+    setShowNotifPanel(false);
+    setActiveTab('reclamations');
+  };
   const openDashboardTarget = target => {
     if (target === 'rdvOverdue' || target === 'rdvToday') {
-      const date = target === 'rdvOverdue' && overdueAppointments.length
+      setReclamationSearch(''); // Une recherche en cours masquerait les RDV.
+      openReclamationAgenda(target === 'rdvOverdue' && overdueAppointments.length
         ? overdueAppointments[overdueAppointments.length - 1].rdvDate
-        : today;
-      setReclamationView('agenda');
-      setSelectedRdvDate(date);
-      setRdvCalendarOffset(getMonthOffset(today, date));
-      setShowNotifPanel(false);
-      setActiveTab('reclamations');
+        : today);
       return;
     }
     if (target === 'requests') {
@@ -3907,7 +3755,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     [today, rdvCalendarOffset, dateLocale]
   );
   const agendaSelectedDate = selectedRdvDate || today;
-  const appointmentsForSelectedDay = reclamationAppointments.filter(appointment => appointment.rdvDate === agendaSelectedDate);
 
   const handleCreateReclamation = async (e) => {
   e.preventDefault();
@@ -3953,49 +3800,77 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     // Les destinataires sont notifiés côté serveur (Cloud Function notifyReclamationCreated).
     setShowAddReclamationModal(false);
     setNewReclamationTargetTeamIds([]);
-    setNewReclamation({
-      building: '',
-      apartment: '',
-      floor: '',
-      clientName: '',
-      observation: '',
-      urgency: 'Normal',
-      hasRdv: false,
-      rdvDate: '',
-      rdvTime: ''
-    });
+    setNewReclamation(emptyReclamation());
   } catch (e) {
     console.error('Erreur création réclamation :', e);
     showFeedbackToast(t('complaints.saveError'), 'error');
   }
 };
 
-  const handleConfirmResolveReclamation = async (e) => {
-    e.preventDefault();
-    if (!canUpdateReclamationStatus(resolvingReclamation)) return;
-    const statusEl = document.getElementById('interventionStatus');
-    const newStatus = statusEl ? statusEl.value : 'Fait';
+  // Version en direct : le statut du quitus et l'historique ont pu changer depuis l'ouverture.
+  const liveReclamation = resolvingReclamation
+    && (projectActiveReclamations.find(item => item.firestoreId === resolvingReclamation.firestoreId) || resolvingReclamation);
+  const openReclamationUpdate = item => {
+    setResolutionDraft(draft => (draft?.id === item.firestoreId ? draft : { id: item.firestoreId, status: 'Fait', details: '', photo: null }));
+    setResolvingReclamation(item);
+  };
+  const reclamationQuitusAction = item => {
+    if (!hasAccess('quitus')) return 'none';
+    // Chantier Essentiel : les boutons restent, openReclamationQuitus explique la formule.
+    if (item.quitusId) return 'open';
+    return !activeProjectArchived && !item.archivedAt && !item.isArchived && canUpdateReclamationStatus(item) ? 'create' : 'none';
+  };
+  const openReclamationQuitus = item => {
+    // La mise à jour en cours (note, photo) reste ouverte derrière la fenêtre.
+    if (isTabLocked('quitus')) { setLockedShortcut('quitus'); return; }
+    const draft = resolutionDraft?.id === item.firestoreId ? resolutionDraft : null;
+    setQuitusOrigin(reclamationOrigin(item, { t, photoBlob: draft?.photo?.blob, photoStatus: draft?.status }));
+    setResolvingReclamation(null);
+    setActiveTab('quitus');
+    window.scrollTo(0, 0);
+  };
+  // Retour du quitus : la mise à jour commencée reprend là où elle en était.
+  const closeReclamationQuitus = () => {
+    const item = projectActiveReclamations.find(entry => entry.firestoreId === quitusOrigin?.id);
+    if (item && resolutionDraft?.id === item.firestoreId) setResolvingReclamation(item);
+    setQuitusOrigin(null);
+    setActiveTab('reclamations');
+  };
+  useEffect(() => { if (activeTab !== 'quitus') setQuitusOrigin(null); }, [activeTab]);
 
-    const authorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
-    const newPassage = {
-      date: new Date().toISOString(),
-      status: newStatus,
-      details: resolutionText,
-      author: authorFullName
-    };
-
+  // Renvoie un message d'erreur, ou rien si la mise à jour est enregistrée.
+  const handleSaveReclamationUpdate = async () => {
+    const item = liveReclamation;
+    if (!canUpdateReclamationStatus(item)) return t('complaints.resolveError');
+    const { status, details, photo } = resolutionDraft;
+    if (photo && window.navigator.onLine === false) return t('complaints.photoOffline');
     try {
-      const recRef = doc(db, "reclamations", resolvingReclamation.firestoreId);
-      const updatedPassages = [newPassage, ...(resolvingReclamation.passages || [])];
-      await updateDoc(recRef, {
-        status: newStatus === 'Fait' ? 'Fait' : 'À faire',
-        passages: updatedPassages
+      const photoPath = photo && reclamationPhotoPath(item.projectCode, item.firestoreId, photo.id);
+      if (photo) await uploadReclamationPhoto(photoPath, photo.blob);
+      const passage = {
+        date: new Date().toISOString(),
+        status,
+        details: details.trim(),
+        author: `${currentUser.firstName || ''} ${currentUser.name}`.trim(),
+        authorUid: authUserUid,
+        ...(photoPath ? { photoPath } : {}),
+      };
+      // Historique relu au moment d'écrire : deux personnes qui enregistrent ensemble gardent leurs deux passages.
+      const recRef = doc(db, 'reclamations', item.firestoreId);
+      await runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(recRef);
+        if (!snapshot.exists()) throw new Error('reclamation-missing');
+        transaction.update(recRef, {
+          status: status === 'Fait' ? 'Fait' : 'À faire',
+          passages: [passage, ...(snapshot.data().passages || [])],
+        });
       });
       setResolvingReclamation(null);
-      setResolutionText('');
+      setResolutionDraft(null);
+      return '';
     } catch (e) {
-      console.error('Erreur résolution réclamation :', e);
-      showFeedbackToast(t('complaints.resolveError'), 'error');
+      console.error('Erreur mise à jour réclamation :', e);
+      return t('complaints.resolveError');
     }
   };
 
@@ -4082,7 +3957,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const codeOf = project => String(project.code || project.firestoreId || '').trim().toUpperCase();
     const lendTargets = activeCompany ? myApprovedChantiers
       .filter(project => companyOf(project) === activeCompany && codeOf(project) !== myProjectCode
-        && String(project.status || '').toLowerCase() !== 'archived')
+        && !isClosedProject(project))
       .map(project => ({ code: codeOf(project), name: String(project.name || '').trim() || codeOf(project) })) : [];
     const names = new Map(myApprovedChantiers.map(project => [codeOf(project), String(project.name || '').trim()]));
     return {
@@ -4323,7 +4198,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return true;
     } catch (error) {
       console.error("Erreur prêt d'outillage :", error);
-      showFeedbackToast(t(LOAN_ERROR_KEYS[error?.details?.reason] || 'tools.loan.errors.generic'), 'error');
+      if (!handleBillingError(error)) showFeedbackToast(t(LOAN_ERROR_KEYS[error?.details?.reason] || 'tools.loan.errors.generic'), 'error');
       return false;
     }
   };
@@ -4381,7 +4256,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       });
 
       setShowAddRequestModal(false);
-      setNewRequestData({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
+      setNewRequestData(emptyRequest());
     } catch (e) {
       console.error("Erreur création demande matériel :", e);
       showFeedbackToast(t('requests.sendError'), 'error');
@@ -4396,8 +4271,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t('requests.updateStatusError'), 'error');
     }
   };
-
-  const isRequestReceived = (request) => Boolean(request.receivedDate) || request.status === 'Reçu au dépôt';
 
   const handleMarkRequestReceived = async (request) => {
     if (!isAdmin || markingRequestReceivedId || !request.firestoreId || request.status !== 'Validé / Commandé' || isRequestReceived(request)) return;
@@ -4435,40 +4308,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const filteredRequests = useMemo(() => {
+  // Demandes que le rôle peut voir ; filtres, tri et compteurs sont dans la page Matériel.
+  const visibleRequests = useMemo(() => {
     if (!currentUser) return [];
     const owner = { uid: authUserUid, legacyId: legacyRequesterId(currentUser) };
-    let list = isAdmin || isTeamLead
-      ? projectRequests
-      : projectRequests.filter(request => isOwnRequest(request, owner));
+    return isAdmin || isTeamLead ? projectRequests : projectRequests.filter(request => isOwnRequest(request, owner));
+  }, [projectRequests, currentUser, authUserUid, isAdmin, isTeamLead]);
 
-    if (requestStatusFilter === 'received') {
-      list = list.filter(r => Boolean(r.receivedDate) || r.status === 'Reçu au dépôt');
-    } else if (requestStatusFilter !== 'all') {
-      list = list.filter(r => r.status === requestStatusFilter);
-    }
-
-    if (isAdmin && requestWorkerFilter !== 'all') {
-      const worker = approvedUsers.find(user => user.firestoreId === requestWorkerFilter);
-      const workerOwner = { uid: requestWorkerFilter, legacyId: legacyRequesterId(worker) };
-      list = list.filter(r => isOwnRequest(r, workerOwner));
-    }
-
-    if (requestSearch.trim()) {
-      const query = requestSearch.toLowerCase().trim();
-      list = list.filter(r => [
-        r.items,
-        r.requester || r.userName,
-        r.description,
-        r.attachmentName,
-        r.urgency,
-        r.status
-      ].some(value => String(value || '').toLowerCase().includes(query)));
-    }
-
-    return [...list].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-  }, [projectRequests, currentUser, authUserUid, approvedUsers, isAdmin, isTeamLead, requestStatusFilter, requestWorkerFilter, requestSearch]);
-
+  const workerTeamTones = useMemo(() => teamTones(projectTeams), [projectTeams]);
   const filteredWorkers = useMemo(() => {
     const teamNames = new Map(activeProjectTeams.map(team => [team.firestoreId, team.name]));
     return projectRoster.filter(user => {
@@ -4496,8 +4343,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const standardRoles = [...APPROVAL_ROLES.map(role => role.value), 'Employé', 'Intérimaire', 'Apprenti'];
     const currentRole = userToEdit.role || 'Employé';
     const isStandard = standardRoles.includes(currentRole);
+    // Droits de cette personne sur ce chantier, pas ceux d'un autre.
+    const access = memberAccess(userToEdit.projectMembership, userToEdit);
 
     setUserModalData({ 
+      initialAccess: { role: currentRole, ...access },
       firestoreId: userToEdit.firestoreId, 
       name: userToEdit.name || '', 
       firstName: userToEdit.firstName || '',
@@ -4508,13 +4358,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       password: userToEdit.password || '', 
       photoURL: userToEdit.photoURL || '',
       restModeEnabled: userToEdit.restModeEnabled ?? true,
-      canViewPlanning: userToEdit.canViewPlanning ?? true,
-      canViewRequests: userToEdit.canViewRequests ?? true,
-      canViewReclamations: userToEdit.canViewReclamations ?? true,
-      canViewWorkers: userToEdit.canViewWorkers ?? true,
-      canViewTools: userToEdit.canViewTools ?? true,
-      canViewPointage: userToEdit.canViewPointage ?? true,
-      canAddReclamation: userToEdit.canAddReclamation ?? false,
+      ...access,
+      initialProfile: userToEdit,
       notifTabs: userToEdit.notifTabs || {
         planning: true,
         requests: true,
@@ -4537,6 +4382,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t('accounts.invalidProfileRole'), 'error');
       return;
     }
+    // Ancien numéro (fixe, étranger) laissé tel quel : seul un numéro modifié est contrôlé.
+    const initialPhone = userModalData.initialProfile?.phone || '';
+    const phoneChanged = formatMobile(userModalData.phone) !== formatMobile(initialPhone);
+    const nextPhone = phoneChanged ? formatMobile(userModalData.phone) : initialPhone;
+    if (phoneChanged && nextPhone && !isValidMobile(nextPhone)) {
+      setUserModalData(previous => ({ ...previous, phoneInvalid: true }));
+      document.getElementById('profile-phone')?.focus();
+      return;
+    }
 
     try {
       const updatePayload = {
@@ -4548,24 +4402,43 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         notifTabs: userModalData.notifTabs
       };
 
-      if (canEditMemberPermissions) {
-        updatePayload.role = finalRole;
-        updatePayload.canViewPlanning = userModalData.canViewPlanning;
-        updatePayload.canViewRequests = userModalData.canViewRequests;
-        updatePayload.canViewReclamations = userModalData.canViewReclamations;
-        updatePayload.canViewWorkers = userModalData.canViewWorkers;
-        updatePayload.canViewTools = userModalData.canViewTools;
-        updatePayload.canViewPointage = userModalData.canViewPointage;
-        updatePayload.canAddReclamation = userModalData.canAddReclamation;
+      const profileUid = String(userModalData.firestoreId).trim();
+      // Rôle affiché et droits : Cloud Function, appelée seulement s'ils ont changé.
+      const initialAccess = userModalData.initialAccess || {};
+      const nextAccess = Object.fromEntries(Object.keys(initialAccess)
+        .map(key => [key, key === 'role' ? finalRole : userModalData[key] === true]));
+      if (canEditMemberPermissions && Object.keys(nextAccess).some(key => nextAccess[key] !== initialAccess[key])) {
+        const saved = await callProjectAdmin('updateMemberPermissions', { projectCode: myProjectCode, userUid: profileUid, ...nextAccess });
+        if (saved?.roleKept) showFeedbackToast(t('accounts.roleKept'), 'info');
+        // Enregistré : une nouvelle tentative (coordonnées refusées) ne renvoie pas les droits.
+        setUserModalData(previous => ({ ...previous, initialAccess: nextAccess }));
       }
 
-      const profileUid = String(userModalData.firestoreId).trim();
+      // Coordonnées d'un autre membre : Cloud Function, avec seulement ce qui a changé.
+      if (profileUid !== authenticatedUserId) {
+        const before = userModalData.initialProfile || {};
+        const changes = Object.fromEntries(Object.entries({ ...updatePayload, phone: nextPhone })
+          .filter(([key, value]) => {
+            const initial = key === 'sharePhone' || key === 'restModeEnabled' ? before[key] ?? true : before[key] ?? '';
+            return key === 'notifTabs' ? value !== before.notifTabs && JSON.stringify(value) !== JSON.stringify(before.notifTabs)
+              && Object.values(value).some(enabled => !enabled || before.notifTabs) : value !== initial;
+          }));
+        if (Object.keys(changes).length) {
+          await callProjectAdmin('updateMemberProfile', { projectCode: myProjectCode, userUid: profileUid, ...changes });
+        }
+        setShowUserModal(false);
+        return;
+      }
+
       const profileBatch = writeBatch(db);
       profileBatch.update(doc(db, "users", profileUid), updatePayload);
-      profileBatch.set(doc(db, "userPrivateContacts", profileUid), {
-        phone: userModalData.phone.trim(),
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
+      // Seulement s'il a changé : une fiche ouverte avant le chargement du numéro ne l'efface pas.
+      if (phoneChanged) {
+        profileBatch.set(doc(db, "userPrivateContacts", profileUid), {
+          phone: nextPhone,
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+      }
       await profileBatch.commit();
       const newPwd = (userModalData.password || '').trim();
       if (newPwd && userModalData.firestoreId === currentUser.firestoreId && authUser) {
@@ -4584,9 +4457,54 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         setCurrentUser(prev => ({ ...prev, ...updatePayload }));
       }
       setShowUserModal(false);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      showFeedbackToast(t(accessErrorKey(e, 'access.actionFailed')), 'error');
+    }
   };
   
+
+  // Suppression de son compte : mot de passe revérifié, puis tout est effacé côté serveur. Renvoie une clé d'erreur.
+  const handleDeleteMyAccount = async password => {
+    if (!authUser?.email) return 'deleteAccount.failed';
+    try {
+      await reauthenticateWithCredential(authUser, EmailAuthProvider.credential(authUser.email, password));
+    } catch (error) {
+      return ['auth/wrong-password', 'auth/invalid-credential'].includes(error?.code)
+        ? 'deleteAccount.wrongPassword' : 'deleteAccount.failed';
+    }
+    try {
+      await authUser.getIdToken(true);
+      await callProjectAdmin('deleteMyAccount', { confirm: true });
+    } catch (error) {
+      console.error('Suppression du compte refusée :', error);
+      const reason = error?.details?.reason;
+      return reason === 'account-owner' || reason === 'last-admin' ? 'deleteAccount.owner' : 'deleteAccount.failed';
+    }
+    // Compte déjà effacé côté serveur : la session locale se ferme même si les notifications ne répondent plus.
+    setShowUserModal(false);
+    logoutInProgressRef.current = true;
+    const notifications = await import('./utils/notifications').catch(() => null);
+    try {
+      await notifications?.preparerDeconnexionNotifications(authUser.uid);
+    } catch (error) {
+      console.error('Notifications de cet appareil non fermées :', error);
+    }
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Session locale non fermée :', error);
+    }
+    notifications?.terminerDeconnexionNotifications();
+    logoutInProgressRef.current = false;
+    removeLocalStorage('loginTimestamp');
+    setCurrentUser(null);
+    setAuthMode('login');
+    setLoginEmail('');
+    setLoginPassword('');
+    showFeedbackToast(t('deleteAccount.done'), 'success');
+    return '';
+  };
 
   const handleDeleteUser = async (userObj) => {
     if (!isAdmin || !userObj || !myProjectCode) return;
@@ -4607,22 +4525,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       danger: true,
     }))) return;
 
-    const removalEvent = {
-      removedAt: new Date().toISOString(),
-      removedBy: currentUid,
-      removedByName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
-    };
-    const results = await Promise.allSettled(targets.map(membership =>
-      updateDoc(doc(db, "chantier_members", membership.firestoreId), {
-        status: 'revoked',
-        ...removalEvent,
-        removedHistory: [...(Array.isArray(membership.removedHistory) ? membership.removedHistory : []), removalEvent]
-      })
-    ));
-    const failure = results.find(result => result.status === 'rejected');
-    if (failure) {
-      console.error("Erreur révocation de l'accès au chantier :", failure.reason);
-      showFeedbackToast(t('accounts.removeMembershipFailed'), 'error');
+    try {
+      await callProjectAdmin('revokeMember', { projectCode: myProjectCode, userUid: targetUid });
+    } catch (error) {
+      console.error("Erreur révocation de l'accès au chantier :", error);
+      showFeedbackToast(t(accessErrorKey(error, 'accounts.removeMembershipFailed')), 'error');
       return;
     }
     showFeedbackToast(t('accounts.memberRemoved', { name: memberName }), 'success');
@@ -4755,9 +4662,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       && !billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, projectCode))) return;
 
     try {
-      // En Essentiel, nommer un chef d'équipe passe par le serveur (quota) ; le reste est une écriture
+      // En Essentiel et Équipe, nommer un chef d'équipe passe par le serveur (quota) ; le reste est une écriture
       // directe que les règles Firestore limitent aux rôles de la formule.
-      if (becomesTeamLead && activeBillingPlanId === BILLING_PLAN_IDS.ESSENTIEL) {
+      if (becomesTeamLead && !hasFullPlan(activeBillingPlanId)) {
         await callProjectAdmin('updateMemberAssignment', {
           membershipId: membership.firestoreId,
           teamId: effectiveTeamId || null,
@@ -4771,7 +4678,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }
     } catch (error) {
       console.error("Erreur affectation équipe / rôle :", error);
-      if (!handleBillingError(error)) showFeedbackToast(t('accounts.teamAssignmentFailed'), 'error');
+      if (!handleBillingError(error)) showFeedbackToast(t(accessErrorKey(error, 'accounts.teamAssignmentFailed')), 'error');
     }
   };
 
@@ -4814,6 +4721,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const payload = {};
     if (typeof updates.canManageEquipment === 'boolean') {
       payload.canManageEquipment = updates.canManageEquipment;
+    }
+    if (typeof updates.canManageQuitus === 'boolean') {
+      payload.canManageQuitus = updates.canManageQuitus;
     }
     if (typeof updates.canDispatchReclamations === 'boolean') {
       payload.canDispatchReclamations = updates.canDispatchReclamations;
@@ -4887,12 +4797,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (!billingAllowsDecision(decision)) return;
     setAccessBusy(true);
     try {
-      await callProjectAdmin('approveMember', decisionPayload(membership.firestoreId, decision));
+      const result = await callProjectAdmin('approveMember', decisionPayload(membership.firestoreId, decision));
       setAccessDecisionFor(null);
-      showFeedbackToast(t(decision.type === 'permanent' ? 'access.approvedEmployee' : 'access.approvedMission'), 'success');
+      showFeedbackToast(withAccountsNotice(t(decision.type === 'permanent' ? 'access.approvedEmployee' : 'access.approvedMission'), result), 'success');
     } catch (e) {
       console.error("Erreur approbation de la demande d'accès :", e);
-      if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t(accessErrorKey(e, 'accounts.approveFailed')), 'error');
     } finally {
       setAccessBusy(false);
     }
@@ -4900,15 +4810,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const billingAllowsDecision = decision => (decision.type === 'permanent'
     ? billingAllows(BILLING_ACTIONS.ADD_MEMBER, countApprovedMembers(memberships, myProjectCode))
-    : billingAllows(BILLING_ACTIONS.ADD_MISSION, countActiveMissions(memberships, myProjectCode)));
+    : billingAllows(BILLING_ACTIONS.ADD_MISSION, countActiveMissions(memberships, myProjectCode)))
+    && (decision.terrainRole !== 'chef_equipe'
+      || billingAllows(BILLING_ACTIONS.ASSIGN_TEAM_LEAD, countTeamLeads(memberships, myProjectCode)));
+  const accessRoleOptions = approvalRoleOptions({
+    canAssignPilotRoles,
+    isRoleAllowed: role => isTerrainRoleAllowed(activeBillingPlanId, role),
+    hasTeams: activeProjectTeams.length > 0,
+  });
 
   // Intérimaire / externe : ajout ou transfert vers un autre chantier administré, clôture, passage salarié.
   const runMissionAction = async (name, payload, successKey) => {
     setAccessBusy(true);
     try {
-      await callProjectAdmin(name, payload);
+      const result = await callProjectAdmin(name, payload);
       setMissionFor(null);
-      showFeedbackToast(t(successKey), 'success');
+      showFeedbackToast(withAccountsNotice(t(successKey), result), 'success');
     } catch (e) {
       console.error(`Erreur ${name} :`, e);
       if (!handleBillingError(e)) showFeedbackToast(t('access.actionFailed'), 'error');
@@ -5007,7 +4924,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         canViewPointage: approvePermissions.canViewPointage,
         canAddReclamation: approvePermissions.canAddReclamation,
         notifTabs: approvePermissions.notifTabs,
-        canAddRequest: userToApprove.canAddRequest === true
+        canAddRequest: approvePermissions.canAddRequest === true
       };
 
       const profileProjectCode = String(userToApprove.projectCode || '').trim().toUpperCase();
@@ -5036,13 +4953,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       }
 
-      await callProjectAdmin('approveMember', decisionPayload(membershipToApprove.firestoreId, approveDecision, profile));
+      const result = await callProjectAdmin('approveMember', decisionPayload(membershipToApprove.firestoreId, approveDecision, profile));
+      const notice = withAccountsNotice('', result);
+      if (notice) showFeedbackToast(notice, 'success');
       setShowApproveModal(false);
       setUserToApprove(null);
       setMembershipToApprove(null);
     } catch (e) {
       console.error("Erreur approbation :", e);
-      if (!handleBillingError(e)) showFeedbackToast(t('accounts.approveFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t(accessErrorKey(e, 'accounts.approveFailed')), 'error');
     }
   };
 
@@ -5054,45 +4973,23 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     try {
       const userUid = String(user.uid || firestoreId).trim();
       const activeProjectCode = String(myProjectCode || '').trim().toUpperCase();
-      if (!membership) {
-        const userProjectCodes = [
-          user.projectCode,
-          user.activeChantierCode,
-          user.adminProjectCode
-        ].map(code => String(code || '').trim().toUpperCase()).filter(Boolean);
-        if (!userProjectCodes.includes(activeProjectCode)) {
-          showFeedbackToast(t('accounts.memberNotPending'), 'error');
-          return;
-        }
-        await deleteDoc(doc(db, "users", firestoreId));
-        return;
-      }
-
-      if (
-        !membership.firestoreId ||
+      if (membership && (
         String(membership.userUid || '').trim() !== userUid ||
         String(membership.projectCode || '').trim().toUpperCase() !== activeProjectCode ||
         String(membership.status || '').trim().toLowerCase() !== 'pending'
-      ) {
+      )) {
         showFeedbackToast(t('accounts.requestNoLongerPending'), 'error');
         return;
       }
-
-      const rejectionBatch = writeBatch(db);
-      rejectionBatch.delete(doc(db, "users", firestoreId));
-      rejectionBatch.update(doc(db, "chantier_members", membership.firestoreId), {
-        status: 'rejected',
-        rejectedAt: new Date().toISOString(),
-        rejectedBy: String(currentUser?.uid || currentUser?.firestoreId || '').trim()
-      });
-      await rejectionBatch.commit();
+      // Fiche, coordonnées et compte de connexion effacés ensemble, côté serveur.
+      await callProjectAdmin('rejectAccount', { projectCode: activeProjectCode, userUid });
     } catch (error) {
       console.error("Erreur lors du refus du compte :", error);
       showFeedbackToast(t('accounts.rejectFailed'), 'error');
     }
   };
 
-  const handleRequestPhoneNumber = async (worker) => {
+  const handleRequestPhoneNumber = worker => runLocked('phoneRequest', async () => {
     if (!currentUser || !myProjectCode) return;
     const myId = currentUser.userIdNum || currentUser.id;
     const workerId = worker.userIdNum || worker.id;
@@ -5107,9 +5004,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         "phoneRequests",
         phoneRequestDocumentId(myProjectCode, requesterUid, targetUid)
       );
-      const existingRequest = await getDoc(requestRef);
-      if (existingRequest.exists()) {
-        if (existingRequest.data().status === 'refused') {
+      // Demandes déjà suivies en direct : une fiche absente n'est pas lisible, donc jamais relue ici.
+      const existingRequest = phoneRequests.find(request => request.firestoreId === requestRef.id);
+      if (existingRequest) {
+        if (existingRequest.status === 'refused') {
           await updateDoc(requestRef, { status: 'pending' });
           showFeedbackToast(t('workers.phoneRequestSent', { name: worker.name || worker.firstName || '' }), 'success');
         } else {
@@ -5123,9 +5021,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         requesterId: myId,
         requesterUid,
         requesterName: requesterFullName,
-        targetUserId: workerId,
+        targetUserId: workerId ?? null,
         targetUid,
-        targetUserName: worker.name,
+        targetUserName: worker.name || '',
         status: 'pending',
         createdAt: serverTimestamp()
       });
@@ -5133,7 +5031,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     } catch (err) {
       reportFirebaseError('Impossible de demander l’accès à ce numéro', err);
     }
-  };
+  });
 
   const handleAnswerPhoneRequest = async (requestId, accept) => {
     try {
@@ -5141,7 +5039,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         status: accept ? 'accepted' : 'refused'
       });
     } catch (err) {
-      console.error(err);
+      console.error('Erreur réponse à une demande de numéro :', err);
+      showFeedbackToast(t('accounts.phoneAnswerFailed'), 'error');
     }
   };
 
@@ -5161,17 +5060,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return !!acceptedReq;
   };
 
-  const handleMultipleFilesChange = (e, updatePlanData = setNewPlanData) => {
+  const handleMultipleFilesChange = (e, currentFiles, updatePlanData) => {
     const selectedFiles = Array.from(e.target.files || []);
+    // La liste affichée fait foi : le champ est vidé pour pouvoir reprendre un fichier retiré.
+    e.target.value = '';
     if (selectedFiles.length === 0) return;
 
     let processedFiles = [];
     let loadedCount = 0;
-    const acceptedFiles = selectedFiles.filter(file => {
-      if (file.size <= 600 * 1024) return true;
-      showFeedbackToast(t('common.fileTooLarge', { name: file.name }), 'error');
-      return false;
-    });
+    const { accepted: acceptedFiles, tooLarge, overTotal } = selectPlanFiles(selectedFiles, currentFiles);
+    if (tooLarge.length > 0) {
+      showFeedbackToast(t('common.fileTooLarge', { name: tooLarge.map(file => file.name).join(', ') }), 'error');
+    } else if (overTotal.length > 0) {
+      showFeedbackToast(t('planning.filesTotalTooLarge', { name: overTotal.map(file => file.name).join(', ') }), 'error');
+    }
 
     if (acceptedFiles.length === 0) return;
 
@@ -5221,7 +5123,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       'Non précisé';
     const quantite = req.quantity ?? req.quantite ?? req.qty ?? 1;
     const urgent =
-      req.urgency === 'Urgent' || req.urgency === 'Critique'
+      isUrgent(req)
         ? ` [${req.urgency.toUpperCase()}]`
         : '';
     const detail = req.description ? ` (${req.description})` : '';
@@ -5348,7 +5250,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t(keepAssignee && !result?.keptAssignee ? 'dataScope.transferredReset' : 'dataScope.transferred'), 'success');
     } catch (e) {
       console.error('Erreur transfert outil :', e);
-      showFeedbackToast(t('dataScope.transferFailed'), 'error');
+      if (!handleBillingError(e)) showFeedbackToast(t('dataScope.transferFailed'), 'error');
     } finally {
       setTransferBusyId('');
     }
@@ -5356,7 +5258,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   // Création sur un autre chantier : bascule, puis réouverture du formulaire (brouillon conservé).
   const switchChantierAndReopen = async (code, tab, reopen) => {
-    await handleSwitchChantier(code);
+    keepDraftRef.current = code !== myProjectCode;
+    const switched = await handleSwitchChantier(code);
+    if (!switched) keepDraftRef.current = false;
+    // Échec : le formulaire se rouvre sur le chantier actuel, avec sa saisie.
     setActiveTab(tab);
     reopen();
   };
@@ -5365,6 +5270,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const handleDeletePlan = async (plan) => {
     if (!canManagePlan(plan, planManagementContext)) return;
+    if (!(await askConfirm({
+      title: t('confirmActions.deletePlanTitle'),
+      body: t('confirmActions.deletePlanBody', {
+        date: planningDateLabel(plan.date),
+        name: planRecipientName(plan) || t(plan.teamId ? 'planning.allTeam' : 'planning.allProject'),
+      }),
+      confirmLabel: t('confirmActions.deletePlanConfirm'),
+      danger: true,
+    }))) return;
     try {
       const ids = plan.sourcePlanIds || [plan.firestoreId];
       if (ids.length > 500) throw new Error('Trop de feuilles pour une suppression atomique.');
@@ -5447,6 +5361,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return;
     }
     try {
+      // « Rester connecté » décoché : la session s'arrête à la fermeture de l'onglet. Coché, Firebase garde
+      // son réglage par défaut ; on ne le rétablit que s'il a été changé depuis le chargement de la page.
+      if (!stayConnected || sessionOnlyRef.current) {
+        await setPersistence(auth, stayConnected ? indexedDBLocalPersistence : browserSessionPersistence);
+        sessionOnlyRef.current = !stayConnected;
+      }
+      await localSession.localData.prepare(stayConnected);
       const userCredential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       const authUser = userCredential.user;
 
@@ -5482,7 +5403,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       console.error(error);
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         setAuthError('auth.errors.invalidCredentials');
-      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+      } else if (isAppCheckError(error)) {
         setAuthError('auth.appCheckBlocked');
       } else {
         setAuthError('auth.errors.loginFailed');
@@ -5504,10 +5425,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       await sendPasswordResetEmail(auth, loginEmail.trim());
       setResetSent(true);
     } catch (error) {
-      console.error(error);
+      // Adresse inconnue : même réponse que pour un compte existant, pour ne pas révéler qui est inscrit.
       if (error.code === 'auth/user-not-found') {
-        setAuthError('auth.errors.resetUnknownEmail');
-      } else if (error.code === 'auth/invalid-email') {
+        setResetSent(true);
+        return;
+      }
+      console.error(error);
+      if (error.code === 'auth/invalid-email') {
         setAuthError('auth.errors.invalidEmail');
       } else {
         setAuthError('auth.errors.resetFailed');
@@ -5515,47 +5439,81 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const handleRegister = async (e) => {
-    e.preventDefault();
+  // Refus : message affiché sur l'étape à corriger.
+  const failSignup = key => {
+    setAuthError(key);
+    setSignupStep(stepForSignupError(key, signup.type));
+  };
+
+  // Fin de l'accueil d'un compte créateur. En cas d'échec, le compte et le chantier existent déjà : la page
+  // /onboarding prend le relais à sa dernière étape, avec les réponses déjà données.
+  const finishSignupOnboarding = async (uid, chantier) => {
+    const isCompany = signup.usage === 'company';
+    const company = isCompany ? { legalName: signup.legalName.trim(), siret: signup.siret.trim() } : { legalName: '', siret: '' };
+    try {
+      const result = await callProjectAdmin('startOnboarding', { path: signup.usage, company, chantier });
+      return {
+        companyId: result.companyId,
+        companyRole: 'company_admin',
+        onboarding: { status: result.status, path: result.scope === 'company' ? 'company' : 'solo' },
+      };
+    } catch (error) {
+      console.error("Accueil non terminé à l'inscription :", error);
+      saveDraft(window.localStorage, uid, {
+        ...emptyDraft(chantier), ...company, path: signup.usage, step: onboardingSteps(signup.usage).at(-1),
+      });
+      return {};
+    }
+  };
+
+  const sendConfirmationEmail = user => {
+    auth.languageCode = language;
+    return sendEmailVerification(user);
+  };
+  // Confirmée : jeton renouvelé pour que les règles et le serveur le voient tout de suite.
+  const checkEmailConfirmed = async () => {
+    await authUser.reload();
+    if (!authUser.emailVerified) return false;
+    await authUser.getIdToken(true);
+    return true;
+  };
+
+  const handleRegister = async () => {
+    if (signupBusyRef.current) return;
     setAuthError('');
 
     if (!firebaseReady || !auth || !db) {
       setAuthError(firebaseError || 'auth.errors.signupNotReady');
       return;
     }
-
-    const isCreateMode = registrationType === 'create';
-    if (!regName || !regFirstName || !regEmail || !regPhone || !regPassword) {
-      setAuthError('auth.errors.missingFields');
-      return;
-    }
-    if (!regAcceptTerms) {
-      setAuthError('auth.termsRequired');
+    const lastStep = signupSteps(signup.type).length;
+    const step = reachableSignupStep(lastStep, signup);
+    if (step < lastStep || Object.keys(signupStepErrors(step, signup)).length) {
+      setSignupStep(step);
       return;
     }
 
+    const isCreateMode = signup.type === 'create';
     const assignedProjectCode = isCreateMode
       ? generateChantierCode()
-      : normalizeProjectCode(regProjectCode);
+      : normalizeSignupCode(signup.projectCode);
 
-    if (!assignedProjectCode) {
-      setAuthError('auth.errors.invalidProjectCode');
-      return;
-    }
-
+    signupBusyRef.current = true;
+    setSignupBusy(true);
     let authUser = null;
     let registrationCommitted = false;
     try {
       removeLocalStorage('loginTimestamp');
+      await localSession.localData.prepare(!sessionOnlyRef.current);
       const userCredential = await createUserWithEmailAndPassword(
         auth,
-        regEmail.trim(),
-        regPassword
+        signup.email.trim(),
+        signup.password
       );
       authUser = userCredential.user;
-      const userIdNum = Date.now();
-      const cleanFirstName = regFirstName.trim();
-      const cleanLastName = regName.trim();
+      const userIdNum = signupNumericId(authUser.metadata?.creationTime);
+      const cleanFirstName = signup.firstName.trim();
+      const cleanLastName = signup.lastName.trim();
       const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
       const registeredAt = new Date().toISOString();
       const membershipId = canonicalMembershipId(authUser.uid, assignedProjectCode);
@@ -5567,7 +5525,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         userIdNum,
         name: cleanLastName,
         firstName: cleanFirstName,
-        sharePhone: regSharePhone,
+        // Sans numéro, rien n'est partagé d'office : un numéro ajouté plus tard reste masqué.
+        sharePhone: Boolean(signup.phone.trim()) && signup.sharePhone,
         language,
         ...(isCreateMode ? { createdProjectCode: assignedProjectCode, onboarding: { status: 'pending' } } : {}),
         role: isCreateMode ? 'Admin' : 'Employé',
@@ -5598,20 +5557,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         }
       };
 
+      const chantier = parseChantierDetails({
+        name: signup.siteName, city: signup.siteCity, projectType: signup.siteType,
+      }).values;
       const registrationBatch = writeBatch(db);
       registrationBatch.set(doc(db, "users", authUser.uid), newUser);
       registrationBatch.set(doc(db, "userPrivateContacts", authUser.uid), {
-        phone: regPhone.trim(),
+        phone: formatMobile(signup.phone),
         updatedAt: serverTimestamp(),
       });
       registrationBatch.set(doc(db, "userPrivateEmails", authUser.uid), {
-        email: regEmail.toLowerCase().trim(),
+        email: signup.email.toLowerCase().trim(),
       });
 
       if (isCreateMode) {
         registrationBatch.set(doc(db, "chantiers", assignedProjectCode), {
           code: assignedProjectCode,
-          name: `Chantier de ${fullName}`,
+          name: chantier.name,
+          ...(chantier.city ? { city: chantier.city } : {}),
+          ...(chantier.projectType ? { projectType: chantier.projectType } : {}),
           createdBy: authUser.uid,
           createdByUid: authUser.uid,
           createdAt: registeredAt,
@@ -5630,7 +5594,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         projectCode: assignedProjectCode,
         chantierRole: isCreateMode ? 'admin' : 'member',
          ...(isCreateMode
-           ? buildProjectMembershipFields()
+           ? buildProjectMembershipFields({ specialty: signupSpecialty(signup.siteRole) })
            : { specialty: 'intervenant' }),
         status: isCreateMode ? 'approved' : 'pending',
         approvedAt: isCreateMode ? registeredAt : null,
@@ -5641,14 +5605,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       registrationCommitted = true;
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
+      // Lien de confirmation : pour qui crée un chantier seulement. Envoi manqué : le bandeau permet de le renvoyer.
+      if (isCreateMode) sendConfirmationEmail(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
+      // Accueil terminé dans la foulée : entreprise créée côté serveur avec les réponses de l'inscription.
+      const accountSetup = isCreateMode ? await finishSignupOnboarding(authUser.uid, chantier) : {};
+      // Mot de passe et coordonnées effacés de la mémoire dès que le compte existe.
+      setSignup(EMPTY_SIGNUP);
+      setSignupStep(1);
+      setShowRegPassword(false);
       if (isCreateMode) {
         writeLocalStorage('loginTimestamp', Date.now().toString());
         setAuthError('');
-        setCurrentUser({ ...newUser, email: authUser.email || '' });
+        setCurrentUser({ ...newUser, ...accountSetup, email: authUser.email || '' });
         setActiveTab('dashboard');
         setLoadingUser(false);
-        // L'accueil (/onboarding) suit : parcours solo ou entreprise et 1er chantier. L'abonnement se
-        // choisit ensuite dans l'application (modale Abonnement ouverte à la fin de l'accueil).
+        if (accountSetup.companyId) {
+          showFeedbackToast(t('onboarding.done'), 'success');
+          // Choix de l'abonnement : modale ouverte une fois, refermable ; ensuite menu « Abonnement ».
+          openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO, welcome: true });
+        }
       } else {
         await signOut(auth);
         setCurrentUser(null);
@@ -5666,20 +5641,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           } catch (signOutError) {
             console.error("Erreur déconnexion après échec du nettoyage Auth :", signOutError);
           }
-          setAuthError('auth.errors.signupCleanupFailed');
+          failSignup('auth.errors.signupCleanupFailed');
           return;
         }
       }
 
       if (error.code === 'auth/email-already-in-use') {
-        setAuthError('auth.errors.emailInUse');
+        failSignup('auth.errors.emailInUse');
+      } else if (error.code === 'auth/invalid-email') {
+        failSignup('auth.errors.invalidEmail');
       } else if (error.code === 'auth/weak-password') {
-        setAuthError('auth.errors.weakPassword');
+        failSignup('auth.errors.weakPassword');
+      } else if (isAppCheckError(error)) {
+        failSignup('auth.appCheckBlocked');
       } else if (error.code === 'permission-denied') {
-        setAuthError(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
+        failSignup(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
       } else {
-        setAuthError('auth.errors.signupFailed');
+        failSignup('auth.errors.signupFailed');
       }
+    } finally {
+      signupBusyRef.current = false;
+      setSignupBusy(false);
     }
   };
 
@@ -5694,6 +5676,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         const userId = auth.currentUser.uid;
         await notifications.preparerDeconnexionNotifications(userId);
         cleanedUserId = userId;
+        await localSession.flushPendingWrites();
         await signOut(auth);
       }
       removeLocalStorage('loginTimestamp');
@@ -5720,82 +5703,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  if (loadingUser) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-xs text-slate-400 font-medium">Chargement de votre session BÂTIR+ PRO...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!currentUser) {
-    if (showVitrine) {
-      return (
-        <Vitrine
-          onOpenAuth={(mode, type) => {
-            pushAppPath(LOGIN_PATH);
-            setAuthMode(mode);
-            if (type === 'create' || type === 'join') setRegistrationType(type);
-            setAuthError('');
-            setShowVitrine(false);
-          }}
-        />
-      );
-    }
-
-    return (
-      <AuthScreen
-        t={t}
-        mode={authMode}
-        onSelectMode={mode => {
-          setAuthMode(mode);
-          setAuthError('');
-          if (mode === 'login') setResetSent(false);
-        }}
-        error={authError ? t(authError) : ''}
-        resetSent={resetSent}
-        login={{
-          email: loginEmail,
-          onEmail: setLoginEmail,
-          password: loginPassword,
-          onPassword: setLoginPassword,
-          showPassword: showLoginPassword,
-          onTogglePassword: () => setShowLoginPassword(value => !value),
-          onSubmit: handleLogin,
-          onForgot: handleForgotPassword,
-        }}
-        register={{
-          type: registrationType,
-          onType: type => { setRegistrationType(type); setAuthError(''); },
-          projectCode: regProjectCode,
-          onProjectCode: setRegProjectCode,
-          lastName: regName,
-          onLastName: setRegName,
-          firstName: regFirstName,
-          onFirstName: setRegFirstName,
-          email: regEmail,
-          onEmail: setRegEmail,
-          phone: regPhone,
-          onPhone: setRegPhone,
-          sharePhone: regSharePhone,
-          onSharePhone: setRegSharePhone,
-          password: regPassword,
-          onPassword: setRegPassword,
-          showPassword: showRegPassword,
-          onTogglePassword: () => setShowRegPassword(value => !value),
-          acceptTerms: regAcceptTerms,
-          onAcceptTerms: setRegAcceptTerms,
-          onSubmit: handleRegister,
-        }}
-        onOpenLegal={openLegalDocument}
-        onBackToLogin={() => { setAuthMode('login'); setAuthError(''); }}
-        onOpenLanding={() => { pushAppPath(HOME_PATH); setShowVitrine(true); }}
-      />
-    );
-  }
+  // Avant l'affichage : la coque montre ou cache son écran dans la même image, sans clignotement.
+  const stage = loadingUser ? 'loading' : currentUser ? 'user' : 'guest';
+  useLayoutEffect(() => { actionsRef.current = { handleLogin, handleForgotPassword, handleRegister }; });
+  useLayoutEffect(() => { onStage(stage); }, [onStage, stage]);
+  if (stage !== 'user') return null;
 
   // Grille du planning : mêmes données que la liste (aucune lecture ajoutée), lignes limitées au rôle.
   const planningGridActive = planningView === 'grid' && activeTab === 'planning';
@@ -5888,7 +5800,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             plan={plan}
             stacked
             isToday={plan.date === today}
-            dateLabel={formatDateFr}
+            dateLabel={planningDateLabel}
             slotLabel={translatePlanSlot}
             fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
             canManage={canManagePlan(plan, planManagementContext)}
@@ -5914,23 +5826,92 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return current.year === selectedYear && current.week === selectedWeek;
   })();
 
-  // Navigation du header : onglets prioritaires (toujours visibles) puis secondaires (« Plus » sous 1536px).
+  // Tableau du planning : feuilles déjà chargées et limitées au rôle, regroupées puis filtrées par la recherche.
+  const planningTeamNames = new Map(activeProjectTeams.flatMap(team => [team.firestoreId, team.teamId].filter(Boolean).map(id => [id, team.name])));
+  const planningAllRows = activeTab === 'planning'
+    ? groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
+      .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+      .map(plan => planRow(plan, { fallbackTime: date => fallbackPlanTimeLabel(workSchedule, date) }))
+    : [];
+  const planningRows = searchRows(planningAllRows, planningSearch, planningTeamNames);
+  const goToPlanningWeek = week => {
+    setSelectedYear(week.year);
+    setSelectedWeek(week.week);
+    setSelectedDayOfWeek(null);
+  };
+  const exportPlanning = async () => {
+    try {
+      const { downloadPlanningXlsx } = await import('./utils/planningXlsx');
+      downloadPlanningXlsx(planningRows, {
+        title: t('nav.planning'),
+        subtitle: `${activeChantierObj?.name || myProjectCode}, ${t('common.week')} ${selectedWeek} (${selectedYear})`,
+        columns: ['date', 'slotName', 'time', 'people', 'team', 'category', 'place', 'instruction', 'files'].map(key => t(`planning.table.${key}`)),
+        slotLabel: translatePlanSlot,
+        teamNames: planningTeamNames,
+      }, `planning-${myProjectCode}-${selectedYear}-S${String(selectedWeek).padStart(2, '0')}.xlsx`);
+    } catch (error) {
+      console.error('Erreur export du planning :', error);
+      showFeedbackToast(t('attendance.report.failed'), 'error');
+    }
+  };
+
+  // Modules accessibles à ce compte : barre latérale (ordinateur) ou menu (mobile).
   const headerNavItems = [
-    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, activeClass: 'text-slate-900', visible: true, group: 'home' },
-    { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, activeClass: 'text-cyan-700', visible: hasAccess('planning') },
-    { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, activeClass: 'text-red-700', visible: hasAccess('reclamations') },
-    { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, activeClass: 'text-amber-700', visible: hasAccess('requests') },
-    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, activeClass: 'text-blue-700', visible: hasAccess('pointage') },
-    { tab: 'workers', label: t('nav.workers'), Icon: Users, activeClass: 'text-emerald-700', visible: hasAccess('workers') },
-    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, activeClass: 'text-indigo-700', visible: hasAccess('tools') },
-    { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, activeClass: 'text-amber-700', visible: hasAccess('documents') },
-    { tab: 'security', label: t('nav.security'), Icon: Shield, activeClass: 'text-amber-700', visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
-    { tab: 'accounts', label: t('nav.accounts'), Icon: Shield, activeClass: 'text-purple-700', visible: isAdmin, badge: pendingUsers.length, group: 'management' },
-    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, activeClass: 'text-indigo-700', visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
-    { tab: 'rehab', label: 'Réhab', Icon: Layers, activeClass: 'text-slate-900', visible: rehabEnabled },
+    { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, visible: true, group: 'home' },
+    { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, visible: hasAccess('planning') },
+    { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, visible: hasAccess('reclamations') },
+    { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, visible: hasAccess('requests') },
+    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, visible: hasAccess('pointage') },
+    { tab: 'workers', label: t('nav.workers'), Icon: Users, visible: hasAccess('workers') },
+    { tab: 'tools', label: t('nav.tools'), Icon: Wrench, visible: hasAccess('tools'), locked: isTabLocked('tools') },
+    { tab: 'quitus', label: t('nav.quitus'), Icon: ClipboardSignature, visible: hasAccess('quitus'), locked: isTabLocked('quitus') },
+    { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, visible: hasAccess('documents') },
+    { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
+    { tab: 'company', label: t('nav.company'), Icon: Building2, visible: canSeeCompany, group: 'management', companyWide: true, tag: t('nav.companyBadge') },
+    { tab: 'project', label: t('nav.project'), Icon: HardHat, visible: hasProjectAccess, group: 'management' },
+    { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
+    { tab: 'rehab', label: 'Réhab', Icon: Layers, visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
   const showSidebar = headerNavItems.length > 1;
+  // Recherche de la barre du haut : modules permis, puis données déjà chargées pour ces modules. Rien n'est lu ici.
+  const getSearchEntries = () => {
+    const allowed = tab => headerNavItems.some(item => item.tab === tab);
+    const openTab = (tab, prepare) => () => { navigateToTab(tab); prepare?.(); };
+    return [
+      ...headerNavItems.map(({ tab, label }) => ({ id: `tab-${tab}`, group: '', label, open: openTab(tab) })),
+      ...(allowed('workers') ? projectRoster : []).map(member => {
+        const label = `${member.firstName || ''} ${member.name || ''}`.trim();
+        return {
+          id: `worker-${member.uid || member.firestoreId}`, group: t('nav.workers'), label, detail: member.specialty || '',
+          open: openTab('workers', () => { setWorkerRoleFilter('all'); setProjectSpecialtyFilter('all'); setWorkerSearch(label); }),
+        };
+      }),
+      ...(allowed('reclamations') ? projectActiveReclamations : []).map(item => ({
+        id: `reclamation-${item.firestoreId}`, group: t('nav.complaints'), label: item.observation || placeName(item), detail: placeName(item),
+        open: openTab('reclamations', () => { setReclamationStatusFilter('all'); setReclamationSearch(item.observation || String(item.apartment || '')); }),
+      })),
+      ...(allowed('requests') ? visibleRequests : []).map(item => ({
+        id: `request-${item.firestoreId}`, group: t('nav.material'), label: item.items || '', detail: item.description || '',
+        open: openTab('requests', () => { setRequestStatusFilter('all'); setRequestWorkerFilter('all'); setRequestSearch(item.items || ''); }),
+      })),
+    ].filter(entry => entry.label);
+  };
+  const planTaskTime = task => task.timeLabel || fallbackPlanTimeLabel(workSchedule, task.plan.date);
+  const renderDashboardPlanning = () => (
+    <DashboardPlanning
+      t={t}
+      tasks={todayPlanTasks}
+      status={dashboardStatus.planning}
+      timeOf={planTaskTime}
+      onOpenFile={handleDownloadSinglePdf}
+      onOpenPlanning={() => navigateToTab('planning')}
+    />
+  );
+  // Appel direct depuis l'accueil : mêmes numéros visibles que dans les Effectifs.
+  const dashboardPhones = new Map(projectRoster
+    .filter(member => member.phone && hasAccessToPhone(member))
+    .map(member => [String(member.uid || member.firestoreId || ''), String(member.phone)]));
   // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
   const openDashboardActivity = async (notification) => {
     await markNotificationsAsRead([notification]);
@@ -5952,8 +5933,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         canCreate: canCreateChantiers,
         createLocked: projectCreationLocked,
         archived: activeProjectArchived,
+        readOnly: activeProjectReadOnly,
         list: myApprovedChantiers.map(c => ({
-          code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode, archived: isArchivedProject(c),
+          code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode, archived: isClosedProject(c), readOnly: isReadOnlyProject(c),
         })),
         onSwitch: handleSwitchChantier,
         onCreate: () => {
@@ -5993,40 +5975,37 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     );
   }
 
-  if (showCompanyView || companyViewPending) {
-    return (
-      <Suspense fallback={<FullPageSkeleton />}>
-        {companyViewPending ? <FullPageSkeleton /> : (
-          <CompanyWorkspace
-            t={t}
-            locale={dateLocale}
-            company={billingCompany}
-            callFunction={callProjectAdmin}
-            onOpenChantier={openCompanyChantier}
-            onBack={closeCompanyView}
-            onOpenBilling={canManageBilling ? () => { closeCompanyView(); openBillingPanel(); } : null}
-          />
-        )}
-      </Suspense>
-    );
-  }
+  const headerUser = {
+    initial: initials(currentUser || {}),
+    photoURL: currentUser?.photoURL || '',
+    fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
+    // Rôle sur le chantier, pas le métier du profil ; un administrateur d'entreprise y est « CHEF / ADMIN » du chantier.
+    roleLabel: activeRoleKey === 'company_admin' ? roleLabels.admin : activeRoleLabel,
+  };
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-slate-100 text-slate-800 flex flex-col font-sans dark:bg-white dark:text-slate-900">
+    <div className="app-theme app-shell font-sans text-slate-800">
+      {showSidebar && (
+        <AppSidebar
+          t={t}
+          items={headerNavItems}
+          activeTab={activeTab}
+          onNavigate={navigateToTab}
+          user={headerUser}
+          onOpenProfile={() => handleOpenUserModal(currentUser)}
+        />
+      )}
+      <div className="app-page">
       <AppHeader
         t={t}
         navItems={headerNavItems}
-        sidebar={showSidebar}
+        getSearchEntries={getSearchEntries}
         activeTab={activeTab}
         onNavigate={navigateToTab}
         project={headerProject}
         plan={activeBillingPlanId ? {
           id: activeBillingPlanId,
-          // Seulement sur un chantier payé par l'entreprise de l'utilisateur (le sien ou rattaché).
-          onUpgrade: canManageBilling && canUpgradeToPro(activeBillingPlanId) && (
-            String(activeChantierObj?.createdByUid || '').trim() === authUserUid
-            || (billingCompanyId && String(activeChantierObj?.billingCompanyId || '').trim() === billingCompanyId)
-          )
+          onUpgrade: canUpgradeActiveProject
             ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO })
             : null,
         } : null}
@@ -6049,17 +6028,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           panel: (
               <div
                 id="notification-popover"
-                className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:bg-white animate-fadeIn sm:w-96"
+                className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-fadeIn sm:w-96"
               >
-                <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
+                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 text-slate-950">
                   <div className="flex items-center gap-2">
-                    <Bell className="w-4 h-4 text-blue-400" />
-                    <span className="text-xs font-bold uppercase tracking-wider">{t('notifications.title')}</span>
+                    <Bell className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                    <span className="text-sm font-bold">{t('notifications.title')}</span>
                   </div>
                   {unreadNotifCount > 0 && (
                     <button 
                       onClick={markAllNotificationsAsRead}
-                      className="text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-2.5 py-1 rounded-lg font-bold transition-colors"
+                      className="min-h-9 rounded-lg px-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50"
                     >
                       {t('notifications.markAllRead')}
                     </button>
@@ -6067,7 +6046,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
       
                 <div className="space-y-2 border-b border-slate-100 bg-white p-3">
-                  <p className="text-[10px] leading-4 text-slate-500">
+                  <p className="text-[11px] leading-4 text-slate-500">
                     {!quietHoursEnabled(workSchedule)
                       ? t('workSchedule.restModeProjectOff')
                       : restModeEnabled
@@ -6095,9 +6074,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         onChange={event => handleToggleRestMode(event.target.checked)}
                         className="h-4 w-4 cursor-pointer rounded text-blue-600 focus:ring-blue-500"
                       />
-                      <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
                         {t('notifications.restMode')}
-                        <span className={`rounded-full px-1.5 py-0.5 text-[9px] ${restModeEnabled ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-600'}`}>
+                        <span className={`rounded-full px-1.5 py-0.5 text-[11px] ${restModeEnabled ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600'}`}>
                           {restModeEnabled ? t('notifications.on') : t('notifications.off')}
                         </span>
                       </span>
@@ -6118,12 +6097,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           }
                         }}
                         className={`p-3 rounded-2xl transition-colors cursor-pointer text-xs space-y-1 ${
-                          isNotificationRead(n, authUserUid) ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-4 border-blue-600'
+                          isNotificationRead(n, authUserUid) ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-2 border-blue-600'
                         }`}
                       >
                         <div className="flex justify-between items-start">
                           <span className="font-bold text-slate-900">{n.title}</span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-[11px] text-slate-500 font-mono">
                             {n.createdAt ? new Date(n.createdAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
                         </div>
@@ -6131,7 +6110,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       </div>
                     ))
                   ) : (
-                    <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                    <div className="py-12 text-center text-xs text-slate-500 space-y-2">
                       <BellOff className="w-8 h-8 mx-auto text-slate-300" />
                       <p>{t('notifications.none')}</p>
                     </div>
@@ -6149,34 +6128,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
           ),
         }}
-        user={{
-          initial: currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'U',
-          photoURL: currentUser?.photoURL || '',
-          fullName: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim(),
-          // Même libellé que la bannière du tableau de bord (rôle sur le chantier, pas le métier du profil).
-          roleLabel: activeRoleLabel,
-        }}
+        user={headerUser}
         help={{ onOpen: () => setShowHelp(true) }}
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
-        onOpenCompany={isEnterpriseCompany ? openCompanyView : null}
         onLogout={handleLogout}
       />
 
-      {billingPanel && canManageBilling && (
-        <BillingPanel
-          t={t}
-          locale={dateLocale}
-          language={language}
-          company={billingCompany}
-          reason={billingPanel.reason}
-          highlightPlan={billingPanel.highlight}
-          welcome={billingPanel.welcome}
-          callBilling={callProjectAdmin}
-          onClose={() => setBillingPanel(null)}
-        />
+      {needsEmailConfirmation(authUser, currentUser) && (
+        <EmailConfirmationBanner t={t} onSend={() => sendConfirmationEmail(authUser)} onCheck={checkEmailConfirmed} />
       )}
+
       {archiveDialog && (
         <ConfirmSheet
           t={t}
@@ -6202,6 +6165,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             projectCode: accessDecisionFor.projectCode,
             requestedAt: String(accessDecisionFor.requestedAt || '').slice(0, 10),
           }}
+          roles={accessRoleOptions}
+          teams={activeProjectTeams}
           projects={accessTargetProjects}
           missionQuota={missionQuota}
           busy={accessBusy}
@@ -6250,6 +6215,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           onNotify={showFeedbackToast}
         />
       )}
+      {showDashboardCustomize && activeTab === 'dashboard' && (
+        <DashboardCustomizeSheet
+          t={t}
+          layout={dashboardLayout}
+          defaultPreset={dashboardDefaultPreset}
+          canAccess={canShowDashboardModule}
+          labels={dashboardWidgetLabels}
+          onSave={handleSaveDashboardLayout}
+          onReorder={layout => { setShowDashboardCustomize(false); setDashboardReordering(layout); }}
+          onClose={() => setShowDashboardCustomize(false)}
+        />
+      )}
       {showHelp && (
         <HelpAssistant
           t={t}
@@ -6265,19 +6242,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       <div className="flex min-w-0 flex-1">
-      {showSidebar && <AppSidebar t={t} items={headerNavItems} activeTab={activeTab} onNavigate={navigateToTab} />}
-      <main className={`min-w-0 flex-1 max-w-7xl w-full mx-auto md:p-6 ${activeTab === 'dashboard' ? 'p-3 sm:p-4 space-y-5 md:space-y-8' : 'p-4 space-y-8'}`}>
-        {activeProjectArchived && (
+      <main className="w-full min-w-0 flex-1 space-y-4 p-3 sm:p-4 lg:px-6 lg:py-5">
+        {activeProjectArchived && !companyTabOpen && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
               <Archive className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-              {t('billing.archive.banner')}
+              {t(activeProjectReadOnly ? 'billing.readOnly.banner' : 'billing.archive.banner')}
             </p>
-            {isAdmin && (
+            {isAdmin && !activeProjectReadOnly && (
               <button
                 type="button"
                 onClick={() => setArchiveDialog({ kind: 'project', archived: false })}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                className="app-key px-3 py-1.5 text-xs font-bold"
               >
                 {t('billing.archive.unarchive')}
               </button>
@@ -6294,25 +6270,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </Suspense>
         )}
         {activeTab === 'chat' && hasProjectAccess && (
-          <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
-              <div className="rounded-xl bg-blue-500/20 p-2 text-blue-300">
-                <MessageCircle className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h1 className="text-base font-black">{t('chat.title')}</h1>
-                <p className="text-xs text-slate-300">{t('chat.description')}</p>
-              </div>
-            </div>
+          <div className="space-y-3 md:space-y-4">
+          <PageHeader title={t('chat.title')} description={t('chat.description')} />
+          <section className="app-panel overflow-hidden">
             <div className="grid min-h-[420px] md:grid-cols-[260px_minmax(0,1fr)]">
               <nav aria-label={t('chat.channels')} className="border-b border-slate-200 p-3 md:border-b-0 md:border-r">
-                <p className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-wider text-slate-400">{t('chat.channels')}</p>
+                <p className="px-3 pb-2 pt-1 text-[11px] font-black text-slate-500">{t('chat.channels')}</p>
                 <button
                   type="button"
                   onClick={() => handleChatChannelSelect('general')}
                   aria-current={currentChatChannelId === 'general' ? 'page' : undefined}
                   className={`flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-bold ${
-                    currentChatChannelId === 'general' ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                    currentChatChannelId === 'general' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
@@ -6325,7 +6294,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     onClick={() => handleChatChannelSelect(team.firestoreId)}
                     aria-current={currentChatChannelId === team.firestoreId ? 'page' : undefined}
                     className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
-                      currentChatChannelId === team.firestoreId ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'
+                      currentChatChannelId === team.firestoreId ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -6359,11 +6328,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           isOwnMessage ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'
                         }`}>
                           <div className="mb-1 flex items-center gap-3">
-                            <p className={`text-[10px] font-bold ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
+                            <p className={`text-[11px] font-bold ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
                               {authorDisplayName}
                             </p>
                             {message.createdAt && (
-                              <time className={`text-[9px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-400'}`}>
+                              <time className={`text-[11px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-500'}`}>
                                 {message.createdAt.toLocaleString(dateLocale, {
                                   day: 'numeric',
                                   month: 'short',
@@ -6398,7 +6367,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <button
                     type="submit"
                     disabled={chatLoading || chatSending || !chatDraft.trim()}
-                    className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={PRIMARY_BUTTON}
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
                     <span className="hidden sm:inline">{chatSending ? t('chat.sending') : t('chat.send')}</span>
@@ -6407,6 +6376,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
             </div>
           </section>
+          </div>
         )}
         {firebaseError && (
           <section role="alert" className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -6417,15 +6387,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </section>
         )}
         
-        {currentUser && myProjectCode && !membershipsLoaded && (
+        {projectAccessPending && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
             <p className="text-sm font-semibold text-slate-600">Vérification de votre accès au chantier…</p>
           </section>
         )}
 
-        {currentUser && membershipsLoaded && !hasProjectAccess && (
+        {currentUser && membershipsLoaded && !projectAccessPending && !hasProjectAccess && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-2xl">🔒</div>
+            <Lock className="mx-auto h-6 w-6 text-amber-700" aria-hidden="true" />
             <h2 className="mt-4 text-lg font-black text-slate-900">
               {membershipVerificationFailed ? "Impossible de vérifier votre accès" : t('dashboard.accessUnavailable')}
             </h2>
@@ -6435,22 +6405,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 : t('dashboard.accessPendingOrRevoked')}
             </p>
             {membershipVerificationFailed ? (
-              <button onClick={handleLogout} className="mt-5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700">
+              <button onClick={handleLogout} className={PRIMARY_BUTTON}>
                 Se reconnecter
               </button>
             ) : (
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">
+                <button onClick={() => { setJoinChantierCodeInput(myProjectCode || ''); setShowJoinChantierModal(true); }} className={PRIMARY_BUTTON}>
                   {t('dashboard.requestJoin')}
                 </button>
-                <button onClick={() => setShowJoinChantierModal(true)} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">
+                <button onClick={() => setShowJoinChantierModal(true)} className={SECONDARY_BUTTON}>
                   {t('dashboard.enterAnotherCode')}
                 </button>
               </div>
             )}
             {myApprovedChantiers.length > 0 && (
               <div className="mt-6 pt-5 border-t border-slate-100">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-3">{t('dashboard.accessibleProjects')}</p>
+                <p className="text-[11px] font-bold text-slate-500 mb-3">{t('dashboard.accessibleProjects')}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {myApprovedChantiers.map(chantier => (
                     <button key={chantier.code || chantier.firestoreId} onClick={() => handleSwitchChantier(chantier.code || chantier.firestoreId)} className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold rounded-xl">
@@ -6464,47 +6434,23 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'security' && hasAccess('security') && (
-          <section className="space-y-5">
-            <header className="flex flex-col gap-3 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="rounded-2xl bg-amber-100 p-3 text-amber-700">
-                  <Shield className="h-6 w-6" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h1 className="text-lg font-black text-slate-900">{t('security.title')}</h1>
-                  <p className="mt-1 text-xs text-slate-600">{t('security.description')}</p>
-                </div>
-              </div>
-              <span className="w-fit rounded-full border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold text-amber-800">
-                {activeChantierObj?.name || myProjectCode}
-              </span>
-            </header>
+          <section className="space-y-3 md:space-y-4">
+            <PageHeader title={t('security.title')} description={t('security.description')} />
 
             <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-              <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+              <section className="min-w-0 app-panel p-4 md:p-5">
                 <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-sm font-black text-slate-900">{t('security.filters')}</h2>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('security.filters')}>
-                    {[
-                      ['all', t('security.filterAll')],
-                      ['everyone', t('security.filterProject')],
-                      ['team', t('security.filterTeam')],
-                    ].map(([filter, label]) => (
-                      <button
-                        key={filter}
-                        type="button"
-                        aria-pressed={securityTalkFilter === filter}
-                        onClick={() => setSecurityTalkFilter(filter)}
-                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                          securityTalkFilter === filter
-                            ? 'border-amber-600 bg-amber-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented
+                    label={t('security.filters')}
+                    value={securityTalkFilter}
+                    onChange={setSecurityTalkFilter}
+                    options={[
+                      { id: 'all', text: t('security.filterAll') },
+                      { id: 'everyone', text: t('security.filterProject') },
+                      { id: 'team', text: t('security.filterTeam') },
+                    ]}
+                  />
                 </div>
 
                 {securityTalkFilter === 'team' && (
@@ -6516,7 +6462,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       id="security-talk-team-filter"
                       value={securityTalkTeamFilter}
                       onChange={event => setSecurityTalkTeamFilter(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                     >
                       <option value="all">{t('security.anyTeam')}</option>
                       {securityTalkTeamOptions.map(team => (
@@ -6535,11 +6481,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
 
                 {securityTalksLoading ? (
-                  <p className="py-10 text-center text-sm text-slate-500">{t('security.loading')}</p>
+                  <p className="py-12 text-center text-sm text-slate-600">{t('security.loading')}</p>
                 ) : visibleSecurityTalks.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-slate-500">{t('security.empty')}</p>
+                  <p className="py-12 text-center text-sm text-slate-600">{t('security.empty')}</p>
                 ) : (
-                  <div className="mt-4 space-y-3">
+                  <div className="divide-y divide-slate-200">
                     {visibleSecurityTalks.map(talk => {
                       const team = securityTalkTeamOptions.find(option => option.firestoreId === talk.teamId);
                       const meetingDate = new Date(`${talk.meetingDate}T00:00:00`);
@@ -6556,7 +6502,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           : attendee?.name || attendee?.uid)
                         .filter(Boolean);
                       return (
-                        <article key={talk.firestoreId} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                        <article key={talk.firestoreId} className="py-4 last:pb-0">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <h3 className="break-words text-sm font-black text-slate-900">{talk.title}</h3>
@@ -6566,7 +6512,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                   : meetingDate.toLocaleDateString(dateLocale, { dateStyle: 'long' })}
                               </p>
                             </div>
-                            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                               talk.shareScope === 'team'
                                 ? 'bg-blue-100 text-blue-800'
                                 : 'bg-emerald-100 text-emerald-800'
@@ -6580,7 +6526,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             {talk.summary}
                           </p>
                           <div className="mt-3 border-t border-slate-200 pt-3">
-                            <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                            <p className="text-[11px] font-black text-slate-500">
                               {t('security.attendeeList')} · {attendeeNames.length}
                             </p>
                             <p className="mt-1 break-words text-xs text-slate-700">
@@ -6589,11 +6535,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           </div>
                           <div className="mt-3 border-t border-slate-200 pt-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">
+                              <p className="text-[11px] font-black text-slate-500">
                                 {t('security.signatures')} · {signatures.length}
                               </p>
                               {currentUserCanSign && (
-                                <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                                   currentUserSignature
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-amber-100 text-amber-800'
@@ -6625,7 +6571,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                         {signedAt && (
                                           <time
                                             dateTime={signedAt.toISOString()}
-                                            className="block text-[9px] text-slate-500"
+                                            className="block text-[11px] text-slate-500"
                                           >
                                             {signedAt.toLocaleString(dateLocale)}
                                           </time>
@@ -6648,13 +6594,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       setSecuritySignatureHasInk(false);
                                       setSecuritySignatureError('');
                                     }}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-3.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs"
                                   >
                                     <PenLine className="h-4 w-4" aria-hidden="true" />
                                     {t('security.sign')}
                                   </button>
                                 ) : (
-                                  <div className="space-y-2 rounded-xl border border-amber-200 bg-white p-3">
+                                  <div className="space-y-2 rounded-xl border border-slate-300 bg-white p-3">
                                     <p className="text-xs font-semibold text-slate-700">
                                       {t('security.signatureInstructions')}
                                     </p>
@@ -6718,7 +6664,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                           setSecuritySignatureHasInk(false);
                                           setSecuritySignatureError('');
                                         }}
-                                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="inline-flex items-center gap-1.5 app-key px-3 py-2 text-xs font-semibold"
                                       >
                                         <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
                                         {t('security.clearSignature')}
@@ -6730,7 +6676,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                           setSecuritySignatureHasInk(false);
                                           setSecuritySignatureError('');
                                         }}
-                                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="app-cancel px-3 py-2 text-xs font-semibold"
                                       >
                                         {t('common.cancel')}
                                       </button>
@@ -6738,7 +6684,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                         type="button"
                                         disabled={!securitySignatureHasInk || securitySignatureSavingTalkId === talk.firestoreId}
                                         onClick={() => handleSecuritySignatureSubmit(talk)}
-                                        className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                        className={PRIMARY_BUTTON}
                                       >
                                         {securitySignatureSavingTalkId === talk.firestoreId
                                           ? t('common.saving')
@@ -6750,7 +6696,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               </div>
                             )}
                           </div>
-                          <p className="mt-3 text-[10px] text-slate-500">
+                          <p className="mt-3 text-[11px] text-slate-500">
                             {t('security.author')} {talk.authorName || talk.authorUid}
                             {createdAt && ` · ${createdAt.toLocaleString(dateLocale)}`}
                           </p>
@@ -6761,7 +6707,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 )}
               </section>
 
-              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 app-panel p-4 md:p-5">
                 <h2 className="text-sm font-black text-slate-900">{t('security.createTitle')}</h2>
                 <div>
                   <label htmlFor="security-talk-title" className="mb-1 block text-xs font-semibold text-slate-700">
@@ -6773,7 +6719,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     maxLength={160}
                     value={securityTalkForm.title}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, title: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
                   />
                 </div>
                 <div>
@@ -6786,7 +6732,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     required
                     value={securityTalkForm.meetingDate}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, meetingDate: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
                   />
                 </div>
                 <div>
@@ -6800,7 +6746,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     rows={4}
                     value={securityTalkForm.summary}
                     onChange={event => setSecurityTalkForm(form => ({ ...form, summary: event.target.value }))}
-                    className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full resize-y px-3 py-2.5"
                   />
                 </div>
                 <div>
@@ -6816,7 +6762,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       teamId: event.target.value === 'team' ? securityTalkTeamOptions[0]?.firestoreId || '' : '',
                       attendeeUids: [],
                     }))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                   >
                     {canPublishSecurityToProject && <option value="all">{t('security.allProject')}</option>}
                     <option value="team" disabled={securityTalkTeamOptions.length === 0}>{t('security.team')}</option>
@@ -6839,7 +6785,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         teamId: event.target.value,
                         attendeeUids: [],
                       }))}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900"
+                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
                     >
                       <option value="">{t('security.selectTeam')}</option>
                       {securityTalkTeamOptions.map(team => (
@@ -6865,7 +6811,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             ? [...new Set([...form.attendeeUids, member.uid])]
                             : form.attendeeUids.filter(uid => uid !== member.uid),
                         }))}
-                        className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                        className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                       />
                       <span>{member.name}</span>
                     </label>
@@ -6879,7 +6825,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="submit"
                   disabled={securityTalkSaving}
-                  className="w-full rounded-xl bg-amber-600 px-4 py-3 text-xs font-black text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {securityTalkSaving ? t('common.saving') : t('security.save')}
                 </button>
@@ -6889,262 +6835,84 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         )}
 
         {activeTab === 'dashboard' && hasProjectAccess && (
-          <div className="min-w-0 space-y-4 md:space-y-6">
-            <div className="relative flex min-w-0 flex-col items-start justify-between gap-4 overflow-hidden rounded-2xl border border-blue-800/50 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 px-4 py-4 text-white shadow-xl md:flex-row md:items-center md:rounded-3xl md:px-8 md:py-6">
-              <div className="pointer-events-none absolute right-0 top-0 hidden h-48 w-48 translate-x-8 -translate-y-8 rounded-full bg-blue-500/10 blur-2xl md:block"></div>
-              
-              <div className="relative z-10 min-w-0 space-y-1">
-                <div className="mb-1 inline-flex items-center gap-2 rounded-2xl border border-blue-400/30 bg-blue-500/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-300 md:text-[11px]">
-                  ✨ {t('dashboard.dashboardTitle')} • {t('common.active')}
-                </div>
-                <h1 className="break-words text-lg font-black tracking-tight sm:text-xl md:text-2xl">
-                  {t('dashboard.welcome', { name: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim() })}
-                </h1>
-                <p className="text-xs leading-5 text-slate-300">{t('dashboard.intro')}</p>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-bold capitalize text-slate-100">
-                    {activeRoleLabel}
-                  </span>
-                  {canManageActiveProject && (
-                    <span className="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
-                      {t('scope.projectManager')}
-                    </span>
-                  )}
-                </div>
-                <ChantierSummaryLine
-                  t={t}
-                  project={activeChantierObj}
-                  locale={dateLocale}
-                  onEdit={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
-                />
-              </div>
+          <div className="home min-w-0 space-y-3 md:space-y-5">
+            {showDaySummary ? (
+              <DaySummary
+                t={t}
+                locale={dateLocale}
+                today={today}
+                name={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
+                roleLabel={activeRoleKey === 'company_admin' ? roleLabels.admin : activeRoleLabel}
+                manager={Boolean(canManageActiveProject)}
+                projectCode={canManageActiveProject ? myProjectCode : ''}
+                codeVisible={showProjectCode}
+                onToggleCode={() => setShowProjectCode(previous => !previous)}
+                onCustomize={() => setShowDashboardCustomize(true)}
+                ids={dashboardVisibleIds}
+                counts={dashboardCounts}
+                status={dashboardStatus}
+                appointments={dashboardAppointments}
+                tasks={todayPlanTasks}
+                timeOf={planTaskTime}
+                slotLabel={translatePlanSlot}
+                onOpenFile={handleDownloadSinglePdf}
+                onNavigate={openDashboardTarget}
+              />
+            ) : (
+              <DashboardHeader
+                t={t}
+                locale={dateLocale}
+                today={today}
+                firstName={currentUser?.firstName || currentUser?.name || ''}
+                projectCode={canManageActiveProject ? myProjectCode : ''}
+                codeVisible={showProjectCode}
+                onToggleCode={() => setShowProjectCode(previous => !previous)}
+                onCustomize={() => setShowDashboardCustomize(true)}
+                reordering={dashboardReorderActive}
+              />
+            )}
 
-              {canManageActiveProject && (
-              <div className="relative z-10 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 shadow-inner backdrop-blur-md md:gap-3 md:rounded-2xl md:px-4">
-                <Key className="h-4 w-4 shrink-0 text-blue-400" />
-                <div className="min-w-0 text-xs">
-                  <span className="text-[10px] font-bold text-slate-300 md:hidden">{t('dashboard.projectCode')}</span>
-                  <span className="hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 md:block">{t('dashboard.projectCode')}</span>
-                  <strong
-                    className={`hidden break-all font-mono tracking-widest text-white transition-all duration-300 select-none md:block md:break-normal ${
-                      showProjectCode ? 'blur-none' : 'blur-sm'
-                    }`}
-                  >
-                    {myProjectCode}
-                  </strong>
-                  {showProjectCode && (
-                    <strong className="block max-w-[11rem] break-all font-mono text-[10px] tracking-wide text-white md:hidden">
-                      {myProjectCode}
-                    </strong>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowProjectCode((prev) => !prev)}
-                  title={showProjectCode ? t('dashboard.hideCode') : t('dashboard.showCode')}
-                  aria-label={showProjectCode ? t('dashboard.hideCode') : t('dashboard.showCode')}
-                  aria-expanded={showProjectCode}
-                  className="rounded-lg bg-white/10 px-2.5 py-2 text-slate-200 transition hover:bg-white/20 hover:text-white md:p-1.5"
-                >
-                  {showProjectCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              )}
-            </div>
-
-            <div className={`grid min-w-0 gap-4 md:gap-6 ${projectNotifications.length ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : ''}`}>
-            {/* Compagnon : « Mes actions » sous le résumé du jour sur téléphone, au-dessus sur ordinateur. */}
-            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
-            <div className={`min-w-0 empty:hidden ${dashboardTodayProfile === 'terrain' ? 'order-2 md:order-1' : ''}`}>
-              <DashboardToday t={t} view={dashboardTodayView} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
-            </div>
-
-            <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm ${dashboardTodayProfile === 'terrain' ? 'order-1 md:order-2 md:rounded-3xl md:p-5' : 'md:hidden'}`}>
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-sm font-black text-slate-900">{t('dashboard.summary')}</h2>
-                <span className="shrink-0 text-[10px] font-semibold text-slate-500">
-                  {new Date(`${today}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'short', day: 'numeric', month: 'short' })}
-                </span>
-              </div>
-              <div className={`grid grid-cols-2 gap-2 md:gap-3 ${dashboardTodayProfile === 'terrain' ? 'md:grid-cols-3' : ''}`}>
-                {hasAccess('planning') && (
-                  (() => {
-                    const task = todayPlanTasks[0];
-                    const plan = task?.plan;
-                    const planFiles = Array.isArray(plan?.files) ? plan.files.filter(file => file?.data) : [];
-                    const badgeColor = task?.slotType === 'Matin'
-                      ? 'bg-amber-100 text-amber-800 border-amber-200'
-                      : task?.slotType === 'Après-midi'
-                        ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
-                        : task?.slotType === 'Journée complète'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                          : 'bg-blue-100 text-blue-800 border-blue-200';
-
-                    return (
-                      <article className="col-span-2 rounded-2xl border border-cyan-500 bg-gradient-to-r from-cyan-50/50 to-white p-3.5 shadow-sm ring-2 ring-cyan-500/15 md:row-span-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-base font-black tracking-tight text-slate-950">{t('dashboard.todayPlanning')}</h3>
-                          <span className="flex items-center gap-1.5 rounded-xl bg-cyan-600 px-2.5 py-1 font-mono text-[10px] font-black text-white shadow-sm">
-                            <CalendarIcon className="h-3.5 w-3.5" /> <span className="uppercase">{t('common.today')}</span>
-                          </span>
-                        </div>
-
-                        {task ? (
-                          <div className="mt-3 space-y-2.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
-                                👥 {t('planning.for')} <strong className="text-slate-900">{planRecipientName(plan) || t('planning.team')}</strong>
-                              </span>
-                              <span className={`rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${badgeColor}`}>
-                                {translatePlanSlot(task.slotType || PLAN_SLOT_TYPES.FULL_DAY)} · {task.timeLabel || fallbackPlanTimeLabel(workSchedule, plan.date)}
-                              </span>
-                            </div>
-
-                            <div className="space-y-1 rounded-xl border border-slate-200/80 bg-white/80 p-3">
-                              <h4 className="flex items-start gap-2 text-sm font-black text-slate-900">
-                                <Home className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600" />
-                                <span>{task.title || t('planning.untitled')}</span>
-                              </h4>
-                              {task.description && (
-                                <p className="whitespace-pre-line pl-6 text-xs leading-relaxed text-slate-600">
-                                  {task.description}
-                                </p>
-                              )}
-                            </div>
-                            {todayPlanTasks.length > 1 && (
-                              <p className="text-[10px] font-semibold text-cyan-800">
-                                {t('planning.tasksToday', { count: todayPlanTasks.length })}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="mt-3 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs font-semibold text-slate-700">
-                            {t('dashboard.noTask')}
-                          </p>
-                        )}
-
-                        <div className="mt-3 space-y-2 rounded-xl border border-slate-200/70 bg-slate-50 p-3">
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                            {t('planning.technicalRoute')}
-                          </span>
-                          {planFiles.length > 0 ? (
-                            planFiles.slice(0, 2).map((file, index) => (
-                              <div key={`${file.name || 'document'}-${index}`} className="flex items-center justify-between gap-2">
-                                <span className="flex min-w-0 items-center gap-2 truncate text-xs font-bold text-slate-800">
-                                  <FileText className="h-4 w-4 shrink-0 text-red-600" />
-                                  <span className="truncate">{file.name || t('planning.pdfDocument')}</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadSinglePdf(file)}
-                                  className="shrink-0 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white transition-colors hover:bg-cyan-500"
-                                >
-                                  <Download className="mr-1 inline h-3 w-3" /> {t('common.open')}
-                                </button>
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-[10px] italic text-slate-500">{t('planning.noDocument')}</p>
-                          )}
-                          {planFiles.length > 2 && (
-                            <p className="text-[10px] text-slate-500">{t('planning.moreDocuments', { count: planFiles.length - 2 })}</p>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            goToTodayPlanning();
-                            setActiveTab('planning');
-                          }}
-                          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-cyan-500"
-                        >
-                          {t('dashboard.openPlanning')} <ArrowUpRight className="h-4 w-4" />
-                        </button>
-                      </article>
-                    );
-                  })()
-                )}
-                {hasAccess('requests') && dashboardTodayProfile === 'terrain' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRequestStatusFilter('En attente');
-                      setRequestSearch('');
-                      setRequestWorkerFilter('all');
-                      setActiveTab('requests');
-                    }}
-                    className="group flex min-h-[148px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] hover:border-amber-300 hover:shadow-md md:min-h-[160px] md:p-4"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[10px] font-bold text-slate-700 sm:text-xs">{t('dashboard.pendingMaterial')}</span>
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                          <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-2xl font-black leading-none tracking-tight text-slate-950">{pendingRequestCount}</span>
-                      <span className="mt-1 flex min-h-8 items-start text-[10px] leading-4 text-slate-600">
-                        {t('dashboard.requestsToProcess', { count: pendingRequestCount })}
-                      </span>
-                    </span>
-                    <span className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2 text-[10px] font-bold text-amber-700 sm:text-xs">
-                      <span className="truncate">{t('dashboard.filterRequests')}</span>
-                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    </span>
-                  </button>
-                )}
-                {hasAccess('reclamations') && dashboardTodayProfile === 'terrain' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReclamationView('cards');
-                      setReclamationStatusFilter('À faire');
-                      setReclamationSearch('');
-                      setActiveTab('reclamations');
-                    }}
-                    className="group flex min-h-[148px] min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.99] hover:border-rose-300 hover:shadow-md md:min-h-[160px] md:p-4"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[10px] font-bold text-slate-700 sm:text-xs">{t('dashboard.activeComplaints')}</span>
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
-                          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-2xl font-black leading-none tracking-tight text-slate-950">
-                        {projectActiveReclamations.filter(item => item.status !== 'Fait').length}
-                      </span>
-                      <span
-                        className={`mt-1 flex min-h-8 min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-[9px] leading-3 ${
-                          reclamationRdvSummary.upcomingCount > 0
-                            ? 'border-rose-100 bg-rose-50 text-rose-700'
-                            : 'border-slate-200 bg-slate-50 text-slate-600'
-                        }`}
-                        title={upcomingAppointmentReminder}
-                      >
-                        <CalendarIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="line-clamp-2 min-w-0">{upcomingAppointmentReminder}</span>
-                      </span>
-                    </span>
-                    <span className="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2 text-[10px] font-bold text-rose-700 sm:text-xs">
-                      <span className="truncate">{t('dashboard.viewComplaints')}</span>
-                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    </span>
-                  </button>
-                )}
-              </div>
-            </section>
-
-            </div>
-            <DashboardActivity
+            {(!showDaySummary || dashboardWidgetIds.length > 0) && <DashboardWidgets
               t={t}
-              items={projectNotifications}
               locale={dateLocale}
-              isRead={notification => isNotificationRead(notification, authUserUid)}
-              onOpen={openDashboardActivity}
-            />
-            </div>
+              ids={dashboardWidgetIds}
+              reorder={dashboardReorderActive ? {
+                layout: dashboardLayout,
+                initial: dashboardReordering,
+                canAccess: canShowDashboardModule,
+                labels: dashboardWidgetLabels,
+                onSave: layout => { closeDashboardReorder(); handleSaveDashboardLayout(layout); },
+                onClose: closeDashboardReorder,
+              } : null}
+              panels={{
+                planning: renderDashboardPlanning(),
+                today: hasTodayContent(dashboardTodayView)
+                  ? <DashboardToday t={t} view={dashboardTodayView} status={dashboardTodayStatus} onNavigate={openDashboardTarget} hints={dashboardTodayHints} />
+                  : null,
+                activity: projectNotifications.length
+                  ? (
+                    <DashboardActivity
+                      t={t}
+                      items={projectNotifications}
+                      locale={dateLocale}
+                      isRead={notification => isNotificationRead(notification, authUserUid)}
+                      onOpen={openDashboardActivity}
+                    />
+                  )
+                  : null,
+              }}
+              counts={dashboardCounts}
+              status={dashboardStatus}
+              appointments={dashboardAppointments}
+              hours={dashboardHours}
+              hoursPersonal={pointageMode !== 'team'}
+              team={dashboardTeam}
+              teamTones={workerTeamTones}
+              phones={dashboardPhones}
+              roleLabels={{ ...roleLabels, admin: t('dashboard.widgets.adminRole') }}
+              onNavigate={openDashboardTarget}
+              onCustomize={() => setShowDashboardCustomize(true)}
+            />}
           </div>
         )}
 
@@ -7157,6 +6925,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onWeekChange={setPointageWeek}
             mode={pointageMode}
             records={projectPointages}
+            periodState={pointageHistory.stateOf}
+            onReportPeriod={setReportPeriod}
             draftScope={`${myProjectCode}:${currentUser?.userIdNum || currentUser?.id || ''}`}
             workers={pointageWorkers}
             teams={pointageTeams}
@@ -7184,338 +6954,28 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'requests' && hasAccess('requests') && currentScope('requests') === ACTIVE_SCOPE && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-amber-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-amber-600/20 border border-amber-400/30 rounded-2xl">
-                  <ClipboardList className="w-7 h-7 text-amber-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('requests.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    {isAdmin ? t('requests.adminDescription') : t('requests.userDescription')}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button onClick={() => setShowAddRequestModal(true)} className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-amber-500/20 transition-all">
-                  <Plus className="w-4 h-4" /> {t('requests.newRequest')}
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-wrap items-center gap-3 dark:bg-white dark:border-slate-200">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  value={requestSearch}
-                  onChange={e => setRequestSearch(e.target.value)}
-                  placeholder={t('requests.searchPlaceholder')}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none font-medium"
-                />
-              </div>
-
-              <select
-                value={requestStatusFilter}
-                onChange={e => setRequestStatusFilter(e.target.value)}
-                className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-              >
-                <option value="all">🔍 {t('requests.allStatuses')}</option>
-                <option value="En attente">⏳ {t('requests.pending')}</option>
-                <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                <option value="received">📦 {t('requests.received')}</option>
-                <option value="Refusé">❌ {t('requests.rejected')}</option>
-              </select>
-
-              {isAdmin && (
-                <select
-                  value={requestWorkerFilter}
-                  onChange={e => setRequestWorkerFilter(e.target.value)}
-                  className="px-3.5 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-800 font-semibold rounded-xl focus:bg-white outline-none"
-                >
-                  <option value="all">👷‍♂️ {t('common.allWorkers')}</option>
-                  {approvedUsers.map(u => (
-                    <option key={u.firestoreId} value={u.firestoreId}>👷‍♂️ {u.firstName} {u.name}</option>
-                  ))}
-                </select>
-              )}
-
-              <span className="text-xs font-semibold text-slate-500">
-                {t('common.request', { count: filteredRequests.length })}
-              </span>
-              {(requestSearch || requestStatusFilter !== 'all' || (isAdmin && requestWorkerFilter !== 'all')) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRequestSearch('');
-                    setRequestStatusFilter('all');
-                    setRequestWorkerFilter('all');
-                  }}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
-                >
-                  {t('requests.clearFilters')}
-                </button>
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCopiedSms(false);
-                    setShowSmsModal(true);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition"
-                >
-                  {t('requests.waitingSms')}
-                </button>
-              )}
-            </div>
-
-            <div className="hidden md:block bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-500 border-b border-slate-200 uppercase tracking-wider text-[10px] font-black">
-                      <th className="p-4">{t('common.date')}</th>
-                      <th className="p-4">{t('requests.requester')}</th>
-                      <th className="p-4">{t('requests.material')}</th>
-                      <th className="p-4 text-center">{t('requests.quantity')}</th>
-                      <th className="p-4 text-center">{t('requests.urgency')}</th>
-                      <th className="p-4">{t('requests.statusAction')}</th>
-                      {isAdmin && <th className="p-4 text-right">{t('requests.actions')}</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
-                    {filteredRequests.map(req => {
-                      const requesterName = req.requester || req.userName || "Compagnon";
-                      const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
-                      const received = isRequestReceived(req);
-                      return (
-                        <tr key={req.firestoreId} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="p-4 text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : '-'}
-                          </td>
-                          <td className="p-4 font-bold text-slate-900 flex items-center gap-1.5 pt-5">
-                            👷‍♂️ {requesterName}
-                          </td>
-                          <td className="p-4">
-                            <strong className="text-slate-900 font-black uppercase block">{req.items}</strong>
-                            {req.description && <span className="text-slate-500 text-[11px] block mt-0.5">{req.description}</span>}
-                            {req.attachmentData && (
-                              <a
-                                href={req.attachmentData}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-cyan-700 hover:text-cyan-900 text-[11px] font-bold inline-block mt-1"
-                              >
-                                📎 {req.attachmentName || t('requests.attachment')}
-                              </a>
-                            )}
-                          </td>
-                          <td className="p-4 text-center">
-                            <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 font-mono font-bold rounded-lg">
-                              {req.quantity}
-                            </span>
-                          </td>
-                          <td className="p-4 text-center">
-                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                              req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
-                              req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                              'bg-slate-100 text-slate-600'
-                            }`}>
-                              {translateUrgency(req.urgency)}
-                            </span>
-                          </td>
-                          <td className="p-4">
-                            {isAdmin ? (
-                              <div className="space-y-1">
-                                <select
-                                  value={status}
-                                  onChange={(e) => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                                  className={`px-3 py-1.5 rounded-xl font-bold text-xs outline-none border cursor-pointer ${
-                                    status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                                    status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                                    'bg-amber-50 text-amber-800 border-amber-300'
-                                  }`}
-                                >
-                                  <option value="En attente">⏳ {t('requests.pending')}</option>
-                                  <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                                  <option value="Refusé">❌ {t('requests.rejected')}</option>
-                                </select>
-                                {received && (
-                                  <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${
-                                status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                                status === 'Refusé' ? 'bg-red-100 text-red-800' :
-                                'bg-amber-100 text-amber-800'
-                              }`}>
-                                  {translateRequestStatus(status)}
-                                </span>
-                                {received && (
-                                  <span className="block text-[10px] text-blue-700 font-bold">
-                                    📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          {isAdmin && (
-                            <td className="p-4 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                {status === 'Validé / Commandé' && !received && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(markingRequestReceivedId)}
-                                    onClick={() => handleMarkRequestReceived(req)}
-                                    className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-[10px] font-bold whitespace-nowrap"
-                                  >
-                                    {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteRequest(req.firestoreId)}
-                                  className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors font-bold"
-                                  title={t('requests.deleteRequest')}
-                                >
-                                  🗑️
-                                </button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {filteredRequests.length === 0 && (
-                <div className="py-16 text-center space-y-3">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('requests.emptyDescription')}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="md:hidden bg-white border border-slate-200/80 rounded-3xl shadow-sm dark:bg-white dark:border-slate-200">
-              <div className="p-3 space-y-3">
-                {filteredRequests.map(req => {
-                  const requesterName = req.requester || req.userName || 'Compagnon';
-                  const status = req.status === 'Reçu au dépôt' ? 'Validé / Commandé' : (req.status || 'En attente');
-                  const received = isRequestReceived(req);
-                  return (
-                    <article key={req.firestoreId} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-[11px] text-slate-500 font-mono">
-                            {req.createdAt ? new Date(req.createdAt).toLocaleDateString(dateLocale) : t('common.unknownDate')}
-                          </p>
-                          <p className="text-xs text-slate-800 font-bold mt-1">👷‍♂️ {requesterName}</p>
-                        </div>
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                          req.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' :
-                          req.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                          'bg-slate-100 text-slate-600'
-                        }`}>
-                          {translateUrgency(req.urgency)}
-                        </span>
-                      </div>
-
-                      <div>
-                        <p className="text-sm text-slate-900 font-black uppercase">{req.items}</p>
-                        <p className="text-xs text-amber-800 font-bold mt-1">{t('requests.quantity')}: {req.quantity}</p>
-                        {req.description && <p className="text-xs text-slate-600 mt-2 whitespace-pre-wrap">{req.description}</p>}
-                        {req.attachmentData && (
-                          <a
-                            href={req.attachmentData}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-cyan-700 hover:text-cyan-900 text-xs font-bold inline-block mt-2"
-                          >
-                            📎 {req.attachmentName || t('requests.attachment')}
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        {isAdmin ? (
-                          <select
-                            value={status}
-                            onChange={e => handleUpdateRequestStatus(req.firestoreId, e.target.value)}
-                            className={`min-w-0 px-3 py-2 rounded-xl font-bold text-xs outline-none border ${
-                              status === 'Validé / Commandé' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
-                              status === 'Refusé' ? 'bg-red-50 text-red-800 border-red-300' :
-                              'bg-amber-50 text-amber-800 border-amber-300'
-                            }`}
-                          >
-                            <option value="En attente">⏳ {t('requests.pending')}</option>
-                            <option value="Validé / Commandé">✅ {t('requests.validated')}</option>
-                            <option value="Refusé">❌ {t('requests.rejected')}</option>
-                          </select>
-                        ) : (
-                          <span className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                            status === 'Validé / Commandé' ? 'bg-emerald-100 text-emerald-800' :
-                            status === 'Refusé' ? 'bg-red-100 text-red-800' :
-                            'bg-amber-100 text-amber-800'
-                          }`}>
-                            {translateRequestStatus(status)}
-                          </span>
-                        )}
-                      </div>
-                      {received && (
-                        <p className="text-[11px] text-blue-700 font-bold">
-                          📦 {t('requests.receivedLabel')} {req.receivedDate ? `${t('requests.onDate')} ${formatDateFr(req.receivedDate)}` : t('requests.atDepot')}
-                        </p>
-                      )}
-                      {isAdmin && (
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {status === 'Validé / Commandé' && !received && (
-                            <button
-                              type="button"
-                              disabled={Boolean(markingRequestReceivedId)}
-                              onClick={() => handleMarkRequestReceived(req)}
-                              className="px-3 py-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 rounded-xl text-xs font-bold"
-                            >
-                              {markingRequestReceivedId === req.firestoreId ? t('common.saving') : `📦 ${t('requests.markReceived')}`}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRequest(req.firestoreId)}
-                            className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold"
-                            title={t('requests.deleteRequest')}
-                          >
-                            🗑️ {t('common.delete')}
-                          </button>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-
-              {filteredRequests.length === 0 && (
-                <div className="md:hidden py-12 text-center space-y-2">
-                  <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <ClipboardList className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('requests.noRequests')}</h4>
-                  <p className="text-xs text-slate-400">{t('requests.emptyMobileDescription')}</p>
-                </div>
-              )}
-            </div>
-          </div>
+          <RequestsPage
+            t={t}
+            locale={dateLocale}
+            requests={visibleRequests}
+            dataStatus={dashboardStatus.requestsPending}
+            workers={isAdmin ? approvedUsers : null}
+            status={requestStatusFilter}
+            onStatus={setRequestStatusFilter}
+            worker={requestWorkerFilter}
+            onWorker={setRequestWorkerFilter}
+            query={requestSearch}
+            onQuery={setRequestSearch}
+            onAdd={canAddRequest ? () => setShowAddRequestModal(true) : null}
+            onSms={isAdmin ? () => { setCopiedSms(false); setShowSmsModal(true); } : null}
+            actions={{
+              canManage: Boolean(isAdmin),
+              receivingId: markingRequestReceivedId,
+              onStatus: handleUpdateRequestStatus,
+              onReceive: handleMarkRequestReceived,
+              onDelete: handleDeleteRequest,
+            }}
+          />
         )}
 
         {activeTab === 'reclamations' && hasAccess('reclamations') && scopeChoiceLists.reclamations.length > 0 && (
@@ -7534,603 +6994,179 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           />
         )}
         {activeTab === 'reclamations' && hasAccess('reclamations') && currentScope('reclamations') === ACTIVE_SCOPE && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-red-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-red-600/20 border border-red-400/30 rounded-2xl">
-                  <AlertTriangle className="w-7 h-7 text-red-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('complaints.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('complaints.description')}</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-48">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="text"
-                    value={reclamationSearch}
-                    onChange={e => setReclamationSearch(e.target.value)}
-                    placeholder={t('complaints.searchPlaceholder')}
-                    className="w-full pl-9 pr-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none"
-                  />
-                </div>
-
-                {reclamationView === 'cards' && (
-                  <select
-                    value={reclamationStatusFilter}
-                    onChange={e => setReclamationStatusFilter(e.target.value)}
-                    className="px-3 py-2 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none"
-                  >
-                    <option value="all" className="bg-slate-900">🔍 {t('complaints.allStatuses')}</option>
-                    <option value="À faire" className="bg-slate-900">⚠️ {t('complaints.inProgress')}</option>
-                    <option value="Fait" className="bg-slate-900">✅ {t('complaints.resolved')}</option>
-                  </select>
-                )}
-
-                <div className="flex items-center gap-1 p-1 bg-black/30 border border-white/10 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('cards')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'cards' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    {t('complaints.reports')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('agenda')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'agenda' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    📅 {t('complaints.agenda')} ({reclamationAppointments.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReclamationView('archives')}
-                    className={`px-3 py-2 text-xs font-bold rounded-lg transition-colors ${reclamationView === 'archives' ? 'bg-white text-red-700' : 'text-white/80 hover:text-white'}`}
-                  >
-                    <Archive className="w-3.5 h-3.5 inline mr-1" />
-                    {t('complaints.archives')} ({projectArchivedReclamations.length})
-                  </button>
-                </div>
-
-                 {(isAdmin || isTeamLead || currentUser?.canAddReclamation || canDispatchReclamations) && (
-                  <button 
-                    onClick={() => setShowAddReclamationModal(true)} 
-                    className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
-                  >
-                    <Plus className="w-4 h-4" /> {t('complaints.add')}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {reclamationView === 'agenda' && (
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-5">
-                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm dark:bg-white dark:border-slate-200">
-                  <div className="flex items-center justify-between gap-3 mb-5">
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{t('complaints.appointments')}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">{t('complaints.activeAppointments', { count: reclamationAppointments.length })}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRdvCalendarOffset(offset => offset - 1)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label={t('complaints.previousMonth')}
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span className="min-w-32 text-center text-xs font-black text-slate-800 capitalize">
-                        {reclamationCalendarMonth.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRdvCalendarOffset(offset => offset + 1)}
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
-                        aria-label={t('complaints.nextMonth')}
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1.5 mb-2">
-                    {CALENDAR_WEEKDAY_DATES.map(date => {
-                      const weekday = date.toLocaleDateString(dateLocale, { weekday: 'short' });
-                      return (
-                        <span key={weekday} className="text-center text-[10px] font-bold text-slate-400 py-1">{weekday}</span>
-                      );
-                    })}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {reclamationCalendarMonth.cells.map((cell, index) => {
-                      if (!cell) return <div key={`empty-${index}`} />;
-                      const count = appointmentCountsByDate[cell.dateString] || 0;
-                      const isSelected = agendaSelectedDate === cell.dateString;
-                      const isToday = today === cell.dateString;
-                      const hasOverdue = cell.dateString < today && count > 0;
-                      return (
-                        <button
-                          key={cell.dateString}
-                          type="button"
-                          onClick={() => setSelectedRdvDate(cell.dateString)}
-                          title={count ? t('complaints.appointmentCount', { count }) : t('complaints.noAppointments')}
-                          className={`min-h-14 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                            isSelected ? 'bg-red-600 border-red-600 text-white' :
-                            isToday ? 'bg-red-50 border-red-300 text-red-800' :
-                            'bg-white border-slate-100 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="text-xs font-bold">{cell.day}</span>
-                          {count > 0 && (
-                            <span className={`text-[9px] font-black ${isSelected ? 'text-red-100' : hasOverdue ? 'text-rose-600' : 'text-blue-600'}`}>
-                              {t('complaints.appointmentAbbreviation', { count })}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-500">
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />{t('complaints.upcoming')}</span>
-                    <span><i className="inline-block w-2 h-2 rounded-full bg-rose-500 mr-1.5" />{t('complaints.overdue')}</span>
-                  </div>
-                </section>
-
-                <section className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-4 dark:bg-white dark:border-slate-200">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{formatDateFr(agendaSelectedDate)}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        {t('complaints.appointmentsToday', { count: appointmentsForSelectedDay.length })}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedRdvDate(today);
-                          setRdvCalendarOffset(0);
-                        }}
-                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold"
-                      >
-                        {t('common.today')}
-                      </button>
-                      {overdueAppointments.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const latestOverdueDate = overdueAppointments[overdueAppointments.length - 1].rdvDate;
-                            setSelectedRdvDate(latestOverdueDate);
-                            setRdvCalendarOffset(getMonthOffset(today, latestOverdueDate));
-                          }}
-                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-[10px] font-bold"
-                        >
-                          {t('complaints.viewDelays', { count: overdueAppointments.length })}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {appointmentsForSelectedDay.length > 0 ? (
-                    <div className="space-y-3">
-                      {appointmentsForSelectedDay.map(appointment => {
-                        const urgencyClass = appointment.urgency === 'Critique'
-                          ? 'border-red-500'
-                          : appointment.urgency === 'Urgent'
-                            ? 'border-amber-500'
-                            : 'border-blue-400';
-                        const isOverdue = appointment.rdvDate < today;
-                        return (
-                          <article key={appointment.firestoreId} className={`p-4 bg-slate-50 border border-slate-200 border-l-4 ${urgencyClass} rounded-2xl space-y-3`}>
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <p className="text-xs font-black text-slate-900">
-                                  {appointment.rdvTime || 'Heure à préciser'}
-                                  {' · '}
-                                  {appointment.building ? `Bâtiment ${appointment.building}, ` : ''}
-                                  Logement {appointment.apartment}
-                                </p>
-                                <p className="text-[11px] text-slate-500 mt-1">
-                                  {appointment.clientName ? `${appointment.clientName} · ` : ''}
-                                  Étage {appointment.floor || 'non précisé'}
-                                </p>
-                              </div>
-                              <div className="flex flex-col items-end gap-1 shrink-0">
-                                <span className={`px-2 py-1 rounded-lg text-[9px] font-black ${
-                                  appointment.urgency === 'Critique' ? 'bg-red-100 text-red-800' :
-                                  appointment.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800' :
-                                  'bg-slate-200 text-slate-700'
-                                }`}>
-                                  {appointment.urgency || 'Normal'}
-                                </span>
-                                {isOverdue && (
-                                  <span className="px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[9px] font-black">
-                                    {t('complaints.overdue')}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <p className="text-xs text-slate-700 whitespace-pre-wrap">{appointment.observation}</p>
-                            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200">
-                              {canUpdateReclamationStatus(appointment) && (
-                                <button
-                                  type="button"
-                                  onClick={() => { setResolvingReclamation(appointment); setResolutionText(''); }}
-                                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-bold"
-                                >
-                                  Mettre à jour
-                                </button>
-                              )}
-                              {canUpdateReclamation(appointment) && (
-                                <button
-                                  type="button"
-                                  onClick={() => openReclamationEditor(appointment)}
-                                  className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-bold"
-                                >
-                                  {t('complaints.editAppointment')}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReclamationHistory([appointment])}
-                                className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-xl text-[10px] font-bold"
-                              >
-                                Historique ({(appointment.passages || []).length})
-                              </button>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="py-12 text-center bg-slate-50 border border-slate-200 rounded-2xl">
-                      <CalendarIcon className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-slate-700">{t('complaints.noAppointmentsToday')}</p>
-                      <p className="text-[11px] text-slate-500 mt-1">Choisissez une date avec un indicateur dans le calendrier.</p>
-                    </div>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {(reclamationView === 'cards' || reclamationView === 'archives') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[...filteredGroupedReclamations]
-                .sort((a, b) => {
-                  const aPending = a.pendingCount > 0;
-                  const bPending = b.pendingCount > 0;
-                  if (aPending !== bPending) return aPending ? -1 : 1;
-                  const urgencyRank = { Critique: 0, Urgent: 1, Normal: 2 };
-                  const aRank = urgencyRank[a.highestPriorityItem?.urgency] ?? 2;
-                  const bRank = urgencyRank[b.highestPriorityItem?.urgency] ?? 2;
-                  if (aRank !== bRank) return aRank - bRank;
-                  return new Date(b.highestPriorityItem?.createdAt || 0) - new Date(a.highestPriorityItem?.createdAt || 0);
-                })
-                .map(group => {
-                  const pendingItemsCount = group.items ? group.items.filter(i => i.status !== 'Fait').length : (group.pendingCount || 0);
-                  const hasPending = pendingItemsCount > 0;
-                  return (
-                    <div key={group.key} className="bg-white border border-slate-200/80 hover:border-red-500/50 p-4 sm:p-5 rounded-3xl space-y-4 shadow-sm hover:shadow-xl transition-all flex flex-col justify-between dark:bg-white dark:border-slate-200">
-                      <div>
-                        <div className="flex justify-between items-start gap-3 pb-3 border-b border-slate-100">
-                          <div>
-                            {group.building ? (
-                              <span className="inline-block px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-black uppercase tracking-wider">
-                                🏢 Bâtiment {group.building}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                                Bâtiment non précisé
-                              </span>
-                            )}
-                            <h3 className="text-lg font-black text-slate-900 flex items-center gap-1.5 mt-1">
-                              <Home className="w-4 h-4 text-blue-600" /> Logement {group.apartment}
-                            </h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Étage : <strong>{group.floor || 'Non précisé'}</strong> {group.clientName && `| Occupant : ${group.clientName}`}</p>
-                          </div>
-
-                          <span className={`px-2.5 py-1 text-[10px] font-bold rounded-full text-right shrink-0 ${reclamationView === 'archives' ? 'bg-slate-100 text-slate-700 border border-slate-200' : hasPending ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700'}`}>
-                           {reclamationView === 'archives' ? `${group.items.length} archivé(s)` : hasPending ? `${pendingItemsCount} en cours` : 'Tout résolu'}
-                          </span>
-                        </div>
-
-                        <div className="mt-3 space-y-3">
-                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                            {reclamationView === 'archives' ? t('complaints.archivedClaims') : group.displayItems.filter(i => i.status !== 'Fait').length ? t('dashboard.activeComplaints') : t('complaints.recentResolved')}
-                          </span>
-                          
-                          {group.displayItems.map((sig, sIdx) => {
-                            const urgencyColor = 
-                              sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border-red-200' :
-                              sig.urgency === 'Urgent' ? 'bg-amber-100 text-amber-800 border-amber-200' :
-                              'bg-slate-100 text-slate-600 border-slate-200';
-
-                            return (
-                              <div key={sig.firestoreId || sIdx} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/70 space-y-2.5 relative">
-                                <div className="flex justify-between items-start gap-2">
-                                  <div className="space-y-1 flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${urgencyColor}`}>
-                                        Urgence : {sig.urgency || 'Normal'}
-                                      </span>
-                                    </div>
-                                    {getReclamationTargetTeamLabels(sig).length > 0 && (
-                                      <div className="flex flex-wrap gap-1">
-                                        {getReclamationTargetTeamLabels(sig).map(teamName => (
-                                          <span key={teamName} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[9px] font-bold text-indigo-700">
-                                            {teamName}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {reclamationView === 'cards' && sig.status !== 'Fait' && sig.hasRdv && sig.rdvDate && (() => {
-                                      const isOverdue = sig.rdvDate < today;
-                                      const isRdvToday = sig.rdvDate === today;
-                                      const formattedRdvDate = new Date(`${sig.rdvDate}T00:00:00`).toLocaleDateString(dateLocale, {
-                                        day: '2-digit',
-                                        month: 'short',
-                                        year: 'numeric'
-                                      });
-                                      return (
-                                        <div className={`inline-flex flex-wrap items-center gap-x-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border ${
-                                          isOverdue ? 'bg-red-100 text-red-800 border-red-200' : 'bg-blue-50 text-blue-800 border-blue-200'
-                                        }`}>
-                                          <span>{isOverdue ? `${t('complaints.overdue')}:` : isRdvToday ? `${t('common.today')}:` : `${t('complaints.upcoming')}:`}</span>
-                                          <span>{isRdvToday ? t('common.today') : formattedRdvDate}</span>
-                                          {sig.rdvTime && <span className="font-mono">à {sig.rdvTime}</span>}
-                                        </div>
-                                      );
-                                    })()}
-                                    <p className="text-xs text-slate-800 font-semibold leading-relaxed">
-                                      "{sig.observation}"
-                                    </p>
-                                  </div>
-
-                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                    sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : sig.urgency === 'Critique' ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
-                                  }`}>
-                                    {translateReclamationStatus(sig.status || 'À faire')}
-                                  </span>
-                                </div>
-
-                                <div className="flex flex-wrap justify-between items-center text-[11px] text-slate-500 pt-2 border-t border-slate-200/60 gap-2">
-                                  <span>{t('complaints.createdBy')}: <strong>{sig.createdBy}</strong> ({new Date(sig.createdAt).toLocaleDateString(dateLocale)})</span>
-                                  
-                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                    {reclamationView === 'cards' ? (
-                                      <>
-                                        {canUpdateReclamationStatus(sig) && (
-                                          <button
-                                            onClick={() => { setResolvingReclamation(sig); setResolutionText(''); }}
-                                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
-                                            title="Mettre à jour le statut ou noter le passage"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Mettre à jour
-                                          </button>
-                                        )}
-
-                                        {canUpdateReclamation(sig) && (
-                                          <button
-                                            onClick={() => openReclamationEditor(sig)}
-                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
-                                            title="Modifier le contenu du signalement"
-                                          >
-                                            <Edit3 className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-
-                                        <button
-                                          onClick={() => setSelectedReclamationHistory([sig])}
-                                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold"
-                                          title="Voir l'historique des passages de ce signalement"
-                                        >
-                                          <History className="w-3.5 h-3.5" />
-                                          <span>({(sig.passages || []).length})</span>
-                                        </button>
-                                        {isAdmin && (
-                                          <button
-                                            onClick={() => handleArchiveReclamation(sig)}
-                                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
-                                            title="Archiver cette réclamation"
-                                          >
-                                            <Archive className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <>
-                                        <button
-                                          onClick={() => setSelectedReclamationHistory([sig])}
-                                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
-                                          title="Consulter l'historique"
-                                        >
-                                          <History className="w-3.5 h-3.5" /> Historique
-                                        </button>
-                                        {isAdmin && (
-                                          <button
-                                            onClick={() => handleRestoreReclamation(sig)}
-                                            className="px-2.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl transition-colors flex items-center gap-1 font-bold text-[10px]"
-                                          >
-                                            <CheckCircle2 className="w-3.5 h-3.5" /> Restaurer
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                        <button
-                          onClick={() => setSelectedReclamationHistory(group.items)}
-                          className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
-                        >
-                          <History className="w-4 h-4" /> Voir tous les signalements ({group.items.length})
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-
-              {filteredGroupedReclamations.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-red-50 text-red-600 rounded-2xl mx-auto flex items-center justify-center">
-                    {reclamationView === 'archives' ? <Archive className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">
-                    {reclamationView === 'archives' ? t('complaints.noArchived') : t('complaints.noFound')}
-                  </h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                    {reclamationView === 'archives'
-                      ? t('complaints.noArchivedDescription')
-                      : t('complaints.noFoundDescription')}
-                  </p>
-                </div>
-              )}
-            </div>
-            )}
-          </div>
+          <ReclamationsPage
+            t={t}
+            locale={dateLocale}
+            today={today}
+            active={projectActiveReclamations}
+            dataStatus={dashboardStatus.reclamationsOpen}
+            archived={projectArchivedReclamations}
+            view={reclamationView}
+            onView={setReclamationView}
+            query={reclamationSearch}
+            onQuery={setReclamationSearch}
+            status={reclamationStatusFilter}
+            onStatus={setReclamationStatusFilter}
+            canAdd={Boolean(isAdmin || isTeamLead || myAccess.canAddReclamation || canDispatchReclamations)}
+            onAdd={() => setShowAddReclamationModal(true)}
+            actions={{
+              canUpdate: canUpdateReclamationStatus,
+              onUpdate: openReclamationUpdate,
+              quitusAction: reclamationQuitusAction,
+              onQuitus: openReclamationQuitus,
+              canEdit: canUpdateReclamation,
+              onEdit: openReclamationEditor,
+              canArchive: Boolean(isAdmin),
+              onArchive: handleArchiveReclamation,
+              canRestore: Boolean(isAdmin),
+              onRestore: handleRestoreReclamation,
+            }}
+            teamLabels={getReclamationTargetTeamLabels}
+            agenda={{
+              month: reclamationCalendarMonth,
+              counts: appointmentCountsByDate,
+              appointments: reclamationAppointments,
+              overdue: overdueAppointments,
+              selectedDate: agendaSelectedDate,
+              dateLabel: new Date(`${agendaSelectedDate}T12:00:00`).toLocaleDateString(dateLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+              onSelect: setSelectedRdvDate,
+              onMonth: step => setRdvCalendarOffset(offset => offset + step),
+              onGoTo: date => { setSelectedRdvDate(date); setRdvCalendarOffset(getMonthOffset(today, date)); },
+            }}
+            dialogOpen={Boolean(resolvingReclamation || editingSignalement)}
+          />
         )}
 
         {activeTab === 'planning' && hasAccess('planning') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-cyan-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-cyan-600/20 border border-cyan-400/30 rounded-2xl">
-                  <CalendarIcon className="w-7 h-7 text-cyan-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('planning.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('planning.description')}</p>
-                </div>
-              </div>
+          <div className="space-y-3 md:space-y-4">
+            <PageHeader
+              title={t('planning.title')}
+              description={t('planning.description')}
+              actions={(
+                <>
+                  {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
+                  <Segmented
+                    quiet
+                    className="hidden! lg:flex!"
+                    label={t('planning.matrix.viewLabel')}
+                    value={planningView}
+                    onChange={setPlanningView}
+                    options={['list', 'grid'].map(id => ({ id, text: t(`planning.matrix.views.${id}`) }))}
+                  />
+                  {canCreatePlans && (
+                    <button type="button" onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className={PRIMARY_BUTTON}>
+                      <Plus className="h-4 w-4" aria-hidden="true" /> {t('planning.assignDay')}
+                    </button>
+                  )}
+                </>
+              )}
+            />
 
-              <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                <select 
-                  value={selectedWorkerFilter} 
-                  onChange={e => setSelectedWorkerFilter(e.target.value)}
-                  className="px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
+            <div className={planningView === 'grid' ? 'lg:hidden' : ''}>
+              <StatStrip
+                t={t}
+                label={t('planning.table.summary')}
+                items={Object.entries(rowCounts(planningRows)).map(([id, value]) => ({
+                  id, value, status: planningWeekState, label: t(`planning.table.${id}`), Icon: { sheets: ClipboardList, tasks: CheckCircle2, days: CalendarIcon, files: FileText }[id],
+                }))}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="app-field flex w-full items-stretch overflow-hidden sm:w-auto">
+                {[-1, 1].map(step => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => goToPlanningWeek(shiftIsoWeek({ year: selectedYear, week: selectedWeek }, step))}
+                    aria-label={t(step < 0 ? 'common.previousWeek' : 'common.nextWeek')}
+                    title={t(step < 0 ? 'common.previousWeek' : 'common.nextWeek')}
+                    className={`flex w-11 shrink-0 items-center justify-center text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-950 focus-visible:-outline-offset-2! md:w-9 ${FOCUS} ${step < 0 ? 'border-r' : 'order-last border-l'} border-slate-300`}
+                  >
+                    {step < 0 ? <ChevronLeft className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+                  </button>
+                ))}
+                <p className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-[13px]" aria-live="polite">
+                  <span className="font-bold text-slate-950">{t('common.week')} {selectedWeek}</span>
+                  <span className="text-slate-600">{currentWeekDays[0].formattedShort} – {currentWeekDays[6].formattedShort} {selectedYear}</span>
+                </p>
+              </div>
+              <button type="button" onClick={() => goToPlanningWeek(isoWeekOf(today))} disabled={planningIsCurrentWeek} className={SECONDARY_BUTTON}>
+                {t('planning.matrix.today')}
+              </button>
+
+              <select
+                value={selectedWorkerFilter}
+                onChange={e => setSelectedWorkerFilter(e.target.value)}
+                aria-label={t('planning.allPlanning')}
+                className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-44 sm:flex-none lg:w-40 ${FOCUS}`}
+              >
+                <option value="all">{t('planning.allPlanning')}</option>
+                {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
+                  <option key={u.firestoreId} value={u.userIdNum || u.id}>
+                    {u.firstName} {u.name}
+                  </option>
+                ))}
+              </select>
+
+              {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
+                <select
+                  value={planningTeamFilter}
+                  onChange={e => setPlanningTeamFilter(e.target.value)}
+                  aria-label={t('planning.teamFilter')}
+                  className={`app-field min-w-0 max-w-full flex-1 px-2.5 text-[13px] sm:w-40 sm:flex-none lg:w-36 ${FOCUS}`}
                 >
-                  <option value="all" className="bg-slate-900">👥 {t('planning.allPlanning')}</option>
-                  {approvedProjectMembers.filter(member => member.isFieldWorker).map(u => (
-                    <option key={u.firestoreId} value={u.userIdNum || u.id} className="bg-slate-900">
-                      👷‍♂️ {u.firstName} {u.name}
+                  <option value="all">{t('planning.allTeams')}</option>
+                  {activeProjectTeams.map(team => (
+                    <option key={team.firestoreId} value={team.firestoreId}>
+                      {team.name}
                     </option>
                   ))}
                 </select>
+              )}
 
-                {(isAdmin || canViewAllPlanning) && activeProjectTeams.length > 0 && (
-                  <select
-                    value={planningTeamFilter}
-                    onChange={e => setPlanningTeamFilter(e.target.value)}
-                    aria-label={t('planning.teamFilter')}
-                    className="max-w-full px-3.5 py-2.5 bg-black/40 border border-white/20 text-xs text-white rounded-xl focus:outline-none font-semibold"
-                  >
-                    <option value="all" className="bg-slate-900">{t('planning.allTeams')}</option>
-                    {activeProjectTeams.map(team => (
-                      <option key={team.firestoreId} value={team.firestoreId} className="bg-slate-900">
-                        {team.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {(isAdmin || (isTeamLead && activeTeamId)) && (
-                  <button onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold rounded-xl flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition-all">
-                    <Plus className="w-4 h-4" /> {t('planning.assignDay')}
-                  </button>
-                )}
-              </div>
+              <SearchField
+                value={planningSearch}
+                onChange={setPlanningSearch}
+                label={t('planning.table.search')}
+                className={`flex-[1_1_12rem] lg:basis-28 ${planningView === 'grid' ? 'lg:hidden' : ''}`}
+              />
+              <button type="button" onClick={exportPlanning} disabled={planningRows.length === 0} title={t('planning.table.exportExcel')} className={`${SECONDARY_BUTTON} ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+                <Download className="h-4 w-4" aria-hidden="true" /> <span className="max-sm:sr-only">{t('planning.table.exportExcel')}</span>
+              </button>
             </div>
 
-            <div className="bg-white border border-slate-200/80 p-4 rounded-3xl shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 dark:bg-white dark:border-slate-200">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => {
-                    const previousWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, -1);
-                    setSelectedYear(previousWeek.year);
-                    setSelectedWeek(previousWeek.week);
-                    setSelectedDayOfWeek(null);
-                  }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
-                >
-                  <ChevronLeft className="w-4 h-4" /> {t('common.previousWeek')}
-                </button>
-
-                <div className="px-4 py-2 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-2xl text-xs font-black uppercase tracking-wider">
-                  📅 {t('common.week')} {selectedWeek} ({selectedYear})
-                </div>
-
-                <button
-                  onClick={() => {
-                    const nextWeek = shiftIsoWeek({ year: selectedYear, week: selectedWeek }, 1);
-                    setSelectedYear(nextWeek.year);
-                    setSelectedWeek(nextWeek.week);
-                    setSelectedDayOfWeek(null);
-                  }}
-                  className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-colors font-bold flex items-center gap-1 text-xs"
-                >
-                  {t('common.nextWeek')} <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-3">
-              <div className={`flex flex-wrap items-center gap-1.5 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
-                <button
-                  onClick={() => setSelectedDayOfWeek(null)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    selectedDayOfWeek === null ? 'bg-cyan-600 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {t('planning.weekView')}
-                </button>
-
-                {currentWeekDays.map(day => {
-                  const isToday = day.dateStr === getTodayDateString();
-                  const isSelected = selectedDayOfWeek === day.dayIndex;
-                  return (
-                    <button
-                      key={day.dayIndex}
-                      onClick={() => setSelectedDayOfWeek(day.dayIndex)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex flex-col items-center ${
-                        isSelected 
-                          ? 'bg-slate-900 text-white shadow-md' 
-                          : isToday 
-                            ? 'bg-cyan-100 text-cyan-900 border border-cyan-300' 
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>{day.name.substring(0, 3)}</span>
-                      <span className="text-[9px] opacity-85">{day.formattedShort}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {/* Bascule Liste / Grille : ordinateur uniquement (la grille serait illisible sur téléphone). */}
-              <div className="hidden rounded-xl bg-slate-100 p-1 lg:flex" role="group" aria-label={t('planning.matrix.viewLabel')}>
-                {['list', 'grid'].map(view => (
+            <div className={`app-panel grid grid-cols-4 gap-px overflow-hidden bg-slate-200 sm:grid-cols-8 ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
+              {[null, ...currentWeekDays].map(day => {
+                const isToday = day?.dateStr === today;
+                const isSelected = selectedDayOfWeek === (day ? day.dayIndex : null);
+                return (
                   <button
-                    key={view}
+                    key={day ? day.dayIndex : 'week'}
                     type="button"
-                    aria-pressed={planningView === view}
-                    onClick={() => setPlanningView(view)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${planningView === view ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? 'date' : undefined}
+                    onClick={() => setSelectedDayOfWeek(day ? day.dayIndex : null)}
+                    className={`flex min-h-11 flex-col items-center justify-center px-1 text-[13px] leading-tight transition-colors focus-visible:-outline-offset-2! md:min-h-10 md:flex-row md:gap-1.5 ${FOCUS} ${
+                      isSelected ? 'bg-blue-50 font-bold text-blue-700 shadow-[inset_0_-2px_0_var(--color-blue-600)]' : 'bg-white font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-950'
+                    }`}
                   >
-                    {t(`planning.matrix.views.${view}`)}
+                    {day ? (
+                      <>
+                        <span className={isToday && !isSelected ? 'font-bold text-blue-700' : ''}>{day.name.substring(0, 3)}</span>
+                        <span className={`text-xs ${isSelected || isToday ? 'text-blue-700' : 'text-slate-600'}`}>{day.formattedShort}</span>
+                      </>
+                    ) : t('planning.weekView')}
                   </button>
-                ))}
-              </div>
-              </div>
+                );
+              })}
             </div>
+
+            {planningWeekState !== 'ready' && (
+              <p role="status" className={`app-panel px-4 py-3 text-sm font-semibold ${planningWeekState === 'error' ? 'text-red-800' : 'text-slate-700'}`}>
+                {t(planningWeekState === 'error' ? 'common.dataLoadFailed' : 'common.dataLoading')}
+              </p>
+            )}
 
             {planningMatrix && (
               <div className="hidden lg:block">
@@ -8143,19 +7179,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   onFilterChange={setPlanningMatrixFilter}
                   showSaturday={planningMatrixSaturday}
                   onToggleSaturday={setPlanningMatrixSaturday}
-                  isCurrentWeek={planningIsCurrentWeek}
-                  onToday={() => {
-                    const current = isoWeekOf(today);
-                    setSelectedYear(current.year);
-                    setSelectedWeek(current.week);
-                    setSelectedDayOfWeek(null);
-                  }}
                   canCreate={canCreatePlans}
                   onCreate={openMatrixCreate}
                   onOpenTask={openMatrixTask}
                   onOpenMember={setPlanningMemberRow}
                   slotLabel={translatePlanSlot}
                   renderCellDetail={renderPlanningCellDetail}
+                  teamTones={workerTeamTones}
                 />
               </div>
             )}
@@ -8177,72 +7207,59 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             )}
 
-            <div className={`space-y-4 max-w-4xl mx-auto ${planningView === 'grid' ? 'lg:hidden' : ''}`}>
-              {(() => {
-                const mergedPlans = groupPlanningAssignments(visiblePlans, isAdmin || canViewAllPlanning ? projectPlans : visiblePlans)
-                  .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
-
-                if (mergedPlans.length === 0) {
-                  return (
-                    <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                      <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-2xl mx-auto flex items-center justify-center">
-                        <FolderOpen className="w-6 h-6" />
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-800">{t('planning.noTask')}</h4>
-                      <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('planning.noTaskDescription', { week: selectedWeek })}{selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.</p>
-                    </div>
-                  );
-                }
-
-                return mergedPlans.map(plan => {
-                  const isToday = plan.date === getTodayDateString();
-                  return (
-                    <PlanningPlanCard
-                      key={plan.firestoreId || plan.assignmentGroupId}
-                      t={t}
-                      plan={plan}
-                      isToday={isToday}
-                      dateLabel={formatDateFr}
-                      slotLabel={translatePlanSlot}
-                      fallbackTimeLabel={date => fallbackPlanTimeLabel(workSchedule, date)}
-                      canManage={canManagePlan(plan, planManagementContext)}
-                      onOpenPdf={handleDownloadSinglePdf}
-                      onEdit={handleOpenEditPlan}
-                      onDuplicate={canCreatePlans ? handleDuplicatePlan : undefined}
-                      onDelete={handleDeletePlan}
-                    />
-                  );
-                });
-              })()}
+            <div className={planningView === 'grid' ? 'lg:hidden' : ''}>
+              {planningRows.length > 0 ? (
+                <PlanningTable
+                  t={t}
+                  locale={dateLocale}
+                  rows={planningRows}
+                  today={today}
+                  slotLabel={translatePlanSlot}
+                  teamNames={planningTeamNames}
+                  teamTones={workerTeamTones}
+                  canManage={row => canManagePlan(row.source, planManagementContext)}
+                  onOpenPdf={handleDownloadSinglePdf}
+                  onEdit={handleOpenEditPlan}
+                  onDuplicate={canCreatePlans ? handleDuplicatePlan : null}
+                  onDelete={handleDeletePlan}
+                />
+              ) : planningAllRows.length > 0 ? (
+                <EmptyState
+                  title={t('planning.table.noMatch')}
+                  description={t('planning.table.noMatchHint')}
+                  action={<button type="button" onClick={() => setPlanningSearch('')} className={SECONDARY_BUTTON}>{t('planning.table.clearSearch')}</button>}
+                />
+              ) : (
+                <EmptyState
+                  title={t('planning.noTask')}
+                  description={`${t('planning.noTaskDescription', { week: selectedWeek })}${selectedDayOfWeek ? ` (${t('planning.day')} ${selectedDayOfWeek})` : ''}.`}
+                />
+              )}
             </div>
           </div>
         )}
 
         {activeTab === 'workers' && hasAccess('workers') && (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-emerald-900/40 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="flex items-center gap-4">
-                <div className="p-4 bg-emerald-600/20 border border-emerald-400/30 rounded-2xl">
-                  <Users className="w-7 h-7 text-emerald-400" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black tracking-wide">{t('workers.title')}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{t('workers.description')}</p>
-                </div>
-              </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input type="text" value={workerSearch} onChange={e => setWorkerSearch(e.target.value)} placeholder={t('workers.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none" />
-              </div>
-            </div>
+          <div className="space-y-3 md:space-y-4">
+            <PageHeader
+              title={t('workers.title')}
+              description={t('workers.description')}
+              actions={(
+                <p className="flex flex-wrap gap-x-4 text-[13px] text-slate-700">
+                  <span>{t('workers.activeMembers', { count: projectRoster.length })}</span>
+                  <span>{t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}</span>
+                </p>
+              )}
+            />
 
             {isAdmin && (
-              <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm md:p-6">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Équipes du chantier</h3>
-                  <p className="mt-1 text-xs text-slate-500">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
+              <section className="app-panel space-y-3 p-3 md:px-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 basis-full sm:flex-1 sm:basis-64">
+                  <h3 className="text-[15px] font-bold text-slate-950">Équipes du chantier</h3>
+                  <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid w-full grid-cols-2 items-center gap-2 *:first:col-span-2 sm:flex sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     disabled={activeProjectArchived}
@@ -8251,7 +7268,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       resetProjectTeamDraft();
                       setShowCreateProjectTeamModal(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    className={PRIMARY_BUTTON}
                   >
                     Créer une équipe
                     {!checkBillingLimit({
@@ -8259,7 +7276,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       plan: resolveBillingPlan({ project: activeChantierObj }),
                       used: countActiveTeams(projectTeams, myProjectCode),
                     }).allowed && (
-                      <span title={t('billing.locked')} className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">
+                      <span title={t('billing.locked')} className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px]">
                         <Lock className="h-3 w-3" aria-hidden="true" /> {t('billing.proOnly')}
                       </span>
                     )}
@@ -8268,7 +7285,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     <button
                       type="button"
                       onClick={() => setArchiveDialog({ kind: 'project', archived: true })}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className={SECONDARY_BUTTON}
                     >
                       <Archive className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.archive.action')}
                     </button>
@@ -8283,11 +7300,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     onNotify={showFeedbackToast}
                   />
                 </div>
+                </div>
 
                 {projectTeams.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                     {projectTeams.map(team => (
-                      <div key={team.firestoreId} className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                      <div key={team.firestoreId} className="flex shrink-0 items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1">
                         {renamingProjectTeamId === team.firestoreId ? (
                           <form onSubmit={event => handleRenameProjectTeam(event, team)} className="flex min-w-0 items-center gap-2">
                             <input
@@ -8298,17 +7316,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               autoFocus
                               className="w-32 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-900"
                             />
-                            <button type="submit" className="text-[10px] font-bold text-emerald-700">OK</button>
-                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="text-[10px] text-slate-500">Annuler</button>
+                            <button type="submit" className="min-h-9 px-1 text-xs font-bold text-blue-700">OK</button>
+                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="min-h-9 px-1 text-xs font-semibold text-slate-600">Annuler</button>
                           </form>
                         ) : (
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className={`max-w-40 truncate text-xs font-semibold ${team.status === 'active' ? 'text-slate-700' : 'text-slate-400'}`}>{team.name}</span>
+                            <span className={`h-3 w-3 shrink-0 rounded-full ${team.status === 'active' ? workerTeamTones.get(team.firestoreId) : 'bg-slate-300'}`} aria-hidden="true" />
+                            <span className={`max-w-40 truncate text-sm font-bold ${team.status === 'active' ? 'text-slate-900' : 'text-slate-500'}`}>{team.name}</span>
                             {team.status !== 'active' && (
-                              <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{t('billing.teamArchive.badge')}</span>
+                              <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{t('billing.teamArchive.badge')}</span>
                             )}
-                            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500">
-                              {projectRoster.filter(member => member.teamId === team.teamId).length}
+                            <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-800">
+                              {membersStatus === 'ready' ? projectRoster.filter(member => member.teamId === team.teamId).length : <PendingValue t={t} status={membersStatus} />}
                             </span>
                             <button
                               type="button"
@@ -8316,7 +7335,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 setRenamingProjectTeamId(team.firestoreId);
                                 setRenamingProjectTeamName(team.name);
                               }}
-                              className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-emerald-700"
+                              className="min-h-9 shrink-0 text-xs font-semibold text-slate-600 hover:text-blue-700 md:min-h-6"
                             >
                               Renommer
                             </button>
@@ -8324,7 +7343,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               <button
                                 type="button"
                                 onClick={() => setArchiveDialog({ kind: 'team', team })}
-                                className="shrink-0 text-[10px] font-semibold text-slate-500 hover:text-red-700"
+                                className="min-h-9 shrink-0 text-xs font-semibold text-slate-600 hover:text-red-700 md:min-h-6"
                               >
                                 {t('billing.teamArchive.action')}
                               </button>
@@ -8338,43 +7357,36 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </section>
             )}
 
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <p className="text-xs font-semibold text-slate-600" aria-live="polite">
-                {t('workers.activeMembers', { count: projectRoster.length })}
-                <span className="mx-2 text-slate-300">•</span>
-                {t('workers.fieldWorkersCount', { count: projectRoster.filter(member => member.isFieldWorker).length })}
-                <span className="mx-2 text-slate-300">•</span>
-                {t('workers.results', { count: filteredWorkers.length })}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {projectSpecialties.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                    <span>{t('scope.specialtyFilter')}</span>
-                    <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className="min-w-40 max-w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                      <option value="all">{t('scope.allSpecialties')}</option>
-                      {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
-                    </select>
-                  </label>
-                )}
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                  <span>{t('workers.filterRole')}</span>
-                  <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className="min-w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white outline-none">
-                    <option value="all">{t('workers.allRoles')}</option>
-                    {workerRoles.map(role => (
-                      <option key={role} value={role}>
-                        {getAssignedWorkerRoleLabel({
-                          projectMembership: role === 'admin'
-                            ? { chantierRole: 'admin' }
-                            : { terrainRole: role },
-                        })}
-                      </option>
-                    ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchField value={workerSearch} onChange={setWorkerSearch} label={t('workers.searchPlaceholder')} className="min-w-0 basis-full sm:basis-0 sm:grow" />
+              {projectSpecialties.length > 0 && (
+                <label className="min-w-0 flex-1 sm:flex-none">
+                  <span className="sr-only">{t('scope.specialtyFilter')}</span>
+                  <select value={projectSpecialtyFilter} onChange={e => setProjectSpecialtyFilter(e.target.value)} className={`app-field w-full min-w-0 px-2.5 text-[13px] sm:min-w-44 ${FOCUS}`}>
+                    <option value="all">{t('scope.allSpecialties')}</option>
+                    {projectSpecialties.map(specialty => <option key={specialty} value={specialty}>{specialty}</option>)}
                   </select>
                 </label>
-              </div>
+              )}
+              <label className="min-w-0 flex-1 sm:flex-none">
+                <span className="sr-only">{t('workers.filterRole')}</span>
+                <select value={workerRoleFilter} onChange={e => setWorkerRoleFilter(e.target.value)} className={`app-field w-full min-w-0 px-2.5 text-[13px] sm:min-w-44 ${FOCUS}`}>
+                  <option value="all">{t('workers.allRoles')}</option>
+                  {workerRoles.map(role => (
+                    <option key={role} value={role}>
+                      {getAssignedWorkerRoleLabel({
+                        projectMembership: role === 'admin'
+                          ? { chantierRole: 'admin' }
+                          : { terrainRole: role },
+                      })}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
+            <p className="text-[13px] text-slate-600" aria-live="polite">{t('workers.results', { count: filteredWorkers.length })}</p>
 
-            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className={filteredWorkers.length ? 'app-panel divide-y divide-slate-200' : ''}>
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
                 const membership = memberships.find(record => record.firestoreId === user.membershipId);
@@ -8396,91 +7408,32 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 // Intérimaire / externe : étiquette avec la fin de mission (anciens membres : salariés, rien affiché).
                 const mission = membership ? missionBadge(membership) : null;
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-5 md:p-6 rounded-3xl shadow-sm hover:shadow-xl transition-all flex flex-col dark:bg-white dark:border-slate-200">
-                    <div className="space-y-4">
-                      <div className="flex items-start gap-3">
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-lg font-extrabold leading-tight text-slate-900">{user.firstName} {user.name}</h3>
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-                              {getAssignedWorkerRoleLabel(user)}
-                            </span>
-                            {userIsFieldRole && (
-                              <span className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                                {assignedTeam?.name || 'Sans équipe'}
-                              </span>
-                            )}
-                            {mission && (
-                              <span className={`rounded-xl border px-2.5 py-1 text-[11px] font-semibold ${
-                                mission.overdue ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'
-                              }`}>
-                                {t(`access.type.${mission.type}`)}{mission.endAt ? ` · ${t(mission.overdue ? 'access.overdue' : 'access.until', { date: mission.endAt })}` : ''}
-                              </span>
-                            )}
-                            {mission && canManageTeamAssignment && (
-                              <button
-                                type="button"
-                                onClick={() => setMissionFor(membership)}
-                                className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-50"
-                              >
-                                {t('access.manageMission')}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          aria-expanded={isWorkerCardExpanded}
-                          aria-controls={workerDetailsId}
-                          aria-label={`${isWorkerCardExpanded ? 'Masquer' : 'Afficher'} les options de ${user.firstName} ${user.name}`}
-                          onClick={() => setExpandedWorkerCards(current => ({
-                            ...current,
-                            [workerCardKey]: !current[workerCardKey],
-                          }))}
-                          className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
-                        >
-                          <ChevronDown className={`h-4 w-4 transition-transform ${isWorkerCardExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
-                        </button>
-                      </div>
-
-                      {canSeePhone && user.phone ? (
-                        <a 
-                          href={`tel:${user.phone.replace(/\s+/g, '')}`}
-                          className="flex items-center gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-3 text-xs text-slate-700 transition-colors hover:bg-emerald-100/80"
-                          title={t('workers.phoneDirect')}
-                        >
-                          <span className="rounded-xl bg-emerald-600 p-2 text-white shadow-sm">
-                            <Phone className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <span>
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                              {t('workers.phoneDirect')}
-                            </span>
-                            <span className="font-mono text-sm font-bold text-slate-900">
-                              {formatPhoneFr(user.phone)}
-                            </span>
-                          </span>
-                        </a>
-                      ) : (
-                        <span className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-slate-500">
-                          <span className="rounded-xl bg-amber-500 p-2 text-white">
-                            <Phone className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <span>{canSeePhone ? 'Téléphone non renseigné' : t('workers.hiddenNumber')}</span>
-                        </span>
-                      )}
-
-                      <div
-                        id={workerDetailsId}
-                        hidden={!isWorkerCardExpanded}
-                        className="space-y-4 border-t border-slate-100 pt-4"
-                      >
+                  <WorkerCard
+                    key={user.firestoreId}
+                    t={t}
+                    user={user}
+                    roleKey={getProjectMembershipRoleKey(user)}
+                    roleLabel={getAssignedWorkerRoleLabel(user)}
+                    teamLabel={userIsFieldRole ? assignedTeam?.name || 'Sans équipe' : null}
+                    teamTone={userIsFieldRole && assignedTeam ? workerTeamTones.get(assignedTeam.firestoreId) : undefined}
+                    mission={mission}
+                    onManageMission={mission && canManageTeamAssignment ? () => setMissionFor(membership) : null}
+                    phone={canSeePhone ? user.phone : ''}
+                    phoneLabel={canSeePhone && user.phone ? formatPhoneFr(user.phone) : ''}
+                    onRequestPhone={canSeePhone ? null : () => handleRequestPhoneNumber(user)}
+                    expanded={isWorkerCardExpanded}
+                    detailsId={workerDetailsId}
+                    onToggle={() => setExpandedWorkerCards(current => ({
+                      ...current,
+                      [workerCardKey]: !current[workerCardKey],
+                    }))}
+                  >
                           {canManageTeamAssignment && (
                             <>
-                              <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3 sm:grid-cols-2">
+                              <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
                                 {userIsFieldRole ? (
                                 <label className="block min-w-0">
-                                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
+                                  <span className="mb-1 block text-xs font-bold text-slate-600">Équipe</span>
                                   <select
                                     value={user.teamId || ''}
                                     onChange={event => {
@@ -8490,7 +7443,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                         : user.terrainRole || 'compagnon';
                                       handleUpdateMembershipTeam(membership, nextTeamId, nextRole);
                                     }}
-                                    className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800"
+                                    className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 md:min-h-9"
                                   >
                                     <option value="">Sans équipe</option>
                                     {projectTeams.map(team => (
@@ -8500,16 +7453,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 </label>
                                 ) : (
                                 <div className="min-w-0">
-                                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Équipe</span>
+                                  <span className="mb-1 block text-xs font-bold text-slate-600">Équipe</span>
                                   <p className="rounded-lg border border-dashed border-slate-200 bg-white px-2 py-2 text-xs text-slate-500">
                                     {t('workers.teamNotApplicable')}
                                   </p>
                                 </div>
                                 )}
                                 <label className="block min-w-0">
-                                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Rôle terrain</span>
+                                  <span className="mb-1 block text-xs font-bold text-slate-600">Rôle terrain</span>
                                   <select
                                     value={user.terrainRole || 'compagnon'}
+                                    disabled={isProtectedMember(user) && !canAssignPilotRoles}
                                     onChange={event => {
                                       if (event.target.value === '__create_team__') {
                                         resetProjectTeamDraft();
@@ -8520,13 +7474,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                         handleUpdateMembershipTeam(membership, user.teamId || '', event.target.value);
                                       }
                                     }}
-                                    className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800"
+                                    className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 md:min-h-9"
                                   >
                                     <option value="compagnon">Compagnon</option>
                                     <option value="compagnon_interimaire">{t('scope.roles.interimCompanion')}</option>
                                     <option value="chef_equipe" disabled={!user.teamId}>Chef d'équipe</option>
                                     {!user.teamId && <option value="__create_team__">Créer une équipe et nommer chef</option>}
-                                    {['direction_chantier', 'bureau_coordination'].map(role => (
+                                    {['direction_chantier', 'bureau_coordination']
+                                      .filter(role => canAssignPilotRoles || role === user.terrainRole || !PILOT_TERRAIN_ROLES.includes(role))
+                                      .map(role => (
                                       <option key={role} value={role}>
                                         {t(role === 'direction_chantier' ? 'scope.roles.siteDirection' : 'scope.roles.officeCoordination')}
                                         {isTerrainRoleAllowed(activeBillingPlanId, role) ? '' : ` · ${t('billing.proOnly')}`}
@@ -8537,8 +7493,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 </label>
                               </div>
 
-                              <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
-                                <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                              <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
+                                <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
                                     type="checkbox"
                                     checked={membership.canManageEquipment === true}
@@ -8548,7 +7504,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                   />
                                   Peut gérer les affectations d'outillage
                                 </label>
-                                <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                                <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
+                                  <input
+                                    type="checkbox"
+                                    checked={membership.canManageQuitus === true}
+                                    onChange={event => handleUpdateMembershipCapabilities(membership, {
+                                      canManageQuitus: event.target.checked,
+                                    })}
+                                  />
+                                  {t('quitus.capability')}
+                                </label>
+                                <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
                                     type="checkbox"
                                     checked={getDispatchDraft(membership).enabled}
@@ -8559,8 +7525,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                   Peut dispatcher les réclamations
                                 </label>
                                 {getDispatchDraft(membership).enabled && (
-                                  <fieldset className="space-y-1 border-t border-indigo-100 pt-2">
-                                    <legend className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                  <fieldset className="space-y-1 border-t border-blue-100 pt-2">
+                                    <legend className="mb-1 text-xs font-bold text-slate-600">
                                       Équipes autorisées
                                     </legend>
                                     {activeProjectTeams.map(team => {
@@ -8594,7 +7560,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       type="button"
                                       disabled={getDispatchDraft(membership).enabled && getDispatchDraft(membership).teamIds.length === 0}
                                       onClick={() => handleSaveDispatchDraft(membership)}
-                                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                      className={PRIMARY_BUTTON}
                                     >
                                       {t('accounts.dispatchSave')}
                                     </button>
@@ -8614,42 +7580,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             </>
                           )}
 
-                          {!canSeePhone && (
-                            <button
-                              type="button"
-                              onClick={() => handleRequestPhoneNumber(user)}
-                              className="text-xs font-semibold text-amber-800 hover:underline"
-                            >
-                              {t('workers.requestPhone')}
-                            </button>
-                          )}
-
-                          <div className="text-[11px] font-medium text-slate-400">
+                          <div className="text-xs font-medium text-slate-600">
                             {t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}
                           </div>
 
                           {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
                             <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
-                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 rounded-xl bg-slate-100 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-200">{t('common.edit')}</button>
-                              {isAdmin && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
-                                <button onClick={() => handleDeleteUser(user)} className="rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition-colors hover:bg-red-100" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
+                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 app-key px-3.5 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
+                              {isAdmin && (canAssignPilotRoles || !isProtectedMember(user))
+                                && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
+                                <button onClick={() => handleDeleteUser(user)} className="min-h-11 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
                               )}
                             </div>
                           )}
-                      </div>
-                    </div>
-                  </div>
+                  </WorkerCard>
                 );
               })}
 
               {filteredWorkers.length === 0 && (
-                <div className="col-span-full py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <Users className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('workers.noWorkers')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('workers.noWorkersDescription')}</p>
-                </div>
+                <EmptyState title={t('workers.noWorkers')} description={t('workers.noWorkersDescription')} />
               )}
             </div>
 
@@ -8659,14 +7608,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <Archive className="w-5 h-5 text-slate-500" />
                   <h3 className="text-base font-bold">{t('workers.accessHistory')}</h3>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm dark:bg-white dark:border-slate-200">
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                   <div className="divide-y divide-slate-100">
                     {projectArchivedUsers.map((arch, idx) => (
                       <div key={arch.historyKey || arch.firestoreId || `${arch.userUid || arch.email}-${idx}`} className="p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 text-xs">
                         <div>
                           <span className="font-bold text-slate-800 text-sm">{arch.firstName} {arch.name}</span>
                           <span className="ml-2 px-2 py-0.5 bg-slate-100 text-slate-600 rounded-lg">{arch.role}</span>
-                          <p className="text-slate-400 mt-0.5">
+                          <p className="text-slate-600 mt-0.5">
                             {arch.historyType === 'membership'
                               ? `Accès retiré le : ${(arch.removedAt || '').slice(0, 10) || 'Date inconnue'}`
                               : `Ancienne archive de compte · Supprimé le : ${arch.deletedAt || 'Date inconnue'}`}
@@ -8686,12 +7635,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </div>
         )}
 
-        {activeTab === 'tools' && hasAccess('tools') && scopeChoiceLists.tools.length > 0 && (
+        {/* Formule Essentiel : maquette floutée et explication, l'onglet réel n'est pas monté. */}
+        {['tools', 'quitus'].includes(activeTab) && hasAccess(activeTab) && isTabLocked(activeTab) && (
+          <LockedTab key={activeTab} t={t} feature={activeTab} dialog={!billingPanel} onUpgrade={openPaidTabUpgrade} onHome={() => navigateToTab('dashboard')} />
+        )}
+
+        {activeTab === 'tools' && hasAccess('tools') && toolsOpen && scopeChoiceLists.tools.length > 0 && (
           <div className="mb-4">
             <ScopeBar t={t} kind="tools" choices={scopeChoiceLists.tools} value={currentScope('tools')} onChange={value => setDataScopes(current => ({ ...current, tools: value }))} />
           </div>
         )}
-        {activeTab === 'tools' && hasAccess('tools') && currentScope('tools') !== ACTIVE_SCOPE && (
+        {activeTab === 'tools' && hasAccess('tools') && toolsOpen && currentScope('tools') !== ACTIVE_SCOPE && (
           <ScopedOverview
             t={t}
             kind="tools"
@@ -8706,7 +7660,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onTransfer={handleTransferTool}
           />
         )}
-        {activeTab === 'tools' && hasAccess('tools') && currentScope('tools') === ACTIVE_SCOPE && (
+        {activeTab === 'tools' && hasAccess('tools') && toolsOpen && currentScope('tools') === ACTIVE_SCOPE && (
           <EquipmentModeGate
             t={t}
             projectCode={myProjectCode}
@@ -8730,6 +7684,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               t={t}
               locale={dateLocale}
               tools={projectEquipment}
+              dataStatus={dashboardStatus.tools}
               models={projectEquipmentModels}
               members={projectRoster}
               assignees={approvedEquipmentAssignees}
@@ -8739,6 +7694,32 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               loanedIn={projectLoanedInEquipment}
             />
           </EquipmentModeGate>
+        )}
+
+        {/* Quitus : partagés entre les membres du chantier, sans lien avec Réhab. Lus seulement quand l'onglet est ouvert.
+            `origin` : ouvert depuis une réclamation, le retour y ramène. */}
+        {activeTab === 'quitus' && hasAccess('quitus') && isPaidTabOpen('quitus') && (
+          <Suspense fallback={null}>
+            <QuitusPanel
+              key={`${myProjectCode}:${quitusOrigin?.id || ''}`}
+              origin={quitusOrigin?.projectCode === myProjectCode ? quitusOrigin : null}
+              onExit={closeReclamationQuitus}
+              t={t}
+              locale={dateLocale}
+              db={db}
+              projectCode={myProjectCode}
+              projectName={activeChantierObj?.name || ''}
+              uid={authenticatedUserId}
+              userName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
+              canManage={isAdmin || hasQuitusManagementCapability}
+              readOnly={activeProjectArchived}
+              savedColumns={currentUser?.quitusColumns}
+              saveColumns={saveQuitusColumns}
+              savedTemplates={currentUser?.quitusTemplates}
+              saveTemplate={saveQuitusTemplate}
+              onNotify={showFeedbackToast}
+            />
+          </Suspense>
         )}
 
         {/* Documents : la lecture exige une adhésion approuvée (règles) ; révoqué = onglet masqué et abonnement coupé. */}
@@ -8760,38 +7741,80 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </Suspense>
         )}
 
-        {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (
-          <CompanyProjectPage
-            key={billingCompany ? 'company-loaded' : 'company-pending'}
-            t={t}
-            company={billingCompany}
-            canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
-            onSaveCompany={saveCompanyProfile}
-            project={activeChantierObj}
-            canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
-            onEditProject={() => setShowEditChantierDetails(true)}
-            onChangeEntryPolicy={saveEntryPolicy}
-            scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
-              <WorkScheduleSettings
-                t={t}
-                locale={dateLocale}
-                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
-                isCustom={hasCustomWorkSchedule}
-                onSave={saveWorkSchedule}
-                onReset={() => saveWorkSchedule(null)}
-                onNotify={showFeedbackToast}
-              />
-            ) : null}
-            projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
-            onSwitchProject={handleSwitchChantier}
-            companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
-            // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
-            equipmentDepot={depotCompanyId ? (
-              <section aria-labelledby="company-depot-title" data-company-depot className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div>
-                  <h3 id="company-depot-title" className="text-sm font-black text-slate-900">{t('dataScope.depot')}</h3>
-                  <p className="text-xs text-slate-500">{t('dataScope.depotHint')}</p>
-                </div>
+        {activeTab === 'project' && hasProjectAccess && activeChantierObj && (
+          <Suspense fallback={<TabSkeleton />}>
+            <ProjectPage
+              t={t}
+              locale={dateLocale}
+              today={today}
+              project={activeChantierObj}
+              projectCode={myProjectCode}
+              archived={activeProjectArchived}
+              readOnly={activeProjectReadOnly}
+              isAdmin={isAdmin}
+              memberships={projectMembershipRecords}
+              roleLabels={roleLabels}
+              phones={dashboardPhones}
+              teamTones={workerTeamTones}
+              counts={dashboardCounts}
+              dataStatus={dashboardStatus}
+              taskCount={todayPlanTasks.length}
+              tools={projectEquipment}
+              allTools={isAdmin || hasEquipmentManagementCapability}
+              // Outillage fermé par la formule (Essentiel) : ni chiffre, ni raccourci ; l'onglet explique pourquoi.
+              canAccess={tab => hasAccess(tab) && (tab !== 'tools' || toolsOpen)}
+              onNavigate={openDashboardTarget}
+              company={billingCompany}
+              onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
+              onChangeEntryPolicy={isAdmin && !activeProjectArchived ? saveEntryPolicy : null}
+              scheduleSettings={isAdmin && !activeProjectArchived ? (
+                <WorkScheduleSettings
+                  t={t}
+                  locale={dateLocale}
+                  schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                  isCustom={hasCustomWorkSchedule}
+                  onSave={saveWorkSchedule}
+                  onReset={() => saveWorkSchedule(null)}
+                  onNotify={showFeedbackToast}
+                />
+              ) : null}
+            />
+          </Suspense>
+        )}
+
+        {companyTabOpen && (!canSeeCompany || companyLoading) && <TabSkeleton />}
+        {companyTabOpen && canSeeCompany && !companyLoading && (
+          <Suspense fallback={<TabSkeleton />}>
+            <CompanyPage
+              t={t}
+              locale={dateLocale}
+              today={today}
+              company={billingCompany}
+              canEditCompany={Boolean(isCompanyAdmin && billingCompany)}
+              onSaveCompany={saveCompanyProfile}
+              workspace={isEnterpriseCompany ? companyWorkspace : null}
+              projects={companyProjectList(companyVisibleChantiers, activeProjectCode)}
+              currentCode={activeProjectCode}
+              callFunction={callProjectAdmin}
+              onOpenChantier={openCompanyChantier}
+              // Quota : formule réelle du compte (abonnement, comme le serveur).
+              planId={newChantierPlanId}
+              plan={canCreateChantiers ? {
+                used: countActiveProjects(chantiers, ownedProjectsScope),
+                limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
+                locked: projectCreationLocked,
+                canCreate: true,
+              } : null}
+              onCreateChantier={() => {
+                if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+                else setShowCreateChantierModal(true);
+              }}
+              onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
+              onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, newChantierPlanId) }) : null}
+              // Dépôt : outils de l'entreprise affectés à aucun chantier, transférables vers un chantier.
+              depotCount={depotCompanyId && !scopedDocuments.depot.loading && !scopedDocuments.depot.error
+                ? scopedDocuments.depot.documents.filter(tool => !isArchivedTool(tool)).length : null}
+              depot={depotCompanyId ? (
                 <ScopedOverview
                   t={t}
                   kind="tools"
@@ -8805,84 +7828,54 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   busyId={transferBusyId}
                   onTransfer={handleTransferTool}
                 />
-              </section>
-            ) : null}
-            equipmentSettings={isCompanyAdmin && myProjectCode && equipmentModesEnabled() ? (
-              <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
-            ) : null}
-            // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
-            // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
-            // l'entreprise chargée.
-            projectPlanId={activeBillingPlanId}
-            legacyProject={isLegacyProject(activeChantierObj)}
-            plan={canCreateChantiers && !companyLoading ? {
-              id: newChantierPlanId,
-              used: countActiveProjects(chantiers, ownedProjectsScope),
-              limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
-              locked: projectCreationLocked,
-              canCreate: true,
-            } : null}
-            onCreateChantier={() => {
-              if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
-              else setShowCreateChantierModal(true);
-            }}
-            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: BILLING_PLAN_IDS.PRO }) : null}
-            onNotify={showFeedbackToast}
-          />
+              ) : null}
+              // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
+              equipmentSettings={isCompanyAdmin && myProjectCode && hasProjectAccess && toolsOpen && equipmentModesEnabled() ? (
+                <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
+              ) : null}
+              onNotify={showFeedbackToast}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'accounts' && isAdmin && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-slate-900 via-purple-950 to-slate-900 text-white p-6 md:p-8 rounded-3xl shadow-lg border border-purple-900/40 flex items-center gap-4">
-              <div className="p-4 bg-purple-600/20 border border-purple-400/30 rounded-2xl">
-                <UserCheck className="w-7 h-7 text-purple-400" />
-              </div>
-              <div>
-                <h2 className="text-xl font-black tracking-wide">{t('accounts.title')}</h2>
-                <p className="text-xs text-slate-300 mt-0.5">{t('accounts.description')} <strong className="font-mono text-white">{myProjectCode}</strong></p>
-              </div>
-            </div>
+            <PageHeader title={t('accounts.title')} description={<>{t('accounts.description')} <strong className="font-mono text-slate-950">{myProjectCode}</strong></>} />
 
-            <div className="space-y-4">
+            <div className={pendingUsers.length + standalonePendingMemberships.length ? 'app-panel divide-y divide-slate-200 overflow-hidden' : ''}>
               {pendingUsers.map(user => {
                 const linkedMembership = pendingMembershipsByUserUid.get(String(user.uid || user.firestoreId || '').trim());
                 return (
-                  <div key={user.firestoreId} className="bg-white border border-slate-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white dark:border-slate-200">
+                  <div key={user.firestoreId} className="flex flex-col items-start justify-between gap-3 px-3 py-3 sm:flex-row sm:items-center md:px-4">
                     <div>
                       <h3 className="text-base font-bold text-slate-900">{user.firstName} {user.name} <span className="text-xs font-normal text-slate-500">({user.email})</span></h3>
                       <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 text-emerald-600" /> <span className="font-mono">{formatPhoneFr(user.phone)}</span></p>
                       <p className="text-xs text-slate-500 mt-1">{t('access.origin')} <span className="font-mono text-slate-700">{myProjectCode}</span> · {t('accounts.requestedOn')} {String(linkedMembership?.requestedAt || user.createdAt || '').slice(0, 10) || t('common.unknownDate')}</p>
-                      {linkedMembership && <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.pendingAccount')}</p>}
+                      {linkedMembership && <p className="mt-2 text-[11px] font-bold text-amber-700">{t('accounts.pendingAccount')}</p>}
                     </div>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('accounts.approveAssign')}</button>
-                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
+                      <button onClick={() => handleOpenApproveModal(user, linkedMembership || null)} className={`${PRIMARY_BUTTON} flex-1 sm:flex-none`}>{t('accounts.approveAssign')}</button>
+                      <button onClick={() => handleRejectAccount(user, linkedMembership || null)} className={`${DANGER_BUTTON} flex-1 sm:flex-none`}>{t('common.reject')}</button>
                     </div>
                   </div>
                 );
               })}
 
               {standalonePendingMemberships.map(membership => (
-                <div key={membership.firestoreId} className="bg-white border border-amber-200/80 p-6 rounded-3xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm dark:bg-white">
+                <div key={membership.firestoreId} className="flex flex-col items-start justify-between gap-3 px-3 py-3 sm:flex-row sm:items-center md:px-4">
                   <div>
-                    <h3 className="text-base font-bold text-slate-900">{membership.userName || t('common.worker')} <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700">{t('accounts.projectAccessRequest')}</span></h3>
+                    <h3 className="text-base font-bold text-slate-900">{membership.userName || t('common.worker')} <span className="ml-2 text-[11px] font-bold text-amber-700">{t('accounts.projectAccessRequest')}</span></h3>
                     <p className="text-xs text-slate-500 mt-1">{t('access.origin')} <span className="font-mono text-slate-700">{membership.projectCode}</span> · {t('accounts.requestedOn')} {(membership.requestedAt || '').slice(0, 10) || t('common.unknownDate')}</p>
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button onClick={() => setAccessDecisionFor(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all">{t('access.decide')}</button>
-                    <button onClick={() => handleRejectMembership(membership)} className="flex-1 sm:flex-none px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-colors">{t('common.reject')}</button>
+                    <button onClick={() => setAccessDecisionFor(membership)} className={`${PRIMARY_BUTTON} flex-1 sm:flex-none`}>{t('access.decide')}</button>
+                    <button onClick={() => handleRejectMembership(membership)} className={`${DANGER_BUTTON} flex-1 sm:flex-none`}>{t('common.reject')}</button>
                   </div>
                 </div>
               ))}
 
               {pendingUsers.length === 0 && standalonePendingMemberships.length === 0 && (
-                <div className="py-16 text-center bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-3 dark:bg-white dark:border-slate-200">
-                  <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl mx-auto flex items-center justify-center">
-                    <UserCheck className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('accounts.noPending')}</h4>
-                  <p className="text-xs text-slate-400 max-w-xs mx-auto">{t('accounts.noPendingDescription')}</p>
-                </div>
+                <EmptyState title={t('accounts.noPending')} description={t('accounts.noPendingDescription')} />
               )}
             </div>
           </div>
@@ -8890,13 +7883,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       </main>
       </div>
 
-      <PrivacyFooter />
+      <PrivacyFooter inApp />
+      </div>
 
       {showCreateProjectTeamModal && isAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleCreateProjectTeam}
-            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-project-team-title"
@@ -8911,7 +7905,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 onClick={closeCreateProjectTeamModal}
                 disabled={isCreatingProjectTeam}
                 aria-label="Fermer"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50"
+                className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -8982,7 +7976,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <span className="text-[11px] text-slate-500">{selectedProjectTeamCandidates.length} sélectionné(s)</span>
                 </div>
                 <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
                   <input
                     type="search"
                     value={projectTeamMemberSearch}
@@ -9015,10 +8009,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             <span className="min-w-0">
                               <span className="block truncate text-xs font-semibold text-slate-800">{fullName}</span>
                               {member.specialty && (
-                                <span className="block truncate text-[10px] text-slate-500">{member.specialty}</span>
+                                <span className="block truncate text-[11px] text-slate-500">{member.specialty}</span>
                               )}
                             </span>
-                            <span className={`shrink-0 text-[10px] font-semibold ${isSelected ? 'text-emerald-700' : 'text-slate-500'}`}>
+                            <span className={`shrink-0 text-[11px] font-semibold ${isSelected ? 'text-emerald-700' : 'text-slate-500'}`}>
                               {isSelected ? 'Sélectionné' : 'Ajouter'}
                             </span>
                           </button>
@@ -9034,7 +8028,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     const fullName = `${member.firstName || ''} ${member.name || ''}`.trim();
                     const isTeamLead = member.membershipId === newProjectTeamLeadId;
                     return (
-                      <span key={member.membershipId} className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1 text-[10px] font-semibold text-emerald-800">
+                      <span key={member.membershipId} className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1 text-[11px] font-semibold text-emerald-800">
                         <span className="max-w-40 truncate">{fullName}{isTeamLead ? ' · Chef' : ''}</span>
                         <button
                           type="button"
@@ -9051,7 +8045,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     );
                   })}
                   {selectedProjectTeamCandidates.length === 0 && (
-                    <span className="text-[11px] text-slate-400">Aucun membre sélectionné.</span>
+                    <span className="text-[11px] text-slate-500">Aucun membre sélectionné.</span>
                   )}
                 </div>
               </div>
@@ -9062,14 +8056,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="button"
                 onClick={closeCreateProjectTeamModal}
                 disabled={isCreatingProjectTeam}
-                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                className="app-cancel px-4 py-2.5 text-xs font-semibold"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={isCreatingProjectTeam || !newProjectTeamName.trim()}
-                className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className={PRIMARY_BUTTON}
               >
                 {isCreatingProjectTeam ? "Création..." : "Créer l'équipe"}
               </button>
@@ -9079,16 +8073,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showPhoneRequestModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-amber-500 text-slate-950 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 text-slate-950 justify-between items-center">
               <h3 className="text-base font-bold flex items-center gap-2">
                 <Phone className="w-4 h-4" /> {t('accounts.phoneRequestTitle')}
               </h3>
-              <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="w-8 h-8 rounded-full bg-black/10 hover:bg-black/20 flex items-center justify-center text-xs font-bold">✕</button>
+              <button type="button" onClick={() => setShowPhoneRequestModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="space-y-4 p-4 md:p-5">
               {myIncomingPhoneRequests.length > 0 ? (
                 myIncomingPhoneRequests.map(req => (
                   <div key={req.firestoreId} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
@@ -9097,14 +8091,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     </p>
                     <div className="flex gap-2 justify-end">
                       <button 
-                        onClick={() => handleAnswerPhoneRequest(req.firestoreId, false)}
-                        className="px-3 py-1.5 bg-red-100 text-red-700 text-xs font-bold rounded-xl hover:bg-red-200"
+                        disabled={isBusy('phoneAnswer')}
+                        onClick={() => runLocked('phoneAnswer', () => handleAnswerPhoneRequest(req.firestoreId, false))}
+                        className={DANGER_BUTTON}
                       >
                         {t('common.reject')}
                       </button>
                       <button 
-                        onClick={() => handleAnswerPhoneRequest(req.firestoreId, true)}
-                        className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-500"
+                        disabled={isBusy('phoneAnswer')}
+                        onClick={() => runLocked('phoneAnswer', () => handleAnswerPhoneRequest(req.firestoreId, true))}
+                        className={PRIMARY_BUTTON}
                       >
                         {t('accounts.acceptPhoneRequest')}
                       </button>
@@ -9116,70 +8112,57 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               )}
 
               <div className="flex justify-end pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">{t('common.close')}</button>
+                <button type="button" onClick={() => setShowPhoneRequestModal(false)} className={CANCEL_BUTTON}>{t('common.close')}</button>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {resolvingReclamation && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleConfirmResolveReclamation} className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Mettre à jour le signalement</h3>
-                <p className="text-xs text-slate-500 truncate max-w-[280px]">"{resolvingReclamation.observation}"</p>
-              </div>
-              <button type="button" onClick={() => setResolvingReclamation(null)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Statut de l'intervention *</label>
-                <select 
-                  id="interventionStatus"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
-                >
-                  <option value="Fait">🟢 Résolu / Fait</option>
-                  <option value="Occupant absent">🚨 Client / Occupant Absent</option>
-                  <option value="Réintervenir">⚠️ À réintervenir</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Note de suivi des équipes *</label>
-                <textarea
-                  id="resolutionText"
-                  required
-                  value={resolutionText}
-                  onChange={e => setResolutionText(e.target.value)}
-                  placeholder="Ex : Personne ne répond à l'interphone / Changement du siphon effectué / Fuite persistante..."
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-28 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none resize-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setResolvingReclamation(null)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Annuler</button>
-                <button type="submit" className="px-5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-lg shadow-emerald-600/20 transition-all">Enregistrer l'intervention</button>
-              </div>
-            </div>
-          </form>
-        </div>
+      {resolvingReclamation && resolutionDraft && (
+        <ReclamationUpdateSheet
+          key={resolvingReclamation.firestoreId}
+          t={t}
+          item={liveReclamation}
+          draft={resolutionDraft}
+          onChange={changes => setResolutionDraft(draft => (draft ? { ...draft, ...changes } : draft))}
+          quitusAction={reclamationQuitusAction(liveReclamation)}
+          onSave={handleSaveReclamationUpdate}
+          onQuitus={() => openReclamationQuitus(liveReclamation)}
+          onCancel={() => { setResolvingReclamation(null); setResolutionDraft(null); }}
+          onClose={() => setResolvingReclamation(null)}
+        />
+      )}
+      {lockedShortcut && (
+        <PlanLockDialog t={t} feature={lockedShortcut} onUpgrade={openPaidTabUpgrade} onClose={() => setLockedShortcut('')} closeLabel={t('billing.paidTab.back')} />
+      )}
+      {/* Après les autres fenêtres : elle s'ouvre par-dessus celle d'une réclamation. */}
+      {billingPanel && canManageBilling && (
+        <BillingPanel
+          t={t}
+          locale={dateLocale}
+          language={language}
+          company={billingCompany}
+          reason={billingPanel.reason}
+          highlightPlan={billingPanel.highlight}
+          welcome={billingPanel.welcome}
+          callBilling={callProjectAdmin}
+          onClose={() => setBillingPanel(null)}
+        />
       )}
 
       {editingSignalement && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSaveEditSignalement} className="bg-white rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100 dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <form onSubmit={submitLocked('reclamationEdit', handleSaveEditSignalement)} className="bg-white rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le signalement</h3>
-                <p className="text-xs text-slate-500">Logement {editingSignalement.apartment}</p>
+                <p className="text-xs text-slate-500">{placeName(editingSignalement)}</p>
               </div>
-              <button type="button" onClick={() => setEditingSignalement(null)} className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold">✕</button>
+              <button type="button" onClick={() => setEditingSignalement(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="space-y-4 p-4 md:p-5">
               {canTransferReclamation(editingSignalement) && (
                 <fieldset className="p-3.5 border border-slate-200 rounded-xl space-y-2">
                   <legend className="text-xs font-bold text-slate-800">Équipes affectées (5 maximum)</legend>
@@ -9214,7 +8197,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
               <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <span className="text-xs font-bold text-slate-800">📅 Prévoir un rendez-vous</span>
+                  <span className="text-xs font-bold text-slate-800">Prévoir un rendez-vous</span>
                   <input
                     type="checkbox"
                     checked={Boolean(editingSignalement.hasRdv)}
@@ -9254,8 +8237,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button type="button" onClick={() => setEditingSignalement(null)} className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Annuler</button>
-                <button type="submit" className="px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-lg shadow-blue-600/20 transition-all">Enregistrer les modifications</button>
+                <button type="button" onClick={() => setEditingSignalement(null)} className={CANCEL_BUTTON}>Annuler</button>
+                <button type="submit" disabled={isBusy('reclamationEdit')} className={PRIMARY_BUTTON}>{isBusy('reclamationEdit') ? t('common.saving') : 'Enregistrer les modifications'}</button>
               </div>
             </div>
           </form>
@@ -9263,13 +8246,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showAddReclamationModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleCreateReclamation} className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl dark:bg-white">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Nouvelle Réclamation</h3>
-              <button type="button" onClick={() => setShowAddReclamationModal(false)}>✕</button>
+        <Sheet
+          placement="center"
+          title="Nouvelle Réclamation"
+          closeLabel={t('common.close')}
+          onClose={() => setShowAddReclamationModal(false)}
+          footer={(
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
+              <button type="submit" form="new-reclamation-form" disabled={isBusy('reclamation')} className={PRIMARY_BUTTON}>{isBusy('reclamation') ? t('common.saving') : 'Enregistrer'}</button>
             </div>
-
+          )}
+        >
+          <form id="new-reclamation-form" onSubmit={submitLocked('reclamation', handleCreateReclamation)} className="space-y-4">
             <ProjectField
               t={t}
               activeCode={myProjectCode}
@@ -9282,25 +8271,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             />
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Bâtiment / Résidence</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Zone / Secteur</label>
               <input
                 type="text"
-                placeholder="ex: Bâtiment A"
+                placeholder="ex : A, Hall nord"
                 value={newReclamation.building}
                 onChange={e => setNewReclamation({ ...newReclamation, building: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">N° Appartement / Logement *</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Lieu *</label>
               <input
                 type="text"
                 required
-                placeholder="ex: A-102"
+                placeholder="ex : 102, Bureau 3, Parking"
                 value={newReclamation.apartment}
                 onChange={e => setNewReclamation({ ...newReclamation, apartment: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
               />
             </div>
 
@@ -9312,7 +8301,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   placeholder="ex: 2ème"
                   value={newReclamation.floor}
                   onChange={e => setNewReclamation({ ...newReclamation, floor: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
               </div>
 
@@ -9323,7 +8312,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   placeholder="ex: Dupont"
                   value={newReclamation.clientName}
                   onChange={e => setNewReclamation({ ...newReclamation, clientName: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
               </div>
             </div>
@@ -9333,16 +8322,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <select
                 value={newReclamation.urgency}
                 onChange={e => setNewReclamation({ ...newReclamation, urgency: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
               >
-                <option value="Normal">🟢 Normal</option>
-                <option value="Urgent">⚠️ Urgent</option>
-                <option value="Critique">🚨 Critique</option>
+                <option value="Normal">Normal</option>
+                <option value="Urgent">Urgent</option>
+                <option value="Critique">Critique</option>
               </select>
             </div>
 
             {(isAdmin || canDispatchReclamations) && (
-              <fieldset className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+              <fieldset className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3">
                 <legend className="px-1 text-xs font-bold text-slate-800">
                   Équipes destinataires {isAdmin ? '(optionnel)' : '*'}
                 </legend>
@@ -9370,7 +8359,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
             <div className="p-3.5 bg-blue-50/60 border border-blue-200/70 rounded-2xl space-y-3">
   <label className="flex items-center justify-between cursor-pointer">
-    <span className="text-xs font-bold text-slate-800">📅 Y a-t-il un RDV prévu pour cette réclamation ?</span>
+    <span className="text-xs font-bold text-slate-800">Y a-t-il un RDV prévu pour cette réclamation ?</span>
     <input
       type="checkbox"
       checked={!!newReclamation.hasRdv}
@@ -9421,35 +8410,21 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs h-24"
               />
             </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">Annuler</button>
-              <button type="submit" className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-500 rounded-xl shadow-md shadow-red-600/20">Enregistrer</button>
-            </div>
           </form>
-        </div>
+        </Sheet>
       )}
 
       {showUserModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50 animate-fadeIn">
+          <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-sm">
-                  ⚙️
-                </div>
                 <h3 className="text-base font-bold text-slate-900">Modifier le profil</h3>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowUserModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors text-sm font-bold"
-              >
-                ✕
-              </button>
+              <button type="button" onClick={() => setShowUserModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <form onSubmit={handleSaveUserModal} className="p-6 space-y-4">
+            <form onSubmit={handleSaveUserModal} className="space-y-4 p-4 md:p-5">
               <div className="flex flex-col items-center justify-center space-y-3 pb-2 border-b border-slate-100">
                 <div className="relative group">
                   {userModalData.photoURL ? (
@@ -9459,26 +8434,28 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       className="w-20 h-20 rounded-2xl object-cover border-2 border-slate-200 shadow-md" 
                     />
                   ) : (
-                    <div className="w-20 h-20 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-2xl shadow-md">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-700 text-xl font-bold text-white">
                       {userModalData.name ? userModalData.name.charAt(0).toUpperCase() : 'U'}
                     </div>
                   )}
                 </div>
 
                 <div className="flex flex-col items-center">
-                  <label className="cursor-pointer px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all border border-slate-200 shadow-xs flex items-center gap-2">
-                    <span>📷 Choisir une photo</span>
+                  <label className="app-key cursor-pointer px-4 py-2 text-xs font-bold flex items-center gap-2">
+                    <span>Choisir une photo</span>
                     <input 
                       type="file" 
                       accept="image/*" 
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const file = e.target.files[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onloadend = () => {
-                            setUserModalData({ ...userModalData, photoURL: reader.result });
-                          };
-                          reader.readAsDataURL(file);
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const photoURL = await profilePhotoDataUrl(file);
+                          setUserModalData(previous => ({ ...previous, photoURL }));
+                        } catch (error) {
+                          console.error('Photo de profil illisible :', error);
+                          showFeedbackToast(t('common.fileReadError', { name: file.name }), 'error');
                         }
                       }} 
                       className="hidden" 
@@ -9493,7 +8470,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   type="text" 
                   value={userModalData.name} 
                   onChange={e => setUserModalData({...userModalData, name: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all font-medium" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   required 
                 />
               </div>
@@ -9504,26 +8481,33 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   type="text" 
                   value={userModalData.firstName} 
                   onChange={e => setUserModalData({...userModalData, firstName: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all font-medium" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   required 
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Numéro de téléphone *</label>
+                <label htmlFor="profile-phone" className="block text-xs font-semibold text-slate-700 mb-1">Numéro de téléphone</label>
                 <input 
+                  id="profile-phone"
                   type="tel" 
+                  autoComplete="off"
+                  maxLength={24}
+                  placeholder="06 12 34 56 78"
                   value={userModalData.phone} 
-                  onChange={e => setUserModalData({...userModalData, phone: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all font-medium" 
-                  required 
+                  onChange={e => setUserModalData({...userModalData, phone: mobileFromEvent(e), phoneInvalid: false})} 
+                  onBlur={() => setUserModalData(previous => ({ ...previous, phone: formatMobile(previous.phone) }))}
+                  aria-invalid={Boolean(userModalData.phoneInvalid)}
+                  aria-describedby={userModalData.phoneInvalid ? 'profile-phone-error' : undefined}
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
+                {userModalData.phoneInvalid && <p id="profile-phone-error" role="alert" className="mt-1 text-xs font-medium text-red-700">{t('signup.errors.phoneInvalid')}</p>}
               </div>
 
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
                 <div>
                   <span className="text-xs font-bold text-slate-800 block">Partager mon numéro</span>
-                  <span className="text-[10px] text-slate-500">Autoriser son affichage public dans l'onglet Effectifs.</span>
+                  <span className="text-[11px] text-slate-500">Autoriser son affichage public dans l'onglet Effectifs.</span>
                 </div>
                 <input 
                   type="checkbox" 
@@ -9536,7 +8520,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
                 <div>
                   <span className="text-xs font-bold text-slate-800 block">Mode Repos (Horaires de travail)</span>
-                  <span className="text-[10px] text-slate-500">Suspendre les alertes hors horaires chantier.</span>
+                  <span className="text-[11px] text-slate-500">Suspendre les alertes hors horaires chantier.</span>
                 </div>
                 <input 
                   type="checkbox" 
@@ -9552,15 +8536,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <select 
                     value={userModalData.role} 
                     onChange={e => setUserModalData({...userModalData, role: e.target.value})}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
+                    className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] mb-2 ${FOCUS}`}
                   >
                     {APPROVAL_ROLES.map(role => (
                       <option key={role.value} value={role.value}>{t(role.label)}</option>
                     ))}
-                    <option value="Employé">👷‍♂️ Employé</option>
-                    <option value="Intérimaire">⚡ Intérimaire</option>
-                    <option value="Apprenti">📘 Apprenti</option>
-                    <option value="Autre">✍️ Autre (Personnalisé)</option>
+                    <option value="Employé">Employé</option>
+                    <option value="Intérimaire">Intérimaire</option>
+                    <option value="Apprenti">Apprenti</option>
+                    <option value="Autre">Autre (Personnalisé)</option>
                   </select>
 
                   {userModalData.role === 'Autre' && (
@@ -9570,7 +8554,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       value={userModalData.customRole} 
                       onChange={e => setUserModalData({...userModalData, customRole: e.target.value})}
                       placeholder="Tapez le rôle personnalisé..."
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold"
+                      className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                     />
                   )}
                 </div>
@@ -9594,7 +8578,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>📅 Planning</span>
+                      <span>Planning</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -9606,7 +8590,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>📦 Matériel</span>
+                      <span>Matériel</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -9618,7 +8602,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>⚠️ Réclamations</span>
+                      <span>Réclamations</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -9630,7 +8614,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>👥 Effectifs</span>
+                      <span>Effectifs</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -9642,7 +8626,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>🔧 Outillage</span>
+                      <span>Outillage</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input 
@@ -9654,7 +8638,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         })} 
                         className="rounded text-blue-600 w-4 h-4" 
                       />
-                      <span>⏱️ Pointage</span>
+                      <span>Pointage</span>
                     </label>
                   </div>
                 </div>
@@ -9669,61 +8653,81 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewPlanning} onChange={e => setUserModalData({...userModalData, canViewPlanning: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>📅 Planning</span>
+                      <span>Planning</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewRequests} onChange={e => setUserModalData({...userModalData, canViewRequests: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>📦 Matériel</span>
+                      <span>Matériel</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewReclamations} onChange={e => setUserModalData({...userModalData, canViewReclamations: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>⚠️ Réclamations (Voir)</span>
+                      <span>Réclamations (Voir)</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewWorkers} onChange={e => setUserModalData({...userModalData, canViewWorkers: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>👥 Effectifs</span>
+                      <span>Effectifs</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewTools} onChange={e => setUserModalData({...userModalData, canViewTools: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>🔧 Outillage</span>
+                      <span>Outillage</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer font-medium">
                       <input type="checkbox" checked={userModalData.canViewPointage} onChange={e => setUserModalData({...userModalData, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>⏱️ Pointage</span>
+                      <span>Pointage</span>
+                    </label>
+                  </div>
+
+                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
+                    <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
+                      <input type="checkbox" checked={userModalData.canAddRequest === true} onChange={e => setUserModalData({...userModalData, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
+                      <span>{t('accounts.allowRequests')}</span>
                     </label>
                   </div>
 
                   <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                     <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                       <input type="checkbox" checked={userModalData.canAddReclamation} onChange={e => setUserModalData({...userModalData, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
-                      <span>➕ Autoriser à créer des réclamations</span>
+                      <span>Autoriser à créer des réclamations</span>
                     </label>
                   </div>
                 </div>
               )}
 
-              <div>
+              {userModalData.firestoreId === authenticatedUserId && <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Nouveau mot de passe (optionnel)</label>
                 <input 
                   type="password" 
                   placeholder="Laisser vide pour ne pas changer" 
                   value={userModalData.password} 
                   onChange={e => setUserModalData({...userModalData, password: e.target.value})} 
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all" 
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
-              </div>
+              </div>}
+              {isAdmin && userModalData.firestoreId !== authenticatedUserId
+                && userModalData.initialProfile?.projectMembership?.chantierRole !== 'admin' && (
+                <PasswordLinkSection
+                  key={userModalData.firestoreId}
+                  t={t}
+                  name={userModalData.firstName || userModalData.name}
+                  phone={userModalData.phone}
+                  onCreate={async () => (await callProjectAdmin('createPasswordLink', {
+                    projectCode: myProjectCode, userUid: userModalData.firestoreId,
+                  })).link}
+                />
+              )}
+              {userModalData.firestoreId === authenticatedUserId && <DeleteAccountSection t={t} onDelete={handleDeleteMyAccount} />}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
                 <button 
                   type="button" 
                   onClick={() => setShowUserModal(false)} 
-                  className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+                  className={CANCEL_BUTTON}
                 >
                   Annuler
                 </button>
                 <button 
                   type="submit" 
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-lg shadow-emerald-600/20 transition-all"
+                  className={PRIMARY_BUTTON}
                 >
                   Enregistrer
                 </button>
@@ -9734,8 +8738,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       )}
 
       {showApproveModal && userToApprove && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center overflow-x-clip p-4 z-50">
-          <form onSubmit={handleConfirmApprove} className="bg-white p-6 rounded-3xl w-full max-w-md min-w-0 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto overflow-x-clip dark:bg-white">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center overflow-x-clip p-4 z-50">
+          <form onSubmit={handleConfirmApprove} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md min-w-0 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto overflow-x-clip">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Approuver {userToApprove.firstName} {userToApprove.name}</h3>
               <p className="text-xs text-slate-500 mt-0.5">Définissez son rôle, ses accès et ses notifications par onglet.</p>
@@ -9749,12 +8753,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   const role = e.target.value;
                   setSelectedRoleToAssign(role);
                   setApprovePermissions(current => ({ ...current, ...approvalAccessPreset(role) }));
+                  setApproveDecision(current => ({ ...current, terrainRole: approvalTerrainRole(role) }));
                 }}
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none font-semibold mb-2"
+                className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] mb-2 ${FOCUS}`}
               >
-                {APPROVAL_ROLES.map(role => (
-                  <option key={role.value} value={role.value}>{t(role.label)}</option>
-                ))}
+                {accessRoleOptions.map(role => <AccessRoleOption key={role.value} t={t} role={role} value={role.value} />)}
               </select>
               <p className="text-xs text-slate-600">{t('accounts.approvalRoleHint')}</p>
               <p className="mt-1 text-xs text-slate-600">{t('accounts.approvalPresetHint')}</p>
@@ -9765,6 +8768,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 t={t}
                 value={approveDecision}
                 onChange={setApproveDecision}
+                teams={activeProjectTeams}
                 projects={accessTargetProjects}
                 missionQuota={missionQuota}
                 showErrors={approveDecisionSubmitted}
@@ -9776,27 +8780,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.planning} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, planning: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📅 Planning</span>
+                  <span>Planning</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.requests} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, requests: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📦 Matériel</span>
+                  <span>Matériel</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.reclamations} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, reclamations: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⚠️ Réclamations</span>
+                  <span>Réclamations</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.workers} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, workers: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>👥 Effectifs</span>
+                  <span>Effectifs</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.tools} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, tools: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>🔧 Outillage</span>
+                  <span>Outillage</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.notifTabs.pointage} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, pointage: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⏱️ Pointage</span>
+                  <span>Pointage</span>
                 </label>
               </div>
             </div>
@@ -9806,66 +8810,64 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewPlanning} onChange={e => setApprovePermissions({...approvePermissions, canViewPlanning: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📅 Planning</span>
+                  <span>Planning</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewRequests} onChange={e => setApprovePermissions({...approvePermissions, canViewRequests: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>📦 Matériel</span>
+                  <span>Matériel</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewReclamations} onChange={e => setApprovePermissions({...approvePermissions, canViewReclamations: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⚠️ Réclamations (Voir)</span>
+                  <span>Réclamations (Voir)</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewWorkers} onChange={e => setApprovePermissions({...approvePermissions, canViewWorkers: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>👥 Effectifs</span>
+                  <span>Effectifs</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewTools} onChange={e => setApprovePermissions({...approvePermissions, canViewTools: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>🔧 Outillage</span>
+                  <span>Outillage</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input type="checkbox" checked={approvePermissions.canViewPointage} onChange={e => setApprovePermissions({...approvePermissions, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>⏱️ Pointage</span>
+                  <span>Pointage</span>
+                </label>
+              </div>
+
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
+                  <input type="checkbox" checked={approvePermissions.canAddRequest === true} onChange={e => setApprovePermissions({...approvePermissions, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
+                  <span>{t('accounts.allowRequests')}</span>
                 </label>
               </div>
 
               <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
                 <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
                   <input type="checkbox" checked={approvePermissions.canAddReclamation} onChange={e => setApprovePermissions({...approvePermissions, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
-                  <span>➕ Autoriser à créer des réclamations</span>
+                  <span>Autoriser à créer des réclamations</span>
                 </label>
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-xs text-slate-700 font-bold rounded-xl transition-colors">Annuler</button>
-              <button type="submit" className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold rounded-xl shadow-md transition-all">Valider l'accès</button>
+              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={CANCEL_BUTTON}>Annuler</button>
+              <button type="submit" className={PRIMARY_BUTTON}>Valider l'accès</button>
             </div>
           </form>
         </div>
       )}
 
       {showAddRequestModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-100 overflow-hidden dark:bg-white">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-xl">
+            <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center font-bold text-sm">
-                  📦
-                </div>
                 <h3 className="text-base font-bold text-slate-900">Demande de Matériel & Fournitures</h3>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowAddRequestModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors text-sm font-bold"
-              >
-                ✕
-              </button>
+              <button type="button" onClick={() => setShowAddRequestModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <form onSubmit={handleCreateRequest} className="p-6 space-y-4">
+            <form onSubmit={submitLocked('request', handleCreateRequest)} className="space-y-4 p-4 md:p-5">
               <ProjectField
                 t={t}
                 activeCode={myProjectCode}
@@ -9884,7 +8886,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     placeholder="ex: Coudes Ø20, Multicouche..."
                     value={newRequestData.items}
                     onChange={e => setNewRequestData({ ...newRequestData, items: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all"
+                    className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   />
                 </div>
 
@@ -9897,7 +8899,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     required
                     value={newRequestData.quantity}
                     onChange={e => setNewRequestData({ ...newRequestData, quantity: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all"
+                    className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                   />
                 </div>
               </div>
@@ -9907,7 +8909,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <select
                   value={newRequestData.urgency}
                   onChange={e => setNewRequestData({ ...newRequestData, urgency: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all"
+                  className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 >
                   <option value="Normal">Normal (Standard chantier)</option>
                   <option value="Urgent">Urgent (Besoin rapide)</option>
@@ -9948,11 +8950,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       };
                       reader.readAsDataURL(file);
                     }}
-                    className="text-xs text-slate-500 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100 cursor-pointer"
+                    className="text-xs text-slate-500 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200 cursor-pointer"
                   />
                   {newRequestData.attachmentName && (
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-700 font-semibold truncate">📎 {newRequestData.attachmentName}</span>
+                      <span className="text-slate-700 font-semibold truncate">{newRequestData.attachmentName}</span>
                       <button
                         type="button"
                         onClick={() => setNewRequestData(prev => ({ ...prev, attachmentName: '', attachmentData: '' }))}
@@ -9968,7 +8970,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Précisions / Références</label>
                 <textarea
-                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour le bâtiment B..."
+                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour la zone B..."
                   value={newRequestData.description}
                   onChange={e => setNewRequestData({ ...newRequestData, description: e.target.value })}
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-24 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all resize-none"
@@ -9979,15 +8981,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <button
                   type="button"
                   onClick={() => setShowAddRequestModal(false)}
-                  className="px-5 py-2.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+                  className={CANCEL_BUTTON}
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-orange-600 hover:bg-orange-500 rounded-xl shadow-lg shadow-orange-600/20 transition-all"
+                  disabled={isBusy('request')}
+                  className={PRIMARY_BUTTON}
                 >
-                  Envoyer la demande
+                  {isBusy('request') ? t('common.saving') : 'Envoyer la demande'}
                 </button>
               </div>
             </form>
@@ -9995,73 +8998,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
 
-      {selectedReclamationHistory && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[80vh] overflow-y-auto shadow-2xl dark:bg-white">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">
-                Historique des interventions et statuts
-              </h3>
-              <button 
-                onClick={() => setSelectedReclamationHistory(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {(Array.isArray(selectedReclamationHistory) 
-                ? selectedReclamationHistory 
-                : [selectedReclamationHistory]
-              ).map((sig, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-3">
-                  <div className="flex justify-between items-center font-semibold pb-2 border-b border-slate-200/60">
-                    <span className="text-slate-900 font-bold text-sm">Signalement : "{sig.observation}"</span>
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                      sig.status === 'Fait' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {sig.status || 'En cours'}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 pt-1">
-                    <p className="font-bold text-[11px] text-slate-500 uppercase tracking-wider">
-                      Journal des interventions :
-                    </p>
-                    
-                    {(sig.passages || []).map((pass, pIdx) => (
-                      <div key={pIdx} className="pl-3 border-l-2 border-blue-600 text-xs space-y-1 bg-white p-3 rounded-xl border border-slate-200/80 shadow-xs">
-                        <div className="flex justify-between items-center font-bold text-slate-800">
-                          <span className="text-blue-700">{pass.status}</span>
-                          <span className="text-[10px] text-slate-400">
-                            {pass.date ? new Date(pass.date).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : ''}
-                          </span>
-                        </div>
-                        <p className="text-slate-700 font-medium">{pass.details}</p>
-                        {pass.author && (
-                          <p className="text-[10px] text-slate-400 italic">Par : {pass.author}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setSelectedReclamationHistory(null)}
-              className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors"
-            >
-              Fermer
-            </button>
-          </div>
-        </div>
-      )}
-
       {showAddPlanModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={async (e) => {
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <form onSubmit={submitLocked('plan', async (e) => {
             e.preventDefault();
             if (!myProjectCode || (!isAdmin && (!isTeamLead || !activeTeamId))) return;
 
@@ -10219,36 +9158,36 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }],
               files: []
             });
-          }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Assigner une Feuille de Route / Tâches</h3>
-              <button type="button" onClick={() => setShowAddPlanModal(false)}>✕</button>
+          })} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-black text-slate-950">Assigner une Feuille de Route / Tâches</h3>
+              <button type="button" onClick={() => setShowAddPlanModal(false)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
             </div>
             {newPlanData.duplicatedFrom && (
-              <p className="flex items-start gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
-                <Copy className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {t('planning.duplicate.banner', { date: formatDateFr(newPlanData.duplicatedFrom) })}
+              <p className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-950">
+                <Copy className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                {t('planning.duplicate.banner', { date: planningDateText(newPlanData.duplicatedFrom) })}
               </p>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Date d'intervention *</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Date d'intervention *</label>
               <input 
                 type="date" 
                 value={newPlanData.date} 
                 onChange={e => setNewPlanData({ ...newPlanData, date: e.target.value, tasksList: retimePlanTasks(newPlanData.tasksList, workSchedule, newPlanData.date, e.target.value) })} 
                 required 
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
               />
             </div>
 
             {isAdmin && (
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-sm font-bold text-slate-800">
                 {t('planning.broadcastLabel')}
                 <select
                   value={newPlanData.teamId || ''}
                   onChange={e => setNewPlanData({ ...newPlanData, teamId: e.target.value, targetUserIds: ['all'] })}
-                  className="mt-1 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
                   <option value="">{t('planning.allProject')}</option>
                   {activeProjectTeams.map(team => (
@@ -10259,27 +9198,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Assigner à (1 ou plusieurs compagnons) :</label>
               <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Compagnons sélectionnés">
-                <span className="text-xs font-semibold text-slate-600">
+                <span className="text-sm font-semibold text-slate-700">
                   {newPlanData.targetUserIds.includes('all') ? 'Toute la sélection' : `${newPlanData.targetUserIds.length} sélectionné(s)`}
                 </span>
                 {!newPlanData.targetUserIds.includes('all') && newPlanData.targetUserIds.map(id => {
                   const member = planningAssigneeCandidates.find(u => String(u.userIdNum || u.id) === String(id));
                   return (
-                    <span key={id} className="inline-flex items-center gap-1 rounded-full bg-cyan-100 px-2 py-1 text-xs font-semibold text-cyan-900">
+                    <span key={id} className="inline-flex items-center gap-1 rounded-lg bg-blue-100 py-0.5 pl-2.5 pr-0.5 text-sm font-semibold text-blue-900">
                       {member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}
-                      <button type="button" aria-label={`Retirer ${member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}`} onClick={() => setNewPlanData(prev => ({ ...prev, targetUserIds: prev.targetUserIds.filter(value => String(value) !== String(id)) }))}>×</button>
+                      <button type="button" aria-label={`Retirer ${member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}`} onClick={() => setNewPlanData(prev => ({ ...prev, targetUserIds: prev.targetUserIds.filter(value => String(value) !== String(id)) }))} className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-blue-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-4 w-4" aria-hidden="true" /></button>
                     </span>
                   );
                 })}
               </div>
               <div className="relative mb-2">
-                <input type="search" value={planningAssigneeSearch} onChange={e => setPlanningAssigneeSearch(e.target.value)} placeholder="Rechercher un compagnon" aria-label="Rechercher un compagnon" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 pr-16 text-xs" />
-                {planningAssigneeSearch && <button type="button" onClick={() => setPlanningAssigneeSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-600">Effacer</button>}
+                <input type="search" value={planningAssigneeSearch} onChange={e => setPlanningAssigneeSearch(e.target.value)} placeholder="Rechercher un compagnon" aria-label="Rechercher un compagnon" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-3 pr-20 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" />
+                {planningAssigneeSearch && <button type="button" onClick={() => setPlanningAssigneeSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-2 text-sm font-bold text-blue-700">Effacer</button>}
               </div>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer pb-2 border-b border-slate-200">
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-slate-200 font-bold text-slate-950">
                   <input 
                     type="checkbox" 
                     checked={!newPlanData.targetUserIds || newPlanData.targetUserIds.includes('all')}
@@ -10290,16 +9229,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         setNewPlanData({...newPlanData, targetUserIds: []});
                       }
                     }}
-                    className="rounded text-cyan-600 w-4 h-4"
+                    className="h-5 w-5 shrink-0 accent-blue-600"
                   />
-                  <span>🌐 {t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
+                  <span>{t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
                 </label>
                 
                 {searchPlanningMembers(planningAssigneeCandidates, planningAssigneeSearch).map(u => {
                   const uid = Number(u.userIdNum || u.id);
                   const isChecked = newPlanData.targetUserIds?.some(id => String(id) === String(uid));
                   return (
-                    <label key={u.firestoreId} className="flex items-center gap-2 cursor-pointer text-slate-700 py-1">
+                    <label key={u.firestoreId} className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold text-slate-800">
                       <input 
                         type="checkbox"
                         checked={isChecked}
@@ -10313,9 +9252,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           }
                           setNewPlanData({...newPlanData, targetUserIds: current});
                         }}
-                        className="rounded text-cyan-600 w-4 h-4"
+                        className="h-5 w-5 shrink-0 accent-blue-600"
                       />
-                      <span>👷‍♂️ {u.firstName} {u.name} ({u.role})</span>
+                      <span>{u.firstName} {u.name} ({u.role})</span>
                     </label>
                   );
                 })}
@@ -10323,37 +9262,41 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="space-y-3 pt-2">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">Activités / Tâches de la journée</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-base font-black text-slate-950">Tâches de la journée</h4>
                 <button
                   type="button"
                   onClick={() => {
                     const updated = [...newPlanData.tasksList, { ...defaultPlanTask(newPlanData.date), title: '', description: '' }];
                     setNewPlanData({...newPlanData, tasksList: updated});
                   }}
-                  className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
+                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Ajouter une autre tâche
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une autre tâche
                 </button>
               </div>
 
               {newPlanData.tasksList.map((tItem, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 relative">
+                <div key={idx} className="space-y-3 rounded-2xl border border-slate-300 bg-slate-50 p-3 sm:p-4">
                   {newPlanData.tasksList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const updated = newPlanData.tasksList.filter((_, i) => i !== idx);
-                        setNewPlanData({...newPlanData, tasksList: updated});
-                      }}
-                      className="absolute right-3 top-3 w-6 h-6 bg-red-100 hover:bg-red-200 text-red-700 rounded-full flex items-center justify-center text-xs font-bold"
-                      title="Supprimer cette ligne"
-                    >
-                      ✕
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-black text-slate-950">Tâche {idx + 1}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = newPlanData.tasksList.filter((_, i) => i !== idx);
+                          setNewPlanData({...newPlanData, tasksList: updated});
+                        }}
+                        aria-label={`Supprimer la tâche ${idx + 1}`}
+                        className="app-danger flex h-11 w-11 items-center justify-center transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        title="Supprimer cette ligne"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <PlanSlotSelect
                       t={t}
                       label="Créneau / Période"
@@ -10368,9 +9311,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     />
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Horaires affichés</label>
+                      <label className="mb-1 block text-sm font-bold text-slate-800">Horaires affichés</label>
                       <input
                         type="text"
+                        aria-label="Horaires affichés"
                         value={tItem.timeLabel}
                         onChange={e => {
                           const updated = [...newPlanData.tasksList];
@@ -10378,16 +9322,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                           setNewPlanData({...newPlanData, tasksList: updated});
                         }}
                         placeholder="ex: 08h00 - 12h00"
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                        className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                       />
-                      <p className="mt-1 text-[10px] text-slate-500">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
+                      <p className="mt-1 text-xs text-slate-600">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
                     </div>
                   </div>
 
                   <div>
                     <input 
                       type="text" 
-                      placeholder="Titre de la tâche (ex: Bat. 15 LGT 361 - Pose des nourrices)" 
+                      aria-label="Titre de la tâche" 
+                      placeholder="Titre de la tâche (ex : Zone 15, lieu 361 - Pose des nourrices)" 
                       value={tItem.title} 
                       onChange={e => {
                         const updated = [...newPlanData.tasksList];
@@ -10395,12 +9340,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         setNewPlanData({...newPlanData, tasksList: updated});
                       }} 
                       required 
-                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none" 
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
                   <div>
                     <textarea 
+                      aria-label="Consignes" 
                       placeholder="Consignes particulières pour cette tâche..." 
                       value={tItem.description} 
                       onChange={e => {
@@ -10408,7 +9354,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         updated[idx].description = e.target.value;
                         setNewPlanData({...newPlanData, tasksList: updated});
                       }} 
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
+                      className="h-20 w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-base text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
@@ -10429,27 +9375,33 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Documents PDF joints (plans, fiches techniques)</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Documents PDF joints (plans, fiches techniques)</label>
               <input 
                 type="file" 
                 accept=".pdf" 
                 multiple 
-                onChange={handleMultipleFilesChange} 
-                className="w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100" 
+                onChange={e => handleMultipleFilesChange(e, newPlanData.files, setNewPlanData)}
+                aria-label="Documents PDF joints"
+                className="w-full text-sm text-transparent file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200"
+              />
+              <PlanAttachedFiles
+                t={t}
+                files={newPlanData.files}
+                onRemove={index => setNewPlanData(prev => ({ ...prev, files: prev.files.filter((_, fileIndex) => fileIndex !== index) }))}
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddPlanModal(false)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
-              <button type="submit" className="px-4 py-2 bg-cyan-600 text-white text-xs rounded-xl font-bold shadow-md shadow-cyan-600/20">Publier la feuille de route</button>
+            <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
+              <button type="button" onClick={() => setShowAddPlanModal(false)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="submit" disabled={isBusy('plan')} className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">{isBusy('plan') ? t('common.saving') : 'Publier la feuille de route'}</button>
             </div>
           </form>
         </div>
       )}
 
       {editingPlan && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={async (e) => {
+        <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+          <form onSubmit={submitLocked('planEdit', async (e) => {
             e.preventDefault();
             if (!editingPlan.firestoreId || !canManagePlan(editingPlan, planManagementContext)) return;
             try {
@@ -10520,27 +9472,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               console.error("Erreur modification plan :", err);
               showFeedbackToast(t('planning.saveError'), 'error');
             }
-          }} className="bg-white p-6 rounded-3xl w-full max-w-xl space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto dark:bg-white">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Modifier la feuille de route</h3>
-              <button type="button" onClick={() => setEditingPlan(null)}>✕</button>
+          })} className="max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl bg-white px-4 pb-0 pt-4 shadow-2xl sm:px-6 sm:pt-5">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-black text-slate-950">Modifier la feuille de route</h3>
+              <button type="button" onClick={() => setEditingPlan(null)} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-5 w-5" aria-hidden="true" /></button>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Date d'intervention *</label>
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Date d'intervention *</label>
               <input 
                 type="date" 
                 value={editingPlan.date} 
                 onChange={e => setEditingPlan({ ...editingPlan, date: e.target.value, tasksList: retimePlanTasks(editingPlan.tasksList, workSchedule, editingPlan.date, e.target.value) })} 
                 required 
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold" 
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Assigner à (1 ou plusieurs compagnons) :</label>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer pb-2 border-b border-slate-200">
+              <label className="mb-1.5 block text-sm font-bold text-slate-800">Assigner à (1 ou plusieurs compagnons) :</label>
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-slate-200 font-bold text-slate-950">
                   <input
                     type="checkbox"
                     checked={editingPlan.targetUserIds?.includes('all')}
@@ -10548,16 +9500,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       ...editingPlan,
                       targetUserIds: e.target.checked ? ['all'] : []
                     })}
-                    className="rounded text-cyan-600 w-4 h-4"
+                    className="h-5 w-5 shrink-0 accent-blue-600"
                   />
-                  <span>🌐 Toute l'équipe</span>
+                  <span>Toute l'équipe</span>
                 </label>
 
                 {approvedProjectMembers.filter(u => !editingPlan.teamId || u.teamId === editingPlan.teamId).map(u => {
                   const uid = u.userIdNum || u.id;
                   const isChecked = editingPlan.targetUserIds?.some(id => String(id) === String(uid));
                   return (
-                    <label key={u.firestoreId} className="flex items-center gap-2 cursor-pointer text-slate-700 py-1">
+                    <label key={u.firestoreId} className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold text-slate-800">
                       <input
                         type="checkbox"
                         checked={isChecked}
@@ -10568,9 +9520,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             : current.filter(id => String(id) !== String(uid));
                           setEditingPlan({ ...editingPlan, targetUserIds: updated });
                         }}
-                        className="rounded text-cyan-600 w-4 h-4"
+                        className="h-5 w-5 shrink-0 accent-blue-600"
                       />
-                      <span>👷‍♂️ {u.firstName} {u.name} ({u.role})</span>
+                      <span>{u.firstName} {u.name} ({u.role})</span>
                     </label>
                   );
                 })}
@@ -10578,36 +9530,40 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="space-y-3 pt-2">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">Activités / Tâches</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-base font-black text-slate-950">Tâches de la journée</h4>
                 <button
                   type="button"
                   onClick={() => {
                     const updated = [...(editingPlan.tasksList || []), { reminderTaskId: doc(collection(db, 'plans')).id, ...defaultPlanTask(editingPlan.date), title: '', description: '' }];
                     setEditingPlan({...editingPlan, tasksList: updated});
                   }}
-                  className="px-3 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
+                  className="app-key flex min-h-11 items-center gap-1.5 px-3 text-sm font-bold transition md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Ajouter une tâche
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Ajouter une tâche
                 </button>
               </div>
 
               {(editingPlan.tasksList || []).map((tItem, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 relative">
+                <div key={idx} className="space-y-3 rounded-2xl border border-slate-300 bg-slate-50 p-3 sm:p-4">
                   {editingPlan.tasksList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const updated = editingPlan.tasksList.filter((_, i) => i !== idx);
-                        setEditingPlan({...editingPlan, tasksList: updated});
-                      }}
-                      className="absolute right-3 top-3 w-6 h-6 bg-red-100 hover:bg-red-200 text-red-700 rounded-full flex items-center justify-center text-xs font-bold"
-                    >
-                      ✕
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-black text-slate-950">Tâche {idx + 1}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = editingPlan.tasksList.filter((_, i) => i !== idx);
+                          setEditingPlan({...editingPlan, tasksList: updated});
+                        }}
+                        aria-label={`Supprimer la tâche ${idx + 1}`}
+                        className="app-danger flex h-11 w-11 items-center justify-center transition md:h-10 md:w-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <PlanSlotSelect
                       t={t}
                       label="Créneau"
@@ -10622,24 +9578,26 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     />
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Horaires</label>
+                      <label className="mb-1 block text-sm font-bold text-slate-800">Horaires</label>
                       <input
                         type="text"
+                        aria-label="Horaires affichés"
                         value={tItem.timeLabel}
                         onChange={e => {
                           const updated = [...editingPlan.tasksList];
                           updated[idx].timeLabel = e.target.value;
                           setEditingPlan({...editingPlan, tasksList: updated});
                         }}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none"
+                        className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                       />
-                      <p className="mt-1 text-[10px] text-slate-500">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
+                      <p className="mt-1 text-xs text-slate-600">Pour le rappel, commencez par une heure : 08h00 ou 08:00.</p>
                     </div>
                   </div>
 
                   <div>
                     <input 
                       type="text" 
+                      aria-label="Titre de la tâche" 
                       placeholder="Titre de la tâche" 
                       value={tItem.title} 
                       onChange={e => {
@@ -10648,12 +9606,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         setEditingPlan({...editingPlan, tasksList: updated});
                       }} 
                       required 
-                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none" 
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
                   <div>
                     <textarea 
+                      aria-label="Consignes" 
                       placeholder="Consignes..." 
                       value={tItem.description || ''} 
                       onChange={e => {
@@ -10661,7 +9620,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         updated[idx].description = e.target.value;
                         setEditingPlan({...editingPlan, tasksList: updated});
                       }} 
-                      className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs h-16 outline-none resize-none" 
+                      className="h-20 w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-base text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" 
                     />
                   </div>
 
@@ -10682,39 +9641,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">Documents PDF joints (plans, fiches techniques)</label>
+              <label className="block text-sm font-bold text-slate-800">Documents PDF joints (plans, fiches techniques)</label>
               <input
                 type="file"
                 accept=".pdf"
                 multiple
-                onChange={e => handleMultipleFilesChange(e, setEditingPlan)}
-                className="w-full text-xs file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100"
+                onChange={e => handleMultipleFilesChange(e, editingPlan.files, setEditingPlan)}
+                aria-label="Documents PDF joints"
+                className="w-full text-sm text-transparent file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-blue-100 file:px-4 file:text-sm file:font-bold file:text-blue-800 hover:file:bg-blue-200"
               />
-              {(editingPlan.files || []).length > 0 && (
-                <div className="space-y-1.5">
-                  {editingPlan.files.map((file, idx) => (
-                    <div key={`${file.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl">
-                      <span className="text-xs text-slate-700 font-semibold truncate">{file.name || 'Document.pdf'}</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingPlan({
-                          ...editingPlan,
-                          files: editingPlan.files.filter((_, fileIdx) => fileIdx !== idx)
-                        })}
-                        className="text-[10px] text-red-600 hover:text-red-700 font-bold shrink-0"
-                        title="Retirer ce document"
-                      >
-                        Retirer
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <PlanAttachedFiles
+                t={t}
+                files={editingPlan.files}
+                onRemove={index => setEditingPlan(prev => ({ ...prev, files: prev.files.filter((_, fileIndex) => fileIndex !== index) }))}
+              />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditingPlan(null)} className="px-4 py-2 bg-slate-100 text-xs rounded-xl font-semibold">Annuler</button>
-              <button type="submit" className="px-4 py-2 bg-cyan-600 text-white text-xs rounded-xl font-bold shadow-md">Enregistrer les modifications</button>
+            <div className="sticky bottom-0 z-30 -mx-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 pb-4 pt-3 sm:-mx-6 sm:px-6">
+              <button type="button" onClick={() => setEditingPlan(null)} className="app-cancel min-h-11 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Annuler</button>
+              <button type="submit" disabled={isBusy('planEdit')} className="app-cta min-h-11 flex-1 px-4 text-sm font-bold transition sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">{isBusy('planEdit') ? t('common.saving') : 'Enregistrer'}</button>
             </div>
           </form>
         </div>
@@ -10731,13 +9676,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <h3 className="text-lg font-bold text-slate-900">
             SMS demandes en attente
           </h3>
-          <button
-            type="button"
-            onClick={() => setShowSmsModal(false)}
-            className="text-slate-500 hover:text-slate-800"
-          >
-            ✕
-          </button>
+          <button type="button" onClick={() => setShowSmsModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
         </div>
 
         {smsText ? (
@@ -10763,7 +9702,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
               <a
                 href={smsHref}
-                className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700"
+                className={PRIMARY_BUTTON}
               >
                 Ouvrir dans SMS
               </a>
@@ -10805,14 +9744,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="button"
           onClick={() => setShowJoinChantierModal(false)}
-          className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
         >
           {t('common.cancel')}
         </button>
         <button
           type="submit"
           form="join-chantier-form"
-          className="min-h-11 rounded-xl bg-slate-900 px-5 py-2 text-sm font-bold text-white hover:bg-slate-800"
+          className={PRIMARY_BUTTON}
         >
           {t('joinForm.submit')}
         </button>
@@ -10820,7 +9759,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     )}
   >
     <form id="join-chantier-form" onSubmit={handleJoinAdditionalChantier}>
-      <label htmlFor="join-chantier-code" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <label htmlFor="join-chantier-code" className="mb-1 block text-xs font-semibold text-slate-500">
         {t('joinForm.codeLabel')} <span aria-hidden="true">*</span>
       </label>
       <input
@@ -10834,7 +9773,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         placeholder={t('joinForm.codePlaceholder')}
         value={joinChantierCodeInput}
         onChange={(e) => setJoinChantierCodeInput(e.target.value.toUpperCase())}
-        className="block min-h-11 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-base uppercase tracking-wider focus:border-slate-900 focus:outline-none sm:text-sm"
+        className="block min-h-11 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-base focus:border-slate-900 focus:outline-none sm:text-sm"
       />
     </form>
   </Sheet>
@@ -10852,14 +9791,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="button"
           onClick={() => setShowCreatorUpgradeModal(false)}
-          className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
         >
           {t('common.close')}
         </button>
         <button
           type="button"
           onClick={handleActivateCreatorTestAccess}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-500 px-5 py-2 text-sm font-bold text-white hover:bg-amber-600"
+          className="inline-flex min-h-11 items-center gap-2 app-cta px-5 py-2 text-sm font-bold"
         >
           <Crown className="h-4 w-4" aria-hidden="true" /> {t('creatorAccess.request')}
         </button>
@@ -10887,7 +9826,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 type="button"
                 onClick={handleEnablePushPrompt}
                 disabled={pushPromptBusy}
-                className="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                className={`${PRIMARY_BUTTON} flex-1`}
               >
                 {t('pushPrompt.enable')}
               </button>
@@ -10895,7 +9834,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             <button
               type="button"
               onClick={snoozePushPrompt}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+              className="app-cancel flex-1 px-3 py-2 text-xs font-bold"
             >
               {t('pushPrompt.later')}
             </button>
@@ -10926,19 +9865,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
       {activeToast && hasProjectAccess && (
-        <div className={`fixed ${feedbackToast ? 'bottom-36 sm:bottom-28' : 'bottom-6'} right-6 z-50 bg-slate-900 text-white border border-blue-500/40 p-4 rounded-2xl shadow-2xl max-w-sm animate-bounce flex items-start gap-3`}>
-          <div className="p-2 bg-blue-600 rounded-xl text-white shrink-0">
-            🔔
-          </div>
+        <div className={`fixed ${feedbackToast ? 'bottom-36 sm:bottom-28' : 'bottom-6'} right-6 z-50 flex max-w-[calc(100vw-3rem)] items-start gap-3 rounded-lg border border-slate-200 border-l-2 border-l-blue-600 bg-white p-3.5 shadow-lg sm:max-w-sm`}>
+          <Bell className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
           <div className="space-y-1 flex-1">
-            <h4 className="text-xs font-bold text-blue-400">{activeToast.title}</h4>
-            <p className="text-xs text-slate-200">{activeToast.message}</p>
+            <h4 className="text-sm font-bold text-slate-950">{activeToast.title}</h4>
+            <p className="text-[13px] text-slate-700">{activeToast.message}</p>
           </div>
-          <button 
-            onClick={() => setActiveToast(null)} 
-            className="text-slate-400 hover:text-white text-xs font-bold"
-          >
-            ✕
+          <button type="button" onClick={() => setActiveToast(null)} aria-label={t('common.close')} className={`app-icon -mr-1.5 -mt-1.5 transition-colors ${FOCUS}`}>
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -10946,56 +9880,22 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   );
 }
 
-export default function App() {
+// Attente d'un onglet (droits ou page en cours de chargement).
+function TabSkeleton() {
   return (
-    <AppErrorBoundary>
-      <AppContent />
-    </AppErrorBoundary>
-  );
-}
-
-// Ville / adresse, type et dates prévues du chantier actif (visibles par tous les membres).
-// Le client et la référence interne ne sont jamais affichés ici : ils restent dans la fenêtre administrateur.
-function ChantierSummaryLine({ t, project, locale, onEdit }) {
-  if (!project) return null;
-  const formatDate = value => (value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const place = [project.address, project.city].filter(Boolean).join(', ');
-  const start = formatDate(project.plannedStartDate);
-  const end = formatDate(project.plannedEndDate);
-  const dates = start && end ? `${start} → ${end}` : start || (end ? `→ ${end}` : '');
-  if (!place && !dates && !project.projectType && !onEdit) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-300">
-      {place && (
-        <span className="inline-flex min-w-0 items-center gap-1">
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-300" aria-hidden="true" />
-          <span className="break-words">{place}</span>
-        </span>
-      )}
-      {project.projectType && <span>{t(`projectForm.types.${project.projectType}`)}</span>}
-      {dates && (
-        <span className="inline-flex items-center gap-1">
-          <CalendarRange className="h-3.5 w-3.5 shrink-0 text-blue-300" aria-hidden="true" /> {dates}
-        </span>
-      )}
-      {onEdit && (
-        <button
-          type="button"
-          onClick={onEdit}
-          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
-        >
-          <Pencil className="h-3 w-3" aria-hidden="true" /> {t('projectForm.infoButton')}
-        </button>
-      )}
+    <div className="space-y-4" aria-busy="true">
+      <div className="h-8 w-1/2 animate-pulse rounded-lg bg-slate-200" />
+      <div className="h-20 animate-pulse rounded-lg bg-slate-200" />
+      <div className="h-64 animate-pulse rounded-lg bg-slate-200" />
     </div>
   );
 }
 
-// Squelette plein écran pendant le chargement d'une page (accueil, vue Entreprise).
+// Squelette plein écran pendant le chargement d'une page (accueil, inscription).
 function FullPageSkeleton() {
   return (
     <div className="min-h-screen bg-slate-100" aria-busy="true">
-      <div className="h-28 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900" />
+      <div className="h-14 border-b border-slate-200 bg-white" />
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
         <div className="h-8 w-2/3 animate-pulse rounded-lg bg-slate-200" />
         <div className="grid gap-4 md:grid-cols-2">

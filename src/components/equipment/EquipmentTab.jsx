@@ -1,4 +1,8 @@
 import { useId, useMemo, useState } from 'react';
+import PageHeader from '../ui/PageHeader';
+import DataPending from '../ui/DataPending';
+import StatStrip from '../ui/StatStrip';
+import { PRIMARY_BUTTON } from '../ui/focus';
 import {
   AlertTriangle, ArrowRightLeft, Camera, CheckCircle2, ChevronDown, History, ImagePlus, Pencil, Plus, Search, SlidersHorizontal, Undo2,
   UserCheck, Users, Warehouse, Wrench, X,
@@ -44,12 +48,12 @@ function LoanActionButtons({ t, unit, permissions, onAction }) {
   return (
     <>
       {permissions.lendNoTarget && (
-        <button type="button" disabled data-lend-disabled title={t('tools.loan.noTarget')} aria-label={`${t('tools.loan.lend')} : ${t('tools.loan.noTarget')}`} className="inline-flex cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-400">
+        <button type="button" disabled data-lend-disabled title={t('tools.loan.noTarget')} aria-label={`${t('tools.loan.lend')} : ${t('tools.loan.noTarget')}`} className="inline-flex cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-500">
           <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.lend')}
         </button>
       )}
       {permissions.lend && (
-        <button type="button" onClick={() => onAction('lend', unit)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-amber-300 hover:text-amber-700">
+        <button type="button" onClick={() => onAction('lend', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
           <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.loan.lend')}
         </button>
       )}
@@ -62,28 +66,12 @@ function LoanActionButtons({ t, unit, permissions, onAction }) {
   );
 }
 
-const selectClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
+const selectClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100';
 
-function Kpi({ label, value, Icon, tone, active, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-white p-3 text-left shadow-sm transition hover:border-indigo-300 md:p-4 ${active ? 'border-indigo-500 ring-2 ring-indigo-100' : 'border-slate-200'}`}
-    >
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
-      <span className="min-w-0">
-        <span className="block text-2xl font-black leading-none text-slate-900">{value}</span>
-        <span className="mt-1 block truncate text-xs font-semibold text-slate-500">{label}</span>
-      </span>
-    </button>
-  );
-}
 
 function Counter({ label, value, tone }) {
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${tone}`}>
+    <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${tone}`}>
       <span className="tabular-nums">{value}</span> {label}
     </span>
   );
@@ -94,7 +82,7 @@ function HolderLine({ t, holder }) {
   const team = holderTeamLabel(t, holder);
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-sm">
-      <Icon className={`h-4 w-4 shrink-0 ${holder.kind === HOLDER_KINDS.DEPOT ? 'text-slate-400' : 'text-indigo-500'}`} aria-hidden="true" />
+      <Icon className={`h-4 w-4 shrink-0 ${holder.kind === HOLDER_KINDS.DEPOT ? 'text-slate-500' : 'text-blue-500'}`} aria-hidden="true" />
       <span className="truncate font-semibold text-slate-800">{holderLabel(t, holder)}</span>
       {team && <span className="hidden truncate text-xs text-slate-500 sm:inline">· {team}</span>}
     </span>
@@ -104,7 +92,7 @@ function HolderLine({ t, holder }) {
 export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permissions, onAction, projectName }) {
   const last = unit.lastEvent;
   return (
-    <li className={`flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-3 md:px-4 ${selected ? 'bg-indigo-50/70' : ''}`}>
+    <li className={`flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-3 md:px-4 ${selected ? 'bg-blue-50/70' : ''}`}>
       <div className="flex min-w-0 items-center gap-3 sm:w-56 sm:shrink-0">
         {selectable ? (
           <input
@@ -112,18 +100,18 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
             checked={selected}
             onChange={() => onToggle(unit.id)}
             aria-label={t('tools.unit.select', { serial: unit.serial || t('tools.unit.noSerial') })}
-            className="h-4 w-4 shrink-0 accent-indigo-600"
+            className="h-4 w-4 shrink-0 accent-blue-600"
           />
         ) : <span className="hidden w-4 sm:block" aria-hidden="true" />}
         <button
           type="button"
           onClick={() => onAction('details', unit)}
-          className="min-w-0 truncate rounded-lg bg-slate-900 px-2 py-1 font-mono text-xs font-bold text-white hover:bg-indigo-600"
+          className="app-key min-w-0 truncate px-2 py-1 font-mono text-xs font-semibold"
           title={t('tools.actions.details')}
         >
           {unit.serial || t('tools.unit.noSerial')}
         </button>
-        {unit.duplicateSerial && <span className="shrink-0 rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">{t('tools.unit.duplicateSerial')}</span>}
+        {unit.duplicateSerial && <span className="shrink-0 rounded-full bg-orange-50 px-1.5 py-0.5 text-[11px] font-bold text-orange-700">{t('tools.unit.duplicateSerial')}</span>}
         <span className="ml-auto sm:hidden"><ConditionBadge t={t} condition={unit.condition} /></span>
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -132,13 +120,13 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
           {unit.loan && <div className="mt-1"><LoanBadge t={t} locale={locale} loan={unit.loan} projectName={projectName} /></div>}
         </div>
         <span className="hidden sm:block"><ConditionBadge t={t} condition={unit.condition} /></span>
-        <span className="hidden w-28 shrink-0 truncate text-right text-xs text-slate-400 lg:block" title={last?.author || ''}>
+        <span className="hidden w-28 shrink-0 truncate text-right text-xs text-slate-500 lg:block" title={last?.author || ''}>
           {last ? formatEventDate(last.time, locale) : '—'}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
         {permissions.assign && (
-          <button type="button" onClick={() => onAction('assign', unit)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700">
+          <button type="button" onClick={() => onAction('assign', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
             <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.actions.assign')}
           </button>
         )}
@@ -148,13 +136,13 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
           </span>
         )}
         {permissions.assign && unit.holder.kind !== HOLDER_KINDS.DEPOT && (
-          <button type="button" onClick={() => onAction('return', unit)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700">
+          <button type="button" onClick={() => onAction('return', unit)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.actions.returnShort')}
           </button>
         )}
         <LoanActionButtons t={t} unit={unit} permissions={permissions} onAction={onAction} />
         {permissions.report && (
-          <button type="button" onClick={() => onAction('report', unit)} className="inline-flex items-center justify-center gap-1 rounded-lg sm:min-w-[6.75rem] border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-amber-300 hover:text-amber-700">
+          <button type="button" onClick={() => onAction('report', unit)} className="app-key inline-flex items-center justify-center gap-1 sm:min-w-[6.75rem] px-2.5 py-1.5 text-xs font-bold">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {unit.problem ? t('tools.actions.updateConditionShort') : t('tools.actions.report')}
           </button>
         )}
@@ -162,7 +150,7 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
           <button
             type="button"
             onClick={() => onAction('photo', unit)}
-            className="inline-flex items-center rounded-lg px-2 py-1.5 text-indigo-700 hover:bg-indigo-50"
+            className="inline-flex items-center rounded-lg px-2 py-1.5 text-blue-700 hover:bg-blue-50"
             aria-label={t('tools.unitPhoto.aria', { serial: unit.serial || t('tools.unit.noSerial') })}
             title={t('tools.unitPhoto.show')}
           >
@@ -175,7 +163,7 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
         <button
           type="button"
           onClick={() => onAction('details', unit)}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50"
           aria-label={t('tools.actions.historyAria', { serial: unit.serial || t('tools.unit.noSerial') })}
         >
           <History className="h-3.5 w-3.5" aria-hidden="true" /> {(unit.tool.notes || []).length}
@@ -186,7 +174,7 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
 }
 
 export default function EquipmentTab({
-  t, locale, tools, models = [], members, assignees, teams, context, actions, projectField = null, loanedIn = [],
+  t, locale, tools, dataStatus = 'ready', models = [], members, assignees, teams, context, actions, projectField = null, loanedIn = [],
 }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -292,65 +280,51 @@ export default function EquipmentTab({
   };
 
   const kpiTiles = [
-    { key: 'all', label: t('tools.kpi.total'), value: kpis.total, Icon: Wrench, tone: 'bg-indigo-50 text-indigo-700' },
-    { key: 'assigned', label: t('tools.kpi.assigned'), value: kpis.assigned, Icon: UserCheck, tone: 'bg-blue-50 text-blue-700' },
-    { key: 'free', label: t('tools.kpi.free'), value: kpis.free, Icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700' },
-    { key: 'problems', label: t('tools.kpi.problems'), value: kpis.problems, Icon: AlertTriangle, tone: 'bg-red-50 text-red-700' },
+    { key: 'all', label: t('tools.kpi.total'), value: kpis.total, Icon: Wrench },
+    { key: 'assigned', label: t('tools.kpi.assigned'), value: kpis.assigned, Icon: UserCheck, tone: 'watch' },
+    { key: 'free', label: t('tools.kpi.free'), value: kpis.free, Icon: CheckCircle2, tone: 'ok' },
+    { key: 'problems', label: t('tools.kpi.problems'), value: kpis.problems, Icon: AlertTriangle, tone: 'problem' },
   ];
 
   const advancedCount = ['holder', 'brand', 'category'].filter(key => filters[key] !== 'all').length + (filters.archived ? 1 : 0);
 
   return (
     <div className="space-y-4 pb-24 md:space-y-5">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm"><Wrench className="h-5 w-5" aria-hidden="true" /></span>
-          <div className="min-w-0">
-            <h2 className="text-lg font-black text-slate-900 md:text-xl">{t('tools.title')}</h2>
-            <p className="text-xs text-slate-500 md:text-sm">{isWorkerView ? t('tools.roleHint.worker') : context.isTeamLead && !context.canManageAll ? t('tools.roleHint.lead') : t('tools.description')}</p>
-          </div>
-        </div>
-        {canCreateTool(context) && (
-          <button
-            type="button"
-            onClick={() => setSheet({ type: 'create', unitIds: [] })}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-500"
-          >
+      <PageHeader
+        title={t('tools.title')}
+        description={isWorkerView ? t('tools.roleHint.worker') : context.isTeamLead && !context.canManageAll ? t('tools.roleHint.lead') : t('tools.description')}
+        actions={canCreateTool(context) && (
+          <button type="button" onClick={() => setSheet({ type: 'create', unitIds: [] })} className={PRIMARY_BUTTON}>
             <Plus className="h-4 w-4" aria-hidden="true" /> {t('tools.addTool')}
           </button>
         )}
-      </header>
+      />
 
-      <section aria-label={t('tools.kpi.label')} className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:gap-3">
-        {kpiTiles.map(tile => (
-          <Kpi
-            key={tile.key}
-            {...tile}
-            active={!filters.archived && filters.status === tile.key && (tile.key !== 'all' || !filtering)}
-            onClick={() => setFilter({ status: tile.key, archived: false })}
-          />
-        ))}
-      </section>
+      <StatStrip
+        t={t}
+        label={t('tools.kpi.label')}
+        items={kpiTiles.map(({ key, ...tile }) => ({ ...tile, id: key, status: dataStatus, onClick: () => setFilter({ status: key, archived: false }) }))}
+      />
 
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:p-4" aria-label={t('tools.filters.label')}>
+      <section className="space-y-2" aria-label={t('tools.filters.label')}>
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
             <label htmlFor={searchId} className="sr-only">{t('tools.searchPlaceholder')}</label>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
             <input
               id={searchId}
               type="search"
               value={filters.search}
               onChange={event => setFilter({ search: event.target.value })}
               placeholder={t('tools.searchPlaceholder')}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100"
+              className="app-field w-full pl-9 pr-3 text-[13px]"
             />
           </div>
           <button
             type="button"
             onClick={() => setFiltersOpen(open => !open)}
             aria-expanded={filtersOpen}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold md:hidden ${advancedCount ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-700'}`}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold md:hidden ${advancedCount ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700'}`}
           >
             <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
             {t('tools.filters.open')}{advancedCount ? ` (${advancedCount})` : ''}
@@ -387,7 +361,7 @@ export default function EquipmentTab({
               type="button"
               onClick={() => setFilter({ status: value })}
               aria-pressed={filters.status === value}
-              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold transition ${filters.status === value ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'}`}
+              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 transition ${filters.status === value ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
             >
               {['all', 'assigned', 'free', 'problems'].includes(value) ? t(`tools.statusFilter.${value}`) : t(`tools.condition.${value}`)}
             </button>
@@ -397,7 +371,7 @@ export default function EquipmentTab({
               type="button"
               onClick={() => setFilter({ mine: !filters.mine })}
               aria-pressed={filters.mine}
-              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${filters.mine ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'}`}
+              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 ${filters.mine ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
             >
               {t('tools.filters.mine')}
             </button>
@@ -407,7 +381,7 @@ export default function EquipmentTab({
               type="button"
               onClick={() => setFilter({ archived: !filters.archived })}
               aria-pressed={filters.archived}
-              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${filters.archived ? 'border-slate-700 bg-slate-700 text-white' : 'border-slate-200 bg-white text-slate-600'}`}
+              className={`min-h-10 shrink-0 rounded-md border px-2.5 text-xs font-semibold md:min-h-7 ${filters.archived ? 'border-slate-700 bg-slate-700 text-white' : 'border-slate-200 bg-white text-slate-600'}`}
             >
               {t('tools.filters.archived', { count: archivedCount })}
             </button>
@@ -416,44 +390,44 @@ export default function EquipmentTab({
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <span>{t('tools.results', { count: visibleUnits.length, groups: groups.length })}</span>
           {filtering && (
-            <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline">
+            <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline">
               <X className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.filters.clear')}
             </button>
           )}
         </div>
       </section>
 
-      <div className="space-y-3">
+      <div className={groups.length ? 'app-panel divide-y divide-slate-200 overflow-hidden' : ''}>
         {groups.map(group => {
           const open = isOpen(group.key);
           const assignable = group.units.filter(unit => canAssignTool(unit, context));
           const allSelected = assignable.length > 0 && assignable.every(unit => selection.has(unit.id));
           const panelId = `tool-group-${group.key.replace(/[^a-z0-9]/gi, '-')}`;
           return (
-            <article key={group.key} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <article key={group.key} >
               <button
                 type="button"
                 onClick={() => toggleGroup(group.key)}
                 aria-expanded={open}
                 aria-controls={panelId}
-                className="flex w-full items-center gap-3 p-3 text-left transition hover:bg-slate-50 md:p-4"
+                className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-slate-50 md:px-4"
               >
                 {group.imageURL ? (
-                  <img src={group.imageURL} alt="" className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover" />
+                  <img src={group.imageURL} alt="" className="h-9 w-9 shrink-0 rounded-md border border-slate-200 object-cover" />
                 ) : (
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-500"><Wrench className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-500"><Wrench className="h-4 w-4" aria-hidden="true" /></span>
                 )}
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-indigo-600">{group.brand || t('tools.group.noBrand')}</span>
-                    {group.category && <span className="text-[11px] font-semibold text-slate-400">{group.category}</span>}
+                <span className="grid min-w-0 flex-1 items-center gap-x-4 gap-y-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+                  <span className="order-2 flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-xs font-semibold text-slate-700">{group.brand || t('tools.group.noBrand')}</span>
+                    {group.category && <span className="text-xs text-slate-600">{group.category}</span>}
                   </span>
-                  <span className="line-clamp-2 break-words text-base font-black leading-tight text-slate-900 sm:line-clamp-1">{group.name || t('tools.group.noName')}</span>
-                  <span className="mt-1.5 flex flex-wrap gap-1.5">
+                  <span className="order-1 line-clamp-2 break-words text-sm font-semibold leading-tight text-slate-950 sm:line-clamp-1">{group.name || t('tools.group.noName')}</span>
+                  <span className="order-3 flex flex-wrap gap-1.5">
                     <Counter label={t('tools.counts.total')} value={group.counts.total} tone="bg-slate-100 text-slate-700" />
-                    <Counter label={t('tools.counts.assigned')} value={group.counts.assigned} tone="bg-blue-50 text-blue-800" />
+                    <Counter label={t('tools.counts.assigned')} value={group.counts.assigned} tone="bg-slate-100 text-slate-700" />
                     <Counter label={t('tools.counts.free')} value={group.counts.free} tone="bg-emerald-50 text-emerald-800" />
-                    <Counter label={t('tools.counts.problems')} value={group.counts.problems} tone={group.counts.problems ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-400'} />
+                    <Counter label={t('tools.counts.problems')} value={group.counts.problems} tone={group.counts.problems ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-500'} />
                     {group.units.some(unit => unit.loan) && (
                       <Counter label={t('tools.loan.counter')} value={group.units.filter(unit => unit.loan).length} tone="bg-amber-50 text-amber-800" />
                     )}
@@ -470,7 +444,7 @@ export default function EquipmentTab({
                     <div className="flex flex-wrap items-center gap-2 bg-slate-50 px-3 py-2 text-xs md:px-4">
                       {assignable.length > 1 && (
                         <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-slate-600">
-                          <input type="checkbox" checked={allSelected} onChange={() => toggleGroupSelection(group)} className="h-4 w-4 accent-indigo-600" />
+                          <input type="checkbox" checked={allSelected} onChange={() => toggleGroupSelection(group)} className="h-4 w-4 accent-blue-600" />
                           {t('tools.group.selectAll', { count: assignable.length })}
                         </label>
                       )}
@@ -478,7 +452,7 @@ export default function EquipmentTab({
                         <button
                           type="button"
                           onClick={() => setSheet({ type: 'modelPhoto', unitIds: [], groupKey: group.key })}
-                          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+                          className="app-key ml-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 font-bold"
                         >
                           <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.modelPhoto.button')}
                         </button>
@@ -507,7 +481,8 @@ export default function EquipmentTab({
           );
         })}
 
-        {groups.length === 0 && (
+        {groups.length === 0 && dataStatus !== 'ready' && <DataPending t={t} status={dataStatus} />}
+        {groups.length === 0 && dataStatus === 'ready' && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center">
             <Wrench className="mx-auto h-8 w-8 text-slate-300" aria-hidden="true" />
             <p className="mt-3 text-sm font-bold text-slate-800">
@@ -544,7 +519,7 @@ export default function EquipmentTab({
       {selectedUnits.length > 0 && (
         <div className="fixed inset-x-3 bottom-20 z-40 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 p-2.5 pl-4 text-white shadow-2xl md:bottom-6" role="region" aria-label={t('tools.selection.label')}>
           <span className="mr-auto text-sm font-bold">{t('tools.selection.count', { count: selectedUnits.length })}</span>
-          <button type="button" onClick={() => setSheet({ type: 'assign', unitIds: selectedUnits.map(unit => unit.id) })} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-bold hover:bg-indigo-400">
+          <button type="button" onClick={() => setSheet({ type: 'assign', unitIds: selectedUnits.map(unit => unit.id) })} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-500 px-3 py-2 text-xs font-bold hover:bg-blue-400">
             <UserCheck className="h-4 w-4" aria-hidden="true" /> {t('tools.selection.assign')}
           </button>
           <button

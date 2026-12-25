@@ -43,7 +43,7 @@ async function seedWorld({ mode = "assignee" } = {}) {
   await db.doc(`companies/${x}`).set({ ownerUid: ids.admX, scope: "company", equipmentMode: mode });
   await db.doc(`companies/${y}`).set({ ownerUid: ids.admY, scope: "company", equipmentMode: "assignee" });
   for (const [code, companyId] of [[a, x], [b, x], [c, y]]) {
-    await db.doc(`chantiers/${code}`).set({ code, name: `Chantier ${code}`, status: "active", mode: "company", companyId });
+    await db.doc(`chantiers/${code}`).set({ code, name: `Chantier ${code}`, status: "active", billingPlan: "pro", mode: "company", companyId });
   }
   const member = (uid, code, extra = {}) => db.doc(`chantier_members/${uid}_${code}`).set({
     userUid: uid, projectCode: code, firstName: "Prénom", name: uid, chantierRole: "member", terrainRole: "compagnon", status: "approved", ...extra,
@@ -264,4 +264,15 @@ test("syncEquipmentCompany : en mode assignee, un outil détenu reçoit teamProj
   synced = await tool(projectTool);
   assert.equal(synced.companyId, p.x);
   assert.equal(synced.teamProjectCode, undefined);
+});
+
+test("formule : parc de l'entreprise fermé quand aucun chantier n'a de formule payante", { skip }, async () => {
+  const w = await seedWorld();
+  const admin = as(w.ids.admX);
+  await db.doc(`chantiers/${w.a}`).update({ billingPlan: "essentiel" });
+  await listEquipmentHolders(db, admin, { companyId: w.x });
+  await db.doc(`chantiers/${w.b}`).update({ billingPlan: "essentiel" });
+  await rejectsWith(listEquipmentHolders(db, admin, { companyId: w.x }), "feature-requires-paid-plan");
+  await rejectsWith(setEquipmentManagers(db, admin, { uids: [] }), "feature-requires-paid-plan");
+  await rejectsWith(assignToHolder(db, admin, { equipmentId: w.depotTool, toUid: w.ids.w1 }), "feature-requires-paid-plan");
 });

@@ -78,10 +78,11 @@ test('en-tête d’export : nom d’opération prioritaire seulement s’il est 
   assert.deepEqual(exportHeaderLines(null), []);
 });
 
-test('page Entreprise / Projet : réservée aux administrateurs (chantier ou entreprise)', () => {
-  assert.equal(canOpenCompanyPage({ isAdmin: true }), true);
+test('onglet Entreprise : administrateur d’entreprise ou créateur, jamais un simple administrateur de chantier', () => {
+  assert.equal(canOpenCompanyPage({ isAdmin: true }), false);
   assert.equal(canOpenCompanyPage({ isCompanyAdmin: true, companyId: 'c1' }), true);
   assert.equal(canOpenCompanyPage({ isCompanyAdmin: true, companyId: ' ' }), false);
+  assert.equal(canOpenCompanyPage({ isCreatorWorkspace: true }), true);
   assert.equal(canOpenCompanyPage({}), false);
   assert.equal(canOpenCompanyPage(), false);
 });

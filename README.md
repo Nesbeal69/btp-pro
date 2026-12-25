@@ -1,19 +1,18 @@
-# React + Vite
+# BÂTIR+ PRO
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Coordination de chantier entre le terrain et le bureau : planning, réclamations, matériel, pointage, outillage, quitus, documents et sécurité. Aucun devis, facture client ni comptabilité.
 
-Currently, two official plugins are available:
+- Site et application : React + Vite, publiés par Vercel à chaque fusion dans `main`.
+- Serveur : Firebase (Firestore, Auth, Storage, Cloud Functions) dans `functions/`.
+- Règles de travail et design : `CLAUDE.md`, `docs/design-system.md`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Commande | Rôle |
+|---|---|
+| `npm run emulators`, puis `npm run emulators:seed` et `npm run dev:local` | Application locale avec des comptes fictifs |
+| `npm test` | Tests unitaires |
+| `npm run test:rules`, `test:functions-emulator`, `test:documents-rules`, `test:quitus-rules`, `test:company-rules`, `test:rehab-rules` | Tests sur émulateur |
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Ces tests tournent aussi sur chaque PR (`.github/workflows/tests.yml`). Mise en ligne, en-têtes, suivi des erreurs et mentions légales : [docs/lot4-preproduction.md](docs/lot4-preproduction.md).
 
 ## Notifications push (Firebase Cloud Messaging)
 
@@ -23,7 +22,19 @@ Les notifications persistées dans Firestore sont envoyées aux navigateurs insc
 
 L’interface propose le français (`fr`, langue par défaut et de repli), l’anglais (`en`), le portugais (`pt`) et le roumain (`ro`). Le choix est enregistré dans `localStorage` sous `btp:language`.
 
-Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/translations.js`, puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, complétez `supportedLanguages`, `languageNames`, `dateLocales` et `translations`. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
+Pour ajouter un texte, ajoutez la même clé dans chaque dictionnaire de `src/i18n/locales/` (`fr.js`, `en.js`, `pt.js`, `ro.js`), puis utilisez `t('namespace.key')` depuis `useTranslation()`. Pour ajouter une langue, créez son dictionnaire, puis complétez `languages.js`, `dictionaries.js` et `translations.js`. L'application charge le français et la langue active ; `translations.js` réunit les quatre langues pour les tests seulement. Les valeurs manquantes retombent sur le français. Les valeurs métier Firestore restent inchangées; seule leur présentation est traduite.
+
+## Onglet Pointage
+
+`src/components/pointage/` : `teamWeek.js` porte les filtres et les journées visées par les actions groupées (valider, corriger un oubli, absence / congé), `TeamWeekTable.jsx` le tableau, `TeamBulk.jsx` la barre et ses fenêtres. Une action groupée fait une écriture par journée et ne remplace jamais une journée déjà saisie. Aucune lecture Firestore dans l'onglet.
+
+## Onglet Matériel
+
+`src/components/requests/` pour l'affichage, `src/utils/materialRequests.js` pour les titres courts, les filtres et les compteurs. Demandes et droits viennent d'`App.jsx` : aucune lecture Firestore dans la page.
+
+## Page Réclamations
+
+`src/components/reclamations/` pour l'affichage, `src/utils/reclamations.js` pour les regroupements, la recherche et les compteurs. Données et droits viennent d'`App.jsx` : aucune lecture Firestore dans la page. `src/utils/reclamationText.js` calcule à l'affichage le titre court, la disponibilité citée ; zone et lieu (champs `building` / `apartment`) s'affichent tels que saisis. Regroupement (par lieu / par urgence) et affichage (cartes / liste) sont gardés sur l'appareil (`btp:reclamations:display`).
 
 ## Réclamations historiques sans équipe
 
@@ -46,6 +57,12 @@ Les anciens outils ne sont affectés que par un nom en texte libre (`assignedTo`
 
 1. Simulation (aucune écriture) : `npm --prefix functions run migrate:legacy-equipment -- --project batirplus --chantier CHANTIER-1433`
 2. Vérifiez `eligible` et `unresolved`, puis relancez avec `--apply`. Répétez pour chaque chantier ; le script est réexécutable.
+
+## Droits par chantier, comptes et module Réhab (Lot 1 Sécurité)
+
+Les droits par module (`canView*`, `canAddReclamation`, `canAddRequest`) sont portés par l'adhésion (`chantier_members`) ; un champ absent reprend celui du compte jusqu'à la migration. Le profil d'un autre membre ne se modifie que par `updateMemberProfile`, une inscription se refuse par `rejectAccount`, un compte se supprime par `deleteMyAccount`. Ordre de mise en service, simulation et retour arrière : [docs/lot1-migration-droits.md](docs/lot1-migration-droits.md).
+
+Abonnements et quotas (double paiement, alertes de facturation, chantiers en lecture seule après résiliation, stockage par formule) : [docs/lot2-abonnements-quotas.md](docs/lot2-abonnements-quotas.md).
 
 ## Notifications in-app : création côté serveur, une par destinataire
 
@@ -90,17 +107,17 @@ Sans horaire (ou s'il est invalide), l'horaire par défaut s'applique : lundi–
 
 Le bouton « ? » de l'en-tête (avant la cloche, libellé « Aide ») ouvre une fenêtre compacte : une recherche par mots-clés et les questions fréquentes, entièrement locale (aucun appel externe).
 
-- Contenu : `src/help/helpContent.js` (questions, profil, recherche) ; textes dans la section `help` de `src/i18n/translations.js` (FR/EN/PT/RO).
+- Contenu : `src/help/helpContent.js` (questions, profil, recherche) ; textes dans la section `help` de `src/i18n/locales/` (FR/EN/PT/RO).
 - Les réponses citent les libellés réels des boutons via `HELP_LABEL_KEYS` (`{{assignDay}}`, `{{enterDay}}`…), donc restent justes dans chaque langue.
 - Profil : réponses différentes pour les administrateurs, les responsables (chef d'équipe) et les membres. Les questions fréquentes ne proposent jamais à un compagnon une action réservée (`suggestFor` : assigner, valider les pointages, horaires, équipes) ; ces questions restent trouvables par la recherche, avec la réponse adaptée. Un onglet inaccessible (`hasAccess`) n'a pas de lien « Ouvrir ».
 - Ajouter une question : une entrée dans `HELP_QUESTIONS` puis `help.questions.<id>` (`q`, `answer` ou `answerManager`/`answerMember`, `keywords`) dans les 4 langues ; `src/help/helpContent.test.js` vérifie les clés et les onglets.
 
-## Formules Essentiel (gratuite) / Pro (payante), limites imposées côté serveur
+## Formules Essentiel, Équipe, Pro et Entreprise, limites imposées côté serveur
 
-**Essentiel est gratuit** et s'applique à tout chantier sans abonnement actif ; **Pro est la seule offre payante** (mensuelle ou annuelle, abonnement Stripe de l'entreprise, section suivante). Les limites sont toujours actives et imposées par le serveur ; aucune variable d'environnement ne les désactive.
+**Essentiel est gratuit** et s'applique à tout chantier sans abonnement actif. **Équipe, Pro et Entreprise sont payantes** (abonnement Stripe de l'entreprise, section suivante). Les limites exactes (chantiers, équipes, comptes, stockage) sont dans `functions/billingPlans.js`, seule source de vérité ; aucune variable d'environnement ne les désactive.
 
-- `essentiel` : 1 chantier actif par compte (un chantier archivé ne compte plus), 1 équipe active par chantier, 1 administrateur + **5 membres approuvés au maximum** (6 comptes au total), dont 1 chef d'équipe au plus, profils terrain compagnon / compagnon intérimaire / intervenant uniquement (direction de chantier et bureau de coordination : Pro). `pro` : illimité. Les deux incluent tous les outils terrain.
-- La formule appliquée est sur le chantier (`chantiers/{code}.billingPlan`), écrite par le webhook Stripe d'après l'abonnement de l'entreprise. Chantiers sans le champ (antérieurs aux formules, dits historiques) : **Pro pour eux-mêmes**, et **isolés** : ils ne rendent pas le compte Pro, ne comptent pas dans son quota de chantiers et se réactivent librement. Formule d'un compte (quota de chantiers, formule des nouveaux chantiers) : celle de l'abonnement de son entreprise si elle en a déjà eu un (sans abonnement actif : Essentiel), sinon Pro si l'un de ses chantiers non historiques l'est, sinon Essentiel.
+- La formule appliquée est sur le chantier (`chantiers/{code}.billingPlan`), écrite par le webhook Stripe d'après l'abonnement de l'entreprise. Un chantier sans ce champ est Essentiel.
+- Fin d'abonnement, stockage et alertes : [docs/lot2-abonnements-quotas.md](docs/lot2-abonnements-quotas.md).
 - Source de vérité : Cloud Functions appelables (`functions/projectAdmin.js`, région `europe-west9`), règles partagées dans `functions/billingPlans.js` :
   - `createChantier` : quota de chantiers actifs, code unique, adhésion administrateur (rôle Pro remplacé par chef d'équipe en Essentiel) ;
   - `setChantierArchived` : archivage / désarchivage par l'administrateur ; le désarchivage vérifie le quota du propriétaire ;
@@ -209,3 +226,30 @@ Le délai est un nombre entier de minutes de 0 à 1440 ; `false` désactive la c
 La transaction empêche les créations concurrentes en double et une seule tentative FCM est réclamée par notification. Comme FCM n'offre pas de transaction avec Firestore, une panne après cette réclamation peut empêcher la livraison ; les échecs sont journalisés et ne sont pas automatiquement renvoyés. La vérification parcourt chaque minute les feuilles et RDV des dates concernées, ce qui entraîne des lectures Firestore proportionnelles à leur nombre.
 
 Déploiement : `firebase deploy --project batirplus --only functions:sendScheduledReminders,functions:sendNotificationPush`, puis redéployer le client web. Le déploiement planifié nécessite Cloud Scheduler et la facturation Firebase.
+
+## Accueil personnalisable
+
+Bouton « Personnaliser » de l'accueil : modèle par rôle (Chef d'équipe, Conducteur, Admin), liste unique des widgets permis (recherche, catégories, aperçu, « Actif » / « Ajouter », ordre des actifs par poignée ou flèches), réinitialisation. Bouton « Réorganiser » : déplacement direct des cartes sur l'accueil, à la souris ou au doigt par leur poignée, ou avec les flèches (`DashboardReorder.jsx`) ; hors de ce mode, aucun geste n'est actif. Échap annule le geste en cours. Rien n'est enregistré avant « Enregistrer ».
+
+- **Widgets et modèles** : `src/utils/dashboardLayout.js`. Un modèle ne change que l'affichage : un widget hors droits n'est ni affiché ni proposé. Ajouter un widget : une entrée dans `DASHBOARD_WIDGETS` (droit exigé, catégorie, taille) et dans chaque modèle, son rendu dans `src/components/dashboard/DashboardWidgets.jsx` ou dans `panels` (`App.jsx`), son icône et sa couleur dans `widgetStyle.js` (pêche = matériel, lilas = heures pointées, vert = équipe terrain, bleu / ardoise = le reste, dont les réclamations ; contrastes WCAG AA testés), son nom dans `dashboard.widgets` et sa description dans `dashboard.customize.description` (4 langues).
+- **Données** : dérivées des lectures déjà en place dans `App.jsx` (aucune requête ajoutée). Les heures suivent les règles de l'onglet Pointage (`src/utils/dashboardData.js`).
+- **Préférences** : champ `dashboardPrefs` de `users/{uid}`, lu avec le profil à la connexion, une écriture par enregistrement. Copie dans le stockage local (`btp:dashboard:{uid}`), utilisée si l'écriture est refusée ou impossible ; la version la plus récente gagne. Les préférences de la version 1 sont reprises à la lecture (`upgradePreferences`), sans écriture ; l'ancien widget `rdvToday` y est fusionné dans « Réclamations » (`reclamationsOpen`).
+- **Déploiement** : `firebase deploy --project batirplus --only firestore:rules` avant le client web. Sans cette règle, les préférences restent sur l'appareil.
+
+## Quitus
+
+Onglet `quitus` (`src/components/quitus/`), partagé entre les membres du chantier et indépendant du module Réhab, qui reste réservé à son compte.
+
+- **Dossiers** (`chantiers/{code}/quitusForms`) : un dossier = un formulaire. Il se crée d'une page blanche ou d'un modèle (`quitusModel.js`, textes dans `src/i18n/locales/`, 4 langues). Jamais supprimé, il s'archive : il n'est plus proposé, mais ses quitus restent consultables.
+- **Réclamations** : le dossier « Réclamations » (`RECLAMATION_FORM_ID`, quitus « Levée de réclamation ») existe d'office sur chaque chantier, sans document ni lecture en plus : il n'est enregistré que s'il est personnalisé. Un quitus fait depuis une réclamation y est classé, sauf si un responsable désigne un autre dossier (`forReclamations`). Le dossier désigné ne s'archive pas dans l'écran.
+- **Quitus** (`chantiers/{code}/quitus`) : créé dans un dossier existant et non archivé (contrôle des règles Firestore, une lecture par création). Chaque quitus garde une copie des champs de son formulaire. Une fois signé, il ne peut plus être modifié ni supprimé ; le champ `revision` refuse un enregistrement parti d'une version dépassée. Les quitus créés directement depuis un modèle avant cette règle restent dans un dossier « Ancien modèle ».
+- **Droits** : les dossiers, les formulaires et le suivi reviennent aux administrateurs du chantier et aux membres à qui ils cochent « Peut gérer les quitus » (`chantier_members.canManageQuitus`, pour ce chantier seulement, remis à zéro à chaque validation d'accès). Tout membre approuvé crée, complète et fait signer un brouillon.
+- **Écrans** : gestion sur ordinateur (64rem et plus) pour les responsables ; ailleurs, parcours terrain (choisir un dossier, remplir, signer, PDF, ses propres quitus). La taille d'écran ne change que l'affichage : les règles contrôlent le droit, et tout membre approuvé peut lire les quitus du chantier.
+- **Liste** : dans un dossier, du plus récemment créé au plus ancien (`createdAt`, puis identifiant) ; `createdAt` ne change jamais. Tableau à colonnes au choix (ID, enregistré par, dates, statut, client et lieu, champs du formulaire), choix gardé par dossier dans `users/{uid}.quitusColumns` avec repli localStorage. Dossiers, recherche et filtres ne portent que sur les quitus déjà chargés (« 50+ » s'il en reste) ; rien n'est copié dans Documents.
+- **En-tête du PDF** : réglé par dossier dans l'éditeur (`quitusForms.header` : logo, entreprise, titre, introduction, pied de page avec la mention BÂTIR+ PRO, masquable). Facultatif : il s'ajoute comme un champ et reprend alors les informations d'entreprise d'un autre dossier du chantier. Un brouillon suit l'en-tête du dossier ; la signature en copie une version dans le quitus (`header`), figée ensuite. Logo : Storage `quitusLogos/{code}/{dossier}/`, JPEG de 600 px au plus, jamais remplacé ni supprimé car un quitus signé peut y faire référence. Aucune lecture Firestore ajoutée dans l'application ; une lecture côté règles par envoi de logo pour le dossier, une pour l'adhésion.
+- **Modèles personnels** : « Enregistrer comme modèle » dans l'éditeur, 20 au plus, dans `users/{uid}.quitusTemplates` (profil déjà lu à la connexion : aucune lecture ajoutée), donc disponibles sur tous les chantiers du compte. Le logo n'est pas copié : son fichier appartient au chantier.
+- **Photos** : Storage `quitus/{code}/{id}/`, JPEG de 1 600 px au plus, figées à la signature.
+- **Coûts** : aucune lecture hors de l'onglet ouvert ; 50 quitus par page dans l'ordre de création, les plus anciens à la demande. Seule la première page est suivie en direct ; un quitus plus ancien est actualisé localement après son enregistrement.
+- La signature au doigt n'est pas une signature électronique certifiée.
+
+Tests : `node --test src/components/quitus/quitus.test.js` et `npm run test:quitus-rules`.

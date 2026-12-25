@@ -2,11 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
+  PAYMENT_GRACE_DAYS,
+  hasFullPlan, suggestedPlanId,
   ALL_TERRAIN_ROLES,
   BILLING_ACTIONS,
   BILLING_PLANS,
   ESSENTIEL_TERRAIN_ROLES,
   FIELD_FEATURES,
+  FIRST_PAID_PLAN_ID,
+  PAID_FEATURES,
+  isPaidFeatureLocked,
   LIMIT_REASON_ACTIONS,
   accountBillingPlanId,
   allowedTerrainRoles,
@@ -27,6 +32,7 @@ import {
   PAID_SUBSCRIPTION_STATUSES,
   companyBillingPlanId,
   effectiveAccountPlanId,
+  accountsNearLimit,
 } from './billingPlans.js';
 
 const require = createRequire(import.meta.url);
@@ -41,6 +47,7 @@ test('la copie navigateur reste alignée sur les règles du serveur', () => {
     assert.equal(front.maxTeamLeadsPerProject, back.maxTeamLeadsPerProject, id);
     assert.equal(front.maxMembersPerProject, back.maxMembersPerProject, id);
     assert.equal(front.maxMissionsPerProject, back.maxMissionsPerProject, id);
+    assert.equal(front.maxAccounts, back.maxAccounts, id);
   }
   assert.deepEqual(Object.keys(BILLING_PLANS).sort(), Object.keys(server.PLAN_LIMITS).sort());
   assert.deepEqual([...ALL_TERRAIN_ROLES], [...server.ALL_TERRAIN_ROLES]);
@@ -87,22 +94,35 @@ test('Essentiel : direction de chantier et bureau de coordination réservés à 
   assert.deepEqual(allowedTerrainRoles('pro'), ALL_TERRAIN_ROLES);
 });
 
-test('tous les outils terrain restent inclus dans les deux formules', () => {
+test('Outillage et Quitus : fermés en Essentiel, ouverts dès Équipe, comme le serveur', () => {
+  assert.equal(FIRST_PAID_PLAN_ID, 'equipe');
+  assert.deepEqual([...PAID_FEATURES], [...server.PAID_FEATURES]);
+  for (const [billingPlan, locked] of [['essentiel', true], ['equipe', false], ['pro', false], ['entreprise', false], [undefined, true], ['gold', true]]) {
+    for (const feature of PAID_FEATURES) assert.equal(isPaidFeatureLocked({ billingPlan }, feature), locked, `${billingPlan}:${feature}`);
+    assert.equal(server.hasPaidFeatures(server.projectPlanId({ billingPlan })), !locked, String(billingPlan));
+    assert.equal(isPaidFeatureLocked({ billingPlan }, 'reclamations'), false);
+  }
+  assert.equal(isPaidFeatureLocked(null, 'tools'), false);
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.USE_PAID_FEATURE, 'essentiel'), 'equipe');
+  assert.equal(billingActionFromError({ details: { reason: 'feature-requires-paid-plan' } }), 'usePaidFeature');
+});
+
+test('les autres outils terrain restent inclus dans toutes les formules', () => {
   for (const plan of Object.values(BILLING_PLANS)) {
-    for (const feature of ['planning', 'pointage', 'reclamations', 'requests', 'tools', 'security', 'chat', 'help']) {
+    for (const feature of ['planning', 'pointage', 'reclamations', 'requests', 'security', 'chat', 'help']) {
       assert.equal(isFeatureIncluded(plan, feature), true, `${plan.id}:${feature}`);
     }
-    assert.deepEqual(plan.features, FIELD_FEATURES);
+    assert.deepEqual(plan.features, plan.id === 'essentiel' ? FIELD_FEATURES : [...FIELD_FEATURES, ...PAID_FEATURES]);
   }
   assert.equal(isFeatureIncluded(null, 'planning'), true);
 });
 
-test('chantiers existants sans formule : Pro', () => {
+test('chantiers sans formule : Essentiel', () => {
   assert.equal(projectBillingPlanId(null), null);
-  assert.equal(projectBillingPlanId({ code: 'OLD' }), 'pro');
+  assert.equal(projectBillingPlanId({ code: 'OLD' }), 'essentiel');
   assert.equal(projectBillingPlanId({ billingPlan: 'essentiel' }), 'essentiel');
-  assert.equal(projectBillingPlanId({ billingPlan: 'gold' }), 'pro');
-  assert.equal(resolveBillingPlan({ project: { code: 'OLD' } }), BILLING_PLANS.pro);
+  assert.equal(projectBillingPlanId({ billingPlan: 'gold' }), 'essentiel');
+  assert.equal(resolveBillingPlan({ project: { code: 'OLD' } }), BILLING_PLANS.essentiel);
   assert.equal(resolveBillingPlan({ project: { billingPlan: 'essentiel' } }), BILLING_PLANS.essentiel);
   assert.equal(resolveBillingPlan(), null);
   assert.equal(billingPlanId(' Essentiel '), 'essentiel');
@@ -113,9 +133,9 @@ test('formule du compte et passage en Pro', () => {
   const owned = extra => ({ createdByUid: 'u1', status: 'active', ...extra });
   assert.equal(accountBillingPlanId([], { uid: 'u1' }), null);
   assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' })], { uid: 'u1' }), 'essentiel');
-  // Chantier historique (sans billingPlan) : isolé, il ne rend pas le compte Pro.
+  // Chantier sans billingPlan : Essentiel, il ne rend pas le compte Pro.
   assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), owned({})], { uid: 'u1' }), 'essentiel');
-  assert.equal(accountBillingPlanId([owned({})], { uid: 'u1' }), null);
+  assert.equal(accountBillingPlanId([owned({})], { uid: 'u1' }), 'essentiel');
   assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), owned({ billingPlan: 'pro' })], { uid: 'u1' }), 'pro');
   assert.equal(accountBillingPlanId([owned({ billingPlan: 'essentiel' }), { createdByUid: 'u2', billingPlan: 'pro' }], { uid: 'u1' }), 'essentiel');
   // Un chantier archivé garde sa formule pour le compte (même calcul que le serveur).
@@ -125,16 +145,23 @@ test('formule du compte et passage en Pro', () => {
   assert.equal(canUpgradeToPro(null), false);
 });
 
-test('chantiers actifs : un chantier archivé ou historique ne compte plus', () => {
+test('chantiers actifs : archivé ou en lecture seule, il ne compte plus', () => {
   const projects = [
     { code: 'A', createdByUid: 'u1', status: 'active', billingPlan: 'essentiel' },
     { code: 'B', createdByUid: 'u1', billingPlan: 'pro' },
     { code: 'C', createdByUid: 'u1', status: 'archived', billingPlan: 'essentiel' },
     { code: 'D', createdByUid: 'u1', status: 'active' },
+    { code: 'R', createdByUid: 'u1', status: 'readonly', billingPlan: 'essentiel' },
     { code: 'E', createdByUid: 'u2', status: 'active', billingPlan: 'essentiel' },
     null,
   ];
-  assert.equal(countActiveProjects(projects, { uid: 'u1' }), 2, 'D (historique) hors quota');
+  assert.equal(countActiveProjects(projects, { uid: 'u1' }), 3, 'D (sans formule) compté, R (lecture seule) non');
+  // Entreprise : tous ses chantiers quel que soit le créateur, jamais ceux d'une autre.
+  const company = [
+    { createdByUid: 'u1' }, { createdByUid: 'u2', companyId: 'c1' }, { createdByUid: 'u3', billingCompanyId: 'c1' },
+    { createdByUid: 'u1', companyId: 'c2' }, { createdByUid: 'u2' },
+  ];
+  assert.equal(countActiveProjects(company, { uid: 'u2', companyId: 'c1', ownerUid: 'u1' }), 3);
   assert.equal(countActiveProjects(projects, {}), 0);
   assert.equal(countActiveProjects(undefined, { uid: 'u1' }), 0);
   assert.equal(isArchivedProject(projects[2]), true);
@@ -175,7 +202,7 @@ test('erreurs des Cloud Functions → message de limite et lien vers Pro', () =>
 
 test('Essentiel gratuit : 1 administrateur + 5 membres (chef d’équipe compris), le 6e membre est refusé', () => {
   assert.deepEqual([...PAID_BILLING_PLAN_IDS], [...server.PAID_PLAN_IDS]);
-  assert.deepEqual([...PAID_BILLING_PLAN_IDS], ['pro']);
+  assert.deepEqual([...PAID_BILLING_PLAN_IDS], ['equipe', 'pro', 'entreprise']);
   const code = 'CHT-1';
   const memberships = [
     { projectCode: code, status: 'approved', chantierRole: 'admin' },
@@ -214,15 +241,64 @@ test('formule réelle : abonnement de l’entreprise prioritaire, aligné sur le
   assert.equal(effectiveAccountPlanId(), 'essentiel');
 });
 
-test('anciens chantiers (sans formule) : Pro pour eux-mêmes, sans forcer la formule du compte', () => {
-  const legacy = { code: 'OLD', createdByUid: 'u1', status: 'active' };
-  // Bandeau et barre du haut : formule du projet actif.
-  assert.equal(projectBillingPlanId(legacy), 'pro');
-  // Compte Pro par abonnement : Pro, même avec seulement d'anciens chantiers.
-  assert.equal(effectiveAccountPlanId({ company: { subscriptionStatus: 'active', plan: 'pro' }, projects: [legacy], uid: 'u1' }), 'pro');
-  // Sans abonnement : comme le serveur, un ancien chantier ne rend pas le compte Pro…
-  assert.equal(effectiveAccountPlanId({ projects: [legacy], uid: 'u1' }), 'essentiel');
-  // …mais il n'occupe pas de place dans le quota : la création reste possible.
-  assert.equal(countActiveProjects([legacy], { uid: 'u1' }), 0);
-  assert.equal(checkBillingLimit({ action: BILLING_ACTIONS.CREATE_PROJECT, plan: BILLING_PLANS.essentiel, used: 0 }).allowed, true);
+test('stockage : mêmes limites que le serveur', () => {
+  for (const [id, plan] of Object.entries(BILLING_PLANS)) assert.equal(plan.maxStorageBytes, server.PLAN_LIMITS[id].maxStorageBytes, id);
+});
+
+test('comptes : alerte dès 80 %, jamais sans plafond', () => {
+  assert.equal(accountsNearLimit({ used: 9, limit: 12 }), null);
+  assert.deepEqual(accountsNearLimit({ used: 10, limit: 12 }), { used: 10, limit: 12 });
+  assert.equal(accountsNearLimit({ used: null, limit: null }), null);
+  assert.equal(accountsNearLimit(undefined), null);
+});
+
+test('paiement en retard : formule gardée pendant le délai de grâce, comme le serveur', () => {
+  const company = offset => ({ plan: 'pro', subscriptionStatus: 'past_due', graceUntil: { toMillis: () => Date.now() + offset } });
+  for (const offset of [60_000, -60_000]) assert.equal(companyBillingPlanId(company(offset)), server.companyPlanId(company(offset)));
+  assert.equal(companyBillingPlanId(company(60_000)), 'pro');
+  assert.equal(companyBillingPlanId(company(-60_000)), 'essentiel');
+});
+
+test('Équipe, Pro et Entreprise : plafonds, rôles et anciens Pro sans limite', () => {
+  assert.deepEqual(['essentiel', 'equipe', 'pro', 'entreprise'].map(id => BILLING_PLANS[id].maxAccounts), [6, 12, 30, 75]);
+  for (const id of ['essentiel', 'equipe', 'pro', 'entreprise', null]) {
+    assert.equal(hasFullPlan(id), id !== 'essentiel' && id !== 'equipe', String(id));
+    if (id) assert.equal(hasFullPlan(id), server.isFullPlan(id));
+    if (id) assert.deepEqual([...allowedTerrainRoles(id)], [...server.allowedTerrainRoles(id)], id);
+  }
+  assert.equal(server.accountLimit('pro', {}), null, 'souscrit avant les plafonds');
+  assert.equal(server.accountLimit('pro', { offersVersion: server.OFFERS_VERSION }), 30);
+  assert.equal(server.accountLimit('pro', { offersVersion: server.OFFERS_VERSION, accountLimit: 40 }), 40);
+  assert.equal(server.accountLimit('equipe', {}), 12);
+  assert.equal(server.accountLimit('entreprise', { accountLimit: 120 }), 120, 'sur devis');
+  const owned = billingPlan => ({ createdByUid: 'u1', billingPlan });
+  const mixed = [owned('equipe'), owned('entreprise'), owned('essentiel')];
+  assert.equal(accountBillingPlanId(mixed, { uid: 'u1' }), 'entreprise');
+  assert.equal(server.accountPlanId(mixed), 'entreprise');
+});
+
+test('formule conseillée : la plus petite qui lève la limite', () => {
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, 'essentiel'), 'equipe');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.CREATE_TEAM, 'essentiel'), 'pro');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.DELEGATE_ADMIN, 'equipe'), 'pro');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'equipe'), 'pro');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'pro'), 'entreprise');
+  assert.equal(suggestedPlanId(BILLING_ACTIONS.ADD_ACCOUNT, 'entreprise'), 'entreprise');
+});
+
+test('délais de paiement des CGU alignés sur le serveur', () => {
+  assert.deepEqual({ ...PAYMENT_GRACE_DAYS }, { ...server.PAYMENT_GRACE_DAYS });
+});
+
+// Les CGU annoncent ces limites et ce délai : ils doivent rester ceux du serveur.
+test('stockage et délai de choix annoncés identiques à ceux du serveur', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const client = await import('./billingPlans.js');
+  const { createRequire } = await import('node:module');
+  const server = createRequire(import.meta.url)('../../functions/billingPlans.js');
+  for (const plan of ['essentiel', 'equipe', 'pro', 'entreprise']) {
+    assert.equal(client.BILLING_PLANS[plan].maxStorageBytes, server.PLAN_LIMITS[plan].maxStorageBytes);
+  }
+  const lock = await readFile(new URL('../../functions/projectLock.js', import.meta.url), 'utf8');
+  assert.equal(Number(lock.match(/PROJECT_CHOICE_DAYS = (\d+);/)[1]), client.PROJECT_CHOICE_DAYS);
 });

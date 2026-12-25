@@ -209,11 +209,9 @@ Relevés dans le code le 22 décembre 2026. Vérifier qu'ils existent encore. Le
 |---|---|
 | Les CGU annoncent un accès gratuit « pendant la phase de lancement » et des offres « Multi-chantiers » et « Sur-mesure » sur devis ; la page vend Pro à 89 €/mois. **À faire trancher par le propriétaire.** | `PrivacyFooter.jsx`, section 5 des CGU |
 | Halos flous (section sombre, appel final) et surtitre à chaque section | `Vitrine.jsx` |
-| Textes de 11 px | Badges des offres |
 | Sélecteur de langue mobile de 40 px, sous les 44 px visés (partagé avec l'application) | `LanguageSelector.jsx` |
 | Pas de FAQ, pas de `tabular-nums` sur les prix | `Vitrine.jsx` |
 | Pas de meta description ni d'Open Graph ; titre réduit au nom | `index.html` |
-| Vitrine importée directement dans `App.jsx`, donc livrée avec le paquet principal (1,87 Mo avant compression) | `App.jsx` |
 
 ## 6. Audit avant livraison
 
