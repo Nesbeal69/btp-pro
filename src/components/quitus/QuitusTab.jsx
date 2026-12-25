@@ -59,7 +59,7 @@ function FolderRow({ t, folder, forReclamations, total, canEdit, onOpen, onEdit,
 
 // Dossiers, dossier ouvert ou recherche dans tous les dossiers, sans accès réseau (testé en rendu serveur).
 export function QuitusView({
-  t, locale, items, forms, loading, error, hasMore, loadingMore, onMore, context, folderId, onFolder, search, onSearch, status, onStatus,
+  t, locale, items, forms, loading, error, hasMore, loadingMore, onMore, context, folderId, onFolder, archives = false, onArchives, search, onSearch, status, onStatus,
   columns = {}, onColumns, onNew, onOpen, onDelete, onNewForm, onEditForm, onCopyForm, onArchiveForm, onReclamationForm,
 }) {
   const shown = useMemo(() => filterQuitus(items, { search, status }), [items, search, status]);
@@ -68,13 +68,18 @@ export function QuitusView({
   const total = value => `${value}${hasMore ? '+' : ''}`;
   const count = wanted => total(items.filter(item => item.status === wanted).length);
   const folder = folderId ? folders.find(entry => entry.id === folderId) : null;
+  // Dossiers archivés : à part, derrière le bouton « Archives ».
+  const archivedFolders = folders.filter(entry => entry.state === 'archived');
+  const listed = archives ? archivedFolders : ['active', 'legacy'].flatMap(state => folders.filter(entry => entry.state === state));
+  const inArchives = archives && !folder;
   const filtered = Boolean(search.trim()) || status !== 'all';
   const filter = wanted => () => onStatus(status === wanted ? 'all' : wanted);
   const canWrite = !context.readOnly;
   const canEdit = context.canManage && canWrite;
   const folderName = item => documentName(item, forms, t);
-  const inFolder = folder ? new Set(folder.items.map(item => item.id)) : null;
-  const rows = folder ? shown.filter(item => inFolder.has(item.id)) : shown;
+  const scope = folder ? folder.items : archives ? archivedFolders.flatMap(entry => entry.items) : null;
+  const inScope = scope && new Set(scope.map(item => item.id));
+  const rows = inScope ? shown.filter(item => inScope.has(item.id)) : shown;
   const visible = folder ? folderColumns(folder).filter(column => isColumnShown(column, columns[folder.id] || EMPTY)) : SEARCH_COLUMNS;
   const table = <QuitusTable t={t} locale={locale} caption={folder ? folder.name : t('quitus.title')} items={rows} columns={visible} context={context} folderName={folderName} onOpen={onOpen} onDelete={onDelete} />;
   return (
@@ -82,7 +87,7 @@ export function QuitusView({
       <PageHeader
         title={t('quitus.title')}
         description={t('quitus.description')}
-        actions={canWrite && (
+        actions={canWrite && !inArchives && (
           <>
             {canEdit && !folder && <button type="button" disabled={loading} onClick={onNewForm} className={SECONDARY_BUTTON}><Folder className="h-4 w-4" aria-hidden="true" />{t('quitus.newForm')}</button>}
             {(!folder || folder.state === 'active') && <button type="button" disabled={loading} onClick={() => onNew(folder?.form || null)} className={PRIMARY_BUTTON}><Plus className="h-4 w-4" aria-hidden="true" />{t('quitus.new')}</button>}
@@ -90,7 +95,7 @@ export function QuitusView({
         )}
       />
       {context.readOnly && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t('quitus.readOnly')}</p>}
-      {!folder && (
+      {!folder && !archives && (
         <StatStrip
           label={t('quitus.title')}
           items={[
@@ -100,9 +105,15 @@ export function QuitusView({
           ]}
         />
       )}
+      {inArchives && (
+        <div className="flex flex-wrap items-center gap-2" data-quitus-archives>
+          <button type="button" autoFocus onClick={() => onArchives(false)} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.folders.all')}</button>
+          <h3 className="min-w-0 flex-1 break-words text-base font-bold text-slate-950">{t('quitus.folders.archives')}</h3>
+        </div>
+      )}
       {folder && (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" autoFocus onClick={() => onFolder('')} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.folders.all')}</button>
+          <button type="button" autoFocus onClick={() => onFolder('')} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t(archives ? 'quitus.folders.archives' : 'quitus.folders.all')}</button>
           <h3 className="min-w-0 flex-1 break-words text-base font-bold text-slate-950">{folder.name}{folder.state !== 'active' && <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{t(`quitus.folders.${folder.state}Tag`)}</span>}</h3>
           {canEdit && folder.state === 'active' && <button type="button" onClick={() => onEditForm(folder.form)} className={CANCEL_BUTTON}><Pencil className="h-4 w-4" aria-hidden="true" />{t('quitus.edit')}</button>}
           {canEdit && folder.id === reclamationId && <ReclamationTag t={t} />}
@@ -113,6 +124,7 @@ export function QuitusView({
       <div className="flex flex-wrap gap-2">
         <SearchField value={search} onChange={onSearch} label={t('quitus.search')} />
         <Segmented quiet label={t('quitus.statusLabel')} value={status} onChange={onStatus} options={['all', 'draft', 'signed'].map(id => ({ id, text: t(`quitus.filter.${id}`) }))} className="w-full sm:w-auto" />
+        {!folder && !archives && archivedFolders.length > 0 && <button type="button" onClick={() => onArchives(true)} className={CANCEL_BUTTON}><Archive className="h-4 w-4" aria-hidden="true" />{t('quitus.folders.archives')} <span className="tabular-nums">({archivedFolders.length})</span></button>}
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
       {loading ? (
@@ -123,18 +135,18 @@ export function QuitusView({
           {items.length > 0 && status !== 'draft' && <p className="text-[13px] tabular-nums text-slate-600">{t('quitus.loadedCount', { count: total(items.length) })}</p>}
           {folder || filtered
             ? (rows.length ? table : !error && <EmptyState title={t(filtered ? 'quitus.noResults' : 'quitus.folders.empty')} />)
-            : folders.length ? (
+            : listed.length ? (
               <ul className="app-panel divide-y divide-slate-200">
-                {['active', 'legacy', 'archived'].flatMap(state => folders.filter(entry => entry.state === state)).map(entry => (
+                {listed.map(entry => (
                   <FolderRow key={entry.id} t={t} folder={entry} forReclamations={canEdit && entry.id === reclamationId} total={total} canEdit={canEdit} onOpen={onFolder} onEdit={onEditForm} onCopy={onCopyForm} onArchive={onArchiveForm} />
                 ))}
               </ul>
-            ) : !error && (
+            ) : !error && (archives ? <EmptyState title={t('quitus.folders.noArchives')} /> : (
               <EmptyState
                 title={t('quitus.noForms')} description={t(canEdit ? 'quitus.noFormsManager' : 'quitus.noFormsMember')}
                 action={canEdit && <button type="button" onClick={onNewForm} className={SECONDARY_BUTTON}><Plus className="h-4 w-4" aria-hidden="true" />{t('quitus.newForm')}</button>}
               />
-            )}
+            ))}
           {hasMore && (
             <div className="flex flex-col items-center gap-2">
               {folder && !filtered && <p className="text-center text-[13px] text-slate-600" data-quitus-older>{t('quitus.folders.older', { count: items.length })}</p>}
@@ -222,6 +234,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const [error, setError] = useState('');
   const [formsReady, setFormsReady] = useState(false);
   const [folderId, setFolderId] = useState('');
+  const [archives, setArchives] = useState(false); // dossiers archivés affichés à la place des autres
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [loadingMore, setLoadingMore] = useState(false);
@@ -307,7 +320,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const thenFill = editing?.thenFill === true;
   const keepDraft = useCallback(form => { keptEditor = form ? { projectCode, form, thenFill } : null; }, [projectCode, thenFill]);
   const show = action => { setPicking(''); action(); window.scrollTo(0, 0); };
-  const fill = form => show(() => { setFolderId(form.id); setOpen(createQuitus(form, origin)); });
+  const fill = form => show(() => { setArchives(false); setFolderId(form.id); setOpen(createQuitus(form, origin)); });
   const edit = (form, options = {}) => show(() => setEditing({ form, ...options }));
 
   // Depuis une réclamation : son quitus s'ouvre directement, sinon un nouveau dans le dossier prévu, sinon on choisit.
@@ -366,7 +379,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
           setSearch('');
           setStatus('all');
           if (thenFill) fill(stored);
-          else setFolderId(form.id);
+          else { setArchives(false); setFolderId(form.id); }
         }}
       />
       {confirmation}
@@ -385,7 +398,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   return (
     <>
       {!managing ? <QuitusField {...shared} onFill={fill} /> : <QuitusView
-        {...shared} folderId={folderId} onFolder={id => { setFolderId(id); setSearch(''); setStatus('all'); }} search={search} onSearch={setSearch} status={status} onStatus={setStatus}
+        {...shared} folderId={folderId} onFolder={id => { setFolderId(id); setSearch(''); setStatus('all'); }} archives={archives} onArchives={value => { setArchives(value); setSearch(''); setStatus('all'); }} search={search} onSearch={setSearch} status={status} onStatus={setStatus}
         columns={columns} onColumns={setChoosing}
         onNew={form => (form ? fill(form) : setPicking('folder'))}
         onNewForm={() => setPicking('form')} onEditForm={form => edit(form)}

@@ -72,7 +72,7 @@ test('liste : une ligne par lieu, titre court, détail réservé à la fiche', (
   const byUnit = render({}, { grouping: 'unit', layout: 'list' });
   assert.equal(count(byUnit, /<li data-entry/g), 2);
   assert.ok(!byUnit.includes('<article'));
-  for (const text of ['truncate', 'complaints.history[1]', 'complaints.update', 'complaints.columnTitle', '>B</span>', '>12</span>', 'complaints.rdvLateShort', '09:30', 'complaints.total[3]']) assert.ok(byUnit.includes(text), text);
+  for (const text of ['truncate', 'complaints.history[1]', 'complaints.update', '>complaints.columnZone</span><span>complaints.columnUnit</span>', 'complaints.columnTitle', '>B</span>', '>12</span>', 'complaints.rdvLateShort', '09:30', 'complaints.total[3]']) assert.ok(byUnit.includes(text), text);
   const byUrgency = render({}, { grouping: 'urgency', layout: 'list' });
   assert.equal(count(byUrgency, /<li data-entry/g), 3);
   assert.equal(count(byUrgency, /<h3 id="reclamations-/g), 3);

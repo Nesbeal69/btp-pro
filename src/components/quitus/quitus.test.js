@@ -213,7 +213,7 @@ test('enregistrement d’un quitus hors de la première page : liste à jour, fi
 test('écran : liste des dossiers, dossier ouvert, recherche dans tous les dossiers', () => {
   const show = props => render({ items: archive, forms: forms(), ...props });
   const folders = show();
-  assert.equal(folders.match(/data-quitus-folder/g).length, 4);
+  assert.equal(folders.match(/data-quitus-folder/g).length, 3);
   assert.doesNotMatch(folders, /data-quitus-row|data-quitus-building|data-quitus-unit/);
   const opened = show({ folderId: 'f1' });
   assert.deepEqual([...opened.matchAll(/data-quitus-row="(\w+)"/g)].map(match => match[1]), ['b1', 'a3', 'a2', 'a1']);
@@ -230,6 +230,23 @@ test('écran : liste des dossiers, dossier ouvert, recherche dans tous les dossi
   // Nouveau quitus : jamais dans un dossier archivé ou un ancien modèle.
   assert.match(opened, /quitus\.new</);
   for (const folderId of ['vieux', 'f2']) assert.doesNotMatch(show({ folderId }), /quitus\.new</);
+});
+
+test('archives : dossiers archivés à part, derrière un bouton', () => {
+  const items = [...archive, filed('ancien', 1, 'vieux', 'A', '1')];
+  const show = props => render({ items, forms: forms(), ...props }, { canManage: true });
+  const main = show();
+  assert.match(main, /quitus\.folders\.archives.*\(1\)/);
+  assert.doesNotMatch(main, /data-quitus-folder="vieux"/);
+  const list = show({ archives: true });
+  assert.deepEqual([...list.matchAll(/data-quitus-folder="(\w+)"/g)].map(match => match[1]), ['vieux']);
+  assert.match(list, /data-quitus-archives.*quitus\.folders\.restoreNamed/);
+  assert.doesNotMatch(list, /quitus\.new(Form)?</);
+  const found = show({ archives: true, search: 'a' });
+  assert.deepEqual([...found.matchAll(/data-quitus-row="(\w+)"/g)].map(match => match[1]), ['ancien'], 'recherche limitée aux archives');
+  assert.match(show({ archives: true, folderId: 'vieux' }), /data-quitus-row="ancien"/);
+  assert.match(render({ items: archive, forms: [], archives: true }), /quitus\.folders\.noArchives/);
+  assert.doesNotMatch(render({ items: archive, forms: [] }), /quitus\.folders\.archives/);
 });
 
 test('tableau : photos comptées sans être lues, signature jamais affichée en clair, case et vide', () => {
