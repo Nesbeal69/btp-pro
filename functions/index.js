@@ -14,6 +14,7 @@ const equipmentAdmin = require("./equipmentAdmin");
 const equipmentMode = require("./equipmentMode");
 const equipmentAssignee = require("./equipmentAssignee");
 const chantierDocuments = require("./chantierDocuments");
+const archivePurge = require("./archivePurge");
 const { isArchived } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
@@ -103,6 +104,16 @@ exports.closeExpiredMissions = onSchedule(
   async () => {
     const result = await projectAdmin.closeExpiredMissions(db);
     if (result.closed) logger.info("Expired missions closed", result);
+  }
+);
+
+// Réclamations et dossiers de quitus archivés depuis 30 jours : supprimés définitivement (quitus signés conservés).
+exports.purgeArchives = onSchedule(
+  { schedule: "every day 02:00", timeZone: "Europe/Paris", region, timeoutSeconds: 540 },
+  async () => {
+    const { getStorage } = require("firebase-admin/storage");
+    const result = await archivePurge.purgeArchives(db, { bucket: getStorage().bucket() });
+    if (result.reclamations || result.folders) logger.info("Archives purged", result);
   }
 );
 

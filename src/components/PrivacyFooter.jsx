@@ -315,7 +315,8 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       </li>
                       <li>
                         <strong>Données de chantier :</strong> durée fixée par l&apos;entreprise cliente, dans la limite
-                        de ses obligations légales, puis suppression ou restitution à la fin du contrat.
+                        de ses obligations légales, puis suppression ou restitution à la fin du contrat. Une réclamation archivée, ou un
+                        dossier de quitus archivé sans quitus signé, est supprimé définitivement au bout de 30 jours.
                       </li>
                       <li>
                         <strong>Quitus :</strong> durée fixée par l&apos;entreprise cliente selon ses obligations et les

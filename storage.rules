@@ -20,6 +20,13 @@ service firebase.storage {
         && membership.projectCode == projectCode;
     }
 
+    // Quitus : à partir de la première formule payante (même définition que projectHasPaidTabs, firestore.rules).
+    // Vérifié à la lecture seulement : un envoi utilise déjà les deux lectures Firestore permises. En Essentiel, un
+    // fichier envoyé vers un ancien brouillon n'est donc ni lisible, ni rattachable (firestore.rules refuse l'écriture).
+    function chantierHasPaidTabs(projectCode) {
+      return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)).data.get('billingPlan', 'pro') != 'essentiel';
+    }
+
     function chantierDocManager(projectCode) {
       let membership = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
       return membership.get('chantierRole', '') == 'admin'
@@ -70,7 +77,7 @@ service firebase.storage {
         return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data;
       }
 
-      allow read: if request.auth != null && approvedChantierMember(projectCode);
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && chantierHasPaidTabs(projectCode);
       allow create: if request.auth != null && resource == null
         && request.resource.size < 1024 * 1024
         && request.resource.contentType == 'image/jpeg'
@@ -87,7 +94,7 @@ service firebase.storage {
         return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitus/$(quitusId)).data.status == 'draft';
       }
 
-      allow read: if request.auth != null && approvedChantierMember(projectCode);
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && chantierHasPaidTabs(projectCode);
       allow create: if request.auth != null && resource == null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg'

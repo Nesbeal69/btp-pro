@@ -358,3 +358,30 @@ test('réclamation : chef d’équipe, équipier autorisé et répartiteur lient
   await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', CODE), { mode: 'company', companyId: 'c1', conductorId: 'w2' }));
   await assertSucceeds(createLinked('w2'));
 });
+
+test('formule : tout est fermé en Essentiel, même au responsable, puis rouvert dès Équipe avec les mêmes droits', async () => {
+  const setPlan = billingPlan => env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', CODE), { billingPlan }));
+  const jpeg = { contentType: 'image/jpeg' };
+  const photo = uid => ref(files(uid), `quitus/${CODE}/d1/plan.jpg`);
+  await assertSucceeds(uploadBytes(photo('w1'), new Uint8Array([1]), jpeg));
+  await setPlan('essentiel');
+  for (const uid of ['adm', 'del', 'w1']) {
+    await assertFails(getDoc(doc(as(uid), base, 's1')));
+    await assertFails(getDocs(query(collection(as(uid), base), limit(50))));
+    await assertFails(getDocs(query(collection(as(uid), forms), limit(100))));
+    await assertFails(setDoc(doc(as(uid), forms, 'n'), formData(uid)));
+    await assertFails(setDoc(doc(as(uid), base, 'n'), draft(uid)));
+    await assertFails(updateDoc(doc(as(uid), base, 'd1'), edit(uid)));
+    await assertFails(updateDoc(doc(as(uid), base, 'd1'), sign(uid)));
+    await assertFails(deleteDoc(doc(as(uid), base, 'd1')));
+    await assertFails(getBytes(photo(uid)));
+  }
+  for (const plan of ['equipe', 'pro', 'entreprise']) {
+    await setPlan(plan);
+    await assertSucceeds(getDoc(doc(as('w1'), base, 's1')));
+    await assertSucceeds(getBytes(photo('w1')));
+    await assertSucceeds(setDoc(doc(as('del'), forms, plan), formData('del')));
+    await assertFails(setDoc(doc(as('w1'), forms, `${plan}-w1`), formData('w1')));
+    await assertSucceeds(setDoc(doc(as('w1'), base, plan), draft('w1')));
+  }
+});

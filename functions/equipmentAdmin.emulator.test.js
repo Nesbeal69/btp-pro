@@ -223,3 +223,19 @@ test("prêt : droits, isolation entre entreprises et contrôles", { skip }, asyn
   await db.doc(`equipment/solo-${w.companyId}`).set({ projectCode: solo, id: "S-1" });
   await rejectsWith(lendEquipment(db, w.admin, { equipmentId: `solo-${w.companyId}`, targetProjectCode: w.b }), "no-company");
 });
+
+test("formule : transfert et prêt refusés depuis ou vers un chantier Essentiel ; un outil prêté peut toujours rentrer", { skip }, async () => {
+  const w = await seedWorld();
+  const setPlan = (project, billingPlan) => db.doc(`chantiers/${project}`).update({ billingPlan });
+  for (const closed of [w.a, w.b]) {
+    await setPlan(closed, "essentiel");
+    await rejectsWith(transferEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b }), "feature-requires-paid-plan");
+    await rejectsWith(lendEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b }), "feature-requires-paid-plan");
+    await setPlan(closed, "equipe");
+  }
+  await lendEquipment(db, w.admin, { equipmentId: w.tool, targetProjectCode: w.b });
+  await setPlan(w.a, "essentiel");
+  await setPlan(w.b, "essentiel");
+  await returnEquipment(db, w.admin, { equipmentId: w.tool });
+  await rejectsWith(transferEquipment(db, w.admin, { equipmentId: w.tool, toDepot: true }), "feature-requires-paid-plan");
+});
