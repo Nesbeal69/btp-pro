@@ -265,7 +265,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
           role="menu"
           className={`right-0 max-h-[calc(100dvh-5rem)] w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto ${MENU}`}
         >
-          {items.map(({ tab, label, Icon, badge }) => {
+          {items.map(({ tab, label, Icon, badge, locked }) => {
             const isActive = activeTab === tab;
             return (
               <button
@@ -279,6 +279,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
                 <Icon className={`h-5 w-5 ${isActive ? 'text-blue-600' : 'text-slate-500'}`} aria-hidden="true" />
                 <span className="flex-1">{label}</span>
                 <Badge count={badge} />
+                {locked && <><Lock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" data-nav-locked={tab} /><span className="sr-only">{t('billing.paidTab.badge')}</span></>}
               </button>
             );
           })}

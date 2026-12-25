@@ -190,3 +190,16 @@ test("choix du mode : administrateur d'entreprise seulement, premier choix direc
   // Même mode : rien ne change.
   assert.equal((await setEquipmentMode(db, w.as.admX, { mode: "project" })).changed, false);
 });
+
+test("formule : réglage et choix du mode refusés en Essentiel, ouverts dès Équipe", { skip }, async () => {
+  const w = await seedWorld();
+  const setPlan = billingPlan => db.doc(`chantiers/${w.a}`).update({ billingPlan });
+  await setPlan("essentiel");
+  await rejectsWith(getEquipmentSetup(db, w.as.admX, { projectCode: w.a }), "feature-requires-paid-plan");
+  await rejectsWith(setEquipmentMode(db, w.as.admX, { mode: "assignee" }), "feature-requires-paid-plan");
+  await setPlan("equipe");
+  assert.equal((await getEquipmentSetup(db, w.as.admX, { projectCode: w.a })).needsOnboarding, true);
+  assert.equal((await setEquipmentMode(db, w.as.admX, { mode: "assignee" })).mode, "assignee");
+  await db.doc(`companies/${w.x}`).update({ plan: "equipe", subscriptionStatus: "canceled" });
+  await rejectsWith(setEquipmentMode(db, w.as.admX, { mode: "project", confirm: true }), "feature-requires-paid-plan");
+});

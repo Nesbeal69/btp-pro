@@ -8,7 +8,7 @@
 // « project » sans onboarding au premier accès (rattrapage paresseux, idempotent).
 
 const { HttpsError } = require("firebase-functions/v2/https");
-const { canManageProjectTools, isCompanyAdmin, projectCompanyId } = require("./equipmentAdmin");
+const { canManageProjectTools, isCompanyAdmin, projectCompanyId, requirePaidCompany, requirePaidProject } = require("./equipmentAdmin");
 const { isEquipmentManagerOf } = require("./equipmentAssignee");
 
 const EQUIPMENT_MODES = Object.freeze(["project", "assignee"]);
@@ -86,6 +86,7 @@ async function getEquipmentSetup(db, auth, data = {}, { now = () => new Date() }
   const companyAdmin = isCompanyAdmin(user, companyId);
   const member = membership?.userUid === uid && membership.status === "approved";
   if (!member && !companyAdmin) throw fail("permission-denied", "not-member", "Accès refusé.");
+  requirePaidProject(project);
 
   const companyRef = companyId ? db.collection("companies").doc(companyId) : null;
   const company = companyRef ? (await companyRef.get()).data() || null : null;
@@ -138,6 +139,7 @@ async function setEquipmentMode(db, auth, data = {}, { now = () => new Date() } 
   if (!isCompanyAdmin(user, companyId) || (requested && requested !== companyId)) {
     throw fail("permission-denied", "not-company-admin", "Action réservée à l'administrateur de l'entreprise.");
   }
+  await requirePaidCompany(db, companyId, (await db.collection("companies").doc(companyId).get()).data());
   const [activeLoans, assignedTools] = await Promise.all([countActiveLoans(db, companyId), countAssignedTools(db, companyId)]);
 
   return db.runTransaction(async tx => {

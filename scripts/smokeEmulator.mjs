@@ -178,14 +178,16 @@ try {
     await call('transferEquipment', { equipmentId: 'demo-tool-free', targetProjectCode: B });
   });
 
-  await step("outillage : administrateur d'entreprise → dépôt, outil ancien lisible, transfert vers le dépôt", async () => {
+  await step("outillage : administrateur d'entreprise → dépôt, transfert vers le dépôt, chantier Essentiel fermé", async () => {
     await as('admin@demo.test');
     const depot = await getDocs(query(collection(db, 'equipment'), where('companyId', '==', 'co-demo'), where('locationType', '==', 'depot')));
     assert.deepEqual(depot.docs.map(item => item.id), ['demo-tool-depot']);
-    assert.equal((await tool('demo-tool-legacy')).exists(), true);
-    await call('transferEquipment', { equipmentId: 'demo-tool-a', toDepot: true });
-    assert.equal((await tool('demo-tool-a')).data().locationType, 'depot');
-    await call('transferEquipment', { equipmentId: 'demo-tool-a', targetProjectCode: A });
+    await call('transferEquipment', { equipmentId: 'demo-tool-d', toDepot: true });
+    assert.equal((await tool('demo-tool-d')).data().locationType, 'depot');
+    await call('transferEquipment', { equipmentId: 'demo-tool-d', targetProjectCode: D });
+    // Chantier A en Essentiel : outillage fermé, même à l'administrateur.
+    await denied(tool('demo-tool-legacy'));
+    await assert.rejects(call('transferEquipment', { equipmentId: 'demo-tool-a', toDepot: true }), reason('feature-requires-paid-plan'));
   });
 
   await step('outillage : prêt B → D (propriété inchangée, verrou, lecture emprunteur et chantier D), puis retour', async () => {
@@ -220,7 +222,8 @@ try {
     await as('outillage@demo.test');
     await assert.rejects(call('setEquipmentMode', { mode: 'assignee' }), reason('not-company-admin'));
     await as('admin@demo.test');
-    const equipped = await call('getEquipmentSetup', { projectCode: A });
+    await assert.rejects(call('getEquipmentSetup', { projectCode: A }), reason('feature-requires-paid-plan'));
+    const equipped = await call('getEquipmentSetup', { projectCode: B });
     assert.equal(equipped.mode, 'project');
     assert.equal(equipped.needsOnboarding, false);
     await as('neuve@demo.test');

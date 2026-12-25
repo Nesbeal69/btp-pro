@@ -18,10 +18,14 @@ const PLAN_ORDER = Object.freeze([BILLING_PLAN_IDS.ESSENTIEL, ...PAID_BILLING_PL
 // Formules complètes : multi-équipes, rôles de pilotage et de bureau, délégation d'administrateurs.
 export const FULL_BILLING_PLAN_IDS = Object.freeze([BILLING_PLAN_IDS.PRO, BILLING_PLAN_IDS.ENTREPRISE]);
 
-// Outils terrain inclus dans toutes les formules, sans retrait de fonctionnalité.
+// Outils terrain inclus dans toutes les formules.
 export const FIELD_FEATURES = Object.freeze([
-  'planning', 'pointage', 'reclamations', 'requests', 'tools', 'security', 'chat', 'help',
+  'planning', 'pointage', 'reclamations', 'requests', 'security', 'chat', 'help',
 ]);
+// Onglets ouverts dès la première formule payante (Équipe). Contrôle réel : firestore.rules, storage.rules, Cloud Functions.
+export const PAID_FEATURES = Object.freeze(['tools', 'quitus']);
+export const FIRST_PAID_PLAN_ID = PAID_BILLING_PLAN_IDS[0];
+const PAID_PLAN_FEATURES = Object.freeze([...FIELD_FEATURES, ...PAID_FEATURES]);
 
 // null = illimité.
 export const BILLING_PLANS = Object.freeze({
@@ -46,7 +50,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
     maxAccounts: 12,
-    features: FIELD_FEATURES,
+    features: PAID_PLAN_FEATURES,
   }),
   // Pro souscrit avant les plafonds de comptes : sans limite (décidé par le serveur, accountLimit).
   pro: Object.freeze({
@@ -57,7 +61,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
     maxAccounts: 30,
-    features: FIELD_FEATURES,
+    features: PAID_PLAN_FEATURES,
   }),
   entreprise: Object.freeze({
     id: 'entreprise',
@@ -67,7 +71,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
     maxAccounts: 75,
-    features: FIELD_FEATURES,
+    features: PAID_PLAN_FEATURES,
   }),
 });
 
@@ -87,6 +91,7 @@ export const BILLING_ACTIONS = Object.freeze({
   DELEGATE_ADMIN: 'delegateAdmin',
   ADD_ACCOUNT: 'addAccount',
   ADD_COMPANY_MISSION: 'addCompanyMission',
+  USE_PAID_FEATURE: 'usePaidFeature',
 });
 
 const LIMIT_BY_ACTION = {
@@ -108,6 +113,7 @@ export const LIMIT_REASON_ACTIONS = Object.freeze({
   'delegation-requires-pro': BILLING_ACTIONS.DELEGATE_ADMIN,
   'limit-accounts': BILLING_ACTIONS.ADD_ACCOUNT,
   'limit-company-missions': BILLING_ACTIONS.ADD_COMPANY_MISSION,
+  'feature-requires-paid-plan': BILLING_ACTIONS.USE_PAID_FEATURE,
 });
 
 // Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro pour eux-mêmes, sans rien
@@ -147,6 +153,11 @@ export function canUpgradeToPro(planId) {
 
 export function isFeatureIncluded(plan, feature) {
   return !plan || plan.features.includes(feature);
+}
+
+// Onglet fermé par la formule du chantier. Ne dit rien des droits de la personne (hasAccess, canManageQuitus).
+export function isPaidFeatureLocked(project, feature) {
+  return PAID_FEATURES.includes(feature) && !isFeatureIncluded(resolveBillingPlan({ project }), feature);
 }
 
 export function allowedTerrainRoles(planId) {

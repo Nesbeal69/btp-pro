@@ -12,7 +12,7 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { isArchived } = require("./billingPlans");
-const { depotCode, isCompanyAdmin, lastSeenProjectCode, projectCompanyId } = require("./equipmentAdmin");
+const { depotCode, isCompanyAdmin, lastSeenProjectCode, projectCompanyId, requirePaidCompany, requirePaidProject } = require("./equipmentAdmin");
 
 const clean = value => String(value ?? "").trim();
 const MAX_MANAGERS = 20;
@@ -110,6 +110,7 @@ async function assignToHolder(db, auth, data = {}, { now = () => new Date() } = 
       if (!places.length) throw fail("failed-precondition", "holder-not-member", "Cette personne n'est pas membre actif de l'entreprise.");
       const active = clean(holder.activeChantierCode || holder.projectCode).toUpperCase();
       const place = places.find(item => item.code === wanted) || places.find(item => item.code === active) || places[0];
+      requirePaidProject(place.project);
       if (previousUid === toUid && clean(equipment.projectCode) === place.code) {
         throw fail("failed-precondition", "same-holder", "Déjà confié à cette personne, sur ce chantier.");
       }
@@ -154,7 +155,9 @@ async function setEquipmentManagers(db, auth, data = {}, { now = () => new Date(
     if (!places.length) throw fail("failed-precondition", "manager-not-member", "Cette personne n'est pas membre actif de l'entreprise.", { uid: managerUid });
   }
   const companyRef = db.collection("companies").doc(companyId);
-  if (!(await companyRef.get()).exists) throw fail("not-found", "company-not-found", "Entreprise introuvable.");
+  const company = (await companyRef.get()).data();
+  if (!company) throw fail("not-found", "company-not-found", "Entreprise introuvable.");
+  await requirePaidCompany(db, companyId, company);
   await companyRef.update({ equipmentManagerUids: uids, equipmentManagersUpdatedAt: now().toISOString(), equipmentManagersUpdatedBy: uid });
   return { companyId, uids };
 }
@@ -168,6 +171,7 @@ async function listEquipmentHolders(db, auth, data = {}) {
   if (!companyId) throw fail("invalid-argument", "invalid-company", "Entreprise invalide.");
   const role = await loadCompanyRole(db, uid, companyId);
   if (!role.manager) throw fail("permission-denied", "not-equipment-manager", "Action réservée au gestionnaire du parc de l'entreprise.");
+  await requirePaidCompany(db, companyId, role.company);
 
   const projects = new Map();
   for (const field of ["companyId", "billingCompanyId"]) {

@@ -3593,3 +3593,34 @@ test('Équipe keeps the Essentiel role and team limits; Entreprise opens them li
   await setPlan('entreprise');
   await assertSucceeds(updateDoc(member, { terrainRole: 'direction_chantier' }));
 });
+
+test('equipment: closed on an Essentiel chantier for every role, open again from Équipe with the same rights', async () => {
+  const setPlan = billingPlan => testEnv.withSecurityRulesDisabled(context =>
+    updateDoc(doc(context.firestore(), 'chantiers', projectCode), { billingPlan }));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'companies', 'company-a'), { name: 'A', effectivePlan: 'essentiel' });
+    await setDoc(doc(db, 'equipment', 'tool-depot-plan'), { id: 'D', name: 'D', projectCode: 'DEPOT-company-a', companyId: 'company-a', locationType: 'depot' });
+  });
+  const as = uid => testEnv.authenticatedContext(uid).firestore();
+  const list = uid => getDocs(query(collection(as(uid), 'equipment'), where('projectCode', '==', projectCode)));
+  const model = uid => setDoc(doc(as(uid), 'equipment_models', `${projectCode}~plan`), { projectCode, key: 'plan', imageURL: '', updatedBy: uid });
+  const create = (uid, id) => setDoc(doc(as(uid), 'equipment', id), { id, name: 'N', projectCode, teamId: null, assignedUid: null, createdByUid: uid });
+  await setPlan('essentiel');
+  for (const uid of ['admin-a', 'equipment-manager']) {
+    await assertFails(list(uid));
+    await assertFails(getDoc(doc(as(uid), 'equipment', 'tool-a')));
+    await assertFails(updateDoc(doc(as(uid), 'equipment', 'tool-a'), { assignedTo: 'X' }));
+  }
+  await assertFails(create('admin-a', 'plan-1'));
+  await assertFails(model('admin-a'));
+  await assertFails(deleteDoc(doc(as('admin-a'), 'equipment', 'tool-b')));
+  await assertFails(getDoc(doc(as('company-admin'), 'equipment', 'tool-depot-plan')));
+  await setPlan('equipe');
+  for (const uid of ['admin-a', 'equipment-manager']) await assertSucceeds(list(uid));
+  await assertSucceeds(create('admin-a', 'plan-1'));
+  await assertFails(create('worker-a', 'plan-2'));
+  await assertSucceeds(model('admin-a'));
+  await testEnv.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'companies', 'company-a'), { effectivePlan: 'equipe' }));
+  await assertSucceeds(getDoc(doc(as('company-admin'), 'equipment', 'tool-depot-plan')));
+});

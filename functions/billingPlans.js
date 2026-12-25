@@ -10,6 +10,14 @@ const PLAN_ORDER = Object.freeze([PLAN_IDS.ESSENTIEL, ...PAID_PLAN_IDS]);
 // Formules complètes : multi-équipes, rôles de pilotage et de bureau, délégation d'administrateurs.
 const FULL_PLAN_IDS = Object.freeze([PLAN_IDS.PRO, PLAN_IDS.ENTREPRISE]);
 
+// Onglets Outillage et Quitus : inclus dès la première formule payante (Équipe). Même contrôle dans firestore.rules
+// (projectHasPaidTabs) et storage.rules. Chantiers historiques (sans billingPlan) : ouverts, comme Pro.
+const PAID_FEATURES = Object.freeze(["tools", "quitus"]);
+
+function hasPaidFeatures(plan) {
+  return projectPlanIdOrPro(plan) !== PLAN_IDS.ESSENTIEL;
+}
+
 // Version des offres portée par l'abonnement Stripe (metadata.offersVersion). Les abonnements Pro souscrits
 // avant les plafonds de comptes n'en ont pas : ils gardent « membres sans limite », comme promis à l'achat.
 const OFFERS_VERSION = "2";
@@ -150,12 +158,15 @@ const LIMIT_REASONS = Object.freeze({
   DELEGATION: "delegation-requires-pro",
   ACCOUNTS: "limit-accounts",
   COMPANY_MISSIONS: "limit-company-missions",
+  PAID_FEATURE: "feature-requires-paid-plan",
 });
 
 module.exports = {
   PLAN_IDS,
   PAID_PLAN_IDS,
   FULL_PLAN_IDS,
+  PAID_FEATURES,
+  hasPaidFeatures,
   OFFERS_VERSION,
   isFullPlan,
   PLAN_LIMITS,
