@@ -243,9 +243,9 @@ test('archives : dossiers archivés à part, derrière un bouton', () => {
   assert.match(list, /data-quitus-archives.*quitus\.folders\.restoreNamed/);
   assert.doesNotMatch(list, /quitus\.new(Form)?</);
   const dated = (props, status = 'draft') => render({ items: [filed('ancien', 1, 'vieux', 'A', '1', { status })], forms: [{ id: 'vieux', name: 'Ancien', sections: [], archived: true, updatedAt: '2027-03-01T10:00:00.000Z' }], archives: true, ...props });
-  assert.match(dated(), /quitus\.folders\.deletedOn/);
-  assert.doesNotMatch(dated({}, 'signed'), /deletedOn/, 'quitus signé : dossier conservé');
-  assert.doesNotMatch(dated({ hasMore: true }), /deletedOn/, 'quitus non chargés : aucune date promise');
+  assert.match(dated(), /data-deletion/);
+  assert.doesNotMatch(dated({}, 'signed'), /data-deletion/, 'quitus signé : dossier conservé');
+  assert.doesNotMatch(dated({ hasMore: true }), /data-deletion/, 'quitus non chargés : aucune date promise');
   const found = show({ archives: true, search: 'a' });
   assert.deepEqual([...found.matchAll(/data-quitus-row="(\w+)"/g)].map(match => match[1]), ['ancien'], 'recherche limitée aux archives');
   assert.match(show({ archives: true, folderId: 'vieux' }), /data-quitus-row="ancien"/);

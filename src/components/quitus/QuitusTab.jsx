@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowLeft, CheckCircle2, CircleAlert, ChevronRight, ClipboardSignature, Columns3, Copy, Eye, FileText, Folder, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { deletionDate, deletionDay } from '../../utils/archiveExpiry';
+import { deletionDate } from '../../utils/archiveExpiry';
 import ConfirmSheet from '../ConfirmSheet';
+import DeletionCountdown from '../ui/DeletionCountdown';
 import EmptyState from '../ui/EmptyState';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import PageHeader from '../ui/PageHeader';
@@ -41,7 +42,7 @@ function FolderRow({ t, locale, folder, complete, forReclamations, total, canEdi
           <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tabular-nums">
             {forReclamations && <ReclamationTag t={t} />}
             {state !== 'active' && <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{t(`quitus.folders.${state}Tag`)}</span>}
-            {deletion && <span className="font-normal text-slate-700">{t('quitus.folders.deletedOn', { date: deletionDay(deletion, locale) })}</span>}
+            {deletion && <DeletionCountdown t={t} locale={locale} date={deletion} />}
             {!folder.items.length && <span className="font-normal text-slate-600">{t('quitus.folders.none')}</span>}
             {drafts > 0 && <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">{t('quitus.folders.drafts', { count: total(drafts) })}</span>}
             {signed > 0 && <span className="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">{t('quitus.folders.signed', { count: total(signed) })}</span>}

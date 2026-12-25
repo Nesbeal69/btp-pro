@@ -1,6 +1,7 @@
 import { History } from 'lucide-react';
-import { deletionDay, firstDeletion } from '../../utils/archiveExpiry';
+import { firstDeletion } from '../../utils/archiveExpiry';
 import { availabilityOf } from '../../utils/reclamationText';
+import DeletionCountdown from '../ui/DeletionCountdown';
 import { RdvCell, QuitusBadge, Title, UrgencyBadge } from './ReclamationParts';
 import { SECONDARY } from './reclamationStyle';
 
@@ -45,7 +46,7 @@ function Row({ t, locale, entry, archived, actions }) {
         <div className="mt-0.5 flex empty:hidden"><QuitusBadge t={t} item={lead} /></div>
         {others > 0 && <p className="text-xs tabular-nums text-slate-600">{t('complaints.more', { count: others })}</p>}
       </div>
-      <span className="min-w-0 @4xl:order-2">{deletion && <span className="text-xs tabular-nums text-slate-700"><span className="@4xl:sr-only">{t('complaints.columnDeletion')} : </span>{deletionDay(deletion, locale)}</span>}{!archived && <RdvCell t={t} locale={locale} rdv={entry.rdv} hasAvailability={entry.items.some(item => availabilityOf(item.observation))} />}</span>
+      <span className="min-w-0 @4xl:order-2">{deletion && <span className="flex items-center gap-2 text-xs text-slate-700"><span aria-hidden="true" className="@4xl:hidden">{t('complaints.columnDeletion')}</span><DeletionCountdown t={t} locale={locale} date={deletion} /></span>}{!archived && <RdvCell t={t} locale={locale} rdv={entry.rdv} hasAvailability={entry.items.some(item => availabilityOf(item.observation))} />}</span>
       <span className="justify-self-end @4xl:order-3 @4xl:justify-self-start">
         <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs tabular-nums ${passages.length ? 'bg-slate-100 font-bold text-slate-700' : 'text-slate-600'}`}>
           <History className="h-4 w-4" aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { ClipboardSignature, MapPin } from 'lucide-react';
 import { quitusState } from '../../utils/reclamationQuitus';
 import { appointmentOf } from '../../utils/reclamations';
+import DeletionCountdown from '../ui/DeletionCountdown';
 import { Sheet } from '../ui/Sheet';
 import { deletionDate, deletionDay } from '../../utils/archiveExpiry';
 import { availabilityOf, shortTitle } from '../../utils/reclamationText';
@@ -56,7 +57,7 @@ export default function ReclamationDetailSheet({ t, locale, today, entry, archiv
             <p className="text-xs tabular-nums text-slate-600">
               {t('complaints.createdBy')} {item.createdBy || '—'}{item.createdAt && ` · ${new Date(item.createdAt).toLocaleDateString(locale)}`}
             </p>
-            {deletion && <p className="text-xs font-semibold tabular-nums text-slate-900">{t('complaints.deletedOn', { date: deletionDay(deletion, locale) })}</p>}
+            {deletion && <p className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-slate-700"><DeletionCountdown t={t} locale={locale} date={deletion} /><span aria-hidden="true">{t('common.deletedOn', { date: deletionDay(deletion, locale) })}</span></p>}
             {!archived && <RdvBox t={t} locale={locale} rdv={appointmentOf(item, today)} />}
             {availability && (
               <div>
