@@ -17,6 +17,11 @@ const PLACEMENTS = {
     overlay: 'items-end justify-center md:items-center md:p-6',
     panel: 'max-h-[92dvh] w-full rounded-t-xl md:max-h-[88dvh] md:max-w-4xl md:rounded-xl',
   },
+  // Fiche à lire, avec plusieurs actions en bas sur une seule ligne.
+  detail: {
+    overlay: 'items-end justify-center md:items-center md:p-6',
+    panel: 'max-h-[92dvh] w-full rounded-t-xl md:max-h-[90dvh] md:max-w-2xl md:rounded-xl',
+  },
   // Fenêtre centrée plus large et plus haute sur PC (formulaires) : moins de défilement.
   wide: {
     overlay: 'items-end justify-center md:items-center md:p-6',

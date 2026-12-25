@@ -11,7 +11,8 @@ let Page;
 let Detail;
 let styles;
 let STAT_TONES;
-let groupByUnit;
+let unitHistory;
+let History;
 let Update;
 let Countdown;
 let origin;
@@ -24,7 +25,8 @@ before(async () => {
   origin = await server.ssrLoadModule('/src/utils/reclamationQuitus.js');
   styles = await server.ssrLoadModule('/src/components/reclamations/reclamationStyle.js');
   ({ STAT_TONES } = await server.ssrLoadModule('/src/components/ui/StatStrip.jsx'));
-  ({ groupByUnit } = await server.ssrLoadModule('/src/utils/reclamations.js'));
+  ({ default: History } = await server.ssrLoadModule('/src/components/reclamations/ReclamationHistorySheet.jsx'));
+  ({ unitHistory } = await server.ssrLoadModule('/src/utils/reclamations.js'));
 });
 after(async () => { await server.close(); delete globalThis.window; });
 
@@ -74,7 +76,7 @@ test('liste : une ligne par lieu, titre court, détail réservé à la fiche', (
   const byUnit = render({}, { grouping: 'unit', layout: 'list' });
   assert.equal(count(byUnit, /<li data-entry/g), 2);
   assert.ok(!byUnit.includes('<article'));
-  for (const text of ['truncate', 'complaints.history[1]', 'complaints.update', '>complaints.columnZone</span><span>complaints.columnUnit</span>', 'complaints.columnTitle', '>B</span>', '>12</span>', 'complaints.rdvLateShort', '09:30', 'complaints.total[3]']) assert.ok(byUnit.includes(text), text);
+  for (const text of ['truncate', 'complaints.history[1]', 'complaints.update', '>complaints.columnZone</span>', '>complaints.columnUnit</span>', '>complaints.columnStatus</span>', 'complaints.statusOpen', 'complaints.columnTitle', '>B</span>', '>12</span>', 'complaints.rdvLateShort', '09:30', 'complaints.total[3]']) assert.ok(byUnit.includes(text), text);
   const byUrgency = render({}, { grouping: 'urgency', layout: 'list' });
   assert.equal(count(byUrgency, /<li data-entry/g), 3);
   assert.equal(count(byUrgency, /<h3 id="reclamations-/g), 3);
@@ -101,21 +103,33 @@ test('droits : aucune action interdite proposée, ni sur la page ni dans le dét
     assert.ok(render({ view: 'archives' }, { layout }).includes('complaints.restore'));
   }
   assert.ok(!render({ view: 'agenda', actions: readOnly }).includes('complaints.editAppointment'));
-  const detail = actions => renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, entry: groupByUnit(active, { today })[0], archived: false, actions, teamLabels: () => ['Équipe A'], onClose: noop }));
+  const detail = actions => renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, item: active[0], archived: false, actions, teamLabels: () => ['Équipe A'], onHistory: noop, onClose: noop }));
   for (const key of ['update', 'edit<', 'archive<', 'restore']) assert.ok(!detail(readOnly).includes(`complaints.${key}`), key);
   const full = detail(rights);
-  for (const text of ['texte fuite', 'texte joint', 'Interphone muet', 'Équipe A', 'complaints.absent', 'complaints.noPassage', 'complaints.archive<']) assert.ok(full.includes(text), text);
+  for (const text of ['Texte fuite', 'Équipe A', 'complaints.archive<', 'complaints.placeHistoryOpen']) assert.ok(full.includes(text), text);
   assert.ok(!full.includes('complaints.restore'));
+  // Une seule réclamation : ni l'autre signalement du lieu, ni les passages, réservés à l'historique.
+  assert.ok(!full.includes('exte joint') && !full.includes('Interphone muet'));
+  assert.deepEqual([...full.matchAll(/data-section="(\w+)"/g)].map(match => match[1]), ['incident', 'contact', 'quitus']);
 });
 
-test('texte long et disponibilité : visibles dans la fiche seulement, réclamation cliquée en premier', () => {
+test('historique du lieu : en cours, résolues et archivées de ce lieu seulement, de la plus récente à la plus ancienne', () => {
+  const archived = [rec('vieux', '12', { archivedAt: '2026-12-02', status: 'Fait', createdAt: '2026-06-01T08:00:00.000Z' }), rec('ailleurs', '7')];
+  const entries = unitHistory([active[1], active[2], { ...active[0], createdAt: '2026-12-05T08:00:00.000Z' }], archived, active[1]);
+  assert.deepEqual(entries.map(({ item, archived: old }) => [item.firestoreId, old]), [['fuite', false], ['joint', false], ['vieux', true]]);
+  const html = renderToStaticMarkup(React.createElement(History, { t, locale: 'fr-FR', entries, currentId: 'joint', onOpen: noop, onClose: noop }));
+  for (const text of ['Interphone muet', 'complaints.absent', 'complaints.noPassage', 'complaints.archivedTag', 'complaints.currentOne']) assert.ok(html.includes(text), text);
+  assert.equal(count(html, /complaints\.openOne/g), 2);
+});
+
+test('texte long et disponibilité : visibles dans la fiche seulement', () => {
   const observation = 'FUITE SOUS ÉVIER. Le meuble est mouillé. Dispo le matin.';
   const items = [rec('long', '5', { observation })];
   const html = render({ active: items }, { layout: 'list' });
   assert.ok(html.includes('>Fuite sous évier<') && html.includes('complaints.availabilityNoted'));
   assert.ok(!html.replaceAll(/title="[^"]*"/g, '').includes('meuble'));
-  const sheet = renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, entry: groupByUnit(items, { today })[0], archived: false, actions: rights, teamLabels: () => [], onClose: noop }));
-  for (const text of ['>Fuite sous évier<', observation, 'complaints.fullText', 'complaints.availability<', '>Dispo le matin.<']) assert.ok(sheet.includes(text), text);
+  const sheet = renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, item: items[0], archived: false, actions: rights, teamLabels: () => [], onHistory: noop, onClose: noop }));
+  for (const text of ['>Fuite sous évier<', observation, 'complaints.incident', 'complaints.availabilityContact', '>Dispo le matin.<']) assert.ok(sheet.includes(text), text);
 });
 
 test('vocabulaire : ni logement ni bâtiment dans les textes de la page, de l’accueil et de la vitrine', () => {
@@ -126,16 +140,17 @@ test('vocabulaire : ni logement ni bâtiment dans les textes de la page, de l’
   }
 });
 
-test('quitus lié : badge partout, bouton dans la fiche selon les droits, photo téléchargée dans la fiche seulement', () => {
+test('quitus lié : badge partout, bouton dans la fiche selon les droits, photo téléchargée dans l’historique seulement', () => {
   const passages = [{ date: '2026-12-21T10:00:00.000Z', status: 'Fait', details: 'ok', photoPath: 'reclamations/C/a/p.jpg' }];
-  const detail = (item, actions = rights, archived = false) => renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, entry: groupByUnit([item], { today })[0], archived, actions, teamLabels: () => [], onClose: noop }));
+  const detail = (item, actions = rights, archived = false) => renderToStaticMarkup(React.createElement(Detail, { t, locale: 'fr-FR', today, item, archived, actions, teamLabels: () => [], onHistory: noop, onClose: noop }));
   const linked = rec('a', '1', { quitusId: 'q', quitusStatus: 'signed', passages });
   for (const layout of ['list', 'cards']) {
     const html = render({ active: [linked] }, { layout });
     assert.ok(html.includes('complaints.quitus.signed') && !html.includes('animate-spin'), layout);
   }
   const open = detail(linked);
-  assert.ok(open.includes('complaints.quitus.open') && open.includes('complaints.quitus.signed') && open.includes('animate-spin'));
+  assert.ok(open.includes('complaints.quitus.open') && open.includes('complaints.quitus.signed') && !open.includes('animate-spin'));
+  assert.ok(renderToStaticMarkup(React.createElement(History, { t, locale: 'fr-FR', entries: unitHistory([linked], [], linked), currentId: 'a', onOpen: noop, onClose: noop })).includes('animate-spin'));
   assert.ok(detail(rec('b', '2')).includes('complaints.quitus.create'));
   assert.ok(detail(rec('b', '2', { quitusId: 'q', quitusStatus: 'draft' })).includes('complaints.quitus.draft'));
   assert.ok(!detail(rec('b', '2'), readOnly).includes('data-complaint-quitus'));
@@ -182,7 +197,7 @@ test('WCAG AA : textes lisibles sur les indicateurs, les badges et les encarts R
     assert.ok(contrast(icon.replace('text-', ''), 'white') >= 4.5, icon);
     assert.ok(edge.startsWith('border-l-'), edge);
   }
-  for (const badge of [...Object.values(styles.URGENCY_STYLES).map(style => style.badge), ...Object.values(styles.QUITUS_STYLES)]) {
+  for (const badge of [...Object.values(styles.URGENCY_STYLES).map(style => style.badge), ...Object.values(styles.STATUS_STYLES), ...Object.values(styles.QUITUS_STYLES)]) {
     const [, background, text] = /bg-(\S+) text-(\S+)/.exec(badge);
     assert.ok(contrast(text, background) >= 4.5, badge);
   }

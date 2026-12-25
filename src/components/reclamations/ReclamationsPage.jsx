@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LayoutGrid, List, Plus } from 'lucide-react';
-import { groupByUnit, matchesReclamation, readDisplay, reclamationCounts, reclamationSections, storeDisplay } from '../../utils/reclamations';
+import { matchesReclamation, readDisplay, reclamationCounts, reclamationSections, storeDisplay, unitHistory } from '../../utils/reclamations';
 import EmptyState from '../ui/EmptyState';
 import PageHeader from '../ui/PageHeader';
 import SearchField from '../ui/SearchField';
@@ -11,15 +11,12 @@ import { FOCUS } from '../ui/focus';
 import ReclamationAgenda from './ReclamationAgenda';
 import { ReclamationCard } from './ReclamationCard';
 import ReclamationDetailSheet from './ReclamationDetailSheet';
-import ReclamationFilters, { FiltersButton } from './ReclamationFilters';
+import ReclamationFilters, { DEFAULT_STATUS, FacetMenu } from './ReclamationFilters';
+import ReclamationHistorySheet from './ReclamationHistorySheet';
 import { UrgencyBadge } from './ReclamationParts';
 import ReclamationTable from './ReclamationTable';
 import { NO_FILTERS, applyFilters, filterCount, filterOptions } from './filterModel';
 import { CTA, KPI_STYLES } from './reclamationStyle';
-
-const FIELD = `app-field text-sm ${FOCUS}`;
-
-const withFirst = (entry, id) => entry && { ...entry, items: [...entry.items].sort((a, b) => (b.firestoreId === id) - (a.firestoreId === id)) };
 
 // Page Réclamations. Toutes les données viennent d'App.jsx (aucune lecture ici) ; `actions` porte les droits réels.
 // `view` : 'cards' (signalements), 'agenda' ou 'archives'.
@@ -29,28 +26,33 @@ export default function ReclamationsPage({
   filters = NO_FILTERS, onFilters, canAdd, onAdd, actions, teamLabels, agenda, dialogOpen = false,
 }) {
   const [display, setDisplay] = useState(readDisplay);
-  const [opened, setOpened] = useState(null); // { unit, id } : lieu ouvert, réclamation cliquée en premier
+  const [opened, setOpened] = useState(null); // { id, archived } : la seule réclamation affichée dans la fiche
+  const [historyOpen, setHistoryOpen] = useState(false); // historique du lieu, par-dessus la fiche
   const [filtersOpen, setFiltersOpen] = useState(false);
   const choose = change => { const next = { ...display, ...change }; setDisplay(next); storeDisplay(next); };
-  const entryActions = { ...actions, onOpen: (unit, id) => setOpened({ unit, id }) };
+  const open = (id, fromArchives) => { setHistoryOpen(false); setOpened({ id, archived: fromArchives }); };
 
   const counts = reclamationCounts(active, today);
   const showArchives = view === 'archives';
   const source = showArchives ? archived : active;
+  const entryActions = { ...actions, onOpen: id => open(id, showArchives) };
   const filtering = filterCount(filters) > 0;
   const sectionsOf = (items, search) => reclamationSections(items, { today, grouping: display.grouping, status, query: search, archived: showArchives, teamLabels });
   const listed = view === 'agenda' ? [] : sectionsOf(source, query);
   // Les critères portent sur les réclamations de la liste, une par une ; les lieux sont ensuite regroupés.
-  const candidates = !filtersOpen && !filtering ? [] : listed.flatMap(section => section.entries).flatMap(entry => entry.items)
+  const candidates = listed.flatMap(section => section.entries).flatMap(entry => entry.items)
     .filter(item => (showArchives || status === 'all' || (item.status === 'Fait') === (status === 'Fait')) && matchesReclamation(item, query, teamLabels));
-  const kept = applyFilters(candidates, filters, teamLabels);
+  const kept = applyFilters(candidates, filters, teamLabels, today);
+  const options = filterOptions(candidates, filters, teamLabels, today);
   const sections = filtering ? sectionsOf(kept, '') : listed;
-  const openEntry = opened && withFirst(groupByUnit(source, { today, archived: showArchives }).find(entry => entry.unit === opened.unit), opened.id);
+  // Suit les données en direct ; une réclamation archivée ou restaurée quitte sa liste, donc la fiche se ferme.
+  const openItem = opened && (opened.archived ? archived : active).find(item => item.firestoreId === opened.id);
+  const facetProps = { t, options, filters, onChange: onFilters, status, onStatus };
 
   const kpis = [
     // Passage par un indicateur : le choix enregistré de l'utilisateur n'est pas remplacé.
-    { id: 'urgent', text: t('complaints.kpiUrgent'), onClick: () => { onView('cards'); onStatus('À faire'); onQuery(''); onFilters(NO_FILTERS); setDisplay({ ...display, grouping: 'urgency' }); } },
-    { id: 'open', text: t('complaints.kpiOpen'), onClick: () => { onView('cards'); onStatus('À faire'); onQuery(''); onFilters(NO_FILTERS); } },
+    { id: 'urgent', text: t('complaints.kpiUrgent'), onClick: () => { onView('cards'); onStatus(DEFAULT_STATUS); onQuery(''); onFilters(NO_FILTERS); setDisplay({ ...display, grouping: 'urgency' }); } },
+    { id: 'open', text: t('complaints.kpiOpen'), onClick: () => { onView('cards'); onStatus(DEFAULT_STATUS); onQuery(''); onFilters(NO_FILTERS); } },
     { id: 'rdvToday', text: t('complaints.kpiToday'), onClick: () => { onQuery(''); onView('agenda'); agenda.onGoTo(today); } },
   ];
   const tabs = [
@@ -65,7 +67,7 @@ export default function ReclamationsPage({
   );
 
   return (
-    <div className="space-y-3 md:space-y-4">
+    <div className="soft-page space-y-3 md:space-y-4">
       <PageHeader title={t('complaints.title')} description={t('complaints.description')} actions={canAdd && (
         <button type="button" onClick={onAdd} className={CTA}>
           <Plus className="h-4 w-4" aria-hidden="true" /> {t('complaints.add')}
@@ -91,14 +93,6 @@ export default function ReclamationsPage({
       <div className="flex flex-wrap items-center gap-2">
         <SearchField value={query} onChange={onQuery} label={t('complaints.searchPlaceholder')} className="flex-[1_1_9rem]" />
         {view === 'cards' && (
-          <select value={status} onChange={event => onStatus(event.target.value)} aria-label={t('complaints.statusFilter')} className={`${FIELD} px-2.5`}>
-            <option value="À faire">{t('complaints.kpiOpen')}</option>
-            <option value="Fait">{t('complaints.resolved')}</option>
-            <option value="all">{t('complaints.allStatuses')}</option>
-          </select>
-        )}
-        {view !== 'agenda' && <FiltersButton t={t} open={filtersOpen} onToggle={() => setFiltersOpen(!filtersOpen)} filters={filters} />}
-        {view === 'cards' && (
           <Segmented
             className="w-full sm:w-auto"
             label={t('complaints.groupBy')}
@@ -119,16 +113,14 @@ export default function ReclamationsPage({
         )}
       </div>
 
-      {view !== 'agenda' && (filtersOpen || filtering) && (
-        <ReclamationFilters t={t} open={filtersOpen} options={filterOptions(candidates, filters, teamLabels)} filters={filters} onChange={onFilters} count={kept.length} onClose={() => setFiltersOpen(false)} />
-      )}
+      {view !== 'agenda' && <ReclamationFilters {...facetProps} open={filtersOpen} onToggle={() => setFiltersOpen(!filtersOpen)} archived={showArchives} />}
 
       {showArchives && <p className="text-[13px] text-slate-600">{t('complaints.archivesHint')}</p>}
 
       {view === 'agenda' ? (
         <ReclamationAgenda t={t} locale={locale} today={today} agenda={agenda} actions={entryActions} />
       ) : sections.length > 0 && display.layout === 'list' ? (
-        <ReclamationTable t={t} locale={locale} sections={sections} archived={showArchives} actions={entryActions} />
+        <ReclamationTable t={t} locale={locale} sections={sections} archived={showArchives} actions={entryActions} columnFilter={facet => <FacetMenu {...facetProps} facet={facet} variant="column" />} />
       ) : sections.length > 0 ? sections.map(({ id, entries }) => (id === 'all'
         ? <div key={id}>{renderCards(entries)}</div>
         : (
@@ -144,11 +136,16 @@ export default function ReclamationsPage({
         />
       )}
 
-      {openEntry && (
+      {openItem && (
         <ReclamationDetailSheet
-          t={t} locale={locale} today={today} entry={openEntry} archived={showArchives} actions={entryActions} teamLabels={teamLabels}
+          key={openItem.firestoreId}
+          t={t} locale={locale} today={today} item={openItem} archived={opened.archived} actions={actions} teamLabels={teamLabels}
+          onHistory={() => setHistoryOpen(true)}
           onClose={() => { if (!dialogOpen) setOpened(null); }}
         />
+      )}
+      {openItem && historyOpen && (
+        <ReclamationHistorySheet t={t} locale={locale} entries={unitHistory(active, archived, openItem)} currentId={openItem.firestoreId} onOpen={open} onClose={() => setHistoryOpen(false)} />
       )}
     </div>
   );

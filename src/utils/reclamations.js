@@ -77,6 +77,11 @@ export function groupByUnit(reclamations, { today, archived = false }) {
   return [...units].map(([key, items]) => toEntry([...items].sort(archived ? byArchive : byPriority), today, key));
 }
 
+// Historique d'un lieu : ses réclamations déjà chargées, archives comprises, de la plus récente à la plus ancienne.
+export const unitHistory = (active, archived, place) => [...active.map(item => ({ item, archived: false })), ...archived.map(item => ({ item, archived: true }))]
+  .filter(({ item }) => unitKey(item) === unitKey(place))
+  .sort((a, b) => time(b.item.createdAt) - time(a.item.createdAt));
+
 // Sections à afficher : une seule sans titre « par lieu » ; une par urgence, puis les résolues, sinon.
 // status : 'À faire' (en cours), 'Fait' (résolues) ou 'all'. Les archives sont toujours par lieu.
 export function reclamationSections(reclamations, { today, grouping = 'unit', status = 'À faire', query = '', archived = false, teamLabels }) {

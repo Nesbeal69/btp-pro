@@ -22,7 +22,7 @@ Les valeurs sont dans `.app-theme` ([src/index.css](../src/index.css)). Les cont
 | Vert | `#1d7046` | Validé, libre, actif |
 | Rouge | `#b22b23` | Retard, refus, suppression |
 
-Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de plan. Pas de dégradé. Seul le haut de l'accueil, bienvenue et résumé du jour (`DaySummary`, classe `.day-summary`) garde, à la demande du client, son bandeau en dégradé bleu nuit et son accent propre : turquoise `#0e7490` sur téléphone, bleu cyan `#0277b6` dès 768 px. Sur tout l'accueil (`.home`), les coins vont jusqu'à 16 px. Deux exceptions gardent leurs couleurs propres, toujours avec un libellé : les équipes (`teamTones`) et les catégories de tâches (`planColors`).
+Pas de cyan : les classes `cyan-*`, `sky-*` et `indigo-*` suivent le bleu de plan. Pas de dégradé. Seul le haut de l'accueil, bienvenue et résumé du jour (`DaySummary`, classe `.day-summary`) garde, à la demande du client, son bandeau en dégradé bleu nuit et son accent propre : turquoise `#0e7490` sur téléphone, bleu cyan `#0277b6` dès 768 px. Sur tout l'accueil (`.home`), les coins vont jusqu'à 16 px. Réclamations (`.soft-page`) a aussi, à la demande du client, des coins plus doux (12 px au plus) et une ombre plus diffuse. Deux exceptions gardent leurs couleurs propres, toujours avec un libellé : les équipes (`teamTones`) et les catégories de tâches (`planColors`).
 
 ### Espacements, rayons, hauteurs
 
@@ -100,7 +100,7 @@ Ordre d'une page : `PageHeader`, `StatStrip`, barre de filtres, tableau ou liste
 | Navigation | `AppSidebar.jsx`, `AppHeader.jsx`, `HeaderSearch.jsx`, `utils/navigation.js`, `utils/globalSearch.js` | Barre bleu nuit repliable, onglet actif en bleu plein, focus blanc ; logo, fil d'Ariane, recherche (dès 1024 px) dans les données déjà chargées et permises, langue (dès 1280 px, sinon menu du compte) |
 | Planning | `PlanningTable.jsx`, `PlanningMatrix.jsx`, `utils/dispatchRows.js`, `utils/planningXlsx.js` | Tableau par défaut, accordéon sous 768 px de large, grille, recherche, export Excel |
 | Accueil | `dashboard/*`, `DashboardToday.jsx`, `DashboardActivity.jsx` | Cartes cliquables, nombre de RDV et bouton orange pour ceux du jour, « Réorganiser » dans « Personnaliser ». En haut : `DaySummary` (bienvenue, planning du jour, Matériel, Réclamations), puis les autres widgets par deux (7/12 et 5/12). Dès que la carte a 800 px de large, planning à gauche et cartes chiffres à droite ; sinon elles passent dessous. Seulement la première tâche, avec le nombre total |
-| Réclamations, Matériel | `reclamations/*`, `requests/*` | Synthèse, filtres et tableau communs. Réclamations : « Filtres » ouvre les critères (zone, lieu, étage, équipe, signalé par, occupant), jamais enregistrés sur l’appareil |
+| Réclamations, Matériel | `reclamations/*`, `requests/*` | Synthèse, filtres et tableau communs. Réclamations : « Filtres avancés », replié par défaut, réunit les critères (zone, lieu, urgence, RDV, étage, équipe, signalé par, occupant, statut) ; les entonnoirs du tableau (`FilterMenu`) règlent les mêmes filtres, jamais enregistrés sur l’appareil. La fiche montre une seule réclamation en trois blocs (incident, disponibilités et contact, quitus) ; les passages, les photos et les autres réclamations du lieu, archives comprises, sont dans le tiroir « Historique du lieu » |
 | Effectifs | `workers/*`, `App.jsx` | Une ligne par personne |
 | Pointage | `pointage/*` | Sélection en bleu, vert réservé au validé |
 | Outillage | `equipment/*` | Synthèse et lignes denses |

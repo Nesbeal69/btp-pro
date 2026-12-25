@@ -15,7 +15,7 @@ function EntryActions({ t, entry, archived, actions, className = '' }) {
       {archived && actions.canRestore && entry.items.length === 1 && (
         <button type="button" onClick={() => actions.onRestore(lead)} className={SECONDARY}>{t('complaints.restore')}</button>
       )}
-      <button type="button" onClick={() => actions.onOpen(entry.unit, lead.firestoreId)} className={SECONDARY}>
+      <button type="button" onClick={() => actions.onOpen(lead.firestoreId)} className={SECONDARY}>
         {t('complaints.details')}<span className="sr-only"> : {placeName(entry)}</span>
       </button>
     </div>

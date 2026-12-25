@@ -15,6 +15,11 @@ export const URGENCY_STYLES = Object.freeze({
   Fait: { labelKey: 'complaints.statusDone', Icon: Check, badge: 'border-emerald-300 bg-emerald-50 text-emerald-900', edge: 'border-l-emerald-500' },
 });
 
+export const STATUS_STYLES = Object.freeze({
+  open: 'border-amber-300 bg-amber-50 text-amber-900',
+  done: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+});
+
 export const QUITUS_STYLES = Object.freeze({
   draft: 'border-amber-300 bg-amber-50 text-amber-900',
   signed: 'border-emerald-300 bg-emerald-50 text-emerald-900',
