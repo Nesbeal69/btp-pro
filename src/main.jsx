@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.jsx'
+import AppShell from './AppShell.jsx'
 import { I18nProvider, getStoredLanguage } from './i18n/I18nProvider.jsx'
 import { loadDictionary, loadedDictionary } from './i18n/dictionaries.js'
 import { startClientReports } from './utils/clientReport.js'
@@ -11,7 +11,7 @@ startClientReports()
 const render = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <I18nProvider>
-      <App />
+      <AppShell />
     </I18nProvider>
   </StrictMode>,
 )

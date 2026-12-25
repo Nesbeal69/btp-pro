@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
 import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocFromServer, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
@@ -22,7 +22,6 @@ import AppHeader from './components/AppHeader';
 import AppSidebar from './components/AppSidebar';
 import WorkerCard from './components/workers/WorkerCard';
 import { initials, teamTones } from './components/workers/workerStyle';
-import { openLegalDocument } from './components/legalDocuments';
 import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
 import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
 import { reclamationOrigin } from './utils/reclamationQuitus';
@@ -33,7 +32,6 @@ import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboar
 import { buildTodayDashboard, dashboardProfile, hasTodayContent } from './utils/dashboardToday';
 import { isArchived as isArchivedTool, isProblem as isToolProblem, toolCondition } from './components/equipment/equipmentModel';
 const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifications"));
-import { lazyModule, lazyView } from './components/ui/lazyView';
 import {
   BillingPanel, CompanyEquipmentView, DashboardActivity, DashboardCustomizeSheet, DashboardHeader, DashboardPlanning,
   DashboardToday, DashboardWidgets, DaySummary, EquipmentModeGate, EquipmentSettings, EquipmentTab, PlanAttachedFiles,
@@ -48,7 +46,6 @@ import { needsEmailConfirmation } from './utils/emailConfirmation';
 import { formatMobile, isValidMobile, mobileFromEvent } from './utils/phone';
 import { memberAccess } from './utils/memberAccess';
 import { isAppCheckError } from './utils/appCheckError';
-import { reportClientError } from './utils/clientReport';
 import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
@@ -126,9 +123,12 @@ import {
   parseChatReadMarker,
 } from './utils/chatUnread';
 import { getAuthCurrentUser } from './utils/authSession';
+import {
+  currentPathname, pushAppPath, readLocalStorage, removeLocalStorage, replaceAppPath, writeLocalStorage, writeSignupStep,
+} from './utils/browserState';
 import { signupNumericId } from './utils/signupNumericId';
 import {
-  COMPANY_PATH, HOME_PATH, LOGIN_PATH, expectedPath, initialShowVitrine, isCompanyPath, isLoginPath, pathUrl, showVitrineForPath,
+  COMPANY_PATH, HOME_PATH, expectedPath, isCompanyPath,
 } from './utils/appRoute';
 import { emptyDraft, onboardingPending, onboardingSteps, saveDraft } from './utils/onboarding';
 import { isoWeekDates, isoWeekOf, isoWeekday, sameIsoWeek, shiftIsoWeek } from './utils/isoWeek';
@@ -139,7 +139,6 @@ import {
 import WorkScheduleSettings from './components/WorkScheduleSettings';
 import HelpAssistant from './components/HelpAssistant';
 import LockedTab, { PlanLockDialog } from './components/PlanLock';
-import AuthScreen from './components/AuthScreen';
 import { helpAudience } from './help/helpContent';
 import {
   BILLING_ACTIONS,
@@ -169,8 +168,8 @@ import { callProjectAdmin } from './utils/projectAdminApi';
 import { generateChantierCode } from './utils/chantierCode';
 import { parseChantierDetails } from './utils/chantierDetails';
 import {
-  EMPTY_SIGNUP, normalizeSignupCode, reachableSignupStep, signupSearch, signupSpecialty, signupStepErrors,
-  signupStepFromSearch, signupSteps, stepForSignupError,
+  EMPTY_SIGNUP, normalizeSignupCode, reachableSignupStep, signupSpecialty, signupStepErrors,
+  signupSteps, stepForSignupError,
 } from './utils/signupWizard';
 import { billingReturnState } from './utils/billingSubscription';
 import { Sheet } from './components/ui/Sheet';
@@ -292,18 +291,6 @@ import {
 } from 'lucide-react';
 
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
-// Page vitrine affichée aux visiteurs déconnectés qui n'ont jamais eu de compte sur cet appareil.
-const SHOW_LANDING_PAGE = true;
-
-// Vitrine : hors du chargement de /login, mais demandée dès l'ouverture quand c'est elle qui sera affichée.
-const loadVitrine = lazyModule(() => import('./vitrine/Vitrine'));
-const Vitrine = lazyView(loadVitrine, 'default', <div className="min-h-screen bg-slate-950" aria-busy="true" />);
-const startsOnVitrine = () => initialShowVitrine({
-  pathname: currentPathname(),
-  knownAccount: readLocalStorage('batirplus_has_account') === 'true',
-  landingEnabled: SHOW_LANDING_PAGE,
-});
-
 const EMPTY_SECURITY_TALKS = Object.freeze([]);
 const EMPTY_SECURITY_SIGNATURES = Object.freeze({});
 
@@ -401,61 +388,6 @@ const getPushPromptMode = () => {
   return null;
 };
 
-const readLocalStorage = key => {
-  try {
-    return window.localStorage.getItem(key);
-  } catch (error) {
-    console.warn(`Impossible de lire le stockage local (${key}) :`, error);
-    return null;
-  }
-};
-
-const writeLocalStorage = (key, value) => {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch (error) {
-    console.warn(`Impossible d'écrire dans le stockage local (${key}) :`, error);
-  }
-};
-
-const removeLocalStorage = key => {
-  try {
-    window.localStorage.removeItem(key);
-  } catch (error) {
-    console.warn(`Impossible de supprimer la donnée locale (${key}) :`, error);
-  }
-};
-
-const currentPathname = () => (typeof window === 'undefined' ? HOME_PATH : window.location.pathname);
-
-// Remplace l'entrée d'historique (aucune entrée « Précédent » créée) ; garde paramètres et ancre.
-const replaceAppPath = path => {
-  if (typeof window === 'undefined' || window.location.pathname === path) return;
-  window.history.replaceState(
-    window.history.state,
-    '',
-    pathUrl(path, { search: window.location.search, hash: window.location.hash })
-  );
-};
-
-// Ajoute une entrée d'historique pour une navigation choisie par l'utilisateur.
-const pushAppPath = path => {
-  if (typeof window === 'undefined' || window.location.pathname === path) return;
-  window.history.pushState(null, '', pathUrl(path, { search: window.location.search }));
-};
-
-// Étape de l'inscription guidée dans l'URL (« ?inscription=2 ») : jamais les réponses. `push` : nouvelle
-// entrée d'historique, pour que le bouton Précédent du navigateur revienne à la question d'avant.
-const writeSignupStep = (step, { push = false } = {}) => {
-  if (typeof window === 'undefined') return;
-  const { pathname, search, hash } = window.location;
-  const url = pathUrl(pathname, { search: signupSearch(search, step), hash });
-  if (push) window.history.pushState({ signupStep: step }, '', url);
-  else if (signupStepFromSearch(search) !== step) window.history.replaceState(window.history.state, '', url);
-};
-
-if (typeof window !== 'undefined' && startsOnVitrine()) loadVitrine().catch(() => {});
-
 const subscribeToSnapshot = (reference, onNext, onError, options = {}) => {
   const reportError = error => {
     if (onError) {
@@ -500,43 +432,9 @@ function usePrivateDocumentSubscriptions(collectionName, idsKey, scopeKey, setDo
   }, [scopeKey, idsKey]);
 }
 
-class AppErrorBoundary extends React.Component {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error, info) {
-    console.error("Erreur de rendu de l'application :", error, info);
-    reportClientError(error, 'render');
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-white">
-          <section role="alert" className="max-w-lg rounded-2xl border border-red-400/30 bg-slate-900 p-6 text-center shadow-xl">
-            <h1 className="text-lg font-bold">L'interface n'a pas pu s'afficher</h1>
-            <p className="mt-2 text-sm text-slate-300">
-              Une erreur est survenue. Rechargez la page ou réessayez plus tard.
-            </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-            >
-              Recharger la page
-            </button>
-          </section>
-        </main>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function AppContent() {
+// Rendue par la coque (AppShell.jsx), qui affiche l'attente, la vitrine et l'écran de connexion.
+// `guest` : saisie et écran d'un visiteur ; `onStage` : 'loading', 'guest' ou 'user' ; `actionsRef` : actions du formulaire.
+export default function App({ guest, onStage, actionsRef }) {
   const { t, dateLocale, language, setLanguage } = useTranslation();
   // Dernière fonction de traduction, pour les effets qui ne doivent pas se relancer au changement de langue.
   const translateRef = useRef(t);
@@ -546,17 +444,11 @@ function AppContent() {
   const authUserUid = authUser?.uid || '';
   const [currentUser, setCurrentUser] = useState(null);
   const authenticatedUserId = currentUser?.uid || currentUser?.firestoreId;
-  const [showVitrine, setShowVitrine] = useState(startsOnVitrine);
-  const [authMode, setAuthMode] = useState(() => (
-    typeof window !== 'undefined' && isLoginPath(currentPathname()) && signupStepFromSearch(window.location.search) ? 'register' : 'login'
-  ));
-  // Inscription guidée : réponses et étape gardées ici, pour l'envoi, l'URL et le retour sur l'étape à corriger.
-  const [signup, setSignup] = useState(EMPTY_SIGNUP);
-  const [signupStep, setSignupStep] = useState(1);
-  const [signupBusy, setSignupBusy] = useState(false);
-  const signupBusyRef = useRef(false);
-  const signupRef = useRef(signup);
-  const [stayConnected, setStayConnected] = useState(true);
+  const {
+    showVitrine, setShowVitrine, authMode, setAuthMode, setAuthError,
+    loginEmail, setLoginEmail, loginPassword, setLoginPassword, stayConnected, setResetSent,
+    signup, setSignup, signupStep, setSignupStep, signupBusyRef, setSignupBusy, setShowRegPassword,
+  } = guest;
   const sessionOnlyRef = useRef(false);
   const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
@@ -648,13 +540,6 @@ function AppContent() {
     setChatError('');
   };
   
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
-  
-  const [showRegPassword, setShowRegPassword] = useState(false);
-  
   // Formule choisie à la création d'un espace administrateur : aucune valeur imposée par défaut.
   // Panneau d'abonnement Stripe de l'entreprise : { reason, highlight } quand il est ouvert.
   // reason : limite atteinte qui l'a ouvert ; highlight : formule mise en avant (Pro).
@@ -674,7 +559,6 @@ function AppContent() {
   // Confirmation d'archivage : { kind: 'project', archived } ou { kind: 'team', team }.
   const [archiveDialog, setArchiveDialog] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
 
   const [showSmsModal, setShowSmsModal] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
@@ -2017,20 +1901,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (loadingUser) return;
     writeSignupStep(!isAuthenticatedView && !showVitrine && authMode === 'register' ? signupStep : 0);
   }, [loadingUser, isAuthenticatedView, showVitrine, authMode, signupStep]);
-  useEffect(() => { signupRef.current = signup; }, [signup]);
 
-  // Boutons Précédent / Suivant : l'URL décide de l'écran, sans redirection automatique.
+  // Boutons Précédent / Suivant : onglet Entreprise. Vitrine, connexion et inscription : useGuestState.js.
   useEffect(() => {
     const handlePopState = () => {
-      setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
       const toCompany = isCompanyPath(currentPathname());
       setActiveTab(tab => (toCompany ? 'company' : tab === 'company' ? 'dashboard' : tab));
       setCompanySwitchTarget('');
-      if (!isLoginPath(currentPathname()) || signupBusyRef.current) return;
-      const step = signupStepFromSearch(window.location.search);
-      setAuthError('');
-      setAuthMode(step ? 'register' : 'login');
-      if (step) setSignupStep(reachableSignupStep(step, signupRef.current));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -5562,22 +5439,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const goToSignupStep = step => {
-    setAuthError('');
-    setSignupStep(step);
-    writeSignupStep(step, { push: true });
-  };
-
-  // Retour : même effet que le bouton Précédent du navigateur, sauf si l'étape a été ouverte directement.
-  const goBackInSignup = () => {
-    if (window.history.state?.signupStep === signupStep) {
-      window.history.back();
-      return;
-    }
-    setAuthError('');
-    setSignupStep(Math.max(signupStep - 1, 1));
-  };
-
   // Refus : message affiché sur l'étape à corriger.
   const failSignup = key => {
     setAuthError(key);
@@ -5842,74 +5703,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  if (loadingUser) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-xs text-slate-500 font-medium">Chargement de votre session BÂTIR+ PRO...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!currentUser) {
-    if (showVitrine) {
-      return (
-        <Vitrine
-          onOpenAuth={(mode, type) => {
-            pushAppPath(LOGIN_PATH);
-            setAuthMode(mode);
-            if (type === 'create' || type === 'join') setSignup(current => ({ ...current, type }));
-            setSignupStep(1);
-            setAuthError('');
-            setShowVitrine(false);
-          }}
-        />
-      );
-    }
-
-    return (
-      <AuthScreen
-        t={t}
-        mode={authMode}
-        onSelectMode={mode => {
-          setAuthMode(mode);
-          setAuthError('');
-          if (mode === 'login') setResetSent(false);
-          else setSignupStep(1);
-        }}
-        error={authError ? t(authError) : ''}
-        resetSent={resetSent}
-        login={{
-          email: loginEmail,
-          onEmail: setLoginEmail,
-          password: loginPassword,
-          onPassword: setLoginPassword,
-          showPassword: showLoginPassword,
-          onTogglePassword: () => setShowLoginPassword(value => !value),
-          stayConnected,
-          onStayConnected: setStayConnected,
-          onSubmit: handleLogin,
-          onForgot: handleForgotPassword,
-        }}
-        register={{
-          form: signup,
-          onChange: patch => { setSignup(current => ({ ...current, ...patch })); setAuthError(''); },
-          step: signupStep,
-          onStep: goToSignupStep,
-          onBack: goBackInSignup,
-          submitting: signupBusy,
-          showPassword: showRegPassword,
-          onTogglePassword: () => setShowRegPassword(value => !value),
-          onSubmit: handleRegister,
-        }}
-        onOpenLegal={openLegalDocument}
-        onBackToLogin={() => { setAuthMode('login'); setAuthError(''); }}
-        onOpenLanding={() => { pushAppPath(HOME_PATH); setShowVitrine(true); }}
-      />
-    );
-  }
+  // Avant l'affichage : la coque montre ou cache son écran dans la même image, sans clignotement.
+  const stage = loadingUser ? 'loading' : currentUser ? 'user' : 'guest';
+  useLayoutEffect(() => { actionsRef.current = { handleLogin, handleForgotPassword, handleRegister }; });
+  useLayoutEffect(() => { onStage(stage); }, [onStage, stage]);
+  if (stage !== 'user') return null;
 
   // Grille du planning : mêmes données que la liste (aucune lecture ajoutée), lignes limitées au rôle.
   const planningGridActive = planningView === 'grid' && activeTab === 'planning';
@@ -10079,14 +9877,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         </div>
       )}
     </div>
-  );
-}
-
-export default function App() {
-  return (
-    <AppErrorBoundary>
-      <AppContent />
-    </AppErrorBoundary>
   );
 }
 
