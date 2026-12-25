@@ -3,6 +3,8 @@ import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale, Databas
 import { useTranslation } from '../i18n/useTranslation';
 import { BILLING_PLANS, PAYMENT_GRACE_DAYS, PROJECT_CHOICE_DAYS } from '../utils/billingPlans';
 import { LEGAL_TABS, OPEN_LEGAL_EVENT } from './legalDocuments';
+import { LEGAL_IDENTITY, OWNER_PLACEHOLDER } from '../legalIdentity';
+import { formatSiret } from '../utils/companyProfile';
 
 const CONTACT_EMAIL = 'contact@batirpluspro.com';
 const storageGo = plan => `${plan.maxStorageBytes / 1024 ** 3}\u00a0Go`;
@@ -80,7 +82,7 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
         <div className={`flex flex-col sm:flex-row items-center justify-between gap-2 text-xs ${wide ? 'text-slate-600' : 'max-w-5xl mx-auto text-slate-500'}`}>
           <div className="flex items-center gap-2">
             {showLogo ? (
-              <img src="/logo-off.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
+              <img src="/logo-128.png" alt="Logo BÂTIR+ PRO" className="h-8 w-8 shrink-0 object-contain" />
             ) : slim ? (
               <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             ) : !inApp && (
@@ -161,7 +163,9 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                     <ul className="space-y-1">
                       <li>Le site et l&apos;application <strong>BÂTIR+ PRO</strong> sont édités par <strong>BÂTIR+ PRO</strong>.</li>
                       <li>Adresse : Allée de Lisbonne, 84300 Cavaillon, France.</li>
-                      <li>SIRET : en cours d&apos;attribution.</li>
+                      <li>Statut : {LEGAL_IDENTITY.status}.</li>
+                      <li>Exploitant et directeur de la publication : {LEGAL_IDENTITY.owner || OWNER_PLACEHOLDER}</li>
+                      <li>SIRET : {LEGAL_IDENTITY.siret ? formatSiret(LEGAL_IDENTITY.siret) : 'en cours d’attribution'}.</li>
                       <li>Contact : <MailLink /></li>
                     </ul>
                   </Section>
@@ -247,7 +251,9 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       <li>
                         <strong>Données techniques :</strong> identifiant de notification et type de navigateur pour
                         les notifications push, données de vérification anti-robot (Google reCAPTCHA), préférences
-                        enregistrées dans votre navigateur (langue, session).
+                        enregistrées dans votre navigateur (langue, session). Si l&apos;application rencontre une
+                        erreur, un rapport technique est envoyé : message d&apos;erreur, page, version et type de
+                        navigateur, sans votre nom ni le contenu saisi ; e-mails et numéros y sont masqués.
                       </li>
                     </ul>
                     <p className="text-slate-600">
@@ -271,7 +277,7 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         Gérer l&apos;abonnement et la facturation (exécution du contrat et obligations comptables).
                       </li>
                       <li>Vous envoyer des notifications (votre accord, donné dans le navigateur).</li>
-                      <li>Sécuriser l&apos;accès au service (intérêt légitime).</li>
+                      <li>Sécuriser l&apos;accès au service et corriger ses erreurs (intérêt légitime).</li>
                     </ul>
                   </Section>
 
@@ -290,7 +296,6 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         <strong>Stripe Payments Europe, Limited</strong> (Irlande) : paiement en ligne, abonnements et
                         factures.
                       </li>
-                      <li><strong>Unsplash</strong> : image d&apos;illustration de l&apos;écran de connexion.</li>
                     </ul>
                     <p>
                       Certains de ces prestataires peuvent traiter des données hors de l&apos;Union européenne, dans le

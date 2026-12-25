@@ -187,7 +187,7 @@ export default function Vitrine({ onOpenAuth }) {
           <NavWing detached={scrolled} />
           <div className="pointer-events-auto flex h-[72px] min-w-0 flex-1 items-center justify-between gap-3 bg-white pr-1.5 xl:gap-4">
             <a href="#accueil" onClick={closeMenu} className="flex items-center gap-3" aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
-              <img src="/logo-off.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
+              <img src="/logo-128.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
               <span className="leading-none">
                 <span className="block text-lg font-black tracking-tight text-blue-950">BÂTIR+ <span className="font-light text-blue-600">PRO</span></span>
                 <span className="mt-1 hidden whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500 sm:block lg:hidden 2xl:block">{t('landing.tagline')}</span>
