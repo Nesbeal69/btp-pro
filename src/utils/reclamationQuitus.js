@@ -9,10 +9,11 @@ export const reclamationRef = id => String(id).replace(/-/g, '').slice(0, 8).toU
 
 // Ce que l'onglet Quitus reçoit. `photoBlob` : photo choisie dans la mise à jour en cours, pas encore enregistrée ;
 // sinon la photo du passage le plus récent. Elle n'est reprise que si l'utilisateur le demande.
-export function reclamationOrigin(item, { t, photoBlob = null }) {
+// `after` : photo prise une fois l'intervention faite.
+export function reclamationOrigin(item, { t, photoBlob = null, photoStatus = '' }) {
   const observation = String(item.observation ?? '').trim();
   const label = t('quitus.fromComplaint', { ref: reclamationRef(item.firestoreId) });
-  const path = (item.passages || []).find(passage => passage.photoPath)?.photoPath;
+  const passage = (item.passages || []).find(entry => entry.photoPath);
   return {
     id: item.firestoreId,
     projectCode: item.projectCode,
@@ -23,6 +24,6 @@ export function reclamationOrigin(item, { t, photoBlob = null }) {
     folderId: item.quitusFolderId || '',
     quitusId: item.quitusId || '',
     quitusStatus: item.quitusStatus || '',
-    photo: photoBlob ? { blob: photoBlob } : path ? { path } : null,
+    photo: photoBlob ? { blob: photoBlob, after: photoStatus === 'Fait' } : passage ? { path: passage.photoPath, after: passage.status === 'Fait' } : null,
   };
 }

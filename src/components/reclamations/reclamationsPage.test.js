@@ -147,7 +147,7 @@ test('origine d’un quitus : référence, lieu et photo la plus récente, ou ce
   const made = origin.reclamationOrigin(item, { t: (key, { ref }) => `R ${ref}` });
   assert.equal(made.title, 'R ABCD1234 · Fuite sous évier');
   assert.deepEqual(made.place, { client: 'Mme L', building: 'B', floor: '3', apartment: '12' });
-  assert.deepEqual([made.photo, made.folderId, made.observation], [{ path: 'recent' }, 'f', item.observation]);
+  assert.deepEqual([made.photo, made.folderId, made.observation], [{ path: 'recent', after: false }, 'f', item.observation]);
   const blob = {};
   assert.equal(origin.reclamationOrigin(item, { t, photoBlob: blob }).photo.blob, blob);
   assert.equal(origin.reclamationOrigin(rec('x', '1'), { t }).photo, null);

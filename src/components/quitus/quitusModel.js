@@ -30,6 +30,7 @@ const TEMPLATES = {
     ['works', [field('textarea', 'description', { required: true }), field('choice', 'state', { required: true, options: ['compliant', 'reserve'] }), field('textarea', 'reserves'), field('photo', 'photos')]],
     ['site', [field('check', 'clean'), field('check', 'explained')]],
   ],
+  // « Levée de réclamation » ; la clé d'origine est gardée pour les quitus faits directement depuis ce modèle.
   reserves: [
     ['reserve', [field('textarea', 'reserveInitial', { required: true }), field('photo', 'photosBefore')]],
     ['lifting', [field('textarea', 'description', { required: true }), field('datetime', 'date'), field('choice', 'reserveLifted', { required: true, options: ['yes', 'partly', 'no'] }), field('photo', 'photosAfter')]],
@@ -257,12 +258,27 @@ function fromReclamation(form, origin) {
     answers: description && origin.observation ? { [description.id]: origin.observation.slice(0, 5000) } : {},
   };
 }
-// Dossier noté sur la réclamation, sinon celui du chantier, sinon le seul existant ; null : à choisir.
+// Dossier « Réclamations », présent d'office sur chaque chantier sans être enregistré : il ne l'est que si un
+// responsable le personnalise. Identifiant connu des règles Firestore. Les identifiants des champs sont fixes, pour que
+// tous ses quitus partagent les mêmes colonnes. L'en-tête reprend celui de l'entreprise s'il existe déjà.
+export const RECLAMATION_FORM_ID = 'reclamations';
+export function withReclamationForm(forms, t) {
+  if (forms.some(form => form.id === RECLAMATION_FORM_ID)) return forms;
+  const { name: title, sections } = formFromTemplate('reserves', t);
+  return [{
+    id: RECLAMATION_FORM_ID, name: t('quitus.complaintFolder'), preset: true, header: { ...companyHeader(forms), title },
+    sections: sections.map((section, at) => ({
+      ...section, id: `reclamation-${at}`, fields: section.fields.map((item, index) => ({ ...item, id: `reclamation-${at}-${index}` })),
+    })),
+  }, ...forms];
+}
+// Dossier noté sur la réclamation, sinon celui désigné sur le chantier, sinon « Réclamations » ; null : à choisir.
 export function reclamationForm(forms, folderId) {
   const active = activeForms(forms);
-  return active.find(form => form.id === folderId) || active.find(form => form.forReclamations === true) || (active.length === 1 ? active[0] : null);
+  return active.find(form => form.id === folderId) || active.find(form => form.forReclamations === true) || active.find(form => form.id === RECLAMATION_FORM_ID) || null;
 }
-export const photoField = quitus => allFields(quitus.sections).find(item => item.type === 'photo') || null;
+// Travaux faits : dernier champ photo (« Photos après »), sinon le premier (« Photos avant »).
+export const photoField = (quitus, after = false) => allFields(quitus.sections).filter(item => item.type === 'photo').at(after ? -1 : 0) || null;
 
 export function isAnswered(item, answer) {
   if (item.type === 'check') return answer === true;

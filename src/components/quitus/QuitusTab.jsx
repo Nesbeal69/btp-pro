@@ -15,13 +15,16 @@ import QuitusFormEditor, { FormPreview } from './QuitusFormEditor';
 import { ColumnSheet, QuitusTable } from './QuitusTable';
 import {
   activeForms, allFields, applySaved, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
-  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, reclamationForm, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed,
+  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, reclamationForm, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed, withReclamationForm,
 } from './quitusModel';
 
 const ICON_BUTTON = `app-icon ${FOCUS}`;
 const EMPTY = [];
 
-function FolderRow({ t, folder, total, canEdit, onOpen, onEdit, onCopy, onArchive }) {
+// Dossier des réclamations : pas d'archivage tant qu'un autre n'est pas désigné.
+const ReclamationTag = ({ t }) => <span title={t('quitus.forComplaintsHint')} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800" data-quitus-complaints><CircleAlert className="h-3.5 w-3.5" aria-hidden="true" />{t('quitus.forComplaints')}</span>;
+
+function FolderRow({ t, folder, forReclamations, total, canEdit, onOpen, onEdit, onCopy, onArchive }) {
   const drafts = folder.items.filter(item => item.status !== 'signed').length;
   const signed = folder.items.length - drafts;
   const { form, name, state } = folder;
@@ -33,6 +36,7 @@ function FolderRow({ t, folder, total, canEdit, onOpen, onEdit, onCopy, onArchiv
         <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
           <span className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-950">{name}</span>
           <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tabular-nums">
+            {forReclamations && <ReclamationTag t={t} />}
             {state !== 'active' && <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{t(`quitus.folders.${state}Tag`)}</span>}
             {!folder.items.length && <span className="font-normal text-slate-600">{t('quitus.folders.none')}</span>}
             {drafts > 0 && <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">{t('quitus.folders.drafts', { count: total(drafts) })}</span>}
@@ -45,7 +49,7 @@ function FolderRow({ t, folder, total, canEdit, onOpen, onEdit, onCopy, onArchiv
         <>
           {tool(Pencil, t('quitus.editNamed', { name }), () => onEdit(form))}
           {tool(Copy, t('quitus.editor.copy', { name }), () => onCopy(form))}
-          {tool(Archive, t('quitus.folders.archiveNamed', { name }), () => onArchive(form, true))}
+          {!forReclamations && tool(Archive, t('quitus.folders.archiveNamed', { name }), () => onArchive(form, true))}
         </>
       )}
       {canEdit && state === 'archived' && tool(RotateCcw, t('quitus.folders.restoreNamed', { name }), () => onArchive(form, false))}
@@ -60,6 +64,7 @@ export function QuitusView({
 }) {
   const shown = useMemo(() => filterQuitus(items, { search, status }), [items, search, status]);
   const folders = useMemo(() => quitusFolders(items, forms, t), [items, forms, t]);
+  const reclamationId = reclamationForm(forms, '')?.id;
   const total = value => `${value}${hasMore ? '+' : ''}`;
   const count = wanted => total(items.filter(item => item.status === wanted).length);
   const folder = folderId ? folders.find(entry => entry.id === folderId) : null;
@@ -100,7 +105,8 @@ export function QuitusView({
           <button type="button" autoFocus onClick={() => onFolder('')} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.folders.all')}</button>
           <h3 className="min-w-0 flex-1 break-words text-base font-bold text-slate-950">{folder.name}{folder.state !== 'active' && <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{t(`quitus.folders.${folder.state}Tag`)}</span>}</h3>
           {canEdit && folder.state === 'active' && <button type="button" onClick={() => onEditForm(folder.form)} className={CANCEL_BUTTON}><Pencil className="h-4 w-4" aria-hidden="true" />{t('quitus.edit')}</button>}
-          {canEdit && folder.state === 'active' && <button type="button" aria-pressed={folder.form.forReclamations === true} title={t('quitus.forComplaintsHint')} onClick={() => onReclamationForm(folder.form)} className={`app-choice inline-flex min-h-11 items-center gap-1.5 px-3 text-[13px] font-semibold md:min-h-9 ${FOCUS} ${folder.form.forReclamations === true ? 'border-blue-600! bg-blue-50! text-blue-800' : 'text-slate-800'}`}><CircleAlert className="h-4 w-4" aria-hidden="true" />{t('quitus.forComplaints')}</button>}
+          {canEdit && folder.id === reclamationId && <ReclamationTag t={t} />}
+          {canEdit && folder.state === 'active' && folder.id !== reclamationId && <button type="button" onClick={() => onReclamationForm(folder.form)} className={CANCEL_BUTTON}><CircleAlert className="h-4 w-4" aria-hidden="true" />{t('quitus.forComplaintsUse')}</button>}
           <button type="button" onClick={() => onColumns(folder)} className={CANCEL_BUTTON}><Columns3 className="h-4 w-4" aria-hidden="true" />{t('quitus.columns.action')}</button>
         </div>
       )}
@@ -120,7 +126,7 @@ export function QuitusView({
             : folders.length ? (
               <ul className="app-panel divide-y divide-slate-200">
                 {['active', 'legacy', 'archived'].flatMap(state => folders.filter(entry => entry.state === state)).map(entry => (
-                  <FolderRow key={entry.id} t={t} folder={entry} total={total} canEdit={canEdit} onOpen={onFolder} onEdit={onEditForm} onCopy={onCopyForm} onArchive={onArchiveForm} />
+                  <FolderRow key={entry.id} t={t} folder={entry} forReclamations={canEdit && entry.id === reclamationId} total={total} canEdit={canEdit} onOpen={onFolder} onEdit={onEditForm} onCopy={onCopyForm} onArchive={onArchiveForm} />
                 ))}
               </ul>
             ) : !error && (
@@ -229,7 +235,8 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
   const paged = useRef(false); // pages suivantes chargées : le curseur n'est plus celui de la première page
   const managing = useMediaQuery('(min-width: 64rem)') && canManage;
   const context = { uid, canManage, readOnly };
-  const forms = loadedForms || EMPTY;
+  // Dossiers illisibles : « Réclamations » n'est pas ajouté, car il a pu être personnalisé ou archivé.
+  const forms = useMemo(() => (formsReady ? withReclamationForm(loadedForms, t) : loadedForms || EMPTY), [loadedForms, formsReady, t]);
   const templates = useMemo(() => ownTemplates(savedTemplates), [savedTemplates]);
 
   useEffect(() => {
@@ -282,7 +289,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
       onNotify(t(errorKey(failure)), 'error');
     } finally { setBusy(false); }
   };
-  const archive = (form, archived) => run(() => api.archiveForm(db, { projectCode, id: form.id, archived, uid }), archived ? 'quitus.folders.archived' : 'quitus.folders.restored');
+  const archive = (form, archived) => run(() => api.archiveForm(db, { projectCode, form, archived, uid }), archived ? 'quitus.folders.archived' : 'quitus.folders.restored');
   const storeTemplate = (id, form) => run(() => onSaveTemplate(id, ownTemplate(form)), 'quitus.ownTemplates.saved');
   // Même nom qu'un modèle existant : on demande avant de le remplacer.
   const saveTemplate = async form => {
@@ -311,7 +318,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
     const arrive = async () => {
       if (error) throw new Error(error);
       if (!origin.quitusId) {
-        const form = reclamationForm(loadedForms, origin.folderId);
+        const form = reclamationForm(forms, origin.folderId);
         if (form) setOpen(createQuitus(form, origin)); else setPicking('folder');
         return;
       }
@@ -383,7 +390,7 @@ export default function QuitusTab({ t, locale, api, db, projectCode, projectName
         onNew={form => (form ? fill(form) : setPicking('folder'))}
         onNewForm={() => setPicking('form')} onEditForm={form => edit(form)}
         onCopyForm={form => edit(duplicateForm(form, t('quitus.copyOf', { name: form.name })))}
-        onReclamationForm={form => run(() => api.setReclamationFolder(db, { projectCode, forms, form: form.forReclamations === true ? null : form, uid }), 'quitus.forComplaintsSaved')}
+        onReclamationForm={form => run(() => api.setReclamationFolder(db, { projectCode, forms, form, uid }), 'quitus.forComplaintsSaved')}
         onArchiveForm={(form, archived) => (archived ? setAsking({ kind: 'archive', item: form }) : archive(form, false))}
       />}
       {(managing || origin) && picking === 'folder' && <FolderSheet t={t} forms={activeForms(forms)} onPick={fill} onCreate={managing ? () => setPicking('form-fill') : null} onClose={closePicking} />}

@@ -5,7 +5,7 @@ import {
 } from 'firebase/firestore';
 import { loadStorage, readBlob, uploadOnce } from '../../utils/lazyStorage';
 import { blobToDataUrl } from './quitusImages';
-import { cleanAnswers, cleanForm, LIMITS, PAGE_SIZE, photoPath, photosOf } from './quitusModel';
+import { cleanAnswers, cleanForm, LIMITS, PAGE_SIZE, photoPath, photosOf, RECLAMATION_FORM_ID } from './quitusModel';
 
 export const readPhoto = readBlob;
 
@@ -59,13 +59,13 @@ export async function syncReclamation(db, quitus) {
   await updateDoc(doc(db, 'reclamations', quitus.reclamationId), reclamationLink(quitus, quitus.status));
 }
 
-// Dossier proposé d'office depuis une réclamation : un seul par chantier (`form` null : aucun).
+// Dossier désigné pour les réclamations : un seul par chantier. « Réclamations » l'est d'office, sans marque.
 export async function setReclamationFolder(db, { projectCode, forms, form, uid }) {
   requireNetwork();
   const batch = writeBatch(db);
   const change = (id, forReclamations) => batch.update(doc(formsRef(db, projectCode), id), { forReclamations, updatedAt: serverTimestamp(), updatedBy: uid });
-  forms.filter(other => other.forReclamations === true && other.id !== form?.id).forEach(other => change(other.id, false));
-  if (form) change(form.id, true);
+  forms.filter(other => other.forReclamations === true && other.id !== form.id).forEach(other => change(other.id, false));
+  if (form.id !== RECLAMATION_FORM_ID) change(form.id, true);
   await batch.commit();
 }
 
@@ -96,9 +96,12 @@ export async function readLogo(path) {
 }
 
 // Un dossier n'est jamais supprimé : archivé, il n'est plus proposé mais ses quitus restent classés.
-export async function archiveForm(db, { projectCode, id, archived, uid }) {
+// `preset` : dossier « Réclamations » jamais enregistré, donc écrit en entier.
+export async function archiveForm(db, { projectCode, form, archived, uid }) {
   requireNetwork();
-  await updateDoc(doc(formsRef(db, projectCode), id), { archived, updatedAt: serverTimestamp(), updatedBy: uid });
+  const target = doc(formsRef(db, projectCode), form.id);
+  const change = { archived, updatedAt: serverTimestamp(), updatedBy: uid };
+  await (form.preset ? setDoc(target, { ...cleanForm(form), ...change }) : updateDoc(target, change));
 }
 
 // Enregistre un brouillon, ou signe si `signing` = { signerName, signature }.
