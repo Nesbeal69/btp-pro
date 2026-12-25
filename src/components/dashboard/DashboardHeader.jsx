@@ -2,7 +2,7 @@ import { Eye, EyeOff, Key, SlidersHorizontal } from 'lucide-react';
 import { isoWeekOf } from '../../utils/isoWeek';
 import { FOCUS, SECONDARY_BUTTON } from '../ui/focus';
 
-// Bonjour et date seulement : le chantier est dans le fil d'Ariane, sa fiche dans Entreprise / Projet.
+// Bonjour et date seulement : le chantier est dans le fil d'Ariane, sa fiche dans l'onglet Projet.
 // `reordering` : les réglages laissent la place au mode en cours.
 // `projectCode` : fourni seulement aux gestionnaires du chantier ; masqué par défaut.
 export default function DashboardHeader({

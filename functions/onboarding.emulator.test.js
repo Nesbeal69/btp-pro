@@ -140,6 +140,13 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   assert.equal(listed.chantiers.find(item => item.code === first).memberCount, 2);
   assert.ok(listed.people.some(person => person.uid === worker && !person.companyAdmin));
   assert.equal(listed.me.isOwner, true);
+  assert.equal(listed.chantiers.find(item => item.code === first).plannedStartDate, "");
+  // Comptes de la formule : propriétaire et membre salarié ; le chantier archivé n'ajoute personne.
+  // Pro souscrit avant les plafonds : sans limite ; plafond posé côté serveur : repris tel quel.
+  assert.deepEqual(listed.accounts, { used: 2, limit: null });
+  await db.doc(`companies/${companyId}`).set({ accountLimit: 20 }, { merge: true });
+  assert.deepEqual((await listCompanyChantiers(db, { uid: owner })).accounts, { used: 2, limit: 20 });
+  await db.doc(`companies/${companyId}`).set({ accountLimit: null }, { merge: true });
 
   // Accès au tableau de bord d'un chantier sans adhésion.
   assert.equal((await ensureCompanyAccess(db, { uid: owner }, { projectCode: legacy })).created, true);

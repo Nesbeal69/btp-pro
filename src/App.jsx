@@ -44,7 +44,8 @@ import { isRehabEnabled } from './modules/rehab/featureFlag';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
 const Onboarding = React.lazy(() => import('./pages/Onboarding'));
-const CompanyWorkspace = React.lazy(() => import('./pages/CompanyWorkspace'));
+const CompanyPage = React.lazy(() => import('./components/company/CompanyPage'));
+const ProjectPage = React.lazy(() => import('./components/project/ProjectPage'));
 const QuitusPanel = React.lazy(() => import('./components/quitus/QuitusPanel'));
 const DocumentsPanel = React.lazy(() => import('./components/documents/DocumentsPanel'));
 import { useTranslation } from './i18n/useTranslation';
@@ -141,7 +142,6 @@ import {
   BILLING_PLAN_IDS,
   BILLING_PLANS,
   effectiveAccountPlanId,
-  isLegacyProject,
   canUpgradeToPro,
   checkBillingLimit,
   projectBillingPlanId,
@@ -172,7 +172,6 @@ import { Sheet } from './components/ui/Sheet';
 import ConfirmSheet from './components/ConfirmSheet';
 import CreateChantierSheet from './components/CreateChantierSheet';
 import EditChantierDetailsSheet from './components/EditChantierDetailsSheet';
-import CompanyProjectPage from './components/CompanyProjectPage';
 import AccessDecisionSheet, { AccessDecisionFields, AccessRoleOption, MissionSheet } from './components/AccessDecisionSheet';
 import ScopedOverview, { ProjectField, ScopeBar } from './components/ScopedOverview';
 import { useScopedDocuments } from './hooks/useScopedDocuments';
@@ -180,6 +179,7 @@ import { ACTIVE_SCOPE, DEPOT_SCOPE, SCOPE_KINDS, scopeChoices, scopeCodes, scope
 import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from './utils/accessDecision';
 import { canOpenCompanyPage, companyProjectList } from './utils/companyProfile';
 import { canOpenCompanyWorkspace, createdChantiers } from './utils/companyWorkspace';
+import { useCompanyWorkspace } from './hooks/useCompanyWorkspace';
 import {
   DEFAULT_WORK_SCHEDULE,
   PLAN_SLOT_TYPES,
@@ -252,7 +252,8 @@ import {
   X, 
   Trash2,
   Clock, 
-  Briefcase,
+  Building2,
+  HardHat,
   Copy,
   Calendar as CalendarIcon,
   Phone,
@@ -531,7 +532,7 @@ function AppContent() {
   const signupRef = useRef(signup);
   const [stayConnected, setStayConnected] = useState(true);
   const sessionOnlyRef = useRef(false);
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
   const [chatUnreadCounts, setChatUnreadCounts] = useState({});
@@ -600,6 +601,8 @@ function AppContent() {
       setChatLoading(true);
       setChatError('');
     }
+    // Seul l'onglet Entreprise a son adresse (/entreprise) : Précédent / Suivant y ramène.
+    pushAppPath(tab === 'company' ? COMPANY_PATH : HOME_PATH);
     setActiveTab(tab);
   };
 
@@ -630,8 +633,7 @@ function AppContent() {
       : null
   ));
   const openBillingPanel = ({ reason = '', highlight = '', welcome = false } = {}) => setBillingPanel({ reason, highlight, welcome });
-  // Vue Entreprise (/entreprise) ouverte ; chantier ouvert depuis cette vue, en attente de l'adhésion.
-  const [companyViewOpen, setCompanyViewOpen] = useState(() => isCompanyPath(currentPathname()));
+  // Chantier ouvert depuis l'onglet Entreprise, en attente de l'adhésion.
   const [companySwitchTarget, setCompanySwitchTarget] = useState('');
   // Dernier état lu de companies/{companyId} : { id, data } (pendant que le panneau est ouvert).
   const [billingCompanySnapshot, setBillingCompanySnapshot] = useState(null);
@@ -1090,7 +1092,7 @@ const myApprovedChantiers = useMemo(() => {
       codes: scopeCodes(currentScope('tools'), scopeManaged.tools),
       enabled: currentScope('tools') !== ACTIVE_SCOPE,
     }),
-    // Dépôt de l'entreprise : lu seulement dans « Entreprise / Projet », pour l'administrateur d'entreprise.
+    // Dépôt de l'entreprise : lu seulement dans l'onglet Entreprise, pour l'administrateur d'entreprise.
     depot: useScopedDocuments('equipment', { depotCompanyId, enabled: activeTab === 'company' && Boolean(depotCompanyId) }),
     requests: useScopedDocuments('requests', {
       codes: scopeCodes(currentScope('requests'), scopeManaged.requests), enabled: currentScope('requests') !== ACTIVE_SCOPE,
@@ -1275,7 +1277,7 @@ const myApprovedChantiers = useMemo(() => {
     bureau_coordination: t('scope.roles.officeCoordination'),
   };
   const activeRoleLabel = roleLabels[activeRoleKey || normalizeTerrainRole(currentUser?.role)] || currentUser?.role || t('common.worker');
-  // « Chantiers accessibles » : même périmètre que la vue Entreprise (rattachés, payés par l'entreprise
+  // « Chantiers accessibles » : même périmètre que l'onglet Entreprise (rattachés, payés par l'entreprise
   // ou créés par son propriétaire), parmi les chantiers où l'utilisateur a accès.
   // Chantiers créés par ce compte (createdByUid / createdBy ; anciens chantiers sans champ créateur :
   // adhésion d'administrateur), parmi ceux où il a accès.
@@ -1291,17 +1293,31 @@ const myApprovedChantiers = useMemo(() => {
     const foreign = chantier => [chantier.companyId, chantier.billingCompanyId].some(value => String(value || '').trim() && String(value).trim() !== billingCompanyId);
     return [...listed, ...myCreatedChantiers.filter(chantier => !codes.has(chantier.code || chantier.firestoreId) && !foreign(chantier))];
   })();
-  // Vue Entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
+  // Chantiers et comptes de l'entreprise : comptes créateurs de chantier seulement (même règle que le serveur, loadCompanyAdmin
   // requireCreator). Compagnons, intérimaires, dispatchers, conducteurs et administrateurs délégués sans
   // chantier créé : jamais. Le serveur cloisonne par companyId.
   const isEnterpriseCompany = canOpenCompanyWorkspace({
     user: currentUser, uid: authUserUid, companyRole, chantiers: myApprovedChantiers, memberships: myMemberships,
   });
   const companyLoading = watchBillingCompany && billingCompanySnapshot?.id !== billingCompanyId;
-  // La vue se ferme d'elle-même quand le chantier ouvert depuis elle est accessible.
+  // Onglet Entreprise : créateur ou administrateur d'entreprise. Droits encore inconnus : écran d'attente ; refusés :
+  // retour à l'accueil, même en ouvrant /entreprise directement.
+  const canSeeCompany = canOpenCompanyPage({ isCompanyAdmin, companyId: billingCompanyId, isCreatorWorkspace: isEnterpriseCompany });
+  const companyAccessUnknown = !canSeeCompany && (!membershipsLoaded || (myMemberships.length > 0 && chantiers.length === 0));
+  const companyTabOpen = activeTab === 'company' && (canSeeCompany || companyAccessUnknown);
+  const companyDenied = Boolean(currentUser) && activeTab === 'company' && !companyTabOpen;
+  useEffect(() => { if (companyDenied) setActiveTab('dashboard'); }, [companyDenied]);
+  // Chantier ouvert depuis l'onglet : tableau de bord dès que l'adhésion est arrivée.
   const companySwitchDone = Boolean(companySwitchTarget) && myProjectCode === companySwitchTarget && hasProjectAccess;
-  const companyViewPending = companyViewOpen && companyLoading && !showOnboarding;
-  const showCompanyView = companyViewOpen && isEnterpriseCompany && !showOnboarding && !companySwitchDone;
+  useEffect(() => {
+    if (!companySwitchDone) return;
+    setCompanySwitchTarget('');
+    setActiveTab(tab => (tab === 'company' ? 'dashboard' : tab));
+  }, [companySwitchDone]);
+  const companyWorkspace = useCompanyWorkspace((name, data) => callProjectAdmin(name, data), {
+    enabled: activeTab === 'company' && isEnterpriseCompany && !showOnboarding,
+    scopeKey: [authUserUid, billingCompanyId, myCreatedChantiers.length].join('|'),
+  });
 
     const restModeEnabled = currentUser?.restModeEnabled ?? true;
   // Une alerte (toast, push au premier plan) s'affiche si le mode repos le permet, selon l'horaire
@@ -1421,17 +1437,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const openCompanyView = () => {
-    setCompanySwitchTarget('');
-    setCompanyViewOpen(true);
-    pushAppPath(COMPANY_PATH);
-  };
-  const closeCompanyView = () => {
-    setCompanyViewOpen(false);
-    pushAppPath(HOME_PATH);
-  };
   // Tableau de bord d'un chantier de l'entreprise : accès (adhésion d'administrateur créée côté serveur
-  // si besoin), puis bascule ; la vue se ferme quand l'adhésion est arrivée (companySwitchDone).
+  // si besoin), puis bascule ; l'accueil s'ouvre quand l'adhésion est arrivée (companySwitchDone).
   const openCompanyChantier = async code => {
     const target = String(code || '').trim().toUpperCase();
     await callProjectAdmin('ensureCompanyAccess', { projectCode: target });
@@ -1441,7 +1448,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
     setProjectSpecialtyFilter('all');
     setPlanningTeamFilter('all');
-    setActiveTab('dashboard');
     setCompanySwitchTarget(target);
   };
 
@@ -1879,9 +1885,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   useEffect(() => {
     if (loadingUser) return;
     replaceAppPath(expectedPath({
-      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: showCompanyView || companyViewPending,
+      authenticated: isAuthenticatedView, showVitrine, onboarding: showOnboarding, companyView: companyTabOpen,
     }));
-  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, showCompanyView, companyViewPending]);
+  }, [loadingUser, isAuthenticatedView, showVitrine, showOnboarding, companyTabOpen]);
 
   // L'étape d'inscription n'est dans l'URL que lorsque le parcours est à l'écran.
   useEffect(() => {
@@ -1894,7 +1900,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   useEffect(() => {
     const handlePopState = () => {
       setShowVitrine(showVitrineForPath(currentPathname(), SHOW_LANDING_PAGE));
-      setCompanyViewOpen(isCompanyPath(currentPathname()));
+      const toCompany = isCompanyPath(currentPathname());
+      setActiveTab(tab => (toCompany ? 'company' : tab === 'company' ? 'dashboard' : tab));
       setCompanySwitchTarget('');
       if (!isLoginPath(currentPathname()) || signupBusyRef.current) return;
       const step = signupStepFromSearch(window.location.search);
@@ -6083,7 +6090,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   // Modules accessibles à ce compte : barre latérale (ordinateur) ou menu (mobile).
   const headerNavItems = [
+    { tab: 'company', label: t('nav.company'), Icon: Building2, visible: canSeeCompany, group: 'scope', tag: t('nav.companyBadge') },
     { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, visible: true, group: 'home' },
+    { tab: 'project', label: t('nav.project'), Icon: HardHat, visible: hasProjectAccess, group: 'home' },
     { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, visible: hasAccess('planning') },
     { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, visible: hasAccess('reclamations') },
     { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, visible: hasAccess('requests') },
@@ -6094,7 +6103,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, visible: hasAccess('documents') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
     { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
-    { tab: 'company', label: t('nav.companyProject'), Icon: Briefcase, visible: canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }), group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
@@ -6194,24 +6202,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           }}
           onLogout={handleLogout}
         />
-      </Suspense>
-    );
-  }
-
-  if (showCompanyView || companyViewPending) {
-    return (
-      <Suspense fallback={<FullPageSkeleton />}>
-        {companyViewPending ? <FullPageSkeleton /> : (
-          <CompanyWorkspace
-            t={t}
-            locale={dateLocale}
-            company={billingCompany}
-            callFunction={callProjectAdmin}
-            onOpenChantier={openCompanyChantier}
-            onBack={closeCompanyView}
-            onOpenBilling={canManageBilling ? () => { closeCompanyView(); openBillingPanel(); } : null}
-          />
-        )}
       </Suspense>
     );
   }
@@ -6374,7 +6364,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         restMode={{ enabled: restModeEnabled, onToggle: handleToggleRestMode }}
         onOpenProfile={() => handleOpenUserModal(currentUser)}
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
-        onOpenCompany={isEnterpriseCompany ? openCompanyView : null}
         onLogout={handleLogout}
       />
 
@@ -6481,7 +6470,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       <div className="flex min-w-0 flex-1">
       <main className="w-full min-w-0 flex-1 space-y-4 p-3 sm:p-4 lg:px-6 lg:py-5">
-        {activeProjectArchived && (
+        {activeProjectArchived && !companyTabOpen && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
               <Archive className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
@@ -6625,13 +6614,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </section>
         )}
         
-        {currentUser && myProjectCode && !membershipsLoaded && (
+        {currentUser && myProjectCode && !membershipsLoaded && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
             <p className="text-sm font-semibold text-slate-600">Vérification de votre accès au chantier…</p>
           </section>
         )}
 
-        {currentUser && membershipsLoaded && !hasProjectAccess && (
+        {currentUser && membershipsLoaded && !hasProjectAccess && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <Lock className="mx-auto h-6 w-6 text-amber-700" aria-hidden="true" />
             <h2 className="mt-4 text-lg font-black text-slate-900">
@@ -7965,38 +7954,78 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </Suspense>
         )}
 
-        {activeTab === 'company' && canOpenCompanyPage({ isAdmin, isCompanyAdmin, companyId: billingCompanyId }) && (
-          <CompanyProjectPage
-            key={billingCompany ? 'company-loaded' : 'company-pending'}
-            t={t}
-            company={billingCompany}
-            canEditCompany={Boolean(isCompanyAdmin && billingCompanyId)}
-            onSaveCompany={saveCompanyProfile}
-            project={activeChantierObj}
-            canEditProject={isAdmin && Boolean(activeChantierObj) && !activeProjectArchived}
-            onEditProject={() => setShowEditChantierDetails(true)}
-            onChangeEntryPolicy={saveEntryPolicy}
-            scheduleSettings={isAdmin && activeChantierObj && !activeProjectArchived ? (
-              <WorkScheduleSettings
-                t={t}
-                locale={dateLocale}
-                schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
-                isCustom={hasCustomWorkSchedule}
-                onSave={saveWorkSchedule}
-                onReset={() => saveWorkSchedule(null)}
-                onNotify={showFeedbackToast}
-              />
-            ) : null}
-            projects={companyProjectList(myApprovedChantiers, activeProjectCode)}
-            onSwitchProject={handleSwitchChantier}
-            companyWorkspace={isEnterpriseCompany ? { count: companyVisibleChantiers.length, onOpen: openCompanyView } : null}
-            // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
-            equipmentDepot={depotCompanyId ? (
-              <section aria-labelledby="company-depot-title" data-company-depot className="space-y-3 app-panel p-4">
-                <div>
-                  <h3 id="company-depot-title" className="text-sm font-black text-slate-900">{t('dataScope.depot')}</h3>
-                  <p className="text-xs text-slate-500">{t('dataScope.depotHint')}</p>
-                </div>
+        {activeTab === 'project' && hasProjectAccess && activeChantierObj && (
+          <Suspense fallback={<TabSkeleton />}>
+            <ProjectPage
+              t={t}
+              locale={dateLocale}
+              today={today}
+              project={activeChantierObj}
+              projectCode={myProjectCode}
+              archived={activeProjectArchived}
+              isAdmin={isAdmin}
+              memberships={projectMembershipRecords}
+              roleLabels={roleLabels}
+              phones={dashboardPhones}
+              teamTones={workerTeamTones}
+              counts={dashboardCounts}
+              taskCount={todayPlanTasks.length}
+              tools={projectEquipment}
+              allTools={isAdmin || hasEquipmentManagementCapability}
+              // Outillage fermé par la formule (Essentiel) : ni chiffre, ni raccourci ; l'onglet explique pourquoi.
+              canAccess={tab => hasAccess(tab) && (tab !== 'tools' || toolsOpen)}
+              onNavigate={openDashboardTarget}
+              company={billingCompany}
+              onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
+              onChangeEntryPolicy={isAdmin && !activeProjectArchived ? saveEntryPolicy : null}
+              scheduleSettings={isAdmin && !activeProjectArchived ? (
+                <WorkScheduleSettings
+                  t={t}
+                  locale={dateLocale}
+                  schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
+                  isCustom={hasCustomWorkSchedule}
+                  onSave={saveWorkSchedule}
+                  onReset={() => saveWorkSchedule(null)}
+                  onNotify={showFeedbackToast}
+                />
+              ) : null}
+            />
+          </Suspense>
+        )}
+
+        {companyTabOpen && (!canSeeCompany || companyLoading) && <TabSkeleton />}
+        {companyTabOpen && canSeeCompany && !companyLoading && (
+          <Suspense fallback={<TabSkeleton />}>
+            <CompanyPage
+              t={t}
+              locale={dateLocale}
+              today={today}
+              company={billingCompany}
+              canEditCompany={Boolean(isCompanyAdmin && billingCompany)}
+              onSaveCompany={saveCompanyProfile}
+              workspace={isEnterpriseCompany ? companyWorkspace : null}
+              projects={companyProjectList(companyVisibleChantiers, activeProjectCode)}
+              currentCode={activeProjectCode}
+              callFunction={callProjectAdmin}
+              onOpenChantier={openCompanyChantier}
+              // Quota : formule réelle du compte (abonnement, comme le serveur).
+              planId={newChantierPlanId}
+              plan={canCreateChantiers ? {
+                used: countActiveProjects(chantiers, ownedProjectsScope),
+                limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
+                locked: projectCreationLocked,
+                canCreate: true,
+              } : null}
+              onCreateChantier={() => {
+                if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
+                else setShowCreateChantierModal(true);
+              }}
+              onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
+              onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, newChantierPlanId) }) : null}
+              // Dépôt : outils de l'entreprise affectés à aucun chantier, transférables vers un chantier.
+              depotCount={depotCompanyId && !scopedDocuments.depot.loading && !scopedDocuments.depot.error
+                ? scopedDocuments.depot.documents.filter(tool => !isArchivedTool(tool)).length : null}
+              depot={depotCompanyId ? (
                 <ScopedOverview
                   t={t}
                   kind="tools"
@@ -8010,30 +8039,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   busyId={transferBusyId}
                   onTransfer={handleTransferTool}
                 />
-              </section>
-            ) : null}
-            equipmentSettings={isCompanyAdmin && myProjectCode && toolsOpen && equipmentModesEnabled() ? (
-              <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
-            ) : null}
-            // Bandeau : formule du projet actif, même source que la barre du haut (un projet historique
-            // reste Pro). Quota : formule réelle du compte (abonnement, comme le serveur), une fois
-            // l'entreprise chargée.
-            projectPlanId={activeBillingPlanId}
-            legacyProject={isLegacyProject(activeChantierObj)}
-            plan={canCreateChantiers && !companyLoading ? {
-              id: newChantierPlanId,
-              used: countActiveProjects(chantiers, ownedProjectsScope),
-              limit: BILLING_PLANS[newChantierPlanId].maxActiveProjects,
-              locked: projectCreationLocked,
-              canCreate: true,
-            } : null}
-            onCreateChantier={() => {
-              if (projectCreationLocked) openBillingLimit(BILLING_ACTIONS.CREATE_PROJECT, BILLING_PLANS[newChantierPlanId].maxActiveProjects);
-              else setShowCreateChantierModal(true);
-            }}
-            onUpgrade={canManageBilling ? () => openBillingPanel({ highlight: suggestedPlanId(BILLING_ACTIONS.CREATE_PROJECT, newChantierPlanId) }) : null}
-            onNotify={showFeedbackToast}
-          />
+              ) : null}
+              // Outillage : mode de gestion et gestionnaires du parc (le serveur vérifie l'administrateur d'entreprise).
+              equipmentSettings={isCompanyAdmin && myProjectCode && hasProjectAccess && toolsOpen && equipmentModesEnabled() ? (
+                <EquipmentSettings t={t} projectCode={myProjectCode} call={callProjectAdmin} onNotify={showFeedbackToast} />
+              ) : null}
+              onNotify={showFeedbackToast}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'accounts' && isAdmin && (
@@ -10047,7 +10060,18 @@ export default function App() {
   );
 }
 
-// Squelette plein écran pendant le chargement d'une page (accueil, vue Entreprise).
+// Attente d'un onglet (droits ou page en cours de chargement).
+function TabSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className="h-8 w-1/2 animate-pulse rounded-lg bg-slate-200" />
+      <div className="h-20 animate-pulse rounded-lg bg-slate-200" />
+      <div className="h-64 animate-pulse rounded-lg bg-slate-200" />
+    </div>
+  );
+}
+
+// Squelette plein écran pendant le chargement d'une page (accueil, inscription).
 function FullPageSkeleton() {
   return (
     <div className="min-h-screen bg-slate-100" aria-busy="true">

@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "test:rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test tests/firestore.rules.test.js\"",
     "test:documents-rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore,storage \"node --test tests/documents.rules.test.js\"",
+    "test:company-rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test tests/companyProject.rules.test.js\"",
     "test:quitus-rules": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore,storage \"node --test tests/quitus.rules.test.js\"",
     "test:functions-emulator": "firebase emulators:exec --project demo-btp-pro-team-rules-test --only firestore \"node --test functions/projectAdmin.emulator.test.js functions/scheduledReminders.emulator.test.js functions/stripeBilling.emulator.test.js functions/onboarding.emulator.test.js functions/equipmentAdmin.emulator.test.js functions/equipmentMode.emulator.test.js functions/equipmentAssignee.emulator.test.js functions/migrateEquipmentMode.emulator.test.js functions/chantierDocuments.emulator.test.js functions/accountQuota.emulator.test.js functions/archivePurge.emulator.test.js\"",
     "preview": "vite preview",

@@ -1,7 +1,7 @@
 // Structure de la navigation connectée. Les entrées viennent d'App.jsx, déjà filtrées par les droits :
 // un groupe sans entrée n'est pas affiché.
-// `scope` accueillera les vues qui dépassent un chantier (« Ma journée », vue multi-chantiers) : une entrée
-// { tab, label, Icon, group: 'scope' } suffit, le chantier actif (projectCode) ne change pas pour autant.
+// `scope` : vues qui dépassent un chantier (Entreprise). Les ouvrir ne change pas le chantier actif (projectCode).
+// `tag` (facultatif) : mention à côté du libellé, comme « Admin ».
 export const NAV_GROUPS = Object.freeze([
   { id: 'scope', labelKey: null },
   { id: 'home', labelKey: null },
@@ -13,7 +13,7 @@ export const navGroups = items => NAV_GROUPS
   .map(group => ({ ...group, items: items.filter(item => (item.group || 'modules') === group.id) }))
   .filter(group => group.items.length > 0);
 
-// Une vue `scope` n'appartient à aucun chantier : le chemin du haut n'affiche alors pas le chantier actif.
+// Une vue `scope` n'appartient à aucun chantier : dans le chemin du haut, elle passe avant le chantier actif.
 export const isProjectScoped = (items, activeTab) => items.find(item => item.tab === activeTab)?.group !== 'scope';
 
 // Rail d'icônes par défaut ; ouvert seulement si la personne l'a choisi.

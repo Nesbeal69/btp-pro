@@ -9,8 +9,8 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { LIMIT_REASONS, PLAN_IDS, companyPlanId, countsTowardQuota, isArchived, isFullPlan, projectPlanId } = require("./billingPlans");
-const { checkAccounts } = require("./accountQuota");
+const { LIMIT_REASONS, PLAN_IDS, accountLimit, accountPlanId, companyPlanId, countsTowardQuota, isArchived, isFullPlan, projectPlanId } = require("./billingPlans");
+const { checkAccounts, countsAsAccount } = require("./accountQuota");
 const { STORED_KEYS, identityChanges, identityLocked, parseCompanyProfile } = require("./companyProfile");
 const { ensureCompany } = require("./stripeBilling");
 
@@ -217,6 +217,8 @@ async function listCompanyChantiers(db, auth) {
       billingPlan: projectPlanId(project),
       attached: project.mode === "company" || clean(project.companyId) === companyId,
       createdAt: clean(project.createdAt),
+      plannedStartDate: clean(project.plannedStartDate),
+      plannedEndDate: clean(project.plannedEndDate),
       memberCount: members.length,
       pendingCount: pending.length,
       admins,
@@ -225,6 +227,14 @@ async function listCompanyChantiers(db, auth) {
   }).sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name, "fr") : a.status === "active" ? -1 : 1));
 
   const companyAdmins = new Set([clean(company.ownerUid), ...(Array.isArray(company.adminUids) ? company.adminUids : [])].filter(Boolean));
+  // Comptes de la formule : mêmes règles que checkAccounts, à partir des adhésions déjà lues.
+  const accountUids = new Set(companyAdmins);
+  projects.forEach((project, index) => {
+    if (!countsTowardQuota(project)) return;
+    memberSnaps[index].docs.map(document => document.data()).filter(countsAsAccount)
+      .forEach(member => { if (clean(member.userUid)) accountUids.add(clean(member.userUid)); });
+  });
+  const accountsPlan = companyPlanId(company) || accountPlanId(projects) || PLAN_IDS.ESSENTIEL;
   // Noms des administrateurs « tous chantiers » absents des chantiers.
   const missing = [...companyAdmins].filter(personUid => !people.get(personUid)?.name);
   const missingSnaps = await Promise.all(missing.map(personUid => db.collection("users").doc(personUid).get()));
@@ -240,6 +250,7 @@ async function listCompanyChantiers(db, auth) {
       ownerUid: clean(company.ownerUid),
     },
     me: { uid, isOwner },
+    accounts: { used: accountUids.size, limit: accountLimit(accountsPlan, company) },
     chantiers,
     people: [...people.values()]
       .map(person => ({

@@ -1,5 +1,5 @@
 // Routage minimal par URL : `/` (vitrine ou tableau de bord), `/login` (connexion / inscription),
-// `/onboarding` (accueil d'un compte créateur) et `/entreprise` (vue Entreprise).
+// `/onboarding` (accueil d'un compte créateur) et `/entreprise` (onglet Entreprise).
 export const HOME_PATH = '/';
 export const LOGIN_PATH = '/login';
 export const ONBOARDING_PATH = '/onboarding';
@@ -16,7 +16,7 @@ export function isCompanyPath(pathname) {
 }
 
 // Écran d'un utilisateur connecté. L'accueil passe avant tout (compte créateur non terminé) ;
-// la vue Entreprise seulement pour un administrateur d'entreprise qui l'a ouverte.
+// l'onglet Entreprise a sa propre adresse, ouverte aux personnes autorisées (les autres reviennent à l'accueil).
 export function authenticatedPath({ onboarding = false, companyView = false } = {}) {
   if (onboarding) return ONBOARDING_PATH;
   return companyView ? COMPANY_PATH : HOME_PATH;
