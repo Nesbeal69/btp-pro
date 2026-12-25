@@ -12,7 +12,7 @@ La page doit convaincre un conducteur de travaux ou un patron de PME du bâtimen
 ## Avant de commencer
 
 1. Lire [references/tokens.md](references/tokens.md) : couleurs, tailles, rayons et contrastes réels. Ne pas introduire une valeur absente de ce fichier sans le dire.
-2. Lire `src/vitrine/Vitrine.jsx` et les clés `landing.*` de `src/i18n/translations.js`. Le code fait foi sur ce skill.
+2. Lire `src/vitrine/Vitrine.jsx`, `src/vitrine/HeroShowcase.jsx` et les clés `landing.*` de `src/i18n/translations.js`. Le code fait foi sur ce skill.
 3. Respecter le périmètre demandé. Une refonte complète a déjà été annulée (`32827ef`) : pour un changement de direction visuelle, montrer une section et obtenir un accord avant d'étendre.
 
 Contraintes techniques :
@@ -60,20 +60,29 @@ Où vérifier un fait :
 
 ## 2. Direction artistique
 
-**Principe : un document de chantier bien tenu.** Des surfaces claires, des alignements nets, une seule couleur qui signifie « agir ici », et de vraies captures du produit.
+### Décisions du propriétaire (24 décembre 2026)
+
+En ligne depuis cette date. Elles priment sur les règles générales ci-dessous ; ne pas les défaire sans accord.
+
+- **Accueil en deux colonnes** dès 1024 px : textes à gauche, aperçu du produit à droite. En dessous, textes centrés puis aperçu.
+- **Deux couches, jamais une image unique** : un fond bleu et cyan très clair avec le chantier et la grue estompés, puis l'aperçu dessiné en HTML dans `HeroShowcase.jsx`. Aucun texte d'interface dans une image, aucun cadre de capture d'écran.
+- **Aperçu** : un téléphone et quatre cartes (feuille de route, planning du jour, matériel et réclamations, causerie signée) qui mordent sur ses bords, sans cacher ses textes. Données d'exemple traduites ; rien n'y est cliquable.
+- **Navbar en languette blanche** découpée dans le cadre arrondi de l'accueil, liens à droite, bouton noir en pastille. Les liens restent visibles sur ordinateur dès 1024 px : ne pas les replier dans un menu.
+
+**Principe : un document de chantier bien tenu.** Des surfaces claires, des alignements nets, une seule couleur qui signifie « agir ici », et le produit montré tel qu'il est.
 
 ### Surfaces
 
 - Blanc et `slate-50` en alternance, séparés par un filet `slate-200` ou par l'espace, pas les deux.
 - **Une seule section sombre pleine largeur**, en `blue-950`, au milieu de la page : « Pensé pour le terrain ». Elle marque un temps fort ; une deuxième l'annulerait.
-- Une bordure ou une ombre par carte, pas les deux au repos. Les ombres larges sont réservées aux captures du produit.
+- Une bordure ou une ombre par carte, pas les deux au repos. Les ombres larges sont réservées à l'aperçu du produit, dont les cartes gardent aussi une bordure pour se détacher du téléphone.
 
 ### Accent unique
 
-- `blue-700` porte l'action : bouton principal, lien, état actif. `blue-800` au survol.
+- `blue-700` porte l'action : bouton principal, lien, état actif. `blue-800` au survol. Exception : « Créer mon chantier » est en `slate-950` dans la navbar.
 - `sky-300` est la traduction de l'accent sur `blue-950`, pas une seconde couleur. Jamais en texte sur fond clair.
-- L'émeraude signale un statut (« Gratuit »), jamais une décoration. Pas de violet, d'orange « chantier » ni de rayures jaune et noir.
-- Un seul bouton plein par écran visible ; les autres actions sont en contour ou en lien.
+- L'émeraude signale un statut (« Gratuit »), l'ambre une alerte dans l'aperçu de l'accueil, jamais une décoration. Pas de violet, d'orange « chantier » ni de rayures jaune et noir.
+- Un seul bouton plein par écran visible, sans compter la pastille de la navbar ; les autres actions sont en contour ou en lien.
 
 ### Typographie : deux rôles, bien séparés
 
@@ -99,13 +108,13 @@ Où vérifier un fait :
 - encadrés qui flottent en boucle autour d'une capture ;
 - cartes qui se soulèvent au survol alors qu'elles ne sont pas cliquables ;
 - tout centré, tout arrondi, tout animé ;
-- images générées, ouvriers de banque d'images souriants, faux tableaux de bord.
+- images générées, ouvriers de banque d'images souriants, faux tableaux de bord montrant des fonctions qui n'existent pas.
 
 Tests : si on masque le logo, reconnaît-on un outil de chantier ? Si on retire un élément, perd-on une information ? Sinon, le retirer.
 
 ### Images
 
-De vraies captures, avec des données crédibles et **anonymisées avant export**. Un flou CSS ne protège rien : le fichier reste téléchargeable. Ni nom d'occupant, ni téléphone, ni adresse réelle. Une photo de chantier doit montrer un vrai travail et ne jamais gêner la lecture.
+Dans l'accueil, l'aperçu reste en HTML : net à toutes les tailles et traduit. Il ne montre que des fonctions existantes. Ailleurs, de vraies captures, avec des données crédibles et **anonymisées avant export**. Un flou CSS ne protège rien : le fichier reste téléchargeable. Ni nom d'occupant, ni téléphone, ni adresse réelle. Une photo de chantier doit montrer un vrai travail et ne jamais gêner la lecture.
 
 ### Mouvement
 
@@ -117,7 +126,7 @@ Ordre cible. Chaque section répond à une question du visiteur ; si elle n'y r�
 
 | # | Section | Question | Contenu |
 |---|---|---|---|
-| 1 | Accueil | C'est quoi, pour moi ? | Titre, une phrase, deux actions, vraie capture |
+| 1 | Accueil | C'est quoi, pour moi ? | Titre, une phrase, deux actions, aperçu du produit |
 | 2 | Réassurance terrain | C'est sérieux ? | 3 ou 4 faits vérifiables |
 | 3 | Scènes d'usage | Ça change quoi dans ma journée ? | 3 situations concrètes |
 | 4 | Terrain (sombre) | Mes gars vont s'en servir ? | Alertes, mode repos, 4 langues, mobile |
@@ -132,6 +141,7 @@ Ordre cible. Chaque section répond à une question du visiteur ; si elle n'y r�
 
 - Le titre annonce le résultat en moins de dix mots ; la phrase d'appui nomme les objets concrets.
 - Action principale « Créer mon chantier », secondaire « Voir les fonctionnalités ». « Rejoindre avec un code » reste un lien : c'est le chemin des équipes invitées.
+- Après une modification de l'aperçu ou de la navbar, vérifier dans les quatre langues qu'aucune carte ne cache un texte et que rien ne déborde, notamment à 1024, 1184 et 1280 px, où la disposition change.
 - À 360 × 740, le titre, la phrase et l'action principale sont visibles sans défiler.
 
 ### Réassurance
@@ -175,7 +185,7 @@ Une phrase, le même bouton qu'à l'accueil, « Rejoindre avec un code » et l'a
 
 ### Responsive : 360 px d'abord
 
-- Vérifier à **360**, 390, 768, 1024, 1280 et 1536 px. Aucun défilement horizontal ; `overflow-x-clip` sur la racine peut masquer un débordement, donc mesurer les éléments.
+- Vérifier à **360**, 390, 768, 1024, 1184, 1280 et 1536 px. Aucun défilement horizontal ; `overflow-x-clip` sur la racine peut masquer un débordement, donc mesurer les éléments.
 - Zones tactiles de 44 × 44 px minimum, espacées de 8 px. Corps de texte à 16 px pour les introductions ; rien d'utile sous 12 px.
 - Boutons d'action en pleine largeur sous `sm`. Aucune information réservée au survol ou à l'ordinateur.
 - Tester les quatre langues : le portugais et le roumain peuvent allonger les libellés.
@@ -183,7 +193,7 @@ Une phrase, le même bouton qu'à l'accueil, « Rejoindre avec un code » et l'a
 ### Accessibilité
 
 - Contraste **≥ 4,5:1 pour tout texte**, gros titres, survol et états actifs compris ; ≥ 3:1 pour les icônes porteuses de sens, les contours de champs et le focus.
-- Sur la photo d'accueil, calculer sur le pire cas : voile à 75 % ou plus, texte en `slate-800`, `slate-950` ou `blue-800`.
+- Dans l'accueil, texte en `slate-800`, `slate-950`, `blue-700` ou `blue-800`, et décor assez estompé pour ne jamais gêner la lecture.
 - Focus clavier visible sur chaque élément interactif, un seul `h1`, niveaux de titres sans saut, `alt` utile ou vide si décoratif.
 - Onglets : flèches du clavier, `aria-controls` et `aria-labelledby`, pas seulement `role="tab"`.
 - Page utilisable avec un zoom de 200 %.
@@ -203,13 +213,15 @@ Objectifs sur mobile, en 4G simulée : **LCP ≤ 2,5 s, CLS ≤ 0,1, INP ≤ 200
 
 ## 5. Écarts connus
 
-Relevés dans le code le 22 décembre 2026. Vérifier qu'ils existent encore. Les corriger quand la tâche touche la zone concernée, sinon les signaler sans élargir le périmètre.
+Relevés dans le code le 24 décembre 2026. Vérifier qu'ils existent encore. Les corriger quand la tâche touche la zone concernée, sinon les signaler sans élargir le périmètre.
 
 | Écart | Où |
 |---|---|
 | Les CGU annoncent un accès gratuit « pendant la phase de lancement » et des offres « Multi-chantiers » et « Sur-mesure » sur devis ; la page vend Pro à 89 €/mois. **À faire trancher par le propriétaire.** | `PrivacyFooter.jsx`, section 5 des CGU |
 | Halos flous (section sombre, appel final) et surtitre à chaque section | `Vitrine.jsx` |
 | Sélecteur de langue mobile de 40 px, sous les 44 px visés (partagé avec l'application) | `LanguageSelector.jsx` |
+| Cartes non cliquables qui se soulèvent au survol | `Vitrine.jsx` |
+| Onglets « Pour qui » sans flèches du clavier ni `aria-controls` | `Vitrine.jsx` |
 | Pas de FAQ, pas de `tabular-nums` sur les prix | `Vitrine.jsx` |
 | Pas de meta description ni d'Open Graph ; titre réduit au nom | `index.html` |
 
@@ -224,16 +236,16 @@ Ouvrir la page dans un navigateur, en visiteur déconnecté. Ne cocher que ce qu
 - [ ] Prix et limites identiques dans la page, le code, Stripe et les CGU.
 
 **Design**
-- [ ] Une section sombre pleine largeur, un accent, un bouton plein par écran visible.
+- [ ] Une section sombre pleine largeur, un accent, un bouton plein par écran visible (hors navbar).
 - [ ] Aucun cliché de la liste ajouté.
 - [ ] Couleurs, rayons et tailles présents dans `tokens.md`, ou ajout signalé.
 - [ ] Prix et quantités en `tabular-nums`.
-- [ ] Captures réelles et anonymisées à la source.
+- [ ] Aperçu fidèle aux fonctions existantes ; captures réelles et anonymisées à la source.
 
 **Responsive et accessibilité**
-- [ ] 360, 390, 768, 1024, 1280 et 1536 px contrôlés, sans débordement.
+- [ ] 360, 390, 768, 1024, 1184, 1280 et 1536 px contrôlés, sans débordement.
 - [ ] À 360 × 740, action principale visible sans défiler.
-- [ ] Contrastes calculés, survol et texte sur photo compris.
+- [ ] Contrastes calculés, survol et texte sur le décor compris.
 - [ ] Parcours complet au clavier, focus visible, menu mobile compris.
 - [ ] Mouvement réduit et zoom de 200 % testés.
 
