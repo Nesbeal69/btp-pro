@@ -1,6 +1,7 @@
 import { ArrowUpRight, FileText } from 'lucide-react';
 import { resolveTaskColor, taskColorStyle } from '../../utils/planColors';
 import { planRecipientName } from '../../utils/planningAssignments';
+import DataPending from '../ui/DataPending';
 import { SECONDARY_BUTTON } from '../ui/focus';
 import PanelTitle from './PanelTitle';
 import { PANEL_LINK } from './widgetStyle';
@@ -10,7 +11,7 @@ const VISIBLE_FILES = 2;
 
 // Tâches du jour, horaire d'abord. `tasks` vient de todayPlanTasks (App.jsx) ; `timeOf(task)` : horaire déjà résolu.
 // Les documents appartiennent à la feuille de route : ils sont proposés une fois, sur sa première tâche.
-export default function DashboardPlanning({ t, tasks, timeOf, onOpenFile, onOpenPlanning }) {
+export default function DashboardPlanning({ t, tasks, status = 'ready', timeOf, onOpenFile, onOpenPlanning }) {
   return (
     <section aria-labelledby="dashboard-planning-title" className={`${PANEL_LINK} flex flex-col`}>
       <div className="flex items-baseline justify-between gap-3">
@@ -56,7 +57,7 @@ export default function DashboardPlanning({ t, tasks, timeOf, onOpenFile, onOpen
             );
           })}
         </ul>
-      ) : (
+      ) : status !== 'ready' ? <DataPending t={t} status={status} /> : (
         <p className="app-well mt-3 p-3.5 text-sm text-slate-600">{t('dashboard.noTask')}</p>
       )}
       <div className="mt-auto pt-3">

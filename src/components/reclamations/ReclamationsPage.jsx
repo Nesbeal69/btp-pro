@@ -5,6 +5,7 @@ import EmptyState from '../ui/EmptyState';
 import PageHeader from '../ui/PageHeader';
 import SearchField from '../ui/SearchField';
 import Segmented from '../ui/Segmented';
+import DataPending from '../ui/DataPending';
 import StatStrip from '../ui/StatStrip';
 import { FOCUS } from '../ui/focus';
 import ReclamationAgenda from './ReclamationAgenda';
@@ -22,7 +23,7 @@ const withFirst = (entry, id) => entry && { ...entry, items: [...entry.items].so
 // `view` : 'cards' (signalements), 'agenda' ou 'archives'.
 // `dialogOpen` : une fenêtre d'App.jsx est ouverte par-dessus le détail ; Échap ne doit pas fermer celui-ci.
 export default function ReclamationsPage({
-  t, locale, today, active, archived, view, onView, query, onQuery, status, onStatus,
+  t, locale, today, active, archived, dataStatus = 'ready', view, onView, query, onQuery, status, onStatus,
   canAdd, onAdd, actions, teamLabels, agenda, dialogOpen = false,
 }) {
   const [display, setDisplay] = useState(readDisplay);
@@ -61,7 +62,7 @@ export default function ReclamationsPage({
         </button>
       )} />
 
-      <StatStrip label={t('complaints.title')} items={kpis.map(({ id, text, onClick }) => ({ id, onClick, label: text, value: counts[id], ...KPI_STYLES[id] }))} />
+      <StatStrip t={t} label={t('complaints.title')} items={kpis.map(({ id, text, onClick }) => ({ id, onClick, label: text, value: counts[id], status: dataStatus, ...KPI_STYLES[id] }))} />
 
       <div className="flex gap-5 border-b border-slate-300 md:gap-6">
         {tabs.map(({ id, text, count }) => (
@@ -72,7 +73,7 @@ export default function ReclamationsPage({
             onClick={() => { setOpened(null); onView(id); }}
             className={`-mb-px min-h-11 whitespace-nowrap border-b-2 text-sm font-semibold tabular-nums transition-colors md:min-h-9 ${FOCUS} ${view === id ? 'border-blue-700 text-blue-800' : 'border-transparent text-slate-600 hover:text-slate-950'}`}
           >
-            {text}{count !== undefined && ` (${count})`}
+            {text}{count !== undefined && dataStatus === 'ready' && ` (${count})`}
           </button>
         ))}
       </div>
@@ -121,7 +122,7 @@ export default function ReclamationsPage({
             {renderCards(entries)}
           </section>
         )
-      )) : (
+      )) : dataStatus !== 'ready' ? <DataPending t={t} status={dataStatus} /> : (
         <EmptyState
           title={t(showArchives && !query.trim() ? 'complaints.noArchived' : 'complaints.noFound')}
           description={t(showArchives && !query.trim() ? 'complaints.noArchivedDescription' : 'complaints.noFoundDescription')}

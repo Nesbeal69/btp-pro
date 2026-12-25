@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import PageHeader from '../ui/PageHeader';
+import DataPending from '../ui/DataPending';
 import StatStrip from '../ui/StatStrip';
 import { PRIMARY_BUTTON } from '../ui/focus';
 import {
@@ -173,7 +174,7 @@ export function UnitRow({ t, locale, unit, selectable, selected, onToggle, permi
 }
 
 export default function EquipmentTab({
-  t, locale, tools, models = [], members, assignees, teams, context, actions, projectField = null, loanedIn = [],
+  t, locale, tools, dataStatus = 'ready', models = [], members, assignees, teams, context, actions, projectField = null, loanedIn = [],
 }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -300,8 +301,9 @@ export default function EquipmentTab({
       />
 
       <StatStrip
+        t={t}
         label={t('tools.kpi.label')}
-        items={kpiTiles.map(({ key, ...tile }) => ({ ...tile, id: key, onClick: () => setFilter({ status: key, archived: false }) }))}
+        items={kpiTiles.map(({ key, ...tile }) => ({ ...tile, id: key, status: dataStatus, onClick: () => setFilter({ status: key, archived: false }) }))}
       />
 
       <section className="space-y-2" aria-label={t('tools.filters.label')}>
@@ -479,7 +481,8 @@ export default function EquipmentTab({
           );
         })}
 
-        {groups.length === 0 && (
+        {groups.length === 0 && dataStatus !== 'ready' && <DataPending t={t} status={dataStatus} />}
+        {groups.length === 0 && dataStatus === 'ready' && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center">
             <Wrench className="mx-auto h-8 w-8 text-slate-300" aria-hidden="true" />
             <p className="mt-3 text-sm font-bold text-slate-800">

@@ -4,6 +4,7 @@ import { filterRequests, legacyRequesterId, requestCounts } from '../../utils/ma
 import EmptyState from '../ui/EmptyState';
 import PageHeader from '../ui/PageHeader';
 import SearchField from '../ui/SearchField';
+import DataPending from '../ui/DataPending';
 import StatStrip from '../ui/StatStrip';
 import RequestDetailSheet from './RequestDetailSheet';
 import RequestTable from './RequestTable';
@@ -13,7 +14,7 @@ const FIELD = `app-field min-w-0 text-sm ${FOCUS}`;
 
 // Onglet Matériel. `requests` : demandes déjà chargées et limitées au rôle par App.jsx (aucune lecture ici).
 // `actions` porte les droits réels ; `workers` et `onSms` ne sont fournis qu'à l'admin.
-export default function RequestsPage({ t, locale, requests, workers = null, status, onStatus, worker, onWorker, query, onQuery, onAdd, onSms = null, actions }) {
+export default function RequestsPage({ t, locale, requests, dataStatus = 'ready', workers = null, status, onStatus, worker, onWorker, query, onQuery, onAdd, onSms = null, actions }) {
   const [openId, setOpenId] = useState('');
   const counts = requestCounts(requests);
   const chosen = workers && worker !== 'all' ? { uid: worker, legacyId: legacyRequesterId(workers.find(user => user.firestoreId === worker)) } : null;
@@ -32,8 +33,9 @@ export default function RequestsPage({ t, locale, requests, workers = null, stat
       )} />
 
       <StatStrip
+        t={t}
         label={t('nav.material')}
-        items={Object.entries(KPI_STYLES).map(([id, { Icon, filter, labelKey, tone }]) => ({ id, Icon, tone, label: t(labelKey), value: counts[id], onClick: () => show(filter) }))}
+        items={Object.entries(KPI_STYLES).map(([id, { Icon, filter, labelKey, tone }]) => ({ id, Icon, tone, label: t(labelKey), value: counts[id], status: dataStatus, onClick: () => show(filter) }))}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -54,7 +56,7 @@ export default function RequestsPage({ t, locale, requests, workers = null, stat
         {(query || status !== 'all' || chosen) && <button type="button" onClick={() => show('all')} className={SECONDARY}>{t('requests.clearFilters')}</button>}
       </div>
 
-      {rows.length > 0 ? <RequestTable t={t} locale={locale} requests={rows} actions={rowActions} /> : (
+      {rows.length > 0 ? <RequestTable t={t} locale={locale} requests={rows} actions={rowActions} /> : dataStatus !== 'ready' ? <DataPending t={t} status={dataStatus} /> : (
         <EmptyState title={t('requests.noRequests')} description={t('requests.emptyMobileDescription')} />
       )}
 
