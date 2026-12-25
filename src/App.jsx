@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
-import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
+import { collection, addDoc, deleteDoc, doc, updateDoc, arrayUnion, onSnapshot, setDoc, getDoc, getDocFromServer, getDocs, writeBatch, runTransaction, query, where, orderBy, limit, serverTimestamp, Timestamp, deleteField, FieldPath } from 'firebase/firestore';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -2145,6 +2145,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (!membershipsUid) return undefined;
 
     return subscribeQuery('chantier_members', { where: [['userUid', '==', membershipsUid]] }, documents => {
+      // Accès retiré à un chantier : la copie gardée sur l'appareil est effacée au rechargement (utils/localData.js).
+      const approvedCodes = documents.filter(membership => String(membership.status || '').trim().toLowerCase() === 'approved')
+        .map(membership => String(membership.projectCode || '').trim().toUpperCase());
+      if (localSession.localData.noteProjects(approvedCodes, rightsConfirmedRef.current)) {
+        localSession.flushPendingWrites().finally(() => window.location.reload());
+      }
       setMyMembershipRecords(documents.map(normalizeProjectMembership));
       setMembershipsLoadedForUserId(membershipsUid);
       setMembershipsLoaded(true);
@@ -2173,7 +2179,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setProjectMembershipsLoaded(true);
     }, (error) => {
       setProjectMembershipsLoaded(true);
-      reportFirebaseError("Impossible de charger les adhésions du chantier", error);
+      const report = () => reportFirebaseError("Impossible de charger les adhésions du chantier", error);
+      if (error?.code !== 'permission-denied') { report(); return; }
+      // Refus alors que l'accès semblait valide : sans doute une révocation, que l'écoute des adhésions peut manquer.
+      // Relire sa propre fiche (une lecture, dans ce seul cas) la met à jour et ferme le chantier.
+      getDocFromServer(doc(db, 'chantier_members', canonicalMembershipId(authenticatedUserId, myProjectCode)))
+        .then(membership => { if (membership.data()?.status === 'approved') report(); }, report);
     });
   }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, reportFirebaseError]);
 
