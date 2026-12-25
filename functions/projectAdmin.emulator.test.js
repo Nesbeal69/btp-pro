@@ -70,30 +70,20 @@ test("Essentiel: second active chantier refused, archive then new chantier accep
   await rejectsWith(setChantierArchived(db, owner, { projectCode: first, archived: false }), "limit-projects");
 });
 
-test("Legacy chantier without billingPlan stays Pro for itself only: isolated from the account plan and quota", { skip }, async () => {
+test("chantier without billingPlan is Essentiel and counts in the quota (point 18)", { skip }, async () => {
   const owner = await seedUser(`legacy-owner-${run}`);
   const legacy = nextCode();
   await seedProject(legacy, owner.uid);
-  const legacyTwo = nextCode();
-  await seedProject(legacyTwo, owner.uid);
-
-  // Ne propage plus Pro : le nouveau chantier est Essentiel, et les historiques ne prennent pas la place.
-  const { billingPlan, code: fresh } = await createChantier(db, owner, { name: "Encore un" }, { generateCode: nextCode });
-  assert.equal(billingPlan, "essentiel");
   await rejectsWith(createChantier(db, owner, { name: "Un de trop" }, { generateCode: nextCode }), "limit-projects");
-  // Un chantier historique se réactive librement ; un chantier Essentiel reste soumis au quota.
-  await setChantierArchived(db, owner, { projectCode: legacyTwo, archived: true });
-  await setChantierArchived(db, owner, { projectCode: legacyTwo, archived: false });
-  assert.equal((await db.doc(`chantiers/${legacyTwo}`).get()).data().status, "active");
-  assert.equal((await db.doc(`chantiers/${fresh}`).get()).data().billingPlan, "essentiel");
-
   const a = await seedMember(`legacy-a-${run}`, legacy);
   const b = await seedMember(`legacy-b-${run}`, legacy);
-  const c = await seedMember(`legacy-c-${run}`, legacy);
-  await createProjectTeam(db, owner, { projectCode: legacy, name: "A", leadMembershipId: a });
-  const { teamId } = await createProjectTeam(db, owner, { projectCode: legacy, name: "B", leadMembershipId: b });
-  await updateMemberAssignment(db, owner, { membershipId: c, teamId, terrainRole: "direction_chantier" });
-  assert.equal((await db.doc(`chantier_members/${c}`).get()).data().terrainRole, "direction_chantier");
+  const { teamId } = await createProjectTeam(db, owner, { projectCode: legacy, name: "A", leadMembershipId: a });
+  await rejectsWith(createProjectTeam(db, owner, { projectCode: legacy, name: "B", leadMembershipId: b }), "limit-teams");
+  await rejectsWith(updateMemberAssignment(db, owner, { membershipId: b, teamId, terrainRole: "direction_chantier" }), "role-requires-pro");
+  // Déjà deux chantiers : rien n'est retiré, mais un chantier archivé ne se réactive plus au-delà de la limite.
+  const second = nextCode();
+  await seedProject(second, owner.uid, { status: "archived" });
+  await rejectsWith(setChantierArchived(db, owner, { projectCode: second, archived: false }), "limit-projects");
 });
 
 test("Essentiel teams: one active team, one team lead, Pro-only roles refused", { skip }, async () => {

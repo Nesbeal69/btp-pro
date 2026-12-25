@@ -9,11 +9,14 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { LIMIT_REASONS, PLAN_IDS, accountLimit, accountPlanId, companyPlanId, countsTowardQuota, isArchived, isFullPlan, projectPlanId } = require("./billingPlans");
+const { LIMIT_REASONS, PLAN_IDS, accountLimit, accountPlanId, companyPlanId, countsTowardQuota, isArchived, isFullPlan, isReadOnly, PLAN_LIMITS, projectPlanId } = require("./billingPlans");
 const { checkAccounts, countsAsAccount } = require("./accountQuota");
 const { STORED_KEYS, identityChanges, identityLocked, parseCompanyProfile } = require("./companyProfile");
 const { ensureCompany } = require("./stripeBilling");
 const { accessPreset } = require("./memberAccess");
+const { scopeProjectDocs } = require("./companyScope");
+const { applyCompanyPlan } = require("./projectLock");
+const { companyStorage } = require("./storageQuota");
 
 const clean = value => String(value ?? "").trim();
 const MAX_USERS = 20;
@@ -141,6 +144,43 @@ function delegationError(plan) {
 
 const protectedUids = (company, project) => new Set([clean(company.ownerUid), clean(project?.createdByUid)].filter(Boolean));
 
+// ---------- Chantiers gardés actifs après la fin d'un abonnement ----------
+
+// État affiché dans l'onglet Entreprise ; null quand la formule couvre tous les chantiers non archivés.
+function projectChoice(company, projects) {
+  const plan = companyPlanId(company);
+  const limit = plan ? PLAN_LIMITS[plan].maxActiveProjects : null;
+  const current = projects.filter(project => !isArchived(project));
+  const lockAt = company.projectsLockAt?.toMillis?.() || null;
+  const readOnly = current.filter(isReadOnly).length;
+  if (limit == null || (!readOnly && (!lockAt || current.length <= limit))) return null;
+  const kept = (Array.isArray(company.keptProjectCodes) ? company.keptProjectCodes : []).filter(code => current.some(project => project.code === code));
+  return { limit, lockAt, kept, readOnly };
+}
+
+// { codes } : chantiers à garder actifs, dans la limite de la formule. Avant l'échéance, le choix est seulement
+// enregistré ; ensuite, il s'applique tout de suite (les autres passent en lecture seule). Rien n'est supprimé.
+async function chooseActiveChantiers(db, auth, data = {}, { now = Date.now() } = {}) {
+  const uid = requireUid(auth);
+  const codes = [...new Set((Array.isArray(data.codes) ? data.codes : []).map(code => clean(code).toUpperCase()).filter(Boolean))];
+  return db.runTransaction(async tx => {
+    const { companyId, companyRef, company } = await loadCompanyAdmin(db, uid, tx, { requireCreator: true });
+    const plan = companyPlanId(company, now);
+    const limit = plan ? PLAN_LIMITS[plan].maxActiveProjects : null;
+    if (limit == null) throw fail("failed-precondition", "no-choice-needed", "Aucun chantier à choisir.");
+    if (!codes.length || codes.length > limit) throw fail("invalid-argument", "invalid-choice", "Choix invalide.", { limit });
+    const documents = await scopeProjectDocs(tx, db, { companyId, company });
+    const available = new Set(documents.filter(document => !isArchived(document.data())).map(document => document.id));
+    if (codes.some(code => !available.has(code))) throw fail("failed-precondition", "not-company-project", "Chantier hors de l'entreprise.");
+    const pending = (company.projectsLockAt?.toMillis?.() || 0) > now;
+    const { fields } = applyCompanyPlan(tx, documents, { ...company, keptProjectCodes: codes }, plan, {
+      now, immediate: !pending && documents.some(document => isReadOnly(document.data())), updatedBy: uid,
+    });
+    tx.update(companyRef, { ...fields, keptProjectCodes: codes, keptProjectsUpdatedAt: FieldValue.serverTimestamp(), keptProjectsUpdatedBy: uid });
+    return { codes, applied: !pending };
+  });
+}
+
 // ---------- Liste ----------
 
 // Mission (intérim, sous-traitance…) : type et date de fin ; null pour un salarié.
@@ -214,7 +254,7 @@ async function listCompanyChantiers(db, auth) {
       name: clean(project.name) || project.code,
       city: clean(project.city),
       projectType: clean(project.projectType),
-      status: isArchived(project) ? "archived" : "active",
+      status: isArchived(project) ? "archived" : isReadOnly(project) ? "readonly" : "active",
       billingPlan: projectPlanId(project),
       attached: project.mode === "company" || clean(project.companyId) === companyId,
       createdAt: clean(project.createdAt),
@@ -252,6 +292,8 @@ async function listCompanyChantiers(db, auth) {
     },
     me: { uid, isOwner },
     accounts: { used: accountUids.size, limit: accountLimit(accountsPlan, company) },
+    storage: await companyStorage(db, companyId, company, accountsPlan),
+    projectChoice: projectChoice(company, projects),
     chantiers,
     people: [...people.values()]
       .map(person => ({
@@ -494,6 +536,7 @@ async function updateCompanyProfile(db, auth, data = {}) {
 }
 
 module.exports = {
+  chooseActiveChantiers,
   updateCompanyProfile,
   companyProjects,
   listCompanyChantiers,

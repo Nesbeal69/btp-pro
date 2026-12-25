@@ -10,9 +10,10 @@ const { requireConfirmedEmail } = require("./emailConfirmation");
 const { normalizeMobile } = require("./phone");
 const {
   ALL_TERRAIN_ROLES, LIMIT_REASONS, NON_FIELD_TERRAIN_ROLES, PILOT_TERRAIN_ROLES, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, countsTowardQuota, exceeds, isFullPlan,
-  isArchived, isLegacyProject, projectPlanId,
+  isArchived, isClosed, isReadOnly, projectPlanId,
 } = require("./billingPlans");
 const { checkAccounts } = require("./accountQuota");
+const { projectScope, scopeProjectDocs } = require("./companyScope");
 const { OPTIONAL_PUBLIC_FIELDS, PRIVATE_FIELDS, PUBLIC_FIELDS, parseChantierDetails, parseFirstTeam } = require("./chantierDetails");
 const { isValidWorkSchedule } = require("./workSchedule");
 const { assignmentFields, assignmentType, countsAsMission, countsAsSeat, isValidDay, parseAssignmentRequest } = require("./projectAssignments");
@@ -101,26 +102,21 @@ async function loadAdminContext(tx, db, uid, projectCode) {
   return context;
 }
 
-function requireActiveProject(project) {
+// `allowReadOnly` : retirer un accès reste possible sur un chantier en lecture seule (sécurité).
+function requireActiveProject(project, { allowReadOnly = false } = {}) {
   if (isArchived(project)) throw fail("failed-precondition", "project-archived", "Ce chantier est archivé.");
+  if (!allowReadOnly && isReadOnly(project)) throw fail("failed-precondition", "project-read-only", "Ce chantier est en lecture seule.");
 }
 
-async function ownedProjects(tx, db, ownerUid) {
-  const snapshot = await tx.get(db.collection("chantiers").where("createdByUid", "==", ownerUid));
-  return snapshot.docs.map(document => ({ ...document.data(), code: document.id }));
+// Chantiers comptés ensemble : ceux de l'entreprise, sinon ceux du créateur.
+async function quotaProjects(tx, db, scope) {
+  return (await scopeProjectDocs(tx, db, scope)).map(document => ({ ...document.data(), code: document.id }));
 }
 
 // Formule d'un compte pour les quotas de chantiers : l'abonnement Stripe de son entreprise s'il en a
 // déjà eu un (sans abonnement actif : Essentiel), sinon la règle d'avant Stripe (formule de ses chantiers).
-// Lecture seulement : à appeler avant toute écriture de la transaction.
-async function accountPlan(tx, db, user, owned, company = undefined) {
-  const companyId = clean(user?.companyId);
-  if (companyId) {
-    const data = company === undefined ? (await tx.get(db.collection("companies").doc(companyId))).data() : company;
-    const plan = companyPlanId(data);
-    if (plan) return plan;
-  }
-  return accountPlanId(owned) || PLAN_IDS.ESSENTIEL;
+function accountPlan(company, projects) {
+  return companyPlanId(company) || accountPlanId(projects) || PLAN_IDS.ESSENTIEL;
 }
 
 // Administrateurs « tous chantiers » d'une entreprise (propriétaire + délégués), hors `uid`.
@@ -175,18 +171,18 @@ async function createChantier(db, auth, data = {}, { generateCode = randomCode }
     const canCreate = ["creator", "enterprise"].includes(user.accountTier) || auth.token?.canCreateChantiers === true;
     if (!canCreate) throw fail("permission-denied", "creator-required", "Ce compte ne peut pas créer de chantier.");
 
-    const owned = await ownedProjects(tx, db, uid);
     const companyId = clean(user.companyId);
     const company = companyId ? (await tx.get(db.collection("companies").doc(companyId))).data() || null : null;
+    // Quota par entreprise, quel que soit le créateur : deux comptes ne cumulent pas deux quotas.
+    const counted = await quotaProjects(tx, db, { companyId: company ? companyId : "", company, creatorUid: uid });
     // Entreprise (parcours Entreprise) : le chantier lui est rattaché et ses administrateurs y ont accès.
     const attachToCompany = Boolean(company) && company.scope === "company" && user.companyRole === "company_admin";
-    // Compte sans chantier ni abonnement : Essentiel, jamais Pro par défaut ; les chantiers historiques
-    // (sans billingPlan) ne rendent pas le compte Pro et ne comptent pas dans le quota.
-    const plan = await accountPlan(tx, db, user, owned, company);
+    // Compte sans chantier ni abonnement : Essentiel, jamais Pro par défaut.
+    const plan = accountPlan(company, counted);
     // Administrateurs « tous chantiers » ajoutés au nouveau chantier : délégation réservée à Pro.
     const otherAdmins = attachToCompany && isFullPlan(plan) ? companyAdminUids(company, uid) : [];
     const otherAdminSnaps = await Promise.all(otherAdmins.map(adminUid => tx.get(db.collection("users").doc(adminUid))));
-    const active = owned.filter(countsTowardQuota).length;
+    const active = counted.filter(countsTowardQuota).length;
     const check = exceeds(plan, "maxActiveProjects", active);
     if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
 
@@ -313,14 +309,11 @@ async function setChantierArchived(db, auth, data = {}) {
     const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
     if (isArchived(project) === archived) return { projectCode, status: project.status || "active" };
 
-    // Chantier historique (sans billingPlan) : hors quota, il se réactive librement.
-    if (!archived && !isLegacyProject(project)) {
-      // Le quota se calcule sur le compte propriétaire du chantier (chantiers historiques exclus).
-      const owner = clean(project.createdByUid);
-      const owned = await ownedProjects(tx, db, owner);
-      const ownerUser = owner ? (await tx.get(db.collection("users").doc(owner))).data() : null;
-      const plan = await accountPlan(tx, db, ownerUser, owned);
-      const otherActive = owned.filter(item => item.code !== projectCode && countsTowardQuota(item)).length;
+    if (!archived) {
+      const scope = await projectScope(tx, db, project);
+      const counted = await quotaProjects(tx, db, scope);
+      const plan = accountPlan(scope.company, counted);
+      const otherActive = counted.filter(item => item.code !== projectCode && countsTowardQuota(item)).length;
       const check = exceeds(plan, "maxActiveProjects", otherActive);
       if (check.exceeded) throw limitError(LIMIT_REASONS.PROJECTS, plan, check.limit);
       // Les membres du chantier réactivé comptent de nouveau dans les comptes de l'entreprise.
@@ -596,7 +589,7 @@ async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now
     const check = exceeds(plan, "maxMembersPerProject", seats.length);
     if (check.exceeded) throw limitError(LIMIT_REASONS.MEMBERS, plan, check.limit, code);
     // Même entreprise que le chantier de la demande : la personne y est déjà comptée une fois.
-    if (isLegacyProject(primary) || !sameOrganization(primary, project)) await requireAccounts(tx, db, project, code, [memberUid]);
+    if (!sameOrganization(primary, project)) await requireAccounts(tx, db, project, code, [memberUid]);
     writes.push(() => tx.set(ref, {
       userUid: memberUid,
       userIdNum: user.userIdNum || user.id || "",
@@ -910,7 +903,7 @@ async function syncMembershipRequest(db, membershipId, { now = () => new Date() 
         tx.update(memberRef, { status: "rejected", rejectedAt: now().toISOString(), rejectedBy: "system", rejectReason: "too-many-pending" });
         return { action: "too-many-pending" };
       }
-      const eligible = project.autoInterim === true && !isArchived(project) && user?.status === "approved"
+      const eligible = project.autoInterim === true && !isClosed(project) && user?.status === "approved"
         && !wasTurnedAway(member) && !(await hasDuplicateNumericId(tx, db, memberUid, user));
       // Plafond de missions atteint (Essentiel) : la demande reste en attente de l'administrateur.
       const auto = eligible && !(await missionCheck(tx, db, project, projectCode, membershipId)).exceeded;
@@ -1009,7 +1002,7 @@ async function revokeMember(db, auth, data = {}, { now = () => new Date() } = {}
   return db.runTransaction(async tx => {
     const context = await loadAdminContext(tx, db, uid, projectCode);
     const { project } = context;
-    requireActiveProject(project);
+    requireActiveProject(project, { allowReadOnly: true });
     // Toutes les adhésions du membre sur ce chantier, anciens identifiants compris.
     const snapshot = await tx.get(db.collection("chantier_members").where("userUid", "==", memberUid));
     const targets = snapshot.docs.filter(document => upper(document.data().projectCode) === projectCode

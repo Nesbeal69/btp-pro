@@ -4,22 +4,23 @@ const {
   ALL_TERRAIN_ROLES, ESSENTIEL_TERRAIN_ROLES, accountLimit, companyPlanId, paymentGraceEnd, subscriptionPlanId, accountPlanId, countsTowardQuota, allowedTerrainRoles, exceeds, isArchived, projectPlanId,
 } = require("./billingPlans");
 
-test("chantiers without billingPlan stay Pro, unknown values too", () => {
-  assert.equal(projectPlanId({ name: "Ancien" }), "pro");
-  assert.equal(projectPlanId({ billingPlan: "" }), "pro");
-  assert.equal(projectPlanId({ billingPlan: "gold" }), "pro");
+test("chantiers without billingPlan are Essentiel, unknown values too", () => {
+  assert.equal(projectPlanId({ name: "Ancien" }), "essentiel");
+  assert.equal(projectPlanId({ billingPlan: "" }), "essentiel");
+  assert.equal(projectPlanId({ billingPlan: "gold" }), "essentiel");
   assert.equal(projectPlanId({ billingPlan: "essentiel" }), "essentiel");
   assert.equal(projectPlanId(null), null);
 });
 
-test("account plan follows owned chantiers; legacy chantiers (no billingPlan) are isolated", () => {
+test("account plan follows its chantiers; chantiers without billingPlan count as Essentiel", () => {
   assert.equal(accountPlanId([]), null);
   assert.equal(accountPlanId([{ billingPlan: "essentiel" }]), "essentiel");
   assert.equal(accountPlanId([{ billingPlan: "essentiel" }, {}]), "essentiel", "a legacy chantier does not make the account Pro");
-  assert.equal(accountPlanId([{}]), null);
-  assert.equal(countsTowardQuota({ status: "active" }), false, "legacy chantiers are outside the quota");
+  assert.equal(accountPlanId([{}]), "essentiel");
+  assert.equal(countsTowardQuota({ status: "active" }), true, "no billingPlan: counted");
   assert.equal(countsTowardQuota({ status: "active", billingPlan: "essentiel" }), true);
   assert.equal(countsTowardQuota({ status: "archived", billingPlan: "essentiel" }), false);
+  assert.equal(countsTowardQuota({ status: "readonly", billingPlan: "essentiel" }), false);
   assert.equal(accountPlanId([{ billingPlan: "essentiel", status: "archived" }, { billingPlan: "pro" }]), "pro");
 });
 
@@ -30,7 +31,7 @@ test("Essentiel: one active chantier, one active team, one team lead", () => {
   assert.equal(exceeds("essentiel", "maxTeamLeadsPerProject", 0).exceeded, false);
   assert.equal(exceeds("essentiel", "maxTeamLeadsPerProject", 1).exceeded, true);
   assert.deepEqual(exceeds("pro", "maxActiveProjects", 50), { limit: null, exceeded: false });
-  assert.equal(exceeds(undefined, "maxActiveTeamsPerProject", 50).exceeded, false);
+  assert.equal(exceeds(undefined, "maxActiveTeamsPerProject", 50).exceeded, true);
 });
 
 test("Essentiel field roles exclude direction and coordination office", () => {

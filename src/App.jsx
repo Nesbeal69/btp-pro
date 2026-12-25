@@ -168,7 +168,8 @@ import {
   billingActionFromError,
   FIRST_PAID_PLAN_ID,
   isPaidFeatureLocked,
-  isArchivedProject,
+  isClosedProject,
+  isReadOnlyProject,
   isTerrainRoleAllowed,
   resolveBillingPlan,
 } from './utils/billingPlans';
@@ -1119,7 +1120,7 @@ const myApprovedChantiers = useMemo(() => {
   ])), [myApprovedChantiers]);
   // Chantiers proposés dans une création / demande : ceux où le compte est validé (non archivés).
   const creationProjects = useMemo(() => myApprovedChantiers
-    .filter(project => String(project.status || '').toLowerCase() !== 'archived')
+    .filter(project => !isClosedProject(project))
     .map(project => ({ code: String(project.code || project.firestoreId || '').trim().toUpperCase(), name: String(project.name || project.code || '').trim() })),
   [myApprovedChantiers]);
 
@@ -1398,7 +1399,9 @@ const myApprovedChantiers = useMemo(() => {
     }, [isTeamLead, activeTeamId, myProjectCode, isAdmin]);
 
 const activeBillingPlanId = projectBillingPlanId(activeChantierObj);
-const activeProjectArchived = isArchivedProject(activeChantierObj);
+// Archivé, ou en lecture seule après la fin d'un abonnement : plus aucune écriture.
+const activeProjectArchived = isClosedProject(activeChantierObj);
+const activeProjectReadOnly = isReadOnlyProject(activeChantierObj);
 // Outillage et Quitus : fermés en Essentiel (même contrôle dans les règles Firestore). Tant que la fiche du chantier
 // n'est pas reçue, la formule est inconnue : rien n'est lu ni affiché.
 const activePlanKnown = answeredChantiers.has(myProjectCode);
@@ -1418,7 +1421,7 @@ const openPaidTabUpgrade = canUpgradeActiveProject ? () => {
 // Même condition que la Cloud Function createChantier : compte créateur / entreprise (ou droit explicite).
 // Être administrateur d'un chantier ne suffit pas.
 const canCreateChantiers = isCreator;
-const ownedProjectsScope = { uid: authUserUid };
+const ownedProjectsScope = { uid: authUserUid, companyId: billingCompany ? billingCompanyId : '', ownerUid: billingCompany?.ownerUid };
 // Formule réelle du compte (même source que l'abonnement, comme le serveur) : affichage et quota de création.
 const newChantierPlanId = effectiveAccountPlanId({ company: billingCompany, projects: chantiers, uid: authUserUid });
 // Pendant le chargement de l'entreprise, pas de blocage anticipé (le serveur décide de toute façon).
@@ -4203,7 +4206,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const codeOf = project => String(project.code || project.firestoreId || '').trim().toUpperCase();
     const lendTargets = activeCompany ? myApprovedChantiers
       .filter(project => companyOf(project) === activeCompany && codeOf(project) !== myProjectCode
-        && String(project.status || '').toLowerCase() !== 'archived')
+        && !isClosedProject(project))
       .map(project => ({ code: codeOf(project), name: String(project.name || '').trim() || codeOf(project) })) : [];
     const names = new Map(myApprovedChantiers.map(project => [codeOf(project), String(project.name || '').trim()]));
     return {
@@ -6249,8 +6252,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         canCreate: canCreateChantiers,
         createLocked: projectCreationLocked,
         archived: activeProjectArchived,
+        readOnly: activeProjectReadOnly,
         list: myApprovedChantiers.map(c => ({
-          code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode, archived: isArchivedProject(c),
+          code: c.code, name: c.name || c.code, isCurrent: c.code === activeProjectCode, archived: isClosedProject(c), readOnly: isReadOnlyProject(c),
         })),
         onSwitch: handleSwitchChantier,
         onCreate: () => {
@@ -6562,9 +6566,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3">
             <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-700">
               <Archive className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-              {t('billing.archive.banner')}
+              {t(activeProjectReadOnly ? 'billing.readOnly.banner' : 'billing.archive.banner')}
             </p>
-            {isAdmin && (
+            {isAdmin && !activeProjectReadOnly && (
               <button
                 type="button"
                 onClick={() => setArchiveDialog({ kind: 'project', archived: false })}
@@ -8051,6 +8055,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               project={activeChantierObj}
               projectCode={myProjectCode}
               archived={activeProjectArchived}
+              readOnly={activeProjectReadOnly}
               isAdmin={isAdmin}
               memberships={projectMembershipRecords}
               roleLabels={roleLabels}

@@ -64,38 +64,39 @@ service cloud.firestore {
       return request.time < timestamp.date(int(day[0]), int(day[1]), int(day[2])) + duration.value(23, 'h');
     }
 
-    // Chantier archivé : consultable, mais plus aucune écriture client (désarchivage via Cloud Function).
+    // Chantier archivé ou en lecture seule (en trop après la fin d'un abonnement, functions/projectLock.js) :
+    // consultable, mais plus aucune écriture client (statut écrit par les Cloud Functions).
     // Vérifié une seule fois en tête de chaque règle d'écriture liée à un chantier (budget d'expressions).
     function projectOpen(projectCode) {
       return !(projectCode is string)
         || projectCode.size() == 0
         || !exists(chantierPath(projectCode))
-        || get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
+        || !(get(chantierPath(projectCode)).data.get('status', 'active') in ['archived', 'readonly']);
     }
 
     // Variante légère pour les règles proches de la limite d'expressions (chantier toujours renseigné).
     function projectNotArchived(projectCode) {
-      return get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
+      return !(get(chantierPath(projectCode)).data.get('status', 'active') in ['archived', 'readonly']);
     }
 
-    // Formule complète (Pro, Entreprise) ; sans billingPlan (chantiers antérieurs) = Pro.
+    // Formule complète (Pro, Entreprise) ; sans billingPlan = Essentiel.
     function projectIsPro(projectCode) {
       return !exists(chantierPath(projectCode))
-        || !(get(chantierPath(projectCode)).data.get('billingPlan', 'pro') in ['essentiel', 'equipe']);
+        || !(get(chantierPath(projectCode)).data.get('billingPlan', 'essentiel') in ['essentiel', 'equipe']);
     }
 
     // Outillage et Quitus : à partir de la première formule payante (Équipe). Retour en Essentiel : rien n'est effacé,
-    // tout redevient lisible avec une formule payante. Sans billingPlan (chantiers antérieurs) : ouvert.
+    // tout redevient lisible avec une formule payante. Sans billingPlan : Essentiel.
     function projectHasPaidTabs(projectCode) {
       let project = get(chantierPath(projectCode));
-      return project == null || project.data.get('billingPlan', 'pro') != 'essentiel';
+      return project == null || project.data.get('billingPlan', 'essentiel') != 'essentiel';
     }
 
     // Écriture d'un quitus : chantier (toujours renseigné) non archivé et formule payante, en une seule lecture.
     // Lier un quitus à une réclamation est proche de la limite de 1000 expressions : garder cette forme courte.
     function projectOpenWithPaidTabs(projectCode) {
       let project = get(chantierPath(projectCode)).data;
-      return project.get('status', 'active') != 'archived' && project.get('billingPlan', 'pro') != 'essentiel';
+      return !(project.get('status', 'active') in ['archived', 'readonly']) && project.get('billingPlan', 'essentiel') != 'essentiel';
     }
 
     function hasProjectAccess(projectCode) {
@@ -1221,6 +1222,15 @@ service cloud.firestore {
 
     // Journal d'idempotence du webhook Stripe : serveur uniquement.
     match /stripeEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Alertes de facturation et stockage utilisé : serveur seulement.
+    match /billingAlerts/{alertId} {
+      allow read, write: if false;
+    }
+
+    match /storageUsage/{scopeId} {
       allow read, write: if false;
     }
 

@@ -63,6 +63,7 @@ export function annualSavings(offers, plan) {
 }
 
 const ERROR_KEYS = Object.freeze({
+  'checkout-in-progress': 'billing.subscription.errors.inProgress',
   'subscription-exists': 'billing.subscription.errors.exists',
   'not-company-admin': 'billing.subscription.errors.notAdmin',
   'billing-not-configured': 'billing.subscription.errors.notConfigured',

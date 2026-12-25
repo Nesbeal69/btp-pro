@@ -693,6 +693,8 @@ export const translations = {
         "not-members": "Certaines personnes ne sont plus membres du chantier.",
         "not-archived": "Archivez l’élément avant de le supprimer.",
         "project-archived": "Chantier archivé : action impossible.",
+        "project-read-only": "Chantier en lecture seule : action impossible.",
+        "limit-storage": "Le stockage de votre formule est plein. Supprimez des documents ou changez de formule.",
         "item-not-found": "Élément introuvable.",
         "item-archived": "Élément archivé : restaurez-le d’abord.",
         "parent-archived": "Restaurez d’abord le dossier qui le contient.",
@@ -1844,6 +1846,23 @@ export const translations = {
         members: "Effectif",
         pending: "Demandes",
       },
+      choice: {
+        title: "Chantiers à garder actifs",
+        pending: "Votre formule permet {{limit}} chantier(s) actif(s). Le {{date}}, les autres passeront en lecture seule.",
+        locked: "Votre formule permet {{limit}} chantier(s) actif(s). Chantiers en lecture seule : {{count}}.",
+        kept: "Rien n’est supprimé : tout reste consultable.",
+        auto: "Sans choix de votre part, les plus récents resteront actifs.",
+        legend: "Choisissez {{limit}} chantier(s) au maximum",
+        save: "Enregistrer mon choix",
+        saved: "Choix enregistré.",
+        applied: "Choix appliqué.",
+      },
+      storage: {
+        title: "Stockage",
+        used: "{{used}} sur {{limit}}",
+        hint: "Documents et photos de tous vos chantiers.",
+        full: "Limite atteinte : supprimez des documents ou changez de formule pour en ajouter.",
+      },
       seats: {
         title: "Comptes de la formule",
         show: "Voir les comptes",
@@ -2302,6 +2321,7 @@ export const translations = {
           paused: "En pause",
         },
         errors: {
+          inProgress: "Une page de paiement est déjà en cours d’ouverture. Réessayez dans une minute.",
           exists: "Un abonnement est déjà en cours : modifiez-le depuis « Gérer mon abonnement ».",
           notAdmin: "Seul l’administrateur de l’entreprise peut gérer l’abonnement.",
           notConfigured: "Le paiement en ligne n’est pas encore disponible.",
@@ -2327,6 +2347,7 @@ export const translations = {
         addAccount: "Votre équipe est au complet : {{limit}} comptes au maximum, administrateurs compris, sur tous vos chantiers. Retirez un membre ou changez de formule. Le travail en cours continue normalement.",
         addCompanyMission: "Limite de {{limit}} intérimaires et externes atteinte pour votre entreprise. Clôturez une mission ou changez de formule.",
         addAccountShort: "Le nombre maximal de comptes de votre formule est atteint. Retirez un membre ou changez de formule.",
+        addStorage: "Le stockage de votre formule est plein. Supprimez des documents ou changez de formule.",
       },
       proOnly: "Pro",
       paidTab: {
@@ -2342,6 +2363,10 @@ export const translations = {
         quitus: { title: "Faites signer vos quitus avec une formule payante", b1: "Des dossiers et formulaires adaptés à vos travaux", b2: "La signature du client sur place, sur le téléphone", b3: "Un PDF à votre en-tête, relié à la réclamation" },
       },
       locked: "Limite de la formule Essentiel atteinte",
+      readOnly: {
+        badge: "Lecture seule",
+        banner: "Chantier en lecture seule : la formule de l’entreprise ne couvre plus ce chantier. Tout reste consultable. L’administrateur de l’entreprise peut choisir le chantier actif ou changer de formule.",
+      },
       archive: {
         action: "Archiver le chantier",
         unarchive: "Désarchiver",
@@ -3255,6 +3280,8 @@ export const translations = {
         "not-members": "Some people are no longer site members.",
         "not-archived": "Archive the item before deleting it.",
         "project-archived": "Archived site: action unavailable.",
+        "project-read-only": "Read-only site: action unavailable.",
+        "limit-storage": "Your plan’s storage is full. Delete documents or change plan.",
         "item-not-found": "Item not found.",
         "item-archived": "Archived item: restore it first.",
         "parent-archived": "Restore the folder that contains it first.",
@@ -4405,6 +4432,23 @@ export const translations = {
         members: "People",
         pending: "Requests",
       },
+      choice: {
+        title: "Sites to keep active",
+        pending: "Your plan allows {{limit}} active site(s). On {{date}}, the others will become read-only.",
+        locked: "Your plan allows {{limit}} active site(s). Read-only sites: {{count}}.",
+        kept: "Nothing is deleted: everything can still be viewed.",
+        auto: "If you do not choose, the most recent ones will stay active.",
+        legend: "Choose up to {{limit}} site(s)",
+        save: "Save my choice",
+        saved: "Choice saved.",
+        applied: "Choice applied.",
+      },
+      storage: {
+        title: "Storage",
+        used: "{{used}} of {{limit}}",
+        hint: "Documents and photos from all your sites.",
+        full: "Limit reached: delete documents or change plan to add more.",
+      },
       seats: {
         title: "Accounts in your plan",
         show: "View accounts",
@@ -4863,6 +4907,7 @@ export const translations = {
           paused: "Paused",
         },
         errors: {
+          inProgress: "A payment page is already being opened. Try again in a minute.",
           exists: "A subscription is already running: change it from “Manage my subscription”.",
           notAdmin: "Only the company administrator can manage the subscription.",
           notConfigured: "Online payment is not available yet.",
@@ -4888,6 +4933,7 @@ export const translations = {
         addAccount: "Your team is full: {{limit}} accounts at most, administrators included, across all your sites. Remove a member or change plan. Work in progress carries on as usual.",
         addCompanyMission: "Your company has reached its limit of {{limit}} temps and externals. End an assignment or change plan.",
         addAccountShort: "Your plan’s maximum number of accounts is reached. Remove a member or change plan.",
+        addStorage: "Your plan’s storage is full. Delete documents or change plan.",
       },
       proOnly: "Pro",
       paidTab: {
@@ -4903,6 +4949,10 @@ export const translations = {
         quitus: { title: "Get your sign-offs signed with a paid plan", b1: "Folders and forms suited to your work", b2: "Client signature on site, on the phone", b3: "A PDF with your letterhead, linked to the claim" },
       },
       locked: "Essentiel plan limit reached",
+      readOnly: {
+        badge: "Read-only",
+        banner: "Read-only site: the company’s plan no longer covers this site. Everything can still be viewed. The company administrator can choose the active site or change plan.",
+      },
       archive: {
         action: "Archive site",
         unarchive: "Unarchive",
@@ -5818,6 +5868,8 @@ export const translations = {
         "not-members": "Algumas pessoas já não são membros da obra.",
         "not-archived": "Arquive o elemento antes de o eliminar.",
         "project-archived": "Obra arquivada: ação impossível.",
+        "project-read-only": "Obra só de leitura: ação impossível.",
+        "limit-storage": "O armazenamento da sua fórmula está cheio. Elimine documentos ou mude de fórmula.",
         "item-not-found": "Elemento não encontrado.",
         "item-archived": "Elemento arquivado: restaure-o primeiro.",
         "parent-archived": "Restaure primeiro a pasta que o contém.",
@@ -6969,6 +7021,23 @@ export const translations = {
         members: "Efetivo",
         pending: "Pedidos",
       },
+      choice: {
+        title: "Obras a manter ativas",
+        pending: "A sua fórmula permite {{limit}} obra(s) ativa(s). Em {{date}}, as outras passam a só leitura.",
+        locked: "A sua fórmula permite {{limit}} obra(s) ativa(s). Obras só de leitura: {{count}}.",
+        kept: "Nada é eliminado: tudo continua consultável.",
+        auto: "Sem escolha da sua parte, as mais recentes ficam ativas.",
+        legend: "Escolha no máximo {{limit}} obra(s)",
+        save: "Guardar a minha escolha",
+        saved: "Escolha guardada.",
+        applied: "Escolha aplicada.",
+      },
+      storage: {
+        title: "Armazenamento",
+        used: "{{used}} de {{limit}}",
+        hint: "Documentos e fotografias de todas as suas obras.",
+        full: "Limite atingido: elimine documentos ou mude de fórmula para adicionar mais.",
+      },
       seats: {
         title: "Contas do plano",
         show: "Ver as contas",
@@ -7427,6 +7496,7 @@ export const translations = {
           paused: "Em pausa",
         },
         errors: {
+          inProgress: "Já está a ser aberta uma página de pagamento. Tente novamente dentro de um minuto.",
           exists: "Já existe uma subscrição em curso: altere-a em «Gerir a minha subscrição».",
           notAdmin: "Só o administrador da empresa pode gerir a subscrição.",
           notConfigured: "O pagamento online ainda não está disponível.",
@@ -7452,6 +7522,7 @@ export const translations = {
         addAccount: "A sua equipa está completa: {{limit}} contas no máximo, administradores incluídos, em todas as suas obras. Retire um membro ou mude de fórmula. O trabalho em curso continua normalmente.",
         addCompanyMission: "Limite de {{limit}} temporários e externos atingido na sua empresa. Encerre uma missão ou mude de fórmula.",
         addAccountShort: "O número máximo de contas da sua fórmula foi atingido. Retire um membro ou mude de fórmula.",
+        addStorage: "O armazenamento da sua fórmula está cheio. Elimine documentos ou mude de fórmula.",
       },
       proOnly: "Pro",
       paidTab: {
@@ -7467,6 +7538,10 @@ export const translations = {
         quitus: { title: "Assine os seus autos de receção com uma fórmula paga", b1: "Pastas e formulários adaptados aos seus trabalhos", b2: "Assinatura do cliente no local, no telemóvel", b3: "Um PDF com o seu cabeçalho, ligado à reclamação" },
       },
       locked: "Limite da fórmula Essentiel atingido",
+      readOnly: {
+        badge: "Só leitura",
+        banner: "Obra só de leitura: a fórmula da empresa já não cobre esta obra. Tudo continua consultável. O administrador da empresa pode escolher a obra ativa ou mudar de fórmula.",
+      },
       archive: {
         action: "Arquivar obra",
         unarchive: "Desarquivar",
@@ -8383,6 +8458,8 @@ export const translations = {
         "not-members": "Unele persoane nu mai sunt membri ai șantierului.",
         "not-archived": "Arhivați elementul înainte de a-l șterge.",
         "project-archived": "Șantier arhivat: acțiune imposibilă.",
+        "project-read-only": "Șantier doar pentru citire: acțiune imposibilă.",
+        "limit-storage": "Spațiul de stocare din abonament este plin. Ștergeți documente sau schimbați abonamentul.",
         "item-not-found": "Element negăsit.",
         "item-archived": "Element arhivat: restaurați-l mai întâi.",
         "parent-archived": "Restaurați mai întâi dosarul care îl conține.",
@@ -9536,6 +9613,23 @@ export const translations = {
         members: "Efectiv",
         pending: "Cereri",
       },
+      choice: {
+        title: "Șantiere de păstrat active",
+        pending: "Abonamentul dvs. permite {{limit}} șantier(e) active. La {{date}}, celelalte vor trece în regim de doar citire.",
+        locked: "Abonamentul dvs. permite {{limit}} șantier(e) active. Șantiere doar pentru citire: {{count}}.",
+        kept: "Nimic nu se șterge: totul poate fi consultat în continuare.",
+        auto: "Dacă nu alegeți, cele mai recente rămân active.",
+        legend: "Alegeți cel mult {{limit}} șantier(e)",
+        save: "Salvează alegerea",
+        saved: "Alegere salvată.",
+        applied: "Alegere aplicată.",
+      },
+      storage: {
+        title: "Stocare",
+        used: "{{used}} din {{limit}}",
+        hint: "Documentele și fotografiile de pe toate șantierele.",
+        full: "Limită atinsă: ștergeți documente sau schimbați abonamentul pentru a adăuga altele.",
+      },
       seats: {
         title: "Conturile din abonament",
         show: "Vezi conturile",
@@ -9994,6 +10088,7 @@ export const translations = {
           paused: "Suspendat",
         },
         errors: {
+          inProgress: "O pagină de plată este deja în curs de deschidere. Încercați din nou peste un minut.",
           exists: "Există deja un abonament în curs: modificați-l din „Gestionați abonamentul”.",
           notAdmin: "Doar administratorul firmei poate gestiona abonamentul.",
           notConfigured: "Plata online nu este încă disponibilă.",
@@ -10019,6 +10114,7 @@ export const translations = {
         addAccount: "Echipa este completă: cel mult {{limit}} conturi, inclusiv administratorii, pe toate șantierele. Eliminați un membru sau schimbați abonamentul. Lucrările în curs continuă normal.",
         addCompanyMission: "Limita de {{limit}} temporari și externi a companiei a fost atinsă. Încheiați o misiune sau schimbați abonamentul.",
         addAccountShort: "Numărul maxim de conturi din abonament a fost atins. Eliminați un membru sau schimbați abonamentul.",
+        addStorage: "Spațiul de stocare din abonament este plin. Ștergeți documente sau schimbați abonamentul.",
       },
       proOnly: "Pro",
       paidTab: {
@@ -10034,6 +10130,10 @@ export const translations = {
         quitus: { title: "Semnați procesele-verbale cu un abonament plătit", b1: "Dosare și formulare adaptate lucrărilor dvs.", b2: "Semnătura clientului la fața locului, pe telefon", b3: "Un PDF cu antetul dvs., legat de reclamație" },
       },
       locked: "Limita abonamentului Essentiel a fost atinsă",
+      readOnly: {
+        badge: "Doar citire",
+        banner: "Șantier doar pentru citire: abonamentul firmei nu mai acoperă acest șantier. Totul poate fi consultat în continuare. Administratorul firmei poate alege șantierul activ sau schimba abonamentul.",
+      },
       archive: {
         action: "Arhivează șantierul",
         unarchive: "Dezarhivează",

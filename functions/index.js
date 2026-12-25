@@ -18,7 +18,9 @@ const equipmentMode = require("./equipmentMode");
 const equipmentAssignee = require("./equipmentAssignee");
 const chantierDocuments = require("./chantierDocuments");
 const archivePurge = require("./archivePurge");
-const { isArchived } = require("./billingPlans");
+const projectLock = require("./projectLock");
+const storageQuota = require("./storageQuota");
+const { isClosed } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
 const {
@@ -92,6 +94,8 @@ exports.listEquipmentHolders = adminCallable(equipmentAssignee.listEquipmentHold
 exports.setDocumentShare = adminCallable(chantierDocuments.setDocumentShare);
 exports.setDocumentArchived = adminCallable(chantierDocuments.setDocumentArchived);
 exports.deleteDocumentItem = adminCallable(chantierDocuments.deleteDocumentItem, bucketAdmin);
+// Stockage de la formule : place comptée avant chaque envoi (storage.rules refuse un envoi non réservé).
+exports.reserveDocumentUpload = adminCallable(storageQuota.reserveDocumentUpload);
 // Changement d'équipe ou fin d'adhésion : équipe recopiée sur les outils détenus (lecture du chef d'équipe).
 exports.syncHolderEquipment = onDocumentWritten(
   { document: "chantier_members/{membershipId}", region, retry: true },
@@ -131,12 +135,24 @@ exports.purgeArchives = onSchedule(
   }
 );
 
-// Retards de paiement dont le délai de grâce est terminé : retour aux limites Essentiel.
+// Total réel des fichiers par entreprise, après la purge des archives.
+exports.recountStorage = onSchedule(
+  { schedule: "every day 03:00", timeZone: "Europe/Paris", region, timeoutSeconds: 540 },
+  async () => {
+    const result = await storageQuota.recountStorage(db, bucketAdmin());
+    logger.info("Storage recounted", result);
+  }
+);
+
+// Retards de paiement dont le délai de grâce est terminé : retour aux limites Essentiel. Puis chantiers en trop dont
+// le délai de choix est terminé : lecture seule.
 exports.expirePaymentGrace = onSchedule(
   { schedule: "every day 01:15", timeZone: "Europe/Paris", region },
   async () => {
     const result = await stripeBilling.expirePaymentGrace(db);
     if (result.expired) logger.info("Payment grace expired", result);
+    const excess = await projectLock.lockExcessProjects(db);
+    if (excess.locked) logger.info("Excess chantiers set to read-only", excess);
   }
 );
 
@@ -159,6 +175,7 @@ exports.listCompanyChantiers = adminCallable(companyAdmin.listCompanyChantiers);
 exports.ensureCompanyAccess = adminCallable(companyAdmin.ensureCompanyAccess);
 exports.setChantierAdmins = adminCallable(companyAdmin.setChantierAdmins);
 exports.updateCompanyProfile = adminCallable(companyAdmin.updateCompanyProfile);
+exports.chooseActiveChantiers = adminCallable(companyAdmin.chooseActiveChantiers);
 
 // ---------- Abonnements Stripe (entreprise) ----------
 // Secrets (Secret Manager, jamais dans le code ni côté navigateur) :
@@ -515,7 +532,7 @@ exports.sendNotificationPush = onDocumentCreated(
     const projectSnapshot = await db.doc(`chantiers/${projectCode}`).get();
     const project = projectSnapshot.exists ? projectSnapshot.data() : null;
     // Chantier archivé : plus aucune alerte.
-    if (isArchived(project)) return;
+    if (isClosed(project)) return;
     const recipients = typeof notification.targetUserUid === "string" && notification.targetUserUid
       ? await getPersonalRecipient(projectCode, project, tabName, notification.targetUserUid, event.time)
       : await getEligibleRecipients(

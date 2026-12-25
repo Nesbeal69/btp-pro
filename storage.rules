@@ -41,7 +41,7 @@ service firebase.storage {
     // Vérifié à la lecture seulement : un envoi utilise déjà les deux lectures Firestore permises. En Essentiel, un
     // fichier envoyé vers un ancien brouillon n'est donc ni lisible, ni rattachable (firestore.rules refuse l'écriture).
     function chantierHasPaidTabs(projectCode) {
-      return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)).data.get('billingPlan', 'pro') != 'essentiel';
+      return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)).data.get('billingPlan', 'essentiel') != 'essentiel';
     }
 
     function chantierDocManager(projectCode) {
@@ -73,12 +73,15 @@ service firebase.storage {
           || chantierDocManager(projectCode)
         );
       // Envoi unique par le propriétaire de la fiche, tant qu'elle est « pending » : taille et type déclarés.
+      // quotaReserved est posé par la Cloud Function reserveDocumentUpload : place comptée dans la formule, chantier
+      // ni archivé ni en lecture seule.
       allow create: if request.auth != null
         && resource == null
         && approvedChantierMember(projectCode)
         && chantierDoc(projectCode, itemId).ownerId == request.auth.uid
         && chantierDoc(projectCode, itemId).kind == 'file'
         && chantierDoc(projectCode, itemId).uploadState == 'pending'
+        && chantierDoc(projectCode, itemId).get('quotaReserved', false) == true
         && chantierDoc(projectCode, itemId).storagePath == 'chantierDocs/' + projectCode + '/' + itemId + '/' + fileName
         && request.resource.size == chantierDoc(projectCode, itemId).size
         && request.resource.size <= 25 * 1024 * 1024

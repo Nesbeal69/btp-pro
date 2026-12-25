@@ -27,7 +27,9 @@ function fakeStripe(subscriptions = {}) {
     const params = new URLSearchParams(body || "");
     calls.push({ method, path, params });
     let json = {};
-    if (path === "customers") json = { id: `cus_${run}_${calls.length}` };
+    if (method === "GET" && path === "subscriptions") json = { data: Object.values(subscriptions).filter(item => item.customer === new URL(url).searchParams.get("customer")) };
+    else if (method === "GET" && path === "checkout/sessions") json = { data: [] };
+    else if (path === "customers") json = { id: `cus_${run}_${calls.length}` };
     else if (path === "checkout/sessions") json = { id: "cs_1", url: "https://checkout.stripe.test/cs_1" };
     else if (path === "billing_portal/sessions") json = { url: "https://billing.stripe.test/p_1" };
     else if (path.startsWith("subscriptions/")) json = subscriptions[decodeURIComponent(path.split("/")[1])];
@@ -69,7 +71,7 @@ test("checkout creates the company once, reuses the Stripe customer and refuses 
   assert.equal(company.ownerUid, uid);
   assert.match(company.stripeCustomerId, /^cus_/);
 
-  const session = stripe.calls.find(call => call.path === "checkout/sessions").params;
+  const session = stripe.calls.find(call => call.method === "POST" && call.path === "checkout/sessions").params;
   assert.equal(session.get("mode"), "subscription");
   assert.equal(session.get("allow_promotion_codes"), "true", "promotion code field on Checkout");
   assert.equal(session.get("line_items[0][price]"), "price_pro_y");

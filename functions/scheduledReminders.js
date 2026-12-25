@@ -2,7 +2,7 @@ const { createHash } = require("node:crypto");
 const { notificationLifecycle } = require("./notificationExpiry");
 const { renderNotification } = require("./notificationCopy");
 const { buildRecipientNotifications, selectRecipients } = require("./notificationAudience");
-const { isArchived } = require("./billingPlans");
+const { isClosed } = require("./billingPlans");
 
 const parisParts = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Paris",
@@ -222,8 +222,8 @@ async function queueReminder({ db, sourceRef, candidateId, kind, now, leadMinute
       transaction.get(db.doc(`chantiers/${projectCode}`)),
       transaction.get(db.collection("chantier_teams").where("projectCode", "==", projectCode).where("status", "==", "active")),
     ]);
-    // Chantier archivé : aucun rappel, l'historique reste consultable.
-    if (projectSnapshot.exists && isArchived(projectSnapshot.data())) return false;
+    // Chantier archivé ou en lecture seule : aucun rappel, l'historique reste consultable.
+    if (projectSnapshot.exists && isClosed(projectSnapshot.data())) return false;
     const memberships = membershipSnapshot.docs.map(document => ({ ...document.data(), firestoreId: document.id }));
     const userRefs = [...new Set(memberships.map(membership => membership.userUid).filter(uid => typeof uid === "string" && uid))]
       .map(uid => db.collection("users").doc(uid));

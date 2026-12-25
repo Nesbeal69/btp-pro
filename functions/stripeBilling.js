@@ -3,8 +3,11 @@
 //
 // - La formule payée (Équipe / Pro / Entreprise, mensuelle / annuelle) vient du price de l'abonnement ; les
 //   price ids sont fournis par la configuration (functions/.env.<projet>), jamais écrits ici.
-// - Le webhook relit l'abonnement chez Stripe avant d'écrire : l'ordre d'arrivée des événements
-//   n'a donc pas d'importance. Chaque événement n'est appliqué qu'une fois (stripeEvents/{id}).
+// - Le webhook relit tous les abonnements du client chez Stripe avant d'écrire, et recommence si un autre webhook a
+//   écrit entre-temps (companies.stripeSyncVersion) : ni l'ordre d'arrivée ni la simultanéité des événements ne
+//   comptent. Chaque événement n'est appliqué qu'une fois (stripeEvents/{id}).
+// - Un paiement sans entreprise ou un double abonnement lève une alerte : journal en erreur (alert: "billing") et
+//   billingAlerts/{id}, réservé au serveur.
 // - La formule effective est reportée sur les chantiers de l'entreprise (billingPlan) : les
 //   contrôles de quotas existants (Cloud Functions et règles Firestore) s'appliquent tels quels.
 // - « Sur devis / BDC » reste hors Stripe.
@@ -13,7 +16,10 @@ const { createHmac, timingSafeEqual } = require("node:crypto");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { requireConfirmedEmail } = require("./emailConfirmation");
-const { OFFERS_VERSION, PAID_PLAN_IDS, PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, inPaymentGrace, paymentGraceEnd, planId, subscriptionPlanId } = require("./billingPlans");
+const logger = require("firebase-functions/logger");
+const { OFFERS_VERSION, PAID_PLAN_IDS, PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, PLAN_ORDER, paymentGraceEnd, planId, subscriptionPlanId } = require("./billingPlans");
+const { scopeProjectDocs } = require("./companyScope");
+const { applyCompanyPlan } = require("./projectLock");
 
 const clean = value => String(value ?? "").trim();
 const STRIPE_API = "https://api.stripe.com/v1/";
@@ -266,6 +272,56 @@ async function ensureCustomer(db, config, companyId, company, email) {
   return customer.id;
 }
 
+// ---------- Une seule souscription à la fois ----------
+
+const CHECKOUT_LOCK_MS = 60 * 1000;
+// Page de paiement encore valable assez longtemps pour être rouverte.
+const SESSION_MIN_LEFT_SECONDS = 10 * 60;
+const isOpenSubscription = subscription => OPEN_SUBSCRIPTION_STATUSES.includes(clean(subscription?.status));
+
+async function customerSubscriptions(config, customerId) {
+  const result = await stripeRequest(config, "GET", "subscriptions", { customer: customerId, status: "all", limit: 100 });
+  return Array.isArray(result?.data) ? result.data : [];
+}
+
+// Deux clics (ou deux administrateurs) en même temps : le second attend au lieu d'ouvrir une autre page de paiement.
+async function withCheckoutLock(db, companyId, action, { now = Date.now() } = {}) {
+  const ref = db.collection("companies").doc(companyId);
+  await db.runTransaction(async tx => {
+    const until = (await tx.get(ref)).data()?.checkoutLockUntil?.toMillis?.() || 0;
+    if (until > now) throw fail("aborted", "checkout-in-progress", "Une page de paiement est déjà en cours d'ouverture.");
+    tx.set(ref, { checkoutLockUntil: Timestamp.fromMillis(now + CHECKOUT_LOCK_MS) }, { merge: true });
+  });
+  try {
+    return await action();
+  } finally {
+    await ref.set({ checkoutLockUntil: null }, { merge: true })
+      .catch(error => logger.warn("Verrou de paiement non retiré", { companyId, message: error?.message }));
+  }
+}
+
+// Pages de paiement ouvertes : celle de la même offre est réutilisée, les autres sont fermées.
+async function settleOpenSessions(config, customerId, { plan, interval, origin }, { now = Date.now() } = {}) {
+  const result = await stripeRequest(config, "GET", "checkout/sessions", { customer: customerId, status: "open", limit: 100 });
+  let reusable = null;
+  for (const session of (result?.data || []).filter(item => item.mode === "subscription")) {
+    const same = session.metadata?.plan === plan && session.metadata?.interval === interval
+      && clean(session.success_url).startsWith(`${origin}/`) && clean(session.url)
+      && Number(session.expires_at) * 1000 - now > SESSION_MIN_LEFT_SECONDS * 1000;
+    if (same && !reusable) {
+      reusable = session;
+      continue;
+    }
+    try {
+      await stripeRequest(config, "POST", `checkout/sessions/${encodeURIComponent(session.id)}/expire`, {});
+    } catch (error) {
+      // Déjà payée ou expirée entre-temps : la relecture des abonnements qui suit tranche. Autre erreur : on s'arrête.
+      if (error.stripe?.status !== 400) throw error;
+    }
+  }
+  return reusable;
+}
+
 // ---------- Callables ----------
 
 async function createCheckoutSession(db, auth, data = {}, config, { emailUnconfirmed = false } = {}) {
@@ -284,11 +340,24 @@ async function createCheckoutSession(db, auth, data = {}, config, { emailUnconfi
   if (clean(company.stripeSubscriptionId) && OPEN_SUBSCRIPTION_STATUSES.includes(clean(company.subscriptionStatus))) {
     throw fail("failed-precondition", "subscription-exists", "Un abonnement existe déjà : modifiez-le depuis le portail client.");
   }
-  const customerId = await ensureCustomer(db, config, companyId, company, auth.token?.email);
   const origin = returnOrigin(config, data.returnOrigin);
   const locale = CHECKOUT_LOCALES[clean(data.language || user.language)] || "auto";
+  return withCheckoutLock(db, companyId, async () => {
+    const customerId = await ensureCustomer(db, config, companyId, company, auth.token?.email);
+    const reusable = await settleOpenSessions(config, customerId, { plan, interval, origin });
+    // Après les sessions : une page expirée ne peut plus être payée, une page déjà payée a créé son abonnement.
+    const existing = await customerSubscriptions(config, customerId);
+    if (existing.some(isOpenSubscription)) {
+      throw fail("failed-precondition", "subscription-exists", "Un abonnement existe déjà : modifiez-le depuis le portail client.");
+    }
+    if (reusable) return { url: reusable.url };
+    const session = await createSession(config, { companyId, customerId, plan, interval, priceId, locale, origin });
+    return { url: session.url };
+  });
+}
 
-  const session = await stripeRequest(config, "POST", "checkout/sessions", {
+function createSession(config, { companyId, customerId, plan, interval, priceId, locale, origin }) {
+  return stripeRequest(config, "POST", "checkout/sessions", {
     mode: "subscription",
     customer: customerId,
     client_reference_id: companyId,
@@ -304,7 +373,6 @@ async function createCheckoutSession(db, auth, data = {}, config, { emailUnconfi
     success_url: `${origin}/?billing=success`,
     cancel_url: `${origin}/?billing=cancel`,
   });
-  return { url: session.url };
 }
 
 async function createPortalSession(db, auth, data = {}, config) {
@@ -349,31 +417,6 @@ async function getBillingOffers(db, auth, data = {}, config, { now = Date.now() 
 
 // ---------- Webhook ----------
 
-// Chantiers payés par l'entreprise : ceux de son propriétaire, ceux créés par un de ses comptes
-// (billingCompanyId) et ceux rattachés à l'entreprise (companyId).
-async function companyProjectRefs(tx, db, companyId, company) {
-  const queries = [
-    db.collection("chantiers").where("billingCompanyId", "==", companyId),
-    db.collection("chantiers").where("companyId", "==", companyId),
-  ];
-  if (clean(company.ownerUid)) queries.push(db.collection("chantiers").where("createdByUid", "==", clean(company.ownerUid)));
-  const snapshots = await Promise.all(queries.map(query => tx.get(query)));
-  const byId = new Map();
-  for (const snapshot of snapshots) for (const document of snapshot.docs) byId.set(document.id, document);
-  return [...byId.values()];
-}
-
-function applyPlanToProjects(tx, projects, plan, updatedBy) {
-  for (const project of projects) {
-    if (project.data().billingPlan === plan) continue;
-    tx.update(project.ref, {
-      billingPlan: plan,
-      billingPlanUpdatedAt: FieldValue.serverTimestamp(),
-      billingPlanUpdatedBy: updatedBy,
-    });
-  }
-}
-
 // Délais de grâce terminés sans paiement (tâche planifiée) : retour aux limites Essentiel. Rien n'est
 // supprimé ; le webhook rétablit la formule dès que la facture est payée.
 async function expirePaymentGrace(db, { now = Date.now(), limit = 100 } = {}) {
@@ -385,25 +428,63 @@ async function expirePaymentGrace(db, { now = Date.now(), limit = 100 } = {}) {
       const company = (await tx.get(document.ref)).data();
       const end = company?.graceUntil?.toMillis?.();
       if (!end || end > now || clean(company.subscriptionStatus) !== "past_due") return 0;
-      const projects = await companyProjectRefs(tx, db, document.id, company);
-      tx.update(document.ref, { graceUntil: null, effectivePlan: PLAN_IDS.ESSENTIEL });
-      applyPlanToProjects(tx, projects, PLAN_IDS.ESSENTIEL, "payment-grace");
+      const projects = await scopeProjectDocs(tx, db, { companyId: document.id, company });
+      // Le délai de grâce est écoulé : les chantiers en trop passent en lecture seule sans nouveau délai.
+      const { fields } = applyCompanyPlan(tx, projects, company, PLAN_IDS.ESSENTIEL, { now, immediate: true, updatedBy: "payment-grace" });
+      tx.update(document.ref, { graceUntil: null, ...fields });
       return 1;
     });
   }
   return { expired };
 }
 
-async function findCompany(tx, db, companyId, customerId) {
+async function findCompany(db, companyId, customerId) {
   if (companyId) {
-    const snap = await tx.get(db.collection("companies").doc(companyId));
+    const snap = await db.collection("companies").doc(companyId).get();
     if (snap.exists) return snap;
   }
   if (customerId) {
-    const result = await tx.get(db.collection("companies").where("stripeCustomerId", "==", customerId).limit(1));
+    const result = await db.collection("companies").where("stripeCustomerId", "==", customerId).limit(1).get();
     if (!result.empty) return result.docs[0];
   }
   return null;
+}
+
+// Abonnement qui fait foi quand un client en a plusieurs : payé d'abord (la plus grande formule), puis en retard,
+// puis celui déjà suivi, puis le plus récent.
+const STATUS_RANK = Object.freeze({ active: 4, trialing: 4, past_due: 3, unpaid: 2, paused: 2, incomplete: 1 });
+
+function chooseSubscription(subscriptions, catalog, currentId) {
+  const candidates = subscriptions.map(subscription => ({ created: Number(subscription.created) || 0, state: subscriptionState(subscription, catalog) }));
+  const rank = ({ state }) => STATUS_RANK[state.status] || 0;
+  const plan = ({ state }) => (PAID_SUBSCRIPTION_STATUSES.includes(state.status) ? PLAN_ORDER.indexOf(state.plan) : 0);
+  const isCurrent = ({ state }) => (state.subscriptionId === currentId ? 1 : 0);
+  candidates.sort((left, right) => rank(right) - rank(left) || plan(right) - plan(left)
+    || isCurrent(right) - isCurrent(left) || right.created - left.created);
+  return candidates[0]?.state || null;
+}
+
+const alertRef = (db, id) => db.collection("billingAlerts").doc(id);
+const duplicateAlertId = ids => `duplicate_${[...ids].sort().join("_")}`.slice(0, 700);
+const SYNC_ATTEMPTS = 6;
+
+// Paiement ou abonnement sans entreprise : alerte à traiter. L'événement n'est pas clos : une fois l'entreprise
+// corrigée (stripeCustomerId), « Renvoyer » dans Stripe l'applique et ferme l'alerte.
+async function recordUnmatched(db, eventRef, record, { event, state, companyId, reason }) {
+  const paying = OPEN_SUBSCRIPTION_STATUSES.includes(state.status);
+  const details = {
+    type: "unmatched-payment", reason, eventId: event.id, eventType: event.type, subscriptionId: state.subscriptionId,
+    customerId: state.customerId, companyId: companyId || null, subscriptionStatus: state.status, plan: state.plan,
+  };
+  const batch = db.batch();
+  batch.set(eventRef, record({ outcome: "unmatched", subscriptionId: state.subscriptionId, customerId: state.customerId }));
+  if (paying) {
+    batch.set(alertRef(db, `unmatched_${state.subscriptionId}`), { ...details, status: "open", updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  }
+  await batch.commit();
+  if (paying) logger.error("ALERTE FACTURATION : abonnement Stripe sans entreprise retrouvée", { alert: "billing", ...details });
+  else logger.warn("Événement Stripe sans entreprise retrouvée", details);
+  return "unmatched";
 }
 
 // Renvoie « processed », « duplicate », « ignored » ou « unmatched ». Une erreur fait répondre 500 :
@@ -414,7 +495,8 @@ async function processStripeEvent(db, event, config, { now = Date.now() } = {}) 
   // Événement de l'autre mode (Test reçu en Live ou l'inverse) : aucune écriture.
   if ((event.livemode === true) !== (stripeMode(config) === "live")) return "ignored";
   const eventRef = db.collection("stripeEvents").doc(eventId);
-  if ((await eventRef.get()).exists) return "duplicate";
+  const isDone = snapshot => snapshot.exists && snapshot.data().outcome !== "unmatched";
+  if (isDone(await eventRef.get())) return "duplicate";
 
   const record = extra => ({
     type: event.type,
@@ -429,60 +511,80 @@ async function processStripeEvent(db, event, config, { now = Date.now() } = {}) 
     await eventRef.create(record({ outcome: "ignored" })).catch(() => {});
     return "ignored";
   }
-  // État à jour chez Stripe plutôt que le contenu de l'événement (événements possiblement désordonnés).
-  const subscription = await stripeRequest(config, "GET", `subscriptions/${encodeURIComponent(subscriptionId)}`);
-  const state = subscriptionState(subscription, priceCatalog(config.prices));
-  const hint = companyIdHint(event, subscription);
-
-  return db.runTransaction(async tx => {
-    if ((await tx.get(eventRef)).exists) return "duplicate";
-    const companySnap = await findCompany(tx, db, hint, state.customerId);
-    const company = companySnap?.data();
+  const catalog = priceCatalog(config.prices);
+  for (let attempt = 0; attempt < SYNC_ATTEMPTS; attempt += 1) {
+    // Ordre important : version de l'entreprise, puis lecture chez Stripe, puis écriture si la version n'a pas bougé.
+    const subscription = await stripeRequest(config, "GET", `subscriptions/${encodeURIComponent(subscriptionId)}`);
+    const eventState = subscriptionState(subscription, catalog);
+    const hint = companyIdHint(event, subscription);
+    const companySnap = await findCompany(db, hint, eventState.customerId);
+    const known = companySnap?.data();
     // Un client Stripe ne peut modifier que l'entreprise à laquelle il est déjà lié.
-    if (!company || (clean(company.stripeCustomerId) && company.stripeCustomerId !== state.customerId)) {
-      tx.create(eventRef, record({ outcome: "unmatched", subscriptionId, customerId: state.customerId }));
-      return "unmatched";
+    if (!known || (clean(known.stripeCustomerId) && known.stripeCustomerId !== eventState.customerId)) {
+      return recordUnmatched(db, eventRef, record, {
+        event, state: eventState, companyId: hint, reason: known ? "customer-mismatch" : "company-not-found",
+      });
     }
-    // Fin d'un ancien abonnement alors qu'un autre, payé, est en place : on ne touche à rien.
-    const current = clean(company.stripeSubscriptionId);
-    if (current && current !== state.subscriptionId
-      && (PAID_SUBSCRIPTION_STATUSES.includes(clean(company.subscriptionStatus))
-        || inPaymentGrace(company.subscriptionStatus, company.graceUntil, now))
-      && !PAID_SUBSCRIPTION_STATUSES.includes(state.status)) {
-      tx.create(eventRef, record({ outcome: "stale", companyId: companySnap.id, subscriptionId }));
-      return "ignored";
-    }
+    const version = Number(known.stripeSyncVersion) || 0;
+    const listed = await customerSubscriptions(config, eventState.customerId);
+    const subscriptions = listed.some(item => idOf(item) === subscriptionId) ? listed : [...listed, subscription];
+    const result = await db.runTransaction(tx => syncCompany(tx, db, {
+      event, eventRef, isDone, record, companyRef: companySnap.ref, version, subscriptions, catalog, subscriptionId, now,
+    }));
+    if (result.outcome === "retry") continue;
+    if (result.duplicates) logger.error("ALERTE FACTURATION : plusieurs abonnements Stripe en cours pour une entreprise", { alert: "billing", ...result.duplicates });
+    return result.outcome;
+  }
+  throw new Error("Écritures simultanées sur l'entreprise : nouvel essai demandé à Stripe.");
+}
 
-    // Retard de paiement : le délai part du premier retard ; les relances suivantes ne le prolongent pas.
-    const pastDue = state.status === "past_due";
-    const knownSince = current === state.subscriptionId && clean(company.subscriptionStatus) === "past_due"
-      ? company.pastDueSince?.toMillis?.() : null;
-    const pastDueSince = pastDue ? knownSince || now : null;
-    const graceEnd = pastDue ? paymentGraceEnd(pastDueSince, state.collectionMethod) : null;
-    const graceUntil = graceEnd > now ? Timestamp.fromMillis(graceEnd) : null;
-    const effectivePlan = subscriptionPlanId(state.plan, state.status, { graceUntil, now });
-    const projects = await companyProjectRefs(tx, db, companySnap.id, company);
-    tx.set(companySnap.ref, {
-      plan: state.plan,
-      offersVersion: state.offersVersion,
-      billingInterval: state.interval,
-      subscriptionStatus: state.status,
-      effectivePlan,
-      pastDueSince: pastDueSince ? Timestamp.fromMillis(pastDueSince) : null,
-      graceUntil,
-      stripeCustomerId: state.customerId,
-      stripeSubscriptionId: state.subscriptionId,
-      stripePriceId: state.priceId,
-      currentPeriodEnd: state.currentPeriodEnd ? Timestamp.fromMillis(state.currentPeriodEnd * 1000) : null,
-      cancelAtPeriodEnd: state.cancelAtPeriodEnd,
-      subscriptionUpdatedAt: FieldValue.serverTimestamp(),
-      lastStripeEventId: eventId,
-      ...(event.type === "invoice.payment_failed" ? { lastPaymentFailedAt: FieldValue.serverTimestamp() } : {}),
-    }, { merge: true });
-    applyPlanToProjects(tx, projects, effectivePlan, "stripe");
-    tx.create(eventRef, record({ outcome: "processed", companyId: companySnap.id, subscriptionId, status: state.status }));
-    return "processed";
-  });
+async function syncCompany(tx, db, { event, eventRef, isDone, record, companyRef, version, subscriptions, catalog, subscriptionId, now }) {
+  if (isDone(await tx.get(eventRef))) return { outcome: "duplicate" };
+  const company = (await tx.get(companyRef)).data();
+  if (!company || (Number(company.stripeSyncVersion) || 0) !== version) return { outcome: "retry" };
+  const current = clean(company.stripeSubscriptionId);
+  const state = chooseSubscription(subscriptions, catalog, current);
+  const openIds = subscriptions.filter(isOpenSubscription).map(idOf);
+  const projects = await scopeProjectDocs(tx, db, { companyId: companyRef.id, company });
+  const unmatchedAlert = await tx.get(alertRef(db, `unmatched_${subscriptionId}`));
+
+  // Retard de paiement : le délai part du premier retard ; les relances suivantes ne le prolongent pas.
+  const pastDue = state.status === "past_due";
+  const knownSince = current === state.subscriptionId && clean(company.subscriptionStatus) === "past_due"
+    ? company.pastDueSince?.toMillis?.() : null;
+  const pastDueSince = pastDue ? knownSince || now : null;
+  const graceEnd = pastDue ? paymentGraceEnd(pastDueSince, state.collectionMethod) : null;
+  const graceUntil = graceEnd > now ? Timestamp.fromMillis(graceEnd) : null;
+  const effectivePlan = subscriptionPlanId(state.plan, state.status, { graceUntil, now });
+  const { fields } = applyCompanyPlan(tx, projects, company, effectivePlan, { now });
+  tx.set(companyRef, {
+    plan: state.plan,
+    offersVersion: state.offersVersion,
+    billingInterval: state.interval,
+    subscriptionStatus: state.status,
+    ...fields,
+    pastDueSince: pastDueSince ? Timestamp.fromMillis(pastDueSince) : null,
+    graceUntil,
+    stripeCustomerId: state.customerId,
+    stripeSubscriptionId: state.subscriptionId,
+    stripePriceId: state.priceId,
+    currentPeriodEnd: state.currentPeriodEnd ? Timestamp.fromMillis(state.currentPeriodEnd * 1000) : null,
+    cancelAtPeriodEnd: state.cancelAtPeriodEnd,
+    subscriptionUpdatedAt: FieldValue.serverTimestamp(),
+    lastStripeEventId: event.id,
+    stripeSyncVersion: version + 1,
+    ...(event.type === "invoice.payment_failed" && state.subscriptionId === subscriptionId ? { lastPaymentFailedAt: FieldValue.serverTimestamp() } : {}),
+  }, { merge: true });
+  if (unmatchedAlert.exists) tx.update(unmatchedAlert.ref, { status: "resolved", updatedAt: FieldValue.serverTimestamp() });
+  let duplicates = null;
+  if (openIds.length > 1) {
+    duplicates = { type: "duplicate-subscription", companyId: companyRef.id, customerId: state.customerId, subscriptionIds: openIds, keptSubscriptionId: state.subscriptionId, eventId: event.id };
+    tx.set(alertRef(db, duplicateAlertId(openIds)), { ...duplicates, status: "open", updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  }
+  // Événement d'un autre abonnement que celui qui fait foi (ancien abonnement terminé, doublon).
+  const superseded = state.subscriptionId !== subscriptionId;
+  tx.set(eventRef, record({ outcome: superseded ? "stale" : "processed", companyId: companyRef.id, subscriptionId, status: state.status }));
+  return { outcome: superseded ? "ignored" : "processed", duplicates };
 }
 
 async function handleStripeWebhook(db, request, response, config) {
@@ -529,6 +631,7 @@ module.exports = {
   createPortalSession,
   getBillingOffers,
   processStripeEvent,
+  chooseSubscription,
   expirePaymentGrace,
   handleStripeWebhook,
 };

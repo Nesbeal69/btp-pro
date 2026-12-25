@@ -27,6 +27,8 @@ export const PAID_FEATURES = Object.freeze(['tools', 'quitus']);
 export const FIRST_PAID_PLAN_ID = PAID_BILLING_PLAN_IDS[0];
 const PAID_PLAN_FEATURES = Object.freeze([...FIELD_FEATURES, ...PAID_FEATURES]);
 
+const GIGABYTE = 1024 ** 3;
+
 // null = illimité.
 export const BILLING_PLANS = Object.freeze({
   essentiel: Object.freeze({
@@ -40,6 +42,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMissionsPerProject: 3,
     // Personnes de l'entreprise, administrateurs compris (compté par le serveur seulement).
     maxAccounts: 6,
+    maxStorageBytes: 1 * GIGABYTE,
     features: FIELD_FEATURES,
   }),
   equipe: Object.freeze({
@@ -50,6 +53,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
     maxAccounts: 12,
+    maxStorageBytes: 10 * GIGABYTE,
     features: PAID_PLAN_FEATURES,
   }),
   // Pro souscrit avant les plafonds de comptes : sans limite (décidé par le serveur, accountLimit).
@@ -61,6 +65,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
     maxAccounts: 30,
+    maxStorageBytes: 50 * GIGABYTE,
     features: PAID_PLAN_FEATURES,
   }),
   entreprise: Object.freeze({
@@ -71,6 +76,7 @@ export const BILLING_PLANS = Object.freeze({
     maxMembersPerProject: null,
     maxMissionsPerProject: null,
     maxAccounts: 75,
+    maxStorageBytes: 200 * GIGABYTE,
     features: PAID_PLAN_FEATURES,
   }),
 });
@@ -91,6 +97,7 @@ export const BILLING_ACTIONS = Object.freeze({
   DELEGATE_ADMIN: 'delegateAdmin',
   ADD_ACCOUNT: 'addAccount',
   ADD_COMPANY_MISSION: 'addCompanyMission',
+  ADD_STORAGE: 'addStorage',
   USE_PAID_FEATURE: 'usePaidFeature',
 });
 
@@ -113,12 +120,12 @@ export const LIMIT_REASON_ACTIONS = Object.freeze({
   'delegation-requires-pro': BILLING_ACTIONS.DELEGATE_ADMIN,
   'limit-accounts': BILLING_ACTIONS.ADD_ACCOUNT,
   'limit-company-missions': BILLING_ACTIONS.ADD_COMPANY_MISSION,
+  'limit-storage': BILLING_ACTIONS.ADD_STORAGE,
   'feature-requires-paid-plan': BILLING_ACTIONS.USE_PAID_FEATURE,
 });
 
-// Chantiers créés avant les formules (sans champ `billingPlan`) : formule Pro pour eux-mêmes, sans rien
-// écrire en base. Ils restent isolés : ni Pro pour le compte, ni place dans son quota (comme le serveur).
-export const LEGACY_BILLING_PLAN_ID = BILLING_PLAN_IDS.PRO;
+// Chantier sans champ `billingPlan` : Essentiel, compté comme les autres (comme le serveur).
+export const DEFAULT_BILLING_PLAN_ID = BILLING_PLAN_IDS.ESSENTIEL;
 
 const clean = value => String(value ?? '').trim();
 const upper = value => clean(value).toUpperCase();
@@ -128,10 +135,10 @@ export function billingPlanId(value) {
   return BILLING_PLANS[id] ? id : null;
 }
 
-// Formule d'un chantier : la sienne, sinon Pro s'il est antérieur aux formules ; null sans chantier.
+// Formule d'un chantier : la sienne, sinon Essentiel ; null sans chantier.
 export function projectBillingPlanId(project) {
   if (!project) return null;
-  return billingPlanId(project.billingPlan) || LEGACY_BILLING_PLAN_ID;
+  return billingPlanId(project.billingPlan) || DEFAULT_BILLING_PLAN_ID;
 }
 
 export function resolveBillingPlan({ project = null } = {}) {
@@ -139,12 +146,18 @@ export function resolveBillingPlan({ project = null } = {}) {
   return id ? BILLING_PLANS[id] : null;
 }
 
-export function isLegacyProject(project) {
-  return Boolean(project) && !billingPlanId(project.billingPlan);
-}
-
 export function isArchivedProject(project) {
   return clean(project?.status).toLowerCase() === 'archived';
+}
+
+// Lecture seule : chantier en trop après la fin d'un abonnement (functions/projectLock.js).
+export function isReadOnlyProject(project) {
+  return clean(project?.status).toLowerCase() === 'readonly';
+}
+
+// Archivé ou en lecture seule : consultable, plus aucune écriture (règles et fonctions refusent aussi).
+export function isClosedProject(project) {
+  return isArchivedProject(project) || isReadOnlyProject(project);
 }
 
 export function canUpgradeToPro(planId) {
@@ -164,7 +177,7 @@ export function allowedTerrainRoles(planId) {
   return hasFullPlan(planId) ? ALL_TERRAIN_ROLES : ESSENTIEL_TERRAIN_ROLES;
 }
 
-// Sans formule connue (chantier historique, chargement) : comme Pro, le serveur décide.
+// Sans formule connue (chargement) : comme Pro, le serveur décide.
 export function hasFullPlan(planId) {
   return FULL_BILLING_PLAN_IDS.includes(billingPlanId(planId) || BILLING_PLAN_IDS.PRO);
 }
@@ -183,22 +196,28 @@ export function isTerrainRoleAllowed(planId, role) {
 
 // ---- Comptages (mêmes périmètres que le serveur) ----
 
-// Chantiers créés par le compte, archivés compris.
-function ownedProjects(projects, { uid } = {}) {
-  const ownerUid = clean(uid);
-  if (!ownerUid) return [];
-  return (projects || []).filter(project => project && clean(project.createdByUid) === ownerUid);
+// Chantiers comptés ensemble, archivés compris : ceux de l'entreprise (rattachés, payés par elle ou créés par son
+// propriétaire), sinon ceux du compte. Un chantier d'une autre entreprise n'en fait pas partie (companyScope.js).
+function ownedProjects(projects, { uid, companyId, ownerUid } = {}) {
+  const company = clean(companyId);
+  const creator = clean(company ? ownerUid || uid : uid);
+  return (projects || []).filter(project => {
+    if (!project) return false;
+    const links = [project.companyId, project.billingCompanyId].map(clean).filter(Boolean);
+    if (company && links.some(id => id !== company)) return false;
+    return Boolean((company && links.length) || (creator && clean(project.createdByUid) === creator));
+  });
 }
 
-// Chantiers actifs comptés dans le quota (chantiers historiques exclus).
+// Chantiers actifs comptés dans le quota (ni archivés, ni en lecture seule).
 export function countActiveProjects(projects, scope = {}) {
-  return ownedProjects(projects, scope).filter(project => !isArchivedProject(project) && !isLegacyProject(project)).length;
+  return ownedProjects(projects, scope).filter(project => !isClosedProject(project)).length;
 }
 
-// Formule du compte : la plus grande de ses chantiers (hors historiques),
+// Formule du compte : la plus grande de ses chantiers,
 // null s'il n'en a créé aucun.
 export function accountBillingPlanId(projects, scope = {}) {
-  const ids = ownedProjects(projects, scope).filter(project => !isLegacyProject(project)).map(projectBillingPlanId);
+  const ids = ownedProjects(projects, scope).map(projectBillingPlanId);
   return [...PLAN_ORDER].reverse().find(id => ids.includes(id)) || null;
 }
 

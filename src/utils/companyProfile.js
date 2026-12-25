@@ -115,7 +115,7 @@ export function canOpenCompanyPage({ isCompanyAdmin = false, companyId = '', isC
 // chacun par nom.
 export function companyProjectList(projects, activeCode = '') {
   const active = clean(activeCode).toUpperCase();
-  const rank = project => (clean(project?.code).toUpperCase() === active ? 0 : clean(project?.status).toLowerCase() === 'archived' ? 2 : 1);
+  const rank = project => (clean(project?.code).toUpperCase() === active ? 0 : ['archived', 'readonly'].includes(clean(project?.status).toLowerCase()) ? 2 : 1);
   return (Array.isArray(projects) ? projects : [])
     .filter(project => clean(project?.code))
     .map(project => ({
@@ -124,6 +124,7 @@ export function companyProjectList(projects, activeCode = '') {
       exportName: clean(project.exportName),
       city: clean(project.city),
       archived: clean(project.status).toLowerCase() === 'archived',
+      readOnly: clean(project.status).toLowerCase() === 'readonly',
       current: clean(project.code).toUpperCase() === active,
       rank: rank(project),
     }))

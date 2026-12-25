@@ -129,7 +129,7 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   assert.equal(createdB.companyId, companyId);
   // Ancien chantier payé seulement (créé avant la vue Entreprise) par un autre compte.
   const legacy = nextCode();
-  await db.doc(`chantiers/${legacy}`).set({ code: legacy, name: "Chantier C", createdByUid: `other-${run}`, billingCompanyId: companyId, status: "archived" });
+  await db.doc(`chantiers/${legacy}`).set({ code: legacy, name: "Chantier C", createdByUid: `other-${run}`, billingCompanyId: companyId, status: "archived", billingPlan: "pro" });
 
   const worker = `worker-${run}`;
   await seedMember(worker, first);
@@ -232,7 +232,7 @@ test("new account: subscription chosen in the app after onboarding, for the onbo
   await createCheckoutSession(db, { uid, token: { email: "new@example.test" } }, { plan: "pro", interval: "month" }, config);
   const customer = calls.find(call => call.path === "customers").params;
   assert.equal(customer.get("metadata[companyId]"), started.companyId);
-  const session = calls.find(call => call.path === "checkout/sessions").params;
+  const session = calls.find(call => call.method === "POST" && call.path === "checkout/sessions").params;
   assert.equal(session.get("client_reference_id"), started.companyId, "the onboarding company is billed");
   assert.equal(session.get("customer"), `cus_new_${run}`);
   assert.equal(session.get("success_url"), "https://app.example.test/?billing=success", "returns to the app");
