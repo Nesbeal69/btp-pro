@@ -1,10 +1,11 @@
 import React, { Fragment, useEffect, useState } from 'react';
 import { ShieldCheck, X, Lock, Server, UserCheck, Mail, FileText, Scale, Database, Cookie, Clock } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
-import { BILLING_PLANS, PAYMENT_GRACE_DAYS } from '../utils/billingPlans';
+import { BILLING_PLANS, PAYMENT_GRACE_DAYS, PROJECT_CHOICE_DAYS } from '../utils/billingPlans';
 import { LEGAL_TABS, OPEN_LEGAL_EVENT } from './legalDocuments';
 
 const CONTACT_EMAIL = 'contact@batirpluspro.com';
+const storageGo = plan => `${plan.maxStorageBytes / 1024 ** 3}\u00a0Go`;
 
 function MailLink() {
   return (
@@ -386,26 +387,32 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                   <Section title="5. Offres et tarifs">
                     <ul className="list-disc pl-5 space-y-1">
                       <li>
-                        <strong>Essentiel</strong> (gratuit) : {BILLING_PLANS.essentiel.maxAccounts} comptes et
-                        {' '}{BILLING_PLANS.essentiel.maxActiveProjects} chantier actif.
+                        <strong>Essentiel</strong> (gratuit) : {BILLING_PLANS.essentiel.maxAccounts} comptes,
+                        {' '}{BILLING_PLANS.essentiel.maxActiveProjects} chantier actif et {storageGo(BILLING_PLANS.essentiel)} de stockage.
                       </li>
                       <li>
                         <strong>Équipe</strong> (49&nbsp;€ par mois ou 490&nbsp;€ par an) : {BILLING_PLANS.equipe.maxAccounts}
-                        {' '}comptes et {BILLING_PLANS.equipe.maxActiveProjects} chantiers actifs.
+                        {' '}comptes, {BILLING_PLANS.equipe.maxActiveProjects} chantiers actifs et {storageGo(BILLING_PLANS.equipe)} de stockage.
                       </li>
                       <li>
                         <strong>Pro</strong> (89&nbsp;€ par mois ou 890&nbsp;€ par an) : {BILLING_PLANS.pro.maxAccounts}
-                        {' '}comptes, chantiers sans limite.
+                        {' '}comptes, chantiers sans limite et {storageGo(BILLING_PLANS.pro)} de stockage.
                       </li>
                       <li>
                         <strong>Entreprise</strong> (199&nbsp;€ par mois ou 1&nbsp;990&nbsp;€ par an) :
-                        {' '}{BILLING_PLANS.entreprise.maxAccounts} comptes, chantiers sans limite. Au-delà, sur devis.
+                        {' '}{BILLING_PLANS.entreprise.maxAccounts} comptes, chantiers sans limite et
+                        {' '}{storageGo(BILLING_PLANS.entreprise)} de stockage. Au-delà, sur devis.
                       </li>
                     </ul>
                     <p>
                       Les comptes sont comptés par entreprise, administrateurs compris. À la limite, l&apos;ajout est
                       refusé : aucun dépassement n&apos;est facturé et personne n&apos;est retiré. Les abonnements Pro
                       souscrits avant l&apos;instauration du plafond de comptes restent sans limite de comptes.
+                    </p>
+                    <p>
+                      Le stockage est compté par entreprise, tous chantiers confondus, archives comprises. À la limite,
+                      l&apos;ajout de nouveaux documents est refusé ; les fichiers déjà enregistrés sont conservés et
+                      restent consultables.
                     </p>
                     <p>
                       TVA non applicable, article 293&nbsp;B du CGI. Si l&apos;éditeur devient redevable de la TVA,
@@ -426,10 +433,19 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                       limites de l&apos;offre Essentiel s&apos;appliquent ensuite.
                     </p>
                     <p>
+                      Si l&apos;entreprise a alors plus de chantiers actifs que n&apos;en permet sa nouvelle offre, elle
+                      dispose de {PROJECT_CHOICE_DAYS} jours pour choisir ceux qui restent actifs. Les autres passent
+                      ensuite en lecture seule : ils restent consultables, mais plus rien ne peut y être ajouté ni
+                      modifié. Sans choix de sa part, les chantiers les plus récents restent actifs. Rien n&apos;est
+                      supprimé du fait de ce changement, et une offre suffisante rouvre ces chantiers. La même règle
+                      s&apos;applique au passage à une offre plus petite.
+                    </p>
+                    <p>
                       En cas de retard de paiement, l&apos;offre reste active {PAYMENT_GRACE_DAYS.charge_automatically} jours
                       (paiement par carte ou prélèvement) ou {PAYMENT_GRACE_DAYS.send_invoice} jours (facture à régler
                       par virement), puis les limites de l&apos;offre Essentiel s&apos;appliquent jusqu&apos;à la
-                      régularisation. Tout retard entraîne de plein droit des pénalités au taux de refinancement de
+                      régularisation. Les chantiers en trop passent alors en lecture seule dès la fin de ce délai, sans
+                      délai de choix supplémentaire. Tout retard entraîne de plein droit des pénalités au taux de refinancement de
                       la Banque centrale européenne majoré de 10 points, ainsi qu&apos;une indemnité forfaitaire de
                       40&nbsp;€ pour frais de recouvrement. Aucun escompte n&apos;est accordé pour paiement anticipé.
                     </p>

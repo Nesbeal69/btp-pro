@@ -8,10 +8,10 @@ import {
 // Essentiel : gratuit, sans abonnement (aucun prix ni bouton). Une formule payante sans tarif Stripe n'est
 // pas affichée, sauf Pro (tarif indispensable au paiement en ligne).
 const PLANS = Object.freeze([
-  { id: 'essentiel', paid: false, scope: ['s1', 's2', 's3', 's4'] },
-  { id: 'equipe', paid: true, scope: ['s1', 's2', 's3'] },
-  { id: 'pro', paid: true, scope: ['s1', 's2', 's3', 's4'] },
-  { id: 'entreprise', paid: true, scope: ['s1', 's2', 's3'] },
+  { id: 'essentiel', paid: false, scope: ['s1', 's2', 's3', 's4', 's5'] },
+  { id: 'equipe', paid: true, scope: ['s1', 's2', 's3', 's4'] },
+  { id: 'pro', paid: true, scope: ['s1', 's2', 's3', 's4', 's5'] },
+  { id: 'entreprise', paid: true, scope: ['s1', 's2', 's3', 's4'] },
 ]);
 
 const TONES = {

@@ -61,9 +61,9 @@ const fieldCatalog = [
 // Formules actuelles (voir src/utils/billingPlans.js). Montants (landing.*Price, landing.*Yearly) à garder
 // alignés sur les prix Stripe Live. Entreprise : bandeau à part, sous les trois cartes.
 const plans = [
-  { id: 'essentiel', items: 4, featured: false },
-  { id: 'equipe', items: 4, featured: false },
-  { id: 'pro', items: 5, featured: true }
+  { id: 'essentiel', items: 5, featured: false },
+  { id: 'equipe', items: 5, featured: false },
+  { id: 'pro', items: 6, featured: true }
 ];
 
 function useReveal() {
