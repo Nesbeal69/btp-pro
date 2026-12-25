@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  Building2,
   CircleHelp,
   ChevronDown,
   CreditCard,
@@ -174,7 +173,7 @@ function RestModeToggle({ t, restMode }) {
   );
 }
 
-function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling, onOpenCompany, onLogout }) {
+function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDismiss(open, setOpen, ref);
@@ -214,11 +213,6 @@ function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling,
             <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-slate-800 hover:bg-slate-100">
               <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('nav.profile')}
             </button>
-            {onOpenCompany && (
-              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenCompany(); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-slate-800 hover:bg-slate-100">
-                <Building2 className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('companyView.menu')}
-              </button>
-            )}
             {onOpenBilling && (
               <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenBilling(); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-slate-800 hover:bg-slate-100">
                 <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('billing.subscription.menu')}
@@ -241,7 +235,7 @@ function ProfileMenu({ t, user, project, restMode, onOpenProfile, onOpenBilling,
   );
 }
 
-function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, onOpenBilling, onOpenCompany, onLogout }) {
+function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, onOpenBilling, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDismiss(open, setOpen, ref);
@@ -265,7 +259,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
           role="menu"
           className={`right-0 max-h-[calc(100dvh-5rem)] w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto ${MENU}`}
         >
-          {items.map(({ tab, label, Icon, badge }) => {
+          {items.map(({ tab, label, Icon, badge, tag }) => {
             const isActive = activeTab === tab;
             return (
               <button
@@ -278,6 +272,7 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
               >
                 <Icon className={`h-5 w-5 ${isActive ? 'text-blue-600' : 'text-slate-500'}`} aria-hidden="true" />
                 <span className="flex-1">{label}</span>
+                {tag && <span className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{tag}</span>}
                 <Badge count={badge} />
               </button>
             );
@@ -290,11 +285,6 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
             <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-3 rounded-lg min-h-11 px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100">
               <Settings className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('nav.profile')}
             </button>
-            {onOpenCompany && (
-              <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenCompany(); }} className="flex w-full items-center gap-3 rounded-lg min-h-11 px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100">
-                <Building2 className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('companyView.menu')}
-              </button>
-            )}
             {onOpenBilling && (
               <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpenBilling(); }} className="flex w-full items-center gap-3 rounded-lg min-h-11 px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100">
                 <CreditCard className="h-4 w-4 text-slate-500" aria-hidden="true" /> {t('billing.subscription.menu')}
@@ -312,8 +302,8 @@ function MobileMenu({ t, items, activeTab, onNavigate, restMode, onOpenProfile, 
 
 /**
  * Barre du haut de l'application connectée : le chemin (accueil / chantier / module) à gauche, les outils à droite.
- * - Le chantier est un niveau du chemin et son menu permet d'en changer. Une vue qui dépasse un chantier
- *   (groupe `scope` de src/utils/navigation.js) n'affiche pas ce niveau.
+ * - Le chantier est un niveau du chemin et son menu permet d'en changer. Dans une vue qui dépasse un chantier
+ *   (groupe `scope` de src/utils/navigation.js), il vient après le nom de la vue.
  * - Les modules sont dans la barre latérale (AppSidebar, ≥ 1024px) ou dans le menu mobile (< 1024px).
  * - Recherche dès 1024px ; langue dès 1280px, sinon dans le menu avatar.
  * - Mode repos, profil et déconnexion regroupés dans le menu avatar ou dans le menu mobile.
@@ -334,11 +324,24 @@ export default function AppHeader({
   restMode,
   onOpenProfile,
   onOpenBilling = null,
-  onOpenCompany = null,
   onLogout,
 }) {
   const activeLabel = navItems.find(item => item.tab === activeTab)?.label || (activeTab === 'chat' ? t('nav.chat') : '');
-  const showProject = project && isProjectScoped(navItems, activeTab);
+  // Onglet qui dépasse un chantier (Entreprise) : le chantier actif vient après, pour y revenir ou en changer.
+  const projectFirst = isProjectScoped(navItems, activeTab);
+  const label = activeLabel && (
+    <li key="label" aria-current="page" className="hidden shrink-0 items-center gap-2 pl-2 md:flex">
+      <span className="text-slate-500" aria-hidden="true">/</span>
+      <span className="whitespace-nowrap text-slate-700">{activeLabel}</span>
+    </li>
+  );
+  const switcher = project && (
+    <li key="project" className={`flex min-w-0 items-center gap-1 ${projectFirst ? '' : 'md:pl-2'}`}>
+      <span className="hidden text-slate-500 sm:inline" aria-hidden="true">/</span>
+      <ProjectSwitcher t={t} project={project} onNavigateHome={() => onNavigate('dashboard')} />
+      {plan && projectFirst && <PlanBadge t={t} plan={plan} />}
+    </li>
+  );
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
@@ -355,19 +358,7 @@ export default function AppHeader({
                 <Home className="hidden h-4 w-4 lg:block" aria-hidden="true" />
               </button>
             </li>
-            {showProject && (
-              <li className="flex min-w-0 items-center gap-1">
-                <span className="hidden text-slate-500 sm:inline" aria-hidden="true">/</span>
-                <ProjectSwitcher t={t} project={project} onNavigateHome={() => onNavigate('dashboard')} />
-                {plan && <PlanBadge t={t} plan={plan} />}
-              </li>
-            )}
-            {activeLabel && (
-              <li aria-current="page" className="hidden shrink-0 items-center gap-2 pl-2 md:flex">
-                <span className="text-slate-500" aria-hidden="true">/</span>
-                <span className="whitespace-nowrap text-slate-700">{activeLabel}</span>
-              </li>
-            )}
+            {projectFirst ? [switcher, label] : [label, switcher]}
           </ol>
         </nav>
 
@@ -437,8 +428,8 @@ export default function AppHeader({
             {notifications.open && notifications.panel}
           </div>
 
-          <ProfileMenu t={t} user={user} project={project} restMode={restMode} onOpenProfile={onOpenProfile} onOpenBilling={onOpenBilling} onOpenCompany={onOpenCompany} onLogout={onLogout} />
-          <MobileMenu t={t} items={navItems} activeTab={activeTab} onNavigate={onNavigate} restMode={restMode} onOpenProfile={onOpenProfile} onOpenBilling={onOpenBilling} onOpenCompany={onOpenCompany} onLogout={onLogout} />
+          <ProfileMenu t={t} user={user} project={project} restMode={restMode} onOpenProfile={onOpenProfile} onOpenBilling={onOpenBilling} onLogout={onLogout} />
+          <MobileMenu t={t} items={navItems} activeTab={activeTab} onNavigate={onNavigate} restMode={restMode} onOpenProfile={onOpenProfile} onOpenBilling={onOpenBilling} onLogout={onLogout} />
         </div>
       </div>
     </header>

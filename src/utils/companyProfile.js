@@ -104,9 +104,11 @@ export function exportHeaderLines(header) {
   return [header.title, header.subtitle, ...(header.companyLines || []), header.projectLine].filter(Boolean);
 }
 
-// Page « Entreprise / Projet » : administrateur du chantier actif ou administrateur de l'entreprise.
-export function canOpenCompanyPage({ isAdmin = false, isCompanyAdmin = false, companyId = '' } = {}) {
-  return Boolean(isAdmin || (isCompanyAdmin && clean(companyId)));
+// Onglet « Entreprise » : administrateur de l'entreprise, ou créateur de chantier dont l'entreprise n'est pas encore
+// créée (`isCreatorWorkspace`, voir canOpenCompanyWorkspace). Administrer un chantier ne suffit pas : ses informations
+// sont dans l'onglet « Projet ». Même limite côté serveur : règle companies/{id} et Cloud Functions.
+export function canOpenCompanyPage({ isCompanyAdmin = false, companyId = '', isCreatorWorkspace = false } = {}) {
+  return Boolean(isCreatorWorkspace || (isCompanyAdmin && clean(companyId)));
 }
 
 // Projets de l'utilisateur (déjà chargés) : le projet actif d'abord, puis les actifs, puis les archivés,

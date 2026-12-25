@@ -51,7 +51,7 @@ export function ModeChangeAlert({ t, activeLoans = 0, assignedTools = 0 }) {
   );
 }
 
-// Paramètres de l'outillage dans « Entreprise / Projet » (administrateur d'entreprise) : mode de gestion,
+// Paramètres de l'outillage dans l'onglet Entreprise (administrateur d'entreprise) : mode de gestion,
 // changement confirmé (prêts en cours et outils confiés signalés), gestionnaires du parc.
 export default function EquipmentSettings({ t, projectCode, call, onNotify }) {
   const [setup, setSetup] = useState(null);

@@ -42,7 +42,7 @@ export default function AppSidebar({ t, items, activeTab, onNavigate, user = nul
               ? index > 0 && <div className="mx-1.5 mb-2 border-t border-white/15" aria-hidden="true" />
               : <p className="mb-1 px-2.5 text-[13px] text-slate-400">{t(group.labelKey)}</p>)}
             <ul className="space-y-0.5">
-              {group.items.map(({ tab, label, Icon, badge }) => {
+              {group.items.map(({ tab, label, Icon, badge, tag }) => {
                 const active = activeTab === tab;
                 return (
                   <li key={tab}>
@@ -58,6 +58,7 @@ export default function AppSidebar({ t, items, activeTab, onNavigate, user = nul
                     >
                       {Icon && <Icon className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />}
                       {!collapsed && <span className="truncate">{label}</span>}
+                      {!collapsed && tag && <span className={`ml-auto rounded border px-1.5 py-0.5 text-[11px] font-semibold leading-none ${active ? 'border-white/60 text-white' : 'border-white/30 text-slate-200'}`}>{tag}</span>}
                       <SidebarBadge count={badge} collapsed={collapsed} />
                     </button>
                   </li>

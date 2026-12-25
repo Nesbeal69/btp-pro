@@ -5,7 +5,7 @@
 // - 1 chantier géré : aucun filtre (comportement classique, zéro clic en plus).
 // - N chantiers gérés (administrateur, direction, conducteur de l'entreprise ; gestionnaire outillage
 //   pour l'outillage) : « Ce chantier » (défaut), « Tous mes chantiers », chaque chantier actif.
-// Le dépôt de l'entreprise n'est pas dans ce filtre : il se consulte dans « Entreprise / Projet »
+// Le dépôt de l'entreprise n'est pas dans ce filtre : il se consulte dans l'onglet Entreprise
 // (administrateur d'entreprise) et reste une cible de transfert (transferTargets).
 // Compagnon, intérimaire, chef d'équipe : jamais de filtre multi-chantiers.
 
