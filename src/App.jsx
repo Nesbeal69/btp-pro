@@ -26,6 +26,8 @@ import { DAY_SUMMARY_IDS } from './components/dashboard/daySummaryWidgets';
 import { reclamationPhotoPath, uploadReclamationPhoto } from './components/reclamations/reclamationPhotos';
 import { reclamationOrigin } from './utils/reclamationQuitus';
 import { placeName } from './utils/reclamationText';
+import { matchesReclamation } from './utils/reclamations';
+import { NO_FILTERS } from './components/reclamations/filterModel';
 import { useDashboardPreferences } from './hooks/useDashboardPreferences';
 import { buildFieldTeam, buildWeekHours, countReclamationAppointments } from './utils/dashboardData';
 import { defaultPresetFor, presetLayout, visibleWidgets } from './utils/dashboardLayout';
@@ -520,6 +522,7 @@ export default function App({ guest, onStage, actionsRef }) {
       setReclamationView('cards');
       setReclamationStatusFilter('À faire');
       setReclamationSearch('');
+      setReclamationFilters(NO_FILTERS);
     }
     if (tab === 'chat') {
       markChatChannelRead(currentChatChannelId);
@@ -685,6 +688,7 @@ export default function App({ guest, onStage, actionsRef }) {
   const [dispatchDraft, setDispatchDraft] = useState({});
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
   const [reclamationSearch, setReclamationSearch] = useState('');
+  const [reclamationFilters, setReclamationFilters] = useState(NO_FILTERS);
   const [reclamationView, setReclamationView] = useState('cards');
   const [rdvCalendarOffset, setRdvCalendarOffset] = useState(0);
   const [selectedRdvDate, setSelectedRdvDate] = useState('');
@@ -1360,6 +1364,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     setActiveChatChannelId('general');
     setPlanningMatrixFilter(MATRIX_FILTERS.ALL);
     setReclamationStatusFilter('À faire');
+    setReclamationFilters(NO_FILTERS);
     setReclamationView('cards');
     setRdvCalendarOffset(0);
     setDispatchDraft({});
@@ -3236,14 +3241,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     setEditSignalementText(item.observation);
     setEditReclamationTeamIds(reclamationTeamIds(item));
   };
-  const getReclamationTargetTeamLabels = reclamation => {
+  const getReclamationTargetTeamLabels = useCallback(reclamation => {
     const teamIds = Array.isArray(reclamation.targetTeamIds)
       ? reclamation.targetTeamIds
       : reclamation.teamId ? [reclamation.teamId] : [];
     return teamIds.map(teamId =>
       activeProjectTeams.find(team => team.firestoreId === teamId)?.name || `Équipe ${teamId}`
     );
-  };
+  }, [activeProjectTeams]);
   const approvedProjectMembers = useMemo(() => {
     const projectCode = String(myProjectCode || '').trim().toUpperCase();
     return projectRoster.filter(member =>
@@ -3596,19 +3601,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     () => countReclamationAppointments(projectActiveReclamations, today),
     [projectActiveReclamations, today]
   );
-  const reclamationAppointments = useMemo(() => {
-    const query = reclamationSearch.toLowerCase().trim();
-    return projectActiveReclamations
-      .filter(rec => rec.hasRdv && rec.rdvDate && rec.status !== 'Fait')
-      .filter(rec => !query || [
-        rec.building,
-        rec.apartment,
-        rec.floor,
-        rec.clientName,
-        rec.observation
-      ].some(value => String(value || '').toLowerCase().includes(query)))
-      .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || ''));
-  }, [projectActiveReclamations, reclamationSearch]);
+  const reclamationAppointments = useMemo(() => projectActiveReclamations
+    .filter(rec => rec.hasRdv && rec.rdvDate && rec.status !== 'Fait')
+    .filter(rec => matchesReclamation(rec, reclamationSearch, getReclamationTargetTeamLabels))
+    .sort((a, b) => a.rdvDate.localeCompare(b.rdvDate) || (a.rdvTime || '').localeCompare(b.rdvTime || '')),
+  [projectActiveReclamations, reclamationSearch, getReclamationTargetTeamLabels]);
   const appointmentCountsByDate = useMemo(() => reclamationAppointments.reduce((counts, appointment) => {
     counts[appointment.rdvDate] = (counts[appointment.rdvDate] || 0) + 1;
     return counts;
@@ -7007,6 +7004,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onQuery={setReclamationSearch}
             status={reclamationStatusFilter}
             onStatus={setReclamationStatusFilter}
+            filters={reclamationFilters}
+            onFilters={setReclamationFilters}
             canAdd={Boolean(isAdmin || isTeamLead || myAccess.canAddReclamation || canDispatchReclamations)}
             onAdd={() => setShowAddReclamationModal(true)}
             actions={{
