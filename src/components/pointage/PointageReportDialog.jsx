@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import { isoWeekDates, isoWeekOf } from '../../utils/isoWeek';
@@ -14,10 +14,10 @@ import {
 // Les filtres équipe / membre ne sont proposés qu'en vue équipe, sur la liste déjà visible à l'écran.
 
 const FIELD = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:bg-white';
-const LABEL = 'mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500';
+const LABEL = 'mb-1 block text-[11px] font-bold text-slate-500';
 
 export default function PointageReportDialog({
-  t, locale, today, week, mode, records, workers = [], teams = [], showTeamFilter = false,
+  t, locale, today, week, mode, records, periodState = () => 'ready', onPeriod, workers = [], teams = [], showTeamFilter = false,
   projectName = '', selfName = '', onClose,
 }) {
   const weekDates = useMemo(() => isoWeekDates(week.year, week.week), [week.year, week.week]);
@@ -40,10 +40,14 @@ export default function PointageReportDialog({
     return resolveReportPeriod({ kind, from: range.from, to: range.to });
   }, [kind, week.year, week.week, monthKey, range.from, range.to]);
 
+  // Mois anciens lus à la demande : pas d'export tant que la période n'est pas complète.
+  useEffect(() => { if (period) onPeriod?.(period); }, [period, onPeriod]);
+  const dataState = period ? periodState(period) : 'ready';
+
   const memberOptions = useMemo(() => workers
     .filter(worker => !showTeamFilter || teamId === 'all' || (worker.teamId || '') === teamId), [workers, showTeamFilter, teamId]);
 
-  const report = useMemo(() => (period ? buildPointageReport({
+  const report = useMemo(() => (period && dataState === 'ready' ? buildPointageReport({
     records,
     workers,
     from: period.from,
@@ -51,7 +55,7 @@ export default function PointageReportDialog({
     teamId: team && showTeamFilter ? teamId : 'all',
     memberKey: team ? memberKey : 'all',
     fallbackName: selfName,
-  }) : null), [period, records, workers, team, showTeamFilter, teamId, memberKey, selfName]);
+  }) : null), [period, dataState, records, workers, team, showTeamFilter, teamId, memberKey, selfName]);
 
   const teamNames = useMemo(() => new Map(teams.map(item => [item.id, item.name])), [teams]);
   const periodText = period
@@ -140,15 +144,15 @@ export default function PointageReportDialog({
             type="button"
             onClick={downloadXlsx}
             disabled={!report || empty || busy}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="app-key inline-flex min-h-11 items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" /> {t('attendance.report.excel')}
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" /> {t('attendance.report.excel')}
           </button>
           <button
             type="button"
             onClick={downloadPdf}
             disabled={!report || empty || busy}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 app-cta px-3 py-2.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             <FileText className="h-4 w-4" aria-hidden="true" /> {t('attendance.report.pdf')}
           </button>
@@ -229,9 +233,11 @@ export default function PointageReportDialog({
           </div>
         )}
 
-        <div role="status" className={`rounded-xl px-3 py-2.5 text-xs font-semibold ${!period || failed ? 'bg-rose-50 text-rose-800' : empty ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-900'}`}>
+        <div role="status" className={`rounded-xl px-3 py-2.5 text-xs font-semibold ${!period || failed || dataState === 'error' ? 'bg-rose-50 text-rose-800' : empty ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-900'}`}>
           {!period
             ? t('attendance.report.invalidPeriod', { max: REPORT_MAX_DAYS })
+            : dataState !== 'ready'
+            ? t(dataState === 'error' ? 'common.dataLoadFailed' : 'common.dataLoading')
             : failed
               ? t('attendance.report.failed')
               : empty

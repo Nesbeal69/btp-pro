@@ -7,7 +7,6 @@ import {
   Building2,
   CalendarDays,
   Check,
-  CircleCheck,
   Clock3,
   FileWarning,
   HardHat,
@@ -27,6 +26,7 @@ import {
   Wrench,
   X
 } from 'lucide-react';
+import HeroShowcase from './HeroShowcase';
 import PrivacyFooter from '../components/PrivacyFooter';
 import { useTranslation } from '../i18n/useTranslation';
 import LanguageSelector from '../i18n/LanguageSelector';
@@ -58,17 +58,16 @@ const fieldCatalog = [
   { icon: Smartphone, key: 'install' }
 ];
 
-// Formules actuelles (voir src/utils/billingPlans.js) : Essentiel gratuit, Pro seule offre payante.
-// badge : clé du prix affiché (montants Pro à garder alignés sur les prix Stripe Live).
+// Formules actuelles (voir src/utils/billingPlans.js). Montants (landing.*Price, landing.*Yearly) à garder
+// alignés sur les prix Stripe Live. Entreprise : bandeau à part, sous les trois cartes.
 const plans = [
-  { id: 'essentiel', items: 5, featured: false, badge: 'landing.planFree' },
-  { id: 'pro', items: 4, featured: true, badge: 'landing.proPrice' }
+  { id: 'essentiel', items: 5, featured: false },
+  { id: 'equipe', items: 5, featured: false },
+  { id: 'pro', items: 6, featured: true }
 ];
 
-// Photo de fond de l'accueil, réglages : flou (blur-none, blur-xs, blur-sm, blur-md…) et opacité du voile
-// blanc (bg-white/60 = photo plus visible, bg-white/85 = texte plus contrasté ; rester à 70 ou plus).
-const HERO_BLUR = 'blur-sm';
-const HERO_VEIL = 'bg-white/75';
+// Contour de focus clavier de la navbar et de l'accueil.
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700';
 
 function useReveal() {
   const rootRef = useRef(null);
@@ -105,65 +104,56 @@ function SectionHeading({ eyebrow, title, text, centered = false, dark = false }
   );
 }
 
-// Téléphone (style iPhone sobre) affichant la capture mobile. L'image doit être anonymisée AVANT
-// d'être placée dans public/ : un flou CSS ne protège rien, le fichier reste téléchargeable tel quel.
-function PhoneMockup({ src = '/mobile-preview.webp', alt, className = '' }) {
+// Fond de l'accueil : dégradé bleu et cyan très clair, puis chantier et grue estompés à droite, fondus sur
+// les quatre côtés. Si l'image ne charge pas, le dégradé suffit. Le premier plan est dans HeroShowcase.
+function HeroBackdrop() {
+  const [failed, setFailed] = useState(false);
+
   return (
-    <div className={`pointer-events-none select-none ${className}`}>
-      <div className="rounded-[1.6rem] bg-slate-950 p-[5px] shadow-2xl shadow-blue-950/60 ring-1 ring-white/15">
-        <div className="relative overflow-hidden rounded-[1.3rem] bg-white">
-          <div className="flex h-4 items-center justify-center bg-white" aria-hidden="true">
-            <span className="h-[7px] w-9 rounded-full bg-slate-950" />
-          </div>
-          <img src={src} alt={alt} width="900" height="1825" decoding="async" className="block h-auto w-full" />
-        </div>
-      </div>
+    <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-sky-100 via-slate-50 to-cyan-50" aria-hidden="true">
+      {!failed && (
+        <img
+          src="/hero-decor-chantier.webp"
+          alt=""
+          width="368"
+          height="526"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className="absolute right-0 top-0 h-[52rem] w-auto max-w-none opacity-30 mix-blend-multiply lg:opacity-80"
+          style={{
+            maskImage: 'linear-gradient(to right, transparent, #000 40%, #000 85%, transparent), linear-gradient(to bottom, transparent, #000 15%, #000 65%, transparent 96%)',
+            maskComposite: 'intersect'
+          }}
+        />
+      )}
+      <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-b from-transparent to-white" />
     </div>
   );
 }
 
-// Captures réelles anonymisées (tableau de bord ordinateur + mobile) et deux encadrés flottants animés.
-// Téléphone en bas à droite (masqué sous 640 px), encadrés à gauche pour ne pas se chevaucher.
-function AppPreview({ t }) {
+// Bord incliné de la languette de navigation : il part de l'arrondi du hero et descend jusqu'au bas de la barre.
+// Le tracé est prévu pour une barre de 72 px et un hero qui commence à 12 px du haut. Après défilement (detached),
+// la barre n'est plus reliée au cadre blanc : le bord devient un simple biais.
+function NavWing({ flipped = false, detached = false }) {
   return (
-    <div className="relative mx-auto w-full max-w-xl pb-8 pt-16 sm:pb-32 sm:pt-12 md:pb-40 lg:max-w-none lg:pb-48 xl:pb-52">
-      <div className="absolute -inset-6 top-6 rounded-[2.5rem] bg-sky-400/10 blur-2xl" aria-hidden="true" />
-
-      <div className="relative">
-        <figure className="relative overflow-hidden rounded-2xl border border-white/15 bg-white shadow-2xl shadow-blue-950/50 ring-1 ring-black/5">
-          <img
-            src="/vitrine-dashboard.webp"
-            alt={t('landing.previewAlt')}
-            width="1600"
-            height="705"
-            decoding="async"
-            className="block h-auto w-full"
-          />
-        </figure>
-
-        <div className="vitrine-float absolute -bottom-5 left-3 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xl shadow-blue-950/30 sm:-left-3 lg:-left-6" aria-hidden="true">
-          <CircleCheck size={17} className="text-blue-600" />
-          <span className="text-xs font-bold text-slate-800">{t('landing.mockSigned')}</span>
-        </div>
-      </div>
-
-      <PhoneMockup
-        alt={t('landing.mobilePreviewAlt')}
-        className="absolute bottom-0 right-2 hidden w-40 rotate-[3deg] sm:block md:w-44 lg:-right-2 lg:w-48 xl:w-52"
-      />
-
-      <div className="vitrine-float-slow absolute right-2 top-0 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-blue-950/30 sm:-left-3 sm:right-auto sm:w-64 lg:-left-6" aria-hidden="true">
-        <div className="flex items-start gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white"><BellRing size={15} /></span>
-          <div className="min-w-0">
-            <p className="text-xs font-black text-slate-900">{t('landing.mockNotif')}</p>
-            <p className="mt-0.5 text-[11px] leading-4 text-slate-500">{t('landing.mockNotifText')}</p>
-          </div>
-        </div>
-      </div>
-
-    </div>
+    <svg viewBox="0 0 44 72" preserveAspectRatio="none" aria-hidden="true" className={`-mr-px h-[72px] w-7 shrink-0 fill-white sm:w-11 ${flipped ? '-ml-px mr-0 -scale-x-100' : ''}`}>
+      <path d={detached ? 'M11 0H44V72C33 72 28 67 25.5 57Z' : 'M0 0H44V72C33 72 28 67 25.5 57L18.5 29C15.5 17 10 12 0 12Z'} />
+    </svg>
   );
+}
+
+// Vrai dès que la page a défilé : la languette blanche a alors besoin d'une ombre sur les sections blanches.
+function useScrolled() {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > 16);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
+
+  return scrolled;
 }
 
 export default function Vitrine({ onOpenAuth }) {
@@ -171,6 +161,7 @@ export default function Vitrine({ onOpenAuth }) {
   const rootRef = useReveal();
   const [profile, setProfile] = useState('conductor');
   const [menuOpen, setMenuOpen] = useState(false);
+  const scrolled = useScrolled();
 
   const navItems = [
     [t('landing.navProfiles'), '#profils'],
@@ -194,50 +185,55 @@ export default function Vitrine({ onOpenAuth }) {
 
   return (
     <div ref={rootRef} className="min-h-screen overflow-x-clip bg-white text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <a href="#accueil" onClick={closeMenu} className="flex items-center gap-3" aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
-            <img src="/logo-off.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
-            <span className="leading-none">
-              <span className="block text-lg font-black tracking-tight text-blue-950">BÂTIR+ <span className="font-light text-blue-600">PRO</span></span>
-              <span className="mt-1 block text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">{t('landing.tagline')}</span>
-            </span>
-          </a>
+      <header className={`pointer-events-none sticky top-0 z-40 px-6 sm:px-9 ${scrolled ? 'drop-shadow-[0_4px_12px_rgba(15,23,42,0.10)]' : ''}`}>
+        <div className="mx-auto flex max-w-7xl">
+          <NavWing detached={scrolled} />
+          <div className="pointer-events-auto flex h-[72px] min-w-0 flex-1 items-center justify-between gap-3 bg-white pr-1.5 xl:gap-4">
+            <a href="#accueil" onClick={closeMenu} className={`flex min-h-11 items-center gap-3 rounded-lg ${FOCUS}`} aria-label={`BÂTIR+ PRO, ${t('landing.navHome')}`}>
+              <img src="/logo-128.png" alt="" className="h-10 w-10 shrink-0 object-contain" />
+              <span className="leading-none">
+                <span className="block text-lg font-black tracking-tight text-blue-950">BÂTIR+ <span className="font-light text-blue-600">PRO</span></span>
+                <span className="mt-1 hidden whitespace-nowrap text-xs font-semibold text-slate-600 sm:block lg:hidden 2xl:block">{t('landing.tagline')}</span>
+              </span>
+            </a>
 
-          <nav className="hidden items-center gap-7 lg:flex" aria-label={t('landing.navLabel')}>
-            {navItems.map(([label, href]) => (
-              <a key={href} href={href} className="text-sm font-semibold text-slate-600 transition hover:text-blue-700">
-                {label}
-              </a>
-            ))}
-          </nav>
+            <nav className="ml-auto hidden items-center gap-4 lg:flex xl:gap-6" aria-label={t('landing.navLabel')}>
+              {navItems.map(([label, href]) => (
+                <a key={href} href={href} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded text-sm font-medium text-slate-600 transition hover:text-blue-700 ${FOCUS}`}>
+                  {label}
+                </a>
+              ))}
+            </nav>
 
-          <div className="hidden items-center gap-2 lg:flex">
-            <LanguageSelector />
-            <button type="button" onClick={() => openAuth('login')} className="rounded-xl px-3 py-2 text-sm font-bold text-slate-700 transition hover:text-blue-700">
-              {t('landing.login')}
-            </button>
-            <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-700/30 transition hover:bg-blue-800">
-              {t('landing.start')} <ArrowRight size={16} />
+            <div className="hidden items-center gap-2 lg:flex">
+              {/* Entre 1024 et 1183 px, langue et connexion restent dans le menu, faute de place. */}
+              <div className="hidden min-[74rem]:block"><LanguageSelector /></div>
+              <button type="button" onClick={() => openAuth('login')} className={`hidden min-h-11 whitespace-nowrap rounded-full px-2 py-2 text-sm font-semibold min-[74rem]:block xl:px-3 text-slate-700 transition hover:text-blue-700 ${FOCUS}`}>
+                {t('landing.login')}
+              </button>
+              <button type="button" onClick={openCreate} className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950 px-4 py-2.5 xl:px-5 text-sm font-semibold text-white transition hover:bg-slate-800 ${FOCUS}`}>
+                {t('landing.start')} <ArrowUpRight size={17} className="hidden xl:block" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-950 text-white min-[74rem]:hidden ${FOCUS}`}
+              onClick={() => setMenuOpen(value => !value)}
+              aria-label={menuOpen ? t('common.close') : t('nav.menu')}
+              aria-expanded={menuOpen}
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
           </div>
-
-          <button
-            type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-800 lg:hidden"
-            onClick={() => setMenuOpen(value => !value)}
-            aria-label={menuOpen ? t('common.close') : t('nav.menu')}
-            aria-expanded={menuOpen}
-          >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <NavWing flipped detached={scrolled} />
         </div>
 
         {menuOpen && (
-          <div className="max-h-[calc(100dvh-72px)] overflow-y-auto border-t border-slate-200 bg-white px-4 py-4 shadow-lg lg:hidden">
+          <div className="pointer-events-auto absolute inset-x-6 top-20 max-h-[calc(100dvh-96px)] overflow-y-auto sm:inset-x-9 rounded-3xl bg-white px-4 py-4 shadow-xl shadow-blue-950/10 min-[74rem]:hidden">
             <nav className="mx-auto flex max-w-7xl flex-col gap-1" aria-label={t('landing.navLabel')}>
               {navItems.map(([label, href]) => (
-                <a key={href} href={href} onClick={closeMenu} className="rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <a key={href} href={href} onClick={closeMenu} className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 ${FOCUS}`}>
                   {label}
                 </a>
               ))}
@@ -245,13 +241,13 @@ export default function Vitrine({ onOpenAuth }) {
                 <LanguageSelector className="w-full justify-between px-3" />
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
-                <button type="button" onClick={() => openAuth('login')} className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold">
+                <button type="button" onClick={() => openAuth('login')} className={`min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold ${FOCUS}`}>
                   {t('landing.login')}
                 </button>
-                <button type="button" onClick={openCreate} className="rounded-xl bg-blue-700 px-3 py-2.5 text-sm font-bold text-white">
+                <button type="button" onClick={openCreate} className={`min-h-11 rounded-xl bg-slate-950 px-3 text-sm font-bold text-white ${FOCUS}`}>
                   {t('landing.start')}
                 </button>
-                <button type="button" onClick={openJoin} className="col-span-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 underline underline-offset-4">
+                <button type="button" onClick={openJoin} className={`col-span-2 min-h-11 rounded-xl px-3 text-xs font-semibold text-slate-600 underline underline-offset-4 ${FOCUS}`}>
                   {t('landing.requestAccess')}
                 </button>
               </div>
@@ -262,52 +258,49 @@ export default function Vitrine({ onOpenAuth }) {
 
       <main>
         {/* Accueil */}
-        <section id="accueil" className="relative isolate scroll-mt-24 overflow-hidden bg-slate-100">
-          <div className="absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
-            <img src="/hero-chantier.jpg" alt="" width="1920" height="1280" fetchPriority="high" decoding="async" className={`h-full w-full scale-105 object-cover ${HERO_BLUR}`} />
-            <div className={`absolute inset-0 ${HERO_VEIL}`} />
-          </div>
+        <section id="accueil" className="relative isolate mx-2 -mt-[60px] scroll-mt-24 overflow-hidden rounded-t-3xl sm:mx-3">
+          <HeroBackdrop />
 
-          <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:px-6 sm:pb-16 sm:pt-12 lg:grid-cols-[1fr_1fr] lg:gap-12 lg:px-8 lg:pb-16 lg:pt-10 xl:pt-14">
-            <div className="max-w-2xl">
+          <div className="mx-auto max-w-7xl px-4 pb-12 pt-24 text-center sm:px-6 sm:pt-28 md:pb-0 lg:grid lg:grid-cols-12 lg:items-center lg:gap-10 lg:px-8 lg:pb-16 lg:pt-28 lg:text-left">
+            <div className="mx-auto max-w-3xl lg:col-span-5 lg:mx-0">
               <p data-reveal className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-blue-800">
                 <HardHat size={14} /> {t('landing.heroEyebrow')}
               </p>
-              <h1 data-reveal className="mt-5 text-4xl font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl 2xl:text-6xl">
+              <h1 data-reveal className="mt-5 text-[2rem] font-black leading-[1.05] tracking-tight text-slate-950 sm:text-5xl lg:text-4xl xl:text-[2.75rem]">
                 {t('landing.heroTitle')}
-                <span className="mt-2 block bg-gradient-to-r from-blue-800 to-blue-700 bg-clip-text text-transparent">{t('landing.heroTitleAccent')}</span>
+                <span className="mt-2 block text-blue-700">{t('landing.heroTitleAccent')}</span>
               </h1>
-              <p data-reveal className="mt-5 max-w-xl text-base leading-7 text-slate-800 sm:text-lg">
+              <p data-reveal className="mx-auto mt-5 max-w-2xl text-base leading-7 text-slate-800 sm:text-lg lg:mx-0">
                 {t('landing.heroText')}
               </p>
 
-              <div data-reveal className="mt-7 flex flex-col gap-3 sm:flex-row">
-                <button type="button" onClick={openCreate} className="group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-950/40 ring-1 ring-sky-300/30 transition hover:bg-blue-500">
+              <div data-reveal className="mt-7 flex flex-col justify-center gap-3 sm:flex-row lg:flex-wrap lg:justify-start">
+                <button type="button" onClick={openCreate} className={`group inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-700/25 lg:px-5 xl:px-6 transition hover:bg-blue-800 ${FOCUS}`}>
                   {t('landing.start')} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
                 </button>
-                <a href="#fonctionnalites" className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 transition hover:bg-white">
+                <a href="#fonctionnalites" className={`inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-6 py-3.5 text-sm font-bold text-slate-900 lg:px-5 xl:px-6 transition hover:bg-white ${FOCUS}`}>
                   {t('landing.discover')}
                 </a>
               </div>
 
-              <p data-reveal className="mt-4 text-sm text-slate-800">
-                {t('landing.existingCode')}{' '}
-                <button type="button" onClick={openJoin} className="font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950">
+              <div data-reveal className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-slate-800 lg:justify-start">
+                <span>{t('landing.existingCode')}</span>
+                <button type="button" onClick={openJoin} className={`min-h-11 rounded font-semibold text-blue-800 underline underline-offset-4 transition hover:text-blue-950 ${FOCUS}`}>
                   {t('landing.requestAccess')}
                 </button>
-              </p>
+              </div>
 
-              <ul data-reveal className="mt-7 grid gap-2.5 border-t border-slate-900/15 pt-5 sm:grid-cols-3">
+              <ul data-reveal className="mt-6 flex flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-6 lg:flex-col lg:items-start">
                 {['landing.heroPoint1', 'landing.heroPoint2', 'landing.heroPoint3'].map(key => (
-                  <li key={key} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-800">
-                    <Check size={15} className="mt-0.5 shrink-0 text-blue-700" /> {t(key)}
+                  <li key={key} className="flex items-center gap-2 text-xs font-semibold leading-5 text-slate-800">
+                    <Check size={15} className="shrink-0 text-blue-700" /> {t(key)}
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div data-reveal>
-              <AppPreview t={t} />
+            <div data-reveal className="mt-10 lg:col-span-7 lg:mt-0">
+              <HeroShowcase t={t} />
             </div>
           </div>
         </section>
@@ -448,22 +441,18 @@ export default function Vitrine({ onOpenAuth }) {
               <SectionHeading eyebrow={t('landing.offersEyebrow')} title={t('landing.offersTitle')} text={t('landing.offersText')} />
               <p data-reveal className="max-w-xs text-xs leading-5 text-slate-500">{t('landing.noPrice')}</p>
             </div>
-            <div className="mx-auto mt-10 grid max-w-4xl gap-5 md:grid-cols-2">
-              {plans.map(({ id, items, featured, badge }, index) => (
+            <div className="mx-auto mt-10 grid max-w-6xl gap-5 lg:grid-cols-3">
+              {plans.map(({ id, items, featured }, index) => (
                 <article
                   key={id}
                   data-reveal
                   style={{ transitionDelay: `${index * 80}ms` }}
-                  className={`relative flex flex-col rounded-3xl border p-7 transition duration-300 hover:-translate-y-1 ${featured ? 'border-blue-700 bg-blue-700 text-white shadow-xl shadow-blue-700/25' : 'border-slate-200 bg-white text-slate-900 hover:shadow-lg hover:shadow-blue-900/5'}`}
+                  className={`relative flex flex-col rounded-3xl border p-7 ${featured ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-slate-900'}`}
                 >
-                  <p className={`text-[11px] font-black uppercase tracking-[0.16em] ${featured ? 'text-sky-200' : 'text-blue-700'}`}>{t(`landing.${id}Eyebrow`)}</p>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                    <h3 className="text-2xl font-black">{t(`billing.plans.${id}.name`)}</h3>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${featured ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'}`}>
-                      {t(badge)}
-                    </span>
-                  </div>
-                  <p className={`mt-2 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Description`)}</p>
+                  <h3 className="text-2xl font-black">{t(`billing.plans.${id}.name`)}</h3>
+                  <p className="mt-3 text-3xl font-black tabular-nums">{t(`landing.${id}Price`)}</p>
+                  <p className={`mt-1 text-sm font-semibold tabular-nums ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Yearly`)}</p>
+                  <p className={`mt-4 text-sm leading-6 ${featured ? 'text-blue-50' : 'text-slate-600'}`}>{t(`landing.${id}Description`)}</p>
                   <ul className="mt-6 flex-1 space-y-3">
                     {Array.from({ length: items }, (_, item) => item + 1).map(item => (
                       <li key={item} className={`flex gap-2 text-sm font-semibold leading-5 ${featured ? 'text-white' : 'text-slate-700'}`}>
@@ -471,12 +460,25 @@ export default function Vitrine({ onOpenAuth }) {
                       </li>
                     ))}
                   </ul>
-                  <button type="button" onClick={openCreate} className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${featured ? 'bg-white text-blue-800 hover:bg-blue-50' : 'bg-blue-700 text-white hover:bg-blue-800'}`}>
+                  <button type="button" onClick={openCreate} className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition ${featured ? 'bg-white text-blue-800 hover:bg-blue-50' : 'border border-blue-700 text-blue-700 hover:bg-blue-50'}`}>
                     {t('landing.planAction')} <ArrowRight size={16} />
                   </button>
                 </article>
               ))}
             </div>
+            <article data-reveal className="mx-auto mt-5 flex max-w-6xl flex-col gap-5 rounded-3xl border border-slate-200 bg-white p-7 text-slate-900 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 lg:max-w-xl">
+                <h3 className="text-2xl font-black">{t('billing.plans.entreprise.name')}</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{t('landing.entrepriseDescription')}</p>
+              </div>
+              <div className="shrink-0">
+                <p className="text-3xl font-black tabular-nums">{t('landing.entreprisePrice')}</p>
+                <p className="mt-1 text-sm font-semibold tabular-nums text-slate-600">{t('landing.entrepriseYearly')}</p>
+              </div>
+              <a href={`mailto:${CONTACT_EMAIL}`} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-700 px-4 py-3 text-sm font-black text-blue-700 transition hover:bg-blue-50">
+                {t('landing.entrepriseAction')} <ArrowRight size={16} />
+              </a>
+            </article>
             <p data-reveal className="mx-auto mt-6 max-w-3xl text-center text-sm leading-6 text-slate-600">{t('landing.offersTools')}</p>
           </div>
         </section>

@@ -24,43 +24,79 @@ service cloud.firestore {
     }
 
     function accountApproved(uid) {
+      let user = get(userPath(uid));
       return signedIn()
-        && exists(userPath(uid))
-        && get(userPath(uid)).data.status == 'approved';
+        && user != null
+        && user.data.status == 'approved';
     }
 
     function approvedMembership(uid, projectCode) {
-      return signedIn()
-        && projectCode is string
+      return projectCode is string
         && approvedMembershipDocument(get(membershipPath(uid, projectCode)), uid, projectCode);
     }
 
     // Une seule lecture et un seul chemin construit : ces contrôles sont répétés dans les règles les plus lourdes.
+    // endAt est testé ici même : sans date de fin (cas courant), presque rien n'est pris au budget d'expressions.
     function approvedMembershipDocument(membership, uid, projectCode) {
       return membership != null
-        && membership.data.userUid == uid
-        && membership.data.projectCode == projectCode
-        && membership.data.status == 'approved';
+        && approvedMember(membership.data, uid, projectCode);
     }
 
-    // Chantier archivé : consultable, mais plus aucune écriture client (désarchivage via Cloud Function).
+    function approvedMember(member, uid, projectCode) {
+      return member.userUid == uid
+        && member.projectCode == projectCode
+        && member.status == 'approved'
+        && (member.get('endAt', null) == null || missionAccessOpen(member));
+    }
+
+    // Intérimaire ou externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la
+    // clôture nocturne. Le jour se termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la
+    // fin de la journée. Date illisible = accès refusé. Sans endAt, salarié ou administrateur du chantier (épargné
+    // aussi par closeExpiredMissions) : inchangé.
+    function missionAccessOpen(member) {
+      return !(member.get('assignmentType', '') in ['interim', 'external'])
+        || member.get('endAt', null) == null
+        || member.get('chantierRole', '') == 'admin'
+        || missionDayOpen(member.endAt.split('-'));
+    }
+
+    function missionDayOpen(day) {
+      return request.time < timestamp.date(int(day[0]), int(day[1]), int(day[2])) + duration.value(23, 'h');
+    }
+
+    // Chantier archivé ou en lecture seule (en trop après la fin d'un abonnement, functions/projectLock.js) :
+    // consultable, mais plus aucune écriture client (statut écrit par les Cloud Functions).
     // Vérifié une seule fois en tête de chaque règle d'écriture liée à un chantier (budget d'expressions).
     function projectOpen(projectCode) {
       return !(projectCode is string)
         || projectCode.size() == 0
         || !exists(chantierPath(projectCode))
-        || get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
+        || !(get(chantierPath(projectCode)).data.get('status', 'active') in ['archived', 'readonly']);
     }
 
     // Variante légère pour les règles proches de la limite d'expressions (chantier toujours renseigné).
     function projectNotArchived(projectCode) {
-      return get(chantierPath(projectCode)).data.get('status', 'active') != 'archived';
+      return !(get(chantierPath(projectCode)).data.get('status', 'active') in ['archived', 'readonly']);
     }
 
-    // Formule du chantier : sans billingPlan (chantiers antérieurs) = Pro.
+    // Formule complète (Pro, Entreprise) ; sans billingPlan = Essentiel.
     function projectIsPro(projectCode) {
       return !exists(chantierPath(projectCode))
-        || get(chantierPath(projectCode)).data.get('billingPlan', 'pro') != 'essentiel';
+        || !(get(chantierPath(projectCode)).data.get('billingPlan', 'essentiel') in ['essentiel', 'equipe']);
+    }
+
+    // Outillage et Quitus : à partir de la première formule payante (Équipe). Retour en Essentiel : rien n'est effacé,
+    // tout redevient lisible avec une formule payante. Sans billingPlan : Essentiel.
+    function projectHasPaidTabs(projectCode) {
+      let project = get(chantierPath(projectCode));
+      return project == null || project.data.get('billingPlan', 'essentiel') != 'essentiel';
+    }
+
+    // Écriture d'un quitus : chantier (toujours renseigné) non archivé et formule payante, en une seule lecture.
+    // Lier un quitus à une réclamation est proche de la limite de 1000 expressions : garder cette forme courte.
+    function projectOpenWithPaidTabs(projectCode) {
+      let project = get(chantierPath(projectCode)).data;
+      return !(project.get('status', 'active') in ['archived', 'readonly']) && project.get('billingPlan', 'essentiel') != 'essentiel';
     }
 
     function hasProjectAccess(projectCode) {
@@ -112,14 +148,37 @@ service cloud.firestore {
 
     // Project administration is derived from approved membership and project scope.
     function isProjectAdmin(projectCode) {
-      return hasProjectAccess(projectCode)
+      let member = get(membershipPath(request.auth.uid, projectCode));
+      return accountApproved(request.auth.uid)
+        && approvedMembershipDocument(member, request.auth.uid, projectCode)
         && (
-          get(membershipPath(request.auth.uid, projectCode)).data.get('chantierRole', '') == 'admin'
-          || get(membershipPath(request.auth.uid, projectCode)).data.get('terrainRole', '') == 'direction_chantier'
+          member.data.get('chantierRole', '') == 'admin'
+          || member.data.get('terrainRole', '') == 'direction_chantier'
           || (
             exists(chantierPath(projectCode))
             && canManageScopedProject(projectCode)
           )
+        );
+    }
+
+    // Administrateur au sens strict : adhésion « admin », administrateur de l'entreprise ou créateur d'un
+    // chantier individuel. La direction de chantier (rôle de pilotage) administre le chantier sans en faire
+    // partie : elle ne nomme, ne modifie ni ne retire un rôle de pilotage.
+    function isProjectFullAdmin(projectCode) {
+      let project = get(chantierPath(projectCode)).data;
+      let profile = get(userPath(request.auth.uid)).data;
+      return hasProjectAccess(projectCode)
+        && (
+          get(membershipPath(request.auth.uid, projectCode)).data.get('chantierRole', '') == 'admin'
+          || (project != null && (
+            isCompanyProject(project)
+              ? (
+                project.get('companyId', null) is string
+                && profile.get('companyId', null) == project.companyId
+                && profile.get('companyRole', '') == 'company_admin'
+              )
+              : (project.get('ownerId', '') == request.auth.uid || project.get('createdByUid', '') == request.auth.uid)
+          ))
         );
     }
 
@@ -132,10 +191,15 @@ service cloud.firestore {
         || (
           teamId is string
           && teamId.size() > 0
-          && exists(teamPath(teamId))
-          && get(teamPath(teamId)).data.projectCode == projectCode
-          && get(teamPath(teamId)).data.status == 'active'
+          && activeTeamDocument(get(teamPath(teamId)), projectCode)
         );
+    }
+
+    // Une seule lecture par équipe : une écriture a droit à 10 lectures, et une réclamation peut viser cinq équipes.
+    function activeTeamDocument(team, projectCode) {
+      return team != null
+        && team.data.projectCode == projectCode
+        && team.data.status == 'active';
     }
 
     // Chef de cette équipe (même lecture que hasProjectTeamMembership, une comparaison de plus).
@@ -145,14 +209,12 @@ service cloud.firestore {
     }
 
     function hasProjectTeamMembership(uid, projectCode, teamId) {
-      return projectCode is string
-        && teamId is string
+      let member = get(membershipPath(uid, projectCode));
+      return teamId is string
         && teamId.size() > 0
-        && approvedMembership(uid, projectCode)
-        && get(membershipPath(uid, projectCode)).data.get('teamId', null) == teamId
-        && exists(teamPath(teamId))
-        && get(teamPath(teamId)).data.projectCode == projectCode
-        && get(teamPath(teamId)).data.status == 'active';
+        && approvedMembershipDocument(member, uid, projectCode)
+        && member.data.get('teamId', null) == teamId
+        && activeTeamDocument(get(teamPath(teamId)), projectCode);
     }
 
     function isProjectChatManagerMembership(projectCode) {
@@ -212,7 +274,7 @@ service cloud.firestore {
             )
             : (
               teamId == null
-                ? (!isProjectTeamLead(projectCode) && scopeType == 'user')
+                ? (!isTeamLeadMembership(projectCode) && scopeType == 'user')
                 : (
                   scopeType == 'team'
                   && hasProjectTeamMembership(request.auth.uid, projectCode, teamId)
@@ -228,31 +290,36 @@ service cloud.firestore {
         && data.get('targetUserId', null) == 'all';
     }
 
+    // Droit par module sur ce chantier : porté par l'adhésion. Adhésion non migrée (champ absent) : valeur du compte.
+    // Repli à retirer après migrateMemberAccess.js (docs/lot1-migration-droits.md).
+    function memberRight(projectCode, field) {
+      return get(membershipPath(request.auth.uid, projectCode)).data
+        .get(field, get(userPath(request.auth.uid)).data.get(field, false)) == true;
+    }
+
+    // Texte facultatif borné : évite les documents gonflés ou d'un type inattendu.
+    function optionalText(data, field, max) {
+      return data.get(field, '') is string && data.get(field, '').size() <= max;
+    }
+
+    // Une seule lecture de l'adhésion, réutilisée : cette fonction ouvre presque toutes les règles d'onglet.
     function canReadTab(projectCode, permissionField) {
-      let permission = get(userPath(request.auth.uid)).data.get(permissionField, false);
-      return hasProjectAccess(projectCode)
+      let member = get(membershipPath(request.auth.uid, projectCode));
+      let user = get(userPath(request.auth.uid));
+      return user != null
+        && user.data.status == 'approved'
+        && approvedMembershipDocument(member, request.auth.uid, projectCode)
         && (
-          (permission is bool && permission)
+          member.data.get(permissionField, user.data.get(permissionField, false)) == true
           || (
-            isTeamLeadMembership(projectCode)
-            && currentProjectTeamId(projectCode) is string
-            && validProjectTeamId(projectCode, currentProjectTeamId(projectCode))
+            member.data.get('terrainRole', '') == 'chef_equipe'
+            && member.data.get('chantierRole', 'member') != 'admin'
+            && member.data.get('teamId', null) is string
+            && validProjectTeamId(projectCode, member.data.teamId)
           )
           || isProjectAdmin(projectCode)
-          || (
-            permissionField == 'canViewTools'
-            && get(membershipPath(request.auth.uid, projectCode)).data.get(
-              'canManageEquipment',
-              false
-            ) == true
-          )
-          || (
-            permissionField == 'canViewReclamations'
-            && get(membershipPath(request.auth.uid, projectCode)).data.get(
-              'canDispatchReclamations',
-              false
-            ) == true
-          )
+          || (permissionField == 'canViewTools' && member.data.get('canManageEquipment', false) == true)
+          || (permissionField == 'canViewReclamations' && member.data.get('canDispatchReclamations', false) == true)
         );
     }
 
@@ -283,24 +350,6 @@ service cloud.firestore {
         && get(membershipPath(uid, projectCode)).data.userUid == uid
         && get(membershipPath(uid, projectCode)).data.projectCode == projectCode
         && get(membershipPath(uid, projectCode)).data.status == 'pending';
-    }
-
-    function canManageProfile(uid, data) {
-      return (
-          data.projectCode is string
-          && isProjectAdmin(data.projectCode)
-          && approvedMembership(uid, data.projectCode)
-        )
-        || (
-          data.activeChantierCode is string
-          && isProjectAdmin(data.activeChantierCode)
-          && approvedMembership(uid, data.activeChantierCode)
-        )
-        || (
-          data.adminProjectCode is string
-          && isProjectAdmin(data.adminProjectCode)
-          && approvedMembership(uid, data.adminProjectCode)
-        );
     }
 
     // Lectures uniquement : l'appelant a déjà passé canReadTab, donc son compte et son adhésion sont approuvés.
@@ -367,7 +416,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && missionAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -376,7 +426,7 @@ service cloud.firestore {
         return {
           'access': access,
           'admin': admin,
-          'workers': viewer.get('canViewWorkers', false) == true
+          'workers': membership.get('canViewWorkers', viewer.get('canViewWorkers', false)) == true
             || (membership.get('terrainRole', '') == 'chef_equipe'
               && membership.get('teamId', null) is string
               && validProjectTeamId(projectCode, membership.get('teamId', null))),
@@ -449,10 +499,45 @@ service cloud.firestore {
           && (!preferences.keys().hasAny(['security']) || preferences.security is bool);
       }
 
+      // Affichage de l'accueil (ordre et widgets masqués) : aucun droit n'en dépend.
+      function validDashboardPrefs(prefs) {
+        return prefs is map
+          && prefs.keys().hasOnly(['version', 'preset', 'order', 'hidden', 'updatedAt'])
+          && prefs.keys().hasAll(['version', 'preset', 'order', 'hidden', 'updatedAt'])
+          && prefs.version is int
+          && prefs.preset is string && prefs.preset.size() <= 30
+          && prefs.order is list && prefs.order.size() <= 30
+          && prefs.hidden is list && prefs.hidden.size() <= 30
+          && prefs.updatedAt is int;
+      }
+
+      // Colonnes affichées par dossier de quitus : affichage seulement.
+      function validQuitusColumns(prefs) {
+        return prefs is map
+          && prefs.keys().hasOnly(['version', 'updatedAt', 'folders'])
+          && prefs.version is int
+          && prefs.updatedAt is int
+          && prefs.folders is map && prefs.folders.size() <= 100;
+      }
+
+      // Modèles de quitus personnels, au nombre de 20 au plus.
+      function validQuitusTemplates(templates) {
+        return templates is map && templates.size() <= 20;
+      }
+
       function validProfileRole(role) {
         return role is string
           && role.matches('(?s).*\\S.*')
           && !role.matches('(?i)^\\s*admin\\s*$');
+      }
+
+      // Nom, prénom et photo : types et tailles bornés.
+      function validIdentity(data) {
+        return optionalText(data, 'name', 100)
+          && optionalText(data, 'firstName', 100)
+          && optionalText(data, 'team', 100)
+          && optionalText(data, 'joinedAt', 40)
+          && optionalText(data, 'photoURL', 1000000);
       }
 
       function validModulePermissions(data) {
@@ -464,18 +549,6 @@ service cloud.firestore {
           && data.get('canViewPointage', null) is bool
           && data.get('canAddReclamation', null) is bool
           && data.get('canAddRequest', null) is bool;
-      }
-
-      function validChangedModulePermissions(oldData, newData) {
-        let changed = newData.diff(oldData).affectedKeys();
-        return (!changed.hasAny(['canViewPlanning']) || newData.canViewPlanning is bool)
-          && (!changed.hasAny(['canViewRequests']) || newData.canViewRequests is bool)
-          && (!changed.hasAny(['canViewReclamations']) || newData.canViewReclamations is bool)
-          && (!changed.hasAny(['canViewWorkers']) || newData.canViewWorkers is bool)
-          && (!changed.hasAny(['canViewTools']) || newData.canViewTools is bool)
-          && (!changed.hasAny(['canViewPointage']) || newData.canViewPointage is bool)
-          && (!changed.hasAny(['canAddReclamation']) || newData.canAddReclamation is bool)
-          && (!changed.hasAny(['canAddRequest']) || newData.canAddRequest is bool);
       }
 
       function canReadMissingMemberProfileInScope(uid, projectCode) {
@@ -524,9 +597,13 @@ service cloud.firestore {
         && request.resource.data.firestoreId == uid
         && request.resource.data.projectCode is string
         && request.resource.data.activeChantierCode == request.resource.data.projectCode
+        // Ce numéro ouvre les anciens documents sans UID : il doit dater de l'inscription (ms, à 5 min près),
+        // donc ne peut pas être celui d'un compte existant. Il n'est plus modifiable ensuite.
         && request.resource.data.userIdNum is int
-        && request.resource.data.userIdNum > 0
+        && request.resource.data.userIdNum >= request.time.toMillis() - 300000
+        && request.resource.data.userIdNum <= request.time.toMillis() + 300000
         && request.resource.data.id == request.resource.data.userIdNum
+        && validIdentity(request.resource.data)
         && request.resource.data.sharePhone is bool
         && request.resource.data.restModeEnabled is bool
         && request.resource.data.get('language', null) in ['fr', 'en', 'pt', 'ro']
@@ -597,14 +674,22 @@ service cloud.firestore {
           && request.resource.data.role == resource.data.role
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['language'])
             || request.resource.data.language in ['fr', 'en', 'pt', 'ro'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name', 'firstName', 'photoURL'])
+            || validIdentity(request.resource.data))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
             || request.resource.data.sharePhone is bool)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
             || validNotificationPreferences(request.resource.data.notifTabs))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dashboardPrefs'])
+            || validDashboardPrefs(request.resource.data.dashboardPrefs))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quitusColumns'])
+            || validQuitusColumns(request.resource.data.quitusColumns))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['quitusTemplates'])
+            || validQuitusTemplates(request.resource.data.quitusTemplates))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'firstName', 'sharePhone', 'photoURL',
             'restModeEnabled', 'notifTabs', 'language', 'activeChantierCode',
-            'projectCode', 'adminProjectCode'
+            'projectCode', 'adminProjectCode', 'dashboardPrefs', 'quitusColumns', 'quitusTemplates'
           ])
           && (
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -616,23 +701,8 @@ service cloud.firestore {
             )
           )
         )
-        || (
-          request.resource.data.status == resource.data.status
-          && request.resource.data.projectCode == resource.data.projectCode
-          && validProfileRole(request.resource.data.role)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'firstName', 'sharePhone', 'photoURL',
-            'restModeEnabled', 'notifTabs', 'role', 'canViewPlanning',
-            'canViewRequests', 'canViewReclamations', 'canViewWorkers',
-            'canViewTools', 'canViewPointage', 'canAddReclamation'
-          ])
-          && canManageProfile(uid, resource.data)
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
-            || request.resource.data.sharePhone is bool)
-          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
-            || validNotificationPreferences(request.resource.data.notifTabs))
-          && validChangedModulePermissions(resource.data, request.resource.data)
-        )
+        // Profil d'un autre membre : uniquement par les Cloud Functions updateMemberProfile et updateMemberPermissions,
+        // qui protègent les administrateurs et les personnes travaillant aussi pour une autre entreprise.
         || (
           resource.data.projectCode is string
           && accountApprovalIsPaired(uid, resource.data.projectCode)
@@ -653,13 +723,9 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if signedIn()
-        && resource.data.status == 'pending'
-        && (
-          (resource.data.projectCode is string && isProjectAdmin(resource.data.projectCode))
-          || (resource.data.activeChantierCode is string && isProjectAdmin(resource.data.activeChantierCode))
-          || (resource.data.adminProjectCode is string && isProjectAdmin(resource.data.adminProjectCode))
-        );
+      // Refus d'une inscription (rejectAccount) et suppression de compte (deleteMyAccount) : côté serveur, pour que
+      // les coordonnées et le compte de connexion partent avec la fiche.
+      allow delete: if false;
     }
 
     match /userPrivateContacts/{uid} {
@@ -678,7 +744,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && missionAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -687,7 +754,7 @@ service cloud.firestore {
         return {
           'access': access,
           'admin': admin,
-          'workers': viewer.get('canViewWorkers', false) == true
+          'workers': membership.get('canViewWorkers', viewer.get('canViewWorkers', false)) == true
             || (membership.get('terrainRole', '') == 'chef_equipe'
               && membership.get('teamId', null) is string
               && validProjectTeamId(projectCode, membership.get('teamId', null))),
@@ -774,29 +841,16 @@ service cloud.firestore {
         allow list: if false;
         allow create: if signedIn()
           && validPrivateContact(request.resource.data)
-          && (
-            (uid == request.auth.uid && pairedAccountExistsAfter(uid))
-            || (
-              exists(userPath(uid))
-              && canManageProfile(uid, get(userPath(uid)).data)
-            )
-          );
+          && uid == request.auth.uid
+          && pairedAccountExistsAfter(uid);
         allow update: if signedIn()
           && resource != null
           && validPrivateContact(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'phone', 'updatedAt'
           ])
-          && (
-            (
-              uid == request.auth.uid
-              && accountApproved(uid)
-            )
-            || (
-              get(userPath(uid)).data.projectCode is string
-              && canManageProfile(uid, get(userPath(uid)).data)
-            )
-          );
+          && uid == request.auth.uid
+          && accountApproved(uid);
         allow delete: if false;
     }
 
@@ -829,15 +883,34 @@ service cloud.firestore {
 
     // Membership reads are limited to the caller's own records or an approved project roster.
     match /chantier_members/{membershipId} {
+      // Numéro recopié sur l'adhésion : celui du compte, jamais celui d'un collègue.
+      function ownsMembershipNumber(data, uid) {
+        let profile = getAfter(userPath(uid)).data;
+        return data.get('userIdNum', null) in [null, '', profile.get('userIdNum', null), profile.get('id', null)];
+      }
+
+      function validMembershipTexts(data) {
+        return optionalText(data, 'userName', 210)
+          && optionalText(data, 'firstName', 100)
+          && optionalText(data, 'name', 100)
+          && optionalText(data, 'specialty', 100)
+          && optionalText(data, 'requestedAt', 40)
+          && optionalText(data, 'requestedBy', 128);
+      }
+
       function pendingMembershipRequest(data, uid) {
         return data.userUid == uid
           && data.projectCode is string
           && data.status == 'pending'
           && data.chantierRole == 'member'
-          && !data.keys().hasAny([
-            'teamId', 'terrainRole', 'canManageEquipment',
-            'canDispatchReclamations', 'allowedTeamIds'
+          && data.keys().hasOnly([
+            'userUid', 'userIdNum', 'userName', 'firstName', 'name', 'projectCode',
+            'chantierRole', 'specialty', 'status', 'approvedAt', 'requestedAt', 'requestedBy'
           ])
+          && data.get('approvedAt', null) == null
+          && membershipId == uid + '_' + data.projectCode
+          && ownsMembershipNumber(data, uid)
+          && validMembershipTexts(data)
           && exists(chantierPath(data.projectCode))
           && (
             (
@@ -847,6 +920,17 @@ service cloud.firestore {
             )
             || accountApproved(uid)
           );
+      }
+
+      // Administrateur, rôle de pilotage, créateur du chantier ou administrateur d'une entreprise : le retrait
+      // passe par la Cloud Function revokeMember (propriétaire, créateur et dernier administrateur protégés).
+      function isProtectedMembership(data) {
+        let project = get(chantierPath(data.projectCode)).data;
+        let profile = get(userPath(data.userUid)).data;
+        return data.get('chantierRole', '') == 'admin'
+          || data.get('terrainRole', '') == 'direction_chantier'
+          || (project != null && project.get('createdByUid', '') == data.userUid)
+          || (profile != null && profile.get('companyRole', '') == 'company_admin');
       }
 
       allow get: if signedIn() && (
@@ -915,6 +999,8 @@ service cloud.firestore {
               'status', 'requestedAt', 'requestedBy',
               'userIdNum', 'userName', 'firstName', 'name'
             ])
+            && ownsMembershipNumber(request.resource.data, request.auth.uid)
+            && validMembershipTexts(request.resource.data)
           )
           || (
             resource.data.projectCode is string
@@ -923,13 +1009,14 @@ service cloud.firestore {
             // Validation d'une demande (passage à « approved ») : uniquement par la Cloud Function
             // approveMember, qui compte les places de la formule (Essentiel : 5 membres).
             && (request.resource.data.status != 'approved' || resource.data.status == 'approved')
+            && (resource.data.status != 'approved' || !isProtectedMembership(resource.data))
             && request.resource.data.get('chantierRole', null) == resource.data.get('chantierRole', null)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'chantierRole', 'approvedAt', 'approvedBy',
               'rejectedAt', 'rejectedBy', 'removedAt', 'removedBy',
               'removedByName', 'removedHistory', 'userIdNum', 'userName',
               'firstName', 'name', 'role', 'teamId', 'terrainRole',
-              'canManageEquipment', 'canDispatchReclamations', 'allowedTeamIds'
+              'canManageEquipment', 'canManageQuitus', 'canDispatchReclamations', 'allowedTeamIds'
             ])
             && (
               request.resource.data.status != 'approved'
@@ -944,6 +1031,7 @@ service cloud.firestore {
                 && request.resource.data.get('teamId', null) == null
                 && request.resource.data.get('terrainRole', 'compagnon') == 'compagnon'
                 && request.resource.data.get('canManageEquipment', false) == false
+                && request.resource.data.get('canManageQuitus', false) == false
                 && request.resource.data.get('canDispatchReclamations', false) == false
                 && request.resource.data.get('allowedTeamIds', []) == []
               )
@@ -958,7 +1046,7 @@ service cloud.firestore {
             && request.resource.data.status == resource.data.status
             && request.resource.data.chantierRole == resource.data.chantierRole
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'teamId', 'terrainRole', 'canManageEquipment',
+              'teamId', 'terrainRole', 'canManageEquipment', 'canManageQuitus',
               'canDispatchReclamations', 'allowedTeamIds'
             ])
             && (
@@ -975,10 +1063,20 @@ service cloud.firestore {
                 'compagnon', 'compagnon_interimaire', 'intervenant'
               ]
             )
+            // Rôle de pilotage : le donner ou le retirer est réservé aux administrateurs.
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['terrainRole'])
+              || (
+                request.resource.data.get('terrainRole', null) != 'direction_chantier'
+                && resource.data.get('terrainRole', null) != 'direction_chantier'
+              )
+              || isProjectFullAdmin(resource.data.projectCode)
+            )
             && (
               !request.resource.data.keys().hasAny(['canManageEquipment'])
               || request.resource.data.canManageEquipment is bool
             )
+            && request.resource.data.get('canManageQuitus', false) is bool
             && (
               !request.resource.data.keys().hasAny(['canDispatchReclamations'])
               || request.resource.data.canDispatchReclamations is bool
@@ -1054,7 +1152,7 @@ service cloud.firestore {
           || canDispatchReclamationToTeam(resource.data.projectCode, teamId)
         );
 
-      // Création directe réservée aux chantiers Pro ; en Essentiel, Cloud Function createProjectTeam (quota).
+      // Création directe réservée aux formules complètes ; en Essentiel et Équipe, Cloud Function createProjectTeam (quota).
       // L'archivage d'une équipe passe par archiveProjectTeam (membres détachés dans la même transaction).
       allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (signedIn()
         && request.resource.data.projectCode is string
@@ -1127,6 +1225,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Alertes de facturation et stockage utilisé : serveur seulement.
+    match /billingAlerts/{alertId} {
+      allow read, write: if false;
+    }
+
+    match /storageUsage/{scopeId} {
+      allow read, write: if false;
+    }
+
     // A chantier document is not a public code-lookup endpoint.
     // Registration/join code checks need a trusted callable or unguessable invite token.
     match /chantiers/{projectCode} {
@@ -1139,7 +1246,8 @@ service cloud.firestore {
       }
 
       function isRehabOwner() {
-        return signedIn() && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2';
+        // Droit « rehab » posé côté serveur sur le jeton (functions/setRehabClaim.js).
+        return signedIn() && request.auth.token.get('rehab', false) == true;
       }
 
       // Horaire de travail du chantier (même contrôle que src/utils/workSchedule.js) :
@@ -1194,10 +1302,8 @@ service cloud.firestore {
           || authorName == request.auth.uid;
       }
 
-      allow get: if signedIn() && (
-        approvedMembership(request.auth.uid, projectCode)
-        || pendingMembership(request.auth.uid, projectCode)
-      );
+      // Demande en attente : rien de la fiche (adresse, entreprise, formule) avant validation.
+      allow get: if signedIn() && approvedMembership(request.auth.uid, projectCode);
       allow list: if false;
 
       // Création directe uniquement pendant l'inscription d'un compte créateur (profil créé dans le même lot).
@@ -1208,7 +1314,16 @@ service cloud.firestore {
         && request.resource.data.get('status', '') == 'active'
         // Toujours Essentiel à l'inscription : Pro passe par l'abonnement Stripe de l'entreprise.
         && request.resource.data.get('billingPlan', '') == 'essentiel'
-        && !request.resource.data.keys().hasAny(['companyId', 'billingCompanyId'])
+        && request.resource.data.keys().hasOnly([
+          'code', 'name', 'city', 'projectType', 'createdBy', 'createdByUid', 'createdAt', 'status',
+          'billingPlan', 'workSchedule'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && optionalText(request.resource.data, 'city', 120)
+        && optionalText(request.resource.data, 'projectType', 60)
+        && optionalText(request.resource.data, 'createdAt', 40)
         && !exists(userPath(request.auth.uid))
         && existsAfter(userPath(request.auth.uid))
         && getAfter(userPath(request.auth.uid)).data.status == 'approved'
@@ -1364,6 +1479,152 @@ service cloud.firestore {
             )
           );
         allow delete: if false;
+      }
+
+      // Onglet Quitus : un dossier = un formulaire, écrit par les responsables et utilisable par tous les membres.
+      // Jamais supprimé, car ses quitus y restent classés : `archived` le retire des choix.
+      // Voir src/components/quitus/quitusModel.js. Sans rapport avec les collections rehab*.
+      // Responsable : administrateur du chantier, ou membre à qui il a délégué ce droit pour ce chantier.
+      function isQuitusManager() {
+        return hasProjectAccess(projectCode)
+          && (get(membershipPath(request.auth.uid, projectCode)).data.get('canManageQuitus', false) == true
+            || isProjectAdmin(projectCode));
+      }
+
+      // En-tête du PDF : réglé dans le dossier, copié dans le quitus à la signature. Logo : image de ce chantier.
+      function validQuitusHeader(header) {
+        return header is map
+          && header.keys().hasOnly(['logo', 'company', 'address', 'phone', 'email', 'siret', 'extra', 'title', 'intro', 'footer', 'hideFooter'])
+          && headerText(header, 'company', 120) && headerText(header, 'address', 300) && headerText(header, 'phone', 40)
+          && headerText(header, 'email', 120) && headerText(header, 'siret', 40) && headerText(header, 'extra', 500)
+          && headerText(header, 'title', 120) && headerText(header, 'intro', 500) && headerText(header, 'footer', 300)
+          && header.get('hideFooter', false) is bool
+          && (!('logo' in header) || (
+            header.logo is string && header.logo.size() <= 300
+            && header.logo.matches('^quitusLogos/[^/]+/[^/]+/[^/]+[.]jpg$')
+            && header.logo.split('/')[1] == projectCode
+          ));
+      }
+
+      function headerText(header, key, max) {
+        return header.get(key, '') is string && header.get(key, '').size() <= max;
+      }
+
+      match /quitusForms/{formId} {
+        allow read: if hasProjectAccess(projectCode) && projectHasPaidTabs(projectCode);
+        allow create, update: if projectOpenWithPaidTabs(projectCode) && isQuitusManager()
+          && request.resource.data.keys().hasOnly(['name', 'sections', 'header', 'archived', 'forReclamations', 'updatedAt', 'updatedBy'])
+          && request.resource.data.get('forReclamations', false) is bool
+          && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
+          && request.resource.data.get('archived', false) is bool
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+          && request.resource.data.sections is list
+          && request.resource.data.sections.size() > 0 && request.resource.data.sections.size() <= 20
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if false;
+      }
+
+      // Quitus remplis : tout membre du chantier remplit et fait signer un brouillon ; une fois signé, plus personne ne
+      // peut le modifier ni le supprimer. `revision` refuse un enregistrement fait à partir d'une version dépassée.
+      match /quitus/{quitusId} {
+        function shortText(value, max) {
+          return value is string && value.size() <= max;
+        }
+
+        function validQuitusContent(data) {
+          return shortText(data.title, 160)
+            && data.place is map
+            && data.place.keys().hasOnly(['client', 'building', 'floor', 'apartment'])
+            && shortText(data.place.get('client', ''), 120)
+            && shortText(data.place.get('building', ''), 120)
+            && shortText(data.place.get('floor', ''), 120)
+            && shortText(data.place.get('apartment', ''), 120)
+            && data.answers is map
+            && data.updatedAt == request.time
+            && data.updatedBy == request.auth.uid;
+        }
+
+        function validQuitusSignature(data) {
+          return shortText(data.signerName, 120) && data.signerName.size() > 0
+            && shortText(data.signature, 200000)
+            && data.signature.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$')
+            && data.signedAt == request.time
+            && data.signedBy == request.auth.uid;
+        }
+
+        // Réclamation liée : le lien est écrit des deux côtés dans la même écriture (voir /reclamations).
+        function reclamationAfter(id) {
+          return getAfter(/databases/$(database)/documents/reclamations/$(id)).data;
+        }
+
+        function validReclamationLink(data) {
+          return !('reclamationId' in data)
+            || (shortText(data.reclamationId, 128)
+              && reclamationAfter(data.reclamationId).projectCode == projectCode
+              && reclamationAfter(data.reclamationId).get('quitusId', '') == quitusId);
+        }
+
+        function reclamationReleased(data) {
+          return !('reclamationId' in data)
+            || !existsAfter(/databases/$(database)/documents/reclamations/$(data.reclamationId))
+            || reclamationAfter(data.reclamationId).get('quitusId', '') != quitusId;
+        }
+
+        // Dossier obligatoire : existant et non archivé (une lecture par création). « reclamations » est fourni d'office
+        // par l'application : il n'est enregistré que s'il est personnalisé (RECLAMATION_FORM_ID, quitusModel.js).
+        function openFolder(formId) {
+          let folder = /databases/$(database)/documents/chantiers/$(projectCode)/quitusForms/$(formId);
+          return (formId == 'reclamations' && !exists(folder)) || get(folder).data.get('archived', false) == false;
+        }
+
+        function validNewQuitus(data) {
+          return data.keys().hasOnly([
+              'title', 'place', 'answers', 'sections', 'formId', 'formName', 'status', 'revision',
+              'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'updatedBy', 'reclamationId'
+            ])
+            && validReclamationLink(data)
+            && validQuitusContent(data)
+            && data.status == 'draft'
+            && data.revision == 1
+            && data.sections is list
+            && data.sections.size() > 0 && data.sections.size() <= 20
+            && shortText(data.formId, 128)
+            && openFolder(data.formId)
+            && shortText(data.formName, 120)
+            && data.createdBy == request.auth.uid
+            && shortText(data.createdByName, 120)
+            && data.createdAt == request.time;
+        }
+
+        allow get: if hasProjectAccess(projectCode) && projectHasPaidTabs(projectCode);
+        allow list: if hasProjectAccess(projectCode) && projectHasPaidTabs(projectCode) && request.query.limit <= 50;
+        allow create: if projectOpenWithPaidTabs(projectCode) && hasProjectAccess(projectCode)
+          && validNewQuitus(request.resource.data);
+        allow update: if projectOpenWithPaidTabs(projectCode) && hasProjectAccess(projectCode)
+          && resource.data.status == 'draft'
+          && request.resource.data.revision == resource.data.revision + 1
+          && validQuitusContent(request.resource.data)
+          && (
+            (
+              request.resource.data.status == 'draft'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'place', 'answers', 'revision', 'updatedAt', 'updatedBy'])
+            )
+            || (
+              request.resource.data.status == 'signed'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'title', 'place', 'answers', 'revision', 'updatedAt', 'updatedBy',
+                'status', 'signerName', 'signature', 'signedAt', 'signedBy', 'header'
+              ])
+              && (!('header' in request.resource.data) || validQuitusHeader(request.resource.data.header))
+              && validQuitusSignature(request.resource.data)
+            )
+          );
+        allow delete: if projectOpenWithPaidTabs(projectCode) && hasProjectAccess(projectCode)
+          && resource.data.status == 'draft'
+          && (resource.data.createdBy == request.auth.uid || isQuitusManager())
+          && reclamationReleased(resource.data);
       }
 
       match /rehabQuitusModels/{modelId} {
@@ -1657,13 +1918,20 @@ service cloud.firestore {
       // restent prouvables par les règles.
       function canReadEquipment(data) {
         return canReadProjectEquipment(data)
-          || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null)))
+          || (data.get('locationType', 'project') == 'depot' && isCompanyAdminOf(data.get('companyId', null))
+            && companyHasPaidTabs(data.get('companyId', null)))
           || canReadLoanedEquipment(data)
           || canReadAssigneeEquipment(data);
       }
 
       function equipmentCompanyPath(companyId) {
         return /databases/$(database)/documents/companies/$(companyId);
+      }
+
+      // Dépôt et parc par personne : formule appliquée par Stripe à l'entreprise. Sans abonnement passé, champ absent.
+      function companyHasPaidTabs(companyId) {
+        let company = get(equipmentCompanyPath(companyId));
+        return company == null || company.data.get('effectivePlan', 'pro') != 'essentiel';
       }
 
       // Mode « assignee » (outillage par personne) : seulement si l'entreprise de l'outil l'a choisi ; le mode
@@ -1677,6 +1945,7 @@ service cloud.firestore {
         return companyId is string
           && companyId.size() > 0
           && get(equipmentCompanyPath(companyId)).data.get('equipmentMode', 'project') == 'assignee'
+          && companyHasPaidTabs(companyId)
           && accountApproved(request.auth.uid)
           && (
             data.get('assignedUid', null) == request.auth.uid
@@ -1704,12 +1973,14 @@ service cloud.firestore {
               toProjectCode is string
               && toProjectCode.size() > 0
               && canReadTab(toProjectCode, 'canViewTools')
+              && projectHasPaidTabs(toProjectCode)
               && (isProjectAdmin(toProjectCode) || isEquipmentManager(toProjectCode))
             )
             // Chef d'équipe de l'emprunteur sur le chantier emprunteur : requête avec loan.toTeamId == son équipe.
             || (
               toProjectCode is string
               && hasProjectTeamLeadMembership(request.auth.uid, toProjectCode, loan.get('toTeamId', null))
+              && projectHasPaidTabs(toProjectCode)
             )
           );
       }
@@ -1749,6 +2020,7 @@ service cloud.firestore {
         let assignedUid = equipmentAssignedUid(data);
         return projectCode is string
           && canReadTab(projectCode, 'canViewTools')
+          && projectHasPaidTabs(projectCode)
           && (
             isProjectAdmin(projectCode)
             || (
@@ -1825,10 +2097,20 @@ service cloud.firestore {
         )
         && request.resource.data.projectCode is string
         // Entreprise et dépôt : posés par le serveur (déclencheur, transferEquipment), jamais par le navigateur.
-        && !request.resource.data.keys().hasAny(['companyId', 'locationType', 'loan'])
+        && request.resource.data.keys().hasOnly([
+          'id', 'name', 'brand', 'category', 'imageURL', 'projectCode', 'createdByUid', 'createdAt', 'updatedAt',
+          'condition', 'status', 'assignedTo', 'teamId', 'assignedUid', 'notes'
+        ])
+        && optionalText(request.resource.data, 'name', 200)
+        && optionalText(request.resource.data, 'brand', 200)
+        && optionalText(request.resource.data, 'imageURL', 400000)
+        && request.resource.data.get('notes', []) is list
+        && request.resource.data.get('notes', []).size() <= 5
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
+        && request.resource.data.id.size() <= 200
+        && projectHasPaidTabs(request.resource.data.projectCode)
         && validEquipmentAssignment(request.resource.data.projectCode, request.resource.data));
       // Contrôles de champs d'abord (peu coûteux), droits ensuite : le budget de 1000 expressions est partagé.
       function equipmentTrackedUpdate() {
@@ -1866,6 +2148,7 @@ service cloud.firestore {
       }
 
       allow update: if !equipmentOnLoan() && !assigneeAssignmentChange() && projectOpen(resource.data.get('projectCode', null)) && (request.resource.data.projectCode == resource.data.projectCode
+        && projectHasPaidTabs(resource.data.projectCode)
         && (equipmentTrackedUpdate() || equipmentLegacyUpdate()));
 
       function equipmentLegacyUpdate() {
@@ -1894,7 +2177,8 @@ service cloud.firestore {
           )
         );
       }
-      allow delete: if !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
+      allow delete: if !equipmentOnLoan() && projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
+        && projectHasPaidTabs(resource.data.projectCode));
     }
 
     // Photo de regroupement (marque + modèle) d'un chantier, distincte des photos de chaque appareil.
@@ -1913,17 +2197,45 @@ service cloud.firestore {
       }
 
       allow get, list: if resource.data.projectCode is string
-        && canReadTab(resource.data.projectCode, 'canViewTools');
+        && canReadTab(resource.data.projectCode, 'canViewTools')
+        && projectHasPaidTabs(resource.data.projectCode);
       allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (validEquipmentModel(request.resource.data)
-        && isProjectAdmin(request.resource.data.projectCode));
+        && isProjectAdmin(request.resource.data.projectCode)
+        && projectHasPaidTabs(request.resource.data.projectCode));
       allow update: if projectOpen(resource.data.get('projectCode', null)) && (validEquipmentModel(request.resource.data)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.key == resource.data.key
-        && isProjectAdmin(resource.data.projectCode));
-      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
+        && isProjectAdmin(resource.data.projectCode)
+        && projectHasPaidTabs(resource.data.projectCode));
+      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
+        && projectHasPaidTabs(resource.data.projectCode));
     }
 
     match /requests/{documentId} {
+      function validRequest(data) {
+        return data.keys().hasOnly([
+            'items', 'quantity', 'urgency', 'description', 'attachmentName', 'attachmentData',
+            'projectCode', 'teamId', 'scopeType', 'createdByUid', 'requesterUid', 'requester',
+            'requesterId', 'status', 'createdAt', 'receivedDate'
+          ])
+          && data.items is string && data.items.size() > 0 && data.items.size() <= 500
+          && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000000
+          && optionalText(data, 'urgency', 40)
+          && optionalText(data, 'description', 5000)
+          && optionalText(data, 'attachmentName', 300)
+          && optionalText(data, 'attachmentData', 900000)
+          && optionalText(data, 'requester', 210)
+          && optionalText(data, 'createdAt', 40)
+          && data.get('receivedDate', null) == null;
+      }
+
+      // Droit de demander, sur ce chantier. Absent (adhésion non migrée) : suit la lecture du matériel, déjà vérifiée.
+      function canAddRequest(projectCode) {
+        return get(membershipPath(request.auth.uid, projectCode)).data.get('canAddRequest', true) == true
+          || isTeamLeadMembership(projectCode)
+          || isProjectAdmin(projectCode);
+      }
+
       allow get, list: if canReadTab(resource.data.projectCode, 'canViewRequests')
         && (
           (
@@ -1937,15 +2249,32 @@ service cloud.firestore {
           )
           || isProjectAdmin(resource.data.projectCode)
         );
-      allow create: if projectOpen(request.resource.data.get('projectCode', null)) && (canReadTab(request.resource.data.projectCode, 'canViewRequests')
-        && request.resource.data.requesterUid == request.auth.uid
-        && (
-          request.resource.data.get('requesterId', null) == null
-          || request.resource.data.requesterId == currentNumericUserId()
-        )
-        && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.status == 'En attente'
-        && canCreateScopedProjectData(request.resource.data.projectCode, request.resource.data));
+      // Même portée que canCreateScopedProjectData. Le cas courant d'abord, sans revérifier l'adhésion (déjà faite par
+      // canReadTab) : une mission datée resterait sinon au-dessus de la limite d'expressions.
+      function validRequestScope(data) {
+        let member = get(membershipPath(request.auth.uid, data.projectCode)).data;
+        let teamId = data.get('teamId', null);
+        return (
+            teamId is string && data.get('scopeType', '') == 'team'
+            && member.get('teamId', null) == teamId && validProjectTeamId(data.projectCode, teamId)
+          )
+          || (teamId == null && data.get('scopeType', '') == 'user' && member.get('terrainRole', '') != 'chef_equipe')
+          || canCreateScopedProjectData(data.projectCode, data);
+      }
+
+      function canCreateRequest(data) {
+        return validRequest(data)
+          && data.requesterUid == request.auth.uid
+          && data.createdByUid == request.auth.uid
+          && data.status == 'En attente'
+          && projectOpen(data.projectCode)
+          && canReadTab(data.projectCode, 'canViewRequests')
+          && canAddRequest(data.projectCode)
+          && (data.get('requesterId', null) == null || data.requesterId == currentNumericUserId())
+          && validRequestScope(data);
+      }
+
+      allow create: if canCreateRequest(request.resource.data);
       allow update: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -1997,7 +2326,14 @@ service cloud.firestore {
           && membership.get('chantierRole', 'member') != 'admin';
         return (
             scopeType == 'team'
-            && (isLead ? currentUserTeamMatchesDocument(data) : planTargetsCurrentUser(data))
+            && (
+              isLead
+                ? currentUserTeamMatchesDocument(data)
+                // Feuille adressée à « tous » : seulement ceux de cette équipe. Feuille nominative : son destinataire.
+                : (data.get('teamId', null) is string && data.get('teamId', null) == membership.get('teamId', null)
+                  ? planTargetsCurrentUser(data)
+                  : planTargetsOnlyCurrentUser(data))
+            )
           )
           || (
             scopeType == 'project'
@@ -2023,66 +2359,73 @@ service cloud.firestore {
             );
       }
 
+      function validPlan(data) {
+        return data.keys().hasOnly([
+            'tasksList', 'date', 'formattedDate', 'files', 'projectCode', 'teamId', 'scopeType',
+            'isGlobalAdminBroadcast', 'createdByUid', 'createdAt', 'assignmentGroupId', 'assignedUserIds',
+            'assignedUserNames', 'targetUserId', 'targetUserIds', 'targetName', 'targetUserUid'
+          ])
+          && optionalText(data, 'date', 10)
+          && data.get('tasksList', []) is list && data.get('tasksList', []).size() <= 100
+          && data.get('files', []) is list && data.get('files', []).size() <= 20
+          && data.get('targetUserIds', []) is list && data.get('targetUserIds', []).size() <= 500;
+      }
+
       allow get, list: if canReadPlan(resource.data);
-      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.projectCode is string
-        && (
-          (
-            isTeamLeadMembership(request.resource.data.projectCode)
-            && accountApproved(request.auth.uid)
-            && request.resource.data.scopeType == 'team'
-            && currentUserTeamMatchesDocument(request.resource.data)
-            && request.resource.data.targetUserIds == [request.resource.data.targetUserId]
+      // Feuille nominative d'un chef : son destinataire est un membre validé de son équipe, avec son vrai numéro.
+      function planTargetsTeamMember(data) {
+        let target = get(userPath(data.targetUserUid));
+        return target != null
+          && target.data.status == 'approved'
+          && data.targetUserId in [target.data.get('userIdNum', null), target.data.get('id', null)]
+          && hasProjectTeamMembership(data.targetUserUid, data.projectCode, data.teamId);
+      }
+
+      function validTeamLeadPlan(data) {
+        return data.scopeType == 'team'
+          && accountApproved(request.auth.uid)
+          && currentUserTeamMatchesDocument(data)
+          && data.targetUserIds == [data.targetUserId]
+          && (
+            data.targetUserId == 'all'
+              ? data.get('assignedUserIds', []) == []
+              : (
+                data.get('targetUserUid', null) is string
+                && data.get('assignedUserIds', []) == [data.targetUserId]
+                && planTargetsTeamMember(data)
+              )
+          );
+      }
+
+      function validPlanScope(data) {
+        return data.scopeType == 'project'
+          ? isGlobalAdminBroadcast(data)
+          : (
+            data.get('isGlobalAdminBroadcast', false) == false
             && (
-              (
-                request.resource.data.targetUserId == 'all'
-                && request.resource.data.get('assignedUserIds', []) == []
-              )
-              || (
-                request.resource.data.targetUserId != 'all'
-                && request.resource.data.get('targetUserUid', null) is string
-                && request.resource.data.get('assignedUserIds', []) == [request.resource.data.targetUserId]
-                && hasProjectTeamMembership(
-                  request.resource.data.targetUserUid,
-                  request.resource.data.projectCode,
-                  request.resource.data.teamId
+              data.scopeType == 'team'
+                ? (data.teamId is string && validProjectTeamId(data.projectCode, data.teamId))
+                : (
+                  data.scopeType == 'user'
+                  && data.get('teamId', null) == null
+                  && data.targetUserId != 'all'
+                  && !data.get('targetUserIds', []).hasAny(['all'])
                 )
-                && accountApproved(request.resource.data.targetUserUid)
-                && (
-                  get(userPath(request.resource.data.targetUserUid)).data.get('userIdNum', null) == request.resource.data.targetUserId
-                  || get(userPath(request.resource.data.targetUserUid)).data.get('id', null) == request.resource.data.targetUserId
-                )
-              )
             )
-          )
-          || isProjectAdmin(request.resource.data.projectCode)
-        )
-        && request.resource.data.createdByUid == request.auth.uid
-        && request.resource.data.targetUserId != null
-        && (
-          (
-            request.resource.data.scopeType == 'project'
-            && isGlobalAdminBroadcast(request.resource.data)
-          )
-          || (
-            request.resource.data.scopeType == 'team'
-            && request.resource.data.teamId is string
-            && validProjectTeamId(
-              request.resource.data.projectCode,
-              request.resource.data.teamId
-            )
-            && request.resource.data.get('isGlobalAdminBroadcast', false) == false
-          )
-          || (
-            request.resource.data.scopeType == 'user'
-            && request.resource.data.get('teamId', null) == null
-            && request.resource.data.targetUserId != 'all'
-            && !(
-              request.resource.data.get('targetUserIds', []) is list
-              && request.resource.data.get('targetUserIds', []).hasAny(['all'])
-            )
-            && request.resource.data.get('isGlobalAdminBroadcast', false) == false
-          )
-        ));
+          );
+      }
+
+      function canCreatePlan(data) {
+        return data.createdByUid == request.auth.uid
+          && data.targetUserId != null
+          && data.projectCode is string
+          && validPlan(data)
+          && projectNotArchived(data.projectCode)
+          && ((isTeamLeadMembership(data.projectCode) && validTeamLeadPlan(data)) || isProjectAdmin(data.projectCode))
+          && validPlanScope(data);
+      }
+
+      allow create: if canCreatePlan(request.resource.data);
       // Feuille d'équipe créée par le chef d'équipe lui-même, toujours dans son équipe.
       function isOwnTeamLeadPlan(data) {
         return data.get('createdByUid', '') == request.auth.uid
@@ -2118,6 +2461,13 @@ service cloud.firestore {
           && data.get('scopeType', null) == null;
       }
 
+      // Réclamation d'administrateur sans équipe : tout le chantier est prévenu, donc tout le chantier peut la lire.
+      function isProjectWideReclamation(data) {
+        return data.get('teamId', null) == null
+          && data.get('targetTeamIds', null) == []
+          && data.get('scopeType', null) == 'project';
+      }
+
       function canUpdateReclamation(data) {
         let projectCode = data.get('projectCode', '');
         return projectCode is string
@@ -2130,12 +2480,117 @@ service cloud.firestore {
                 data.get('createdByUid', '') == request.auth.uid
                 || (
                   data.get('scopeType', '') == 'team'
-                  && get(userPath(request.auth.uid)).data.get('canAddReclamation', false) == true
+                  && memberRight(projectCode, 'canAddReclamation')
                   && currentUserTeamMatchesDocument(data)
                 )
                 || canDispatchReclamationToTeams(projectCode, data)
               )
             )
+          );
+      }
+
+      // Quitus lié : trois champs légers, toujours conformes au quitus après l'écriture.
+      // Premier lien : par qui peut mettre à jour la réclamation. Ensuite, tout membre qui signe ou supprime le quitus
+      // met à jour ces champs, même sans voir la réclamation. Le dossier choisi reste noté après une suppression.
+      function touchesQuitusLink(before, after) {
+        return after.diff(before).affectedKeys().hasAny(['quitusId', 'quitusFolderId', 'quitusStatus']);
+      }
+
+      function linkedQuitusPath(data) {
+        return /databases/$(database)/documents/chantiers/$(data.projectCode)/quitus/$(data.quitusId);
+      }
+
+      // Chaque document n'est lu et parcouru qu'une fois : cette règle doit rester sous la limite de 1 000 expressions.
+      function validQuitusLink(before, after) {
+        let profile = get(userPath(request.auth.uid)).data;
+        let membership = get(membershipPath(request.auth.uid, before.projectCode));
+        return after.diff(before).affectedKeys().hasOnly(['quitusId', 'quitusFolderId', 'quitusStatus'])
+          && profile.status == 'approved'
+          && approvedMembershipDocument(membership, request.auth.uid, before.projectCode)
+          && (
+            (
+              'quitusId' in after
+              && matchesQuitus(after, getAfter(linkedQuitusPath(after)).data)
+              && (
+                before.get('quitusId', '') == after.quitusId
+                || (!('quitusId' in before) && canLinkQuitus(before, profile, membership.data))
+              )
+            )
+            || (
+              'quitusId' in before
+              && !after.keys().hasAny(['quitusId', 'quitusStatus'])
+              && after.quitusFolderId == before.quitusFolderId
+              && !existsAfter(linkedQuitusPath(before))
+            )
+          );
+      }
+
+      function matchesQuitus(data, quitus) {
+        return quitus.get('reclamationId', '') == documentId
+          && quitus.status == data.quitusStatus
+          && quitus.formId == data.quitusFolderId;
+      }
+
+      // Même droit que canReadTab + canUpdateReclamation, à partir des documents déjà lus (limite d'expressions).
+      // Toute évolution de ces deux fonctions est à reporter ici.
+      function canLinkQuitus(data, profile, membership) {
+        let role = membership.get('terrainRole', '');
+        let teamId = membership.get('teamId', null);
+        return membership.get('chantierRole', '') == 'admin'
+          || role == 'direction_chantier'
+          || (
+            role == 'chef_equipe'
+            && teamId is string
+            && (data.get('teamId', null) == teamId || data.get('targetTeamIds', []).hasAny([teamId]))
+            && validProjectTeamId(data.projectCode, teamId)
+          )
+          || (
+            role != 'chef_equipe'
+            && (membership.get('canViewReclamations', profile.get('canViewReclamations', false)) == true || membership.get('canDispatchReclamations', false) == true)
+            && (
+              data.get('createdByUid', '') == request.auth.uid
+              || isUnassignedLegacyReclamation(data)
+              || (
+                membership.get('canAddReclamation', profile.get('canAddReclamation', false)) == true
+                && data.get('scopeType', '') == 'team'
+                && teamId is string
+                && data.get('teamId', null) == teamId
+                && validProjectTeamId(data.projectCode, teamId)
+              )
+              || canDispatchReclamationToTeams(data.projectCode, data)
+            )
+          )
+          || canManageScopedProjectData(get(chantierPath(data.projectCode)).data, profile, membership);
+      }
+
+      function validNewReclamation(data) {
+        return data.keys().hasOnly([
+            'building', 'apartment', 'floor', 'clientName', 'observation', 'urgency', 'hasRdv', 'rdvDate',
+            'rdvTime', 'projectCode', 'teamId', 'targetTeamIds', 'scopeType', 'createdByUid', 'createdBy',
+            'status', 'createdAt', 'passages'
+          ])
+          && optionalText(data, 'building', 200)
+          && optionalText(data, 'apartment', 200)
+          && optionalText(data, 'floor', 200)
+          && optionalText(data, 'clientName', 200)
+          && optionalText(data, 'observation', 10000)
+          && data.get('status', 'À faire') == 'À faire'
+          && data.get('passages', []) == [];
+      }
+
+      // Historique des passages : jamais réécrit ni raccourci. Une mise à jour ajoute au plus un passage, en tête.
+      function keepsPassages(before, after) {
+        let old = before.get('passages', null) == null ? [] : before.passages;
+        let next = after.get('passages', null) == null ? [] : after.passages;
+        return next == old
+          || (
+            next is list
+            && next.size() == old.size() + 1
+            && (old.size() == 0 || next[1:next.size()] == old)
+            && next[0].keys().hasOnly(['date', 'status', 'details', 'author', 'authorUid', 'photoPath'])
+            && next[0].get('authorUid', request.auth.uid) == request.auth.uid
+            && optionalText(next[0], 'details', 10000)
+            && optionalText(next[0], 'photoPath', 500)
           );
       }
 
@@ -2286,10 +2741,12 @@ service cloud.firestore {
       allow get: if canReadTab(resource.data.projectCode, 'canViewReclamations')
         && ((isUnassignedLegacyReclamation(resource.data)
             && !isTeamLeadMembership(resource.data.projectCode))
+          || isProjectWideReclamation(resource.data)
           || canReadReclamation(resource.data));
       allow list: if canReadTab(resource.data.projectCode, 'canViewReclamations')
         && (
           isProjectAdmin(resource.data.projectCode)
+          || (resource.data.teamId == null && resource.data.targetTeamIds == [] && resource.data.scopeType == 'project')
           || (
             currentProjectTeamId(resource.data.projectCode) is string
             && (
@@ -2314,7 +2771,9 @@ service cloud.firestore {
             )
           )
         );
-      allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdBy is string
+      allow create: if projectNotArchived(request.resource.data.projectCode)
+        && validNewReclamation(request.resource.data)
+        && (request.resource.data.createdBy is string
         && request.resource.data.createdByUid == request.auth.uid
         && (
           (
@@ -2329,7 +2788,7 @@ service cloud.firestore {
             !isTeamLeadMembership(request.resource.data.projectCode)
             && canReadTab(request.resource.data.projectCode, 'canViewReclamations')
             && (
-              get(userPath(request.auth.uid)).data.get('canAddReclamation', false) == true
+              memberRight(request.resource.data.projectCode, 'canAddReclamation')
               || get(membershipPath(request.auth.uid, request.resource.data.projectCode))
                 .data.get('canDispatchReclamations', false) == true
             )
@@ -2339,8 +2798,14 @@ service cloud.firestore {
             )
           )
         ));
-      allow update: if projectNotArchived(resource.data.projectCode) && (canReadTab(resource.data.projectCode, 'canViewReclamations')
+      // Une seule des deux branches est évaluée : la mise à jour ordinaire ne consomme pas la limite d'expressions
+      // de l'écriture qui lie un quitus, et réciproquement.
+      allow update: if projectNotArchived(resource.data.projectCode)
+        && (touchesQuitusLink(resource.data, request.resource.data)
+        ? validQuitusLink(resource.data, request.resource.data)
+        : canReadTab(resource.data.projectCode, 'canViewReclamations')
         && request.resource.data.projectCode == resource.data.projectCode
+        && keepsPassages(resource.data, request.resource.data)
         && (
           (
             request.resource.data.diff(resource.data).affectedKeys().hasAny(['teamId', 'targetTeamIds', 'scopeType'])
@@ -2466,7 +2931,39 @@ service cloud.firestore {
           );
       }
 
-      allow get, list: if canReadTab(resource.data.projectCode, 'canViewPointage')
+      // Fiche au nom d'un compte (userUid) : à ce compte seulement. Fiche ancienne sans userUid : par numéro.
+      function pointageHasOtherOwner(data) {
+        return !(data.get('userUid', null) in [null, '', request.auth.uid]);
+      }
+
+      function validPointageFields(data) {
+        return data.keys().hasOnly([
+            'userId', 'userUid', 'userName', 'projectCode', 'teamId', 'scopeType', 'createdByUid', 'date',
+            'status', 'hours', 'absenceReason', 'startTime', 'endTime', 'isValidated', 'state', 'submittedAt',
+            'updatedAt', 'createdAt', 'reviewedByUid', 'reviewedAt', 'rejectReason', 'changeRequest'
+          ])
+          && optionalText(data, 'userName', 210);
+      }
+
+      function canReadPointage(data) {
+        return canReadTab(data.projectCode, 'canViewPointage')
+          && (
+            ownsNumericUserIdForRead(data.userId)
+            || (
+              isTeamLeadMembership(data.projectCode)
+              && (data.get('userUid', null) == request.auth.uid || currentUserTeamMatchesDocument(data))
+            )
+            || isProjectAdmin(data.projectCode)
+          );
+      }
+
+      allow get: if !pointageHasOtherOwner(resource.data)
+        ? canReadPointage(resource.data)
+        : (canReadTab(resource.data.projectCode, 'canViewPointage')
+          && ((isTeamLeadMembership(resource.data.projectCode) && currentUserTeamMatchesDocument(resource.data))
+            || isProjectAdmin(resource.data.projectCode)));
+      // La requête du compagnon porte sur son numéro (anciennes fiches comprises) : unique, voir users et approveMember.
+      allow list: if canReadTab(resource.data.projectCode, 'canViewPointage')
         && (
           ownsNumericUserIdForRead(resource.data.userId)
           || (
@@ -2482,6 +2979,7 @@ service cloud.firestore {
       // administrateur, plus coûteux, pour rester sous la limite d'expressions évaluées.
       allow create: if projectNotArchived(request.resource.data.projectCode) && (request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.projectCode is string
+        && validPointageFields(request.resource.data)
         && pointageOwnerMatchesProject(request.resource.data)
         && (
           (
@@ -2513,6 +3011,7 @@ service cloud.firestore {
             // Le compagnon : modifier une journée non validée dans sa fenêtre de saisie,
             // ou seulement demander/annuler une correction sur une journée validée.
             request.resource.data.userId == resource.data.userId
+            && !pointageHasOtherOwner(resource.data)
             && ownsNumericUserId(resource.data.userId)
             && (
               (
@@ -2576,7 +3075,8 @@ service cloud.firestore {
         let access = viewer.get('status', '') == 'approved'
           && membership.get('userUid', '') == request.auth.uid
           && membership.get('projectCode', '') == projectCode
-          && membership.get('status', '') == 'approved';
+          && membership.get('status', '') == 'approved'
+          && missionAccessOpen(membership);
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
@@ -2585,7 +3085,7 @@ service cloud.firestore {
         return {
           'access': access,
           'admin': admin,
-          'workers': viewer.get('canViewWorkers', false) == true
+          'workers': membership.get('canViewWorkers', viewer.get('canViewWorkers', false)) == true
             || (membership.get('terrainRole', '') == 'chef_equipe'
               && membership.get('teamId', null) is string
               && validProjectTeamId(projectCode, membership.get('teamId', null))),
@@ -2674,11 +3174,21 @@ service cloud.firestore {
       allow update: if projectOpen(resource.data.get('projectCode', null)) && (hasProjectAccess(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && resource.data.status == 'pending'
-        && request.resource.data.status in ['accepted', 'refused']
         && (
-          isProjectAdmin(resource.data.projectCode)
-          || resource.data.targetUid == request.auth.uid
+          (
+            resource.data.status == 'pending'
+            && request.resource.data.status in ['accepted', 'refused']
+            && (
+              isProjectAdmin(resource.data.projectCode)
+              || resource.data.targetUid == request.auth.uid
+            )
+          )
+          // Nouvelle demande après un refus : par le demandeur seulement, sans jamais s'accorder l'accès.
+          || (
+            resource.data.status == 'refused'
+            && request.resource.data.status == 'pending'
+            && resource.data.requesterUid == request.auth.uid
+          )
         )
         && documentId == resource.data.projectCode
           + '_' + resource.data.requesterUid + '_' + resource.data.targetUid);

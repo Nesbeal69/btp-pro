@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { EMPTY_DECISION, administeredProjects, decisionErrors, decisionPayload, missionBadge } from '../utils/accessDecision.js';
+import { EMPTY_DECISION, accessErrorKey, administeredProjects, decisionErrors, decisionPayload, missionBadge } from '../utils/accessDecision.js';
 
 let server;
 let mod;
-let CompanyProjectPage;
+let ProjectPage;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
   mod = await server.ssrLoadModule('/src/components/AccessDecisionSheet.jsx');
-  ({ default: CompanyProjectPage } = await server.ssrLoadModule('/src/components/CompanyProjectPage.jsx'));
+  ({ default: ProjectPage } = await server.ssrLoadModule('/src/components/project/ProjectPage.jsx'));
 });
 after(async () => { await server.close(); });
 
@@ -35,6 +35,25 @@ test('décision : mission → date de fin obligatoire, pas d\'autres chantiers',
   assert.doesNotMatch(html, /access.extraProjects/);
 });
 
+test('décision : rôle et équipe, équipe obligatoire pour un chef, options grisées avec leur motif', () => {
+  const roles = [
+    { terrainRole: 'compagnon', label: 'companion' },
+    { terrainRole: 'chef_equipe', label: 'lead', needsTeam: true, disabled: true },
+    { terrainRole: 'bureau_coordination', label: 'office', proOnly: true, disabled: true },
+  ];
+  const teams = [{ firestoreId: 'team-a', name: 'Gros œuvre' }];
+  const render = value => renderToStaticMarkup(React.createElement(mod.AccessDecisionFields, {
+    t, value: { ...EMPTY_DECISION, ...value }, onChange() {}, roles, teams, showErrors: true,
+  }));
+  const lead = render({ terrainRole: 'chef_equipe' });
+  assert.match(lead, /Gros œuvre/);
+  assert.match(lead, /access.teamRequired/);
+  assert.match(lead, /disabled=""[^>]*>lead · access.needsTeam/);
+  assert.match(lead, /disabled=""[^>]*>office · billing.proOnly/);
+  assert.doesNotMatch(render({ terrainRole: 'compagnon' }), /access.teamRequired/);
+  assert.doesNotMatch(render({ terrainRole: 'bureau_coordination' }), /access-team/);
+});
+
 test('fenêtre de décision : origine, date, trois issues (salarié, mission, refus)', () => {
   const html = renderToStaticMarkup(React.createElement(mod.default, {
     t, request: { name: 'Compte Fictif', projectCode: 'CHT-AAAAAA', requestedAt: '2026-03-02' }, projects,
@@ -55,26 +74,29 @@ test('mission : ajout / transfert, clôture, passage salarié ; sans autre chant
 });
 
 test('intérim d\'office : interrupteur désactivé par défaut dans le projet actif', () => {
-  const base = {
-    t, company: { name: 'Démo' }, canEditCompany: true, onSaveCompany() {}, canEditProject: true, onEditProject() {},
-    projects: [], onSwitchProject() {}, onCreateChantier() {}, onUpgrade() {}, onNotify() {}, onChangeEntryPolicy() {},
-    plan: { id: 'pro', used: 1, limit: null, locked: false, canCreate: true },
-  };
-  const off = renderToStaticMarkup(React.createElement(CompanyProjectPage, { ...base, project: { code: 'CUR', name: 'Test' } }));
+  const base = { t, projectCode: 'CUR', isAdmin: true, counts: {}, canAccess: () => false, onNavigate() {}, onChangeEntryPolicy() {} };
+  const render = props => renderToStaticMarkup(React.createElement(ProjectPage, { ...base, ...props }));
+  const off = render({ project: { code: 'CUR', name: 'Test' } });
   assert.match(off, /role="switch" aria-checked="false"/);
   assert.match(off, /access.autoInterim.off/);
-  const on = renderToStaticMarkup(React.createElement(CompanyProjectPage, { ...base, project: { code: 'CUR', name: 'Test', autoInterim: true } }));
-  assert.match(on, /aria-checked="true"/);
-  const readOnly = renderToStaticMarkup(React.createElement(CompanyProjectPage, { ...base, canEditProject: false, project: { code: 'CUR', name: 'Test' } }));
-  assert.doesNotMatch(readOnly, /role="switch"/);
+  assert.match(render({ project: { code: 'CUR', name: 'Test', autoInterim: true } }), /aria-checked="true"/);
+  assert.doesNotMatch(render({ isAdmin: false, project: { code: 'CUR', name: 'Test' } }), /role="switch"/);
 });
 
 test('charge utile envoyée au serveur', () => {
-  assert.deepEqual(decisionPayload('m1'), { membershipId: 'm1', type: 'permanent' });
+  assert.deepEqual(decisionPayload('m1'), { membershipId: 'm1', type: 'permanent', terrainRole: 'compagnon' });
   assert.deepEqual(decisionPayload('m1', { type: 'permanent', endAt: '', extraProjectCodes: ['cht-bbbbbb'] }),
-    { membershipId: 'm1', type: 'permanent', extraProjectCodes: ['CHT-BBBBBB'] });
+    { membershipId: 'm1', type: 'permanent', terrainRole: 'compagnon', extraProjectCodes: ['CHT-BBBBBB'] });
   assert.deepEqual(decisionPayload('m1', { type: 'interim', endAt: '2026-04-30', extraProjectCodes: [] }, { role: 'Compagnon' }),
-    { membershipId: 'm1', type: 'interim', endAt: '2026-04-30', profile: { role: 'Compagnon' } });
+    { membershipId: 'm1', type: 'interim', terrainRole: 'compagnon', endAt: '2026-04-30', profile: { role: 'Compagnon' }, accessScope: 'membership' });
+  // Rôle et équipe choisis transmis ; pas d'équipe pour la direction ou le bureau.
+  assert.deepEqual(decisionPayload('m1', { ...EMPTY_DECISION, terrainRole: 'chef_equipe', teamId: 'team-a' }),
+    { membershipId: 'm1', type: 'permanent', terrainRole: 'chef_equipe', teamId: 'team-a' });
+  assert.deepEqual(decisionPayload('m1', { ...EMPTY_DECISION, terrainRole: 'bureau_coordination', teamId: 'team-a' }),
+    { membershipId: 'm1', type: 'permanent', terrainRole: 'bureau_coordination' });
+  assert.deepEqual(decisionErrors({ ...EMPTY_DECISION, terrainRole: 'chef_equipe' }), ['teamId:required']);
+  assert.equal(accessErrorKey({ details: { reason: 'last-admin' } }, 'x'), 'access.error.lastAdmin');
+  assert.equal(accessErrorKey(new Error('réseau'), 'x'), 'x');
   assert.deepEqual(decisionErrors({ type: 'interim', endAt: '', extraProjectCodes: [] }), ['endAt:required']);
 });
 

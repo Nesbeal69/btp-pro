@@ -46,8 +46,8 @@ async function seedWorld() {
   }
   await db.doc(`companies/${x}`).set({ ownerUid: ids.admX, scope: "company" });
   await db.doc(`companies/${y}`).set({ ownerUid: ids.admY, scope: "company" });
-  await db.doc(`chantiers/${a}`).set({ code: a, status: "active", mode: "company", companyId: x, createdByUid: ids.admX, conductorIds: [ids.cond] });
-  await db.doc(`chantiers/${b}`).set({ code: b, status: "active", mode: "company", companyId: y, createdByUid: ids.admY });
+  await db.doc(`chantiers/${a}`).set({ code: a, status: "active", billingPlan: "pro", mode: "company", companyId: x, createdByUid: ids.admX, conductorIds: [ids.cond] });
+  await db.doc(`chantiers/${b}`).set({ code: b, status: "active", billingPlan: "pro", mode: "company", companyId: y, createdByUid: ids.admY });
   await member(ids.admX, a, { chantierRole: "admin" });
   await member(ids.admY, b, { chantierRole: "admin" });
   await member(ids.mgr, a, { canManageEquipment: true });
@@ -103,7 +103,7 @@ test("isolation : un administrateur ou un compte hors chantier ne lit pas le mod
 test("ancien chantier sans entreprise : mode « project », sans onboarding ni écriture", { skip }, async () => {
   const w = await seedWorld();
   const solo = code();
-  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", createdByUid: w.ids.mgr });
+  await db.doc(`chantiers/${solo}`).set({ code: solo, status: "active", billingPlan: "pro", createdByUid: w.ids.mgr });
   await member(w.ids.mgr, solo, { chantierRole: "admin" });
   await member(w.ids.comp, solo);
   const owner = await getEquipmentSetup(db, w.as.mgr, { projectCode: solo });
@@ -189,4 +189,17 @@ test("choix du mode : administrateur d'entreprise seulement, premier choix direc
   assert.equal(company.equipmentOnboardingCompletedAt, completedAt, "date d'onboarding d'origine conservée");
   // Même mode : rien ne change.
   assert.equal((await setEquipmentMode(db, w.as.admX, { mode: "project" })).changed, false);
+});
+
+test("formule : réglage et choix du mode refusés en Essentiel, ouverts dès Équipe", { skip }, async () => {
+  const w = await seedWorld();
+  const setPlan = billingPlan => db.doc(`chantiers/${w.a}`).update({ billingPlan });
+  await setPlan("essentiel");
+  await rejectsWith(getEquipmentSetup(db, w.as.admX, { projectCode: w.a }), "feature-requires-paid-plan");
+  await rejectsWith(setEquipmentMode(db, w.as.admX, { mode: "assignee" }), "feature-requires-paid-plan");
+  await setPlan("equipe");
+  assert.equal((await getEquipmentSetup(db, w.as.admX, { projectCode: w.a })).needsOnboarding, true);
+  assert.equal((await setEquipmentMode(db, w.as.admX, { mode: "assignee" })).mode, "assignee");
+  await db.doc(`companies/${w.x}`).update({ plan: "equipe", subscriptionStatus: "canceled" });
+  await rejectsWith(setEquipmentMode(db, w.as.admX, { mode: "project", confirm: true }), "feature-requires-paid-plan");
 });

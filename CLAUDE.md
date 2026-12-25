@@ -1,0 +1,17 @@
+Projet BÂTIR+ PRO (btp-pro) :
+- Coûts Firestore : aucune lecture supplémentaire ; persistance des préférences dans users/{uid} avec repli localStorage.
+- RBAC : l'affichage et les presets ne changent jamais les permissions réelles du rôle.
+- UI : thème « Régulation », défini par `.app-theme` dans `src/index.css` et décrit dans `docs/design-system.md` (application connectée seulement ; vitrine, connexion et onboarding gardent leurs couleurs) :
+  - outil dense de régulation : fond `#eef1f7`, surfaces blanches `app-panel` à trait de 1 px et ombre nette (`--app-panel-shadow`), sans dégradé ni effet 3D, rayons de 8 px au plus ; pas de cyan ;
+  - micro-relief : l'action principale (`app-cta`) est bleu plein partout ; `app-key` est bleu plein en haut de page et dans les fenêtres, blanc à contour bleu dans une ligne, une carte ou un panneau (règle unique de `src/index.css`) ; au survol et au focus clavier, `app-choice` et `app-icon` prennent un contour bleu de 1,5 px, la teinte `--app-tint` et montent de 1 px ; seul un bloc cliquable réagit au survol (`app-panel-action` : contour et reflet bleus, montée de 2 px) ;
+  - accueil : chaque carte ouvre son onglet (`PanelTitle`), les boutons internes passent au-dessus ; Réclamations ne montre que le nombre de RDV, ceux du jour en orange ; « Réorganiser » est dans « Personnaliser » ;
+  - haut de l'accueil, téléphone et ordinateur : `DaySummary` (bienvenue et résumé du jour) garde ses couleurs propres (`.day-summary`) : dégradé bleu nuit, turquoise sur téléphone, bleu cyan dès la tablette ; sur ordinateur, planning à gauche et deux cartes chiffres à droite, puis grille 7/5 dans un conteneur centré (`.home`) ; seule exception à « pas de cyan, pas de dégradé » ;
+  - page : `PageHeader`, `StatStrip` (une carte par chiffre, trait à gauche selon `tone` : ambre à suivre, rouge problème, vert disponible, bleu information), barre de filtres, puis tableau pleine largeur ou liste (composants dans `src/components/ui`) ;
+  - barre latérale bleu nuit (`--app-rail`), rail d'icônes par défaut et dépliable ; en-tête avec logo, fil d'Ariane, langue et recherche dans les données déjà chargées (`globalSearch.js`, aucune lecture) ; un seul défilement (celui de la page) ;
+  - action principale `app-cta`, autre action `app-key`, annuler ou fermer `app-cancel` (blanc, contour bleu), refus, suppression ou retard `app-danger` (rouge sur blanc, jamais de texte rouge sur bouton bleu), choix `app-choice` (blanc, bleu si actif ; bascule d'affichage `Segmented quiet` : bleu clair), action de ligne `app-icon`, champ `app-field` ;
+  - sens des couleurs : bleu de plan = action et sélection, orange / ambre = alertes, vert = validé, rouge = retard, blocage ou suppression ; les modules n'ont pas de couleur ;
+  - Effectifs : une couleur par équipe (`teamTones`), avec le nom de l'équipe toujours écrit ;
+  - Planning : tableau par défaut (accordéon sur mobile et tablette), horaire toujours en premier ; la couleur d'une tâche vient seulement de sa catégorie, celle d'un avatar de son équipe ;
+  - police Mulish hébergée avec l'application ; textes en contraste AA (testé) ; cibles tactiles d'au moins 40 px sur mobile.
+- UI : chiffres tabulaires, responsive desktop/tablette/mobile (1 colonne sous mobile).
+- Workflow : travailler sur branche dédiée depuis main, garder les tests applicatifs et règles Firestore au vert, ne pas déployer/fusionner sans validation explicite.

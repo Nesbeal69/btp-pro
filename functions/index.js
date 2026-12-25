@@ -7,6 +7,9 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const projectAdmin = require("./projectAdmin");
+const accountAdmin = require("./accountAdmin");
+const { appCheckEnforced, requireCallRate } = require("./callGuard");
+const { emailUnconfirmed } = require("./emailConfirmation");
 const stripeBilling = require("./stripeBilling");
 const onboarding = require("./onboarding");
 const companyAdmin = require("./companyAdmin");
@@ -14,7 +17,10 @@ const equipmentAdmin = require("./equipmentAdmin");
 const equipmentMode = require("./equipmentMode");
 const equipmentAssignee = require("./equipmentAssignee");
 const chantierDocuments = require("./chantierDocuments");
-const { isArchived } = require("./billingPlans");
+const archivePurge = require("./archivePurge");
+const projectLock = require("./projectLock");
+const storageQuota = require("./storageQuota");
+const { isClosed } = require("./billingPlans");
 const { buildSecurityTalkNotifications } = require("./securityTalkNotifications");
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
 const {
@@ -23,9 +29,9 @@ const {
 } = require("./businessNotifications");
 const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch");
 const { pushPresentation } = require("./pushPresentation");
-const {
-  reminderConfig, reminderDateRange, planReminders, reclamationReminders, queueReminder, claimReminderPush,
-} = require("./scheduledReminders");
+const { reminderConfig, claimReminderPush } = require("./scheduledReminders");
+const reminderQueue = require("./reminderQueue");
+const { handleClientReport } = require("./clientReports");
 
 if (getApps().length === 0) {
   initializeApp();
@@ -40,21 +46,37 @@ const invalidTokenCodes = new Set([
 ]);
 
 // Mutations soumises aux limites de la formule : le serveur est la seule source de vérité.
-function adminCallable(handler) {
-  return onCall({ region }, request => handler(db, request.auth, request.data || {}));
+const callableOptions = { region, enforceAppCheck: appCheckEnforced() };
+function adminCallable(handler, options = () => undefined) {
+  return onCall(callableOptions, async request => {
+    requireCallRate(request);
+    return handler(db, request.auth, request.data || {}, await options(request));
+  });
 }
+const authAdmin = () => ({ authAdmin: require("firebase-admin/auth").getAuth() });
+// Créateur à l'adresse non confirmée : ni validation de membre, ni abonnement (emailConfirmation.js).
+const emailState = async request => ({ emailUnconfirmed: await emailUnconfirmed(request.auth, authAdmin().authAdmin) });
+const bucketAdmin = () => ({ bucket: require("firebase-admin/storage").getStorage().bucket() });
 exports.createChantier = adminCallable(projectAdmin.createChantier);
 exports.updateChantierDetails = adminCallable(projectAdmin.updateChantierDetails);
 exports.setChantierArchived = adminCallable(projectAdmin.setChantierArchived);
 exports.createProjectTeam = adminCallable(projectAdmin.createProjectTeam);
 exports.archiveProjectTeam = adminCallable(projectAdmin.archiveProjectTeam);
 exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignment);
-exports.approveMember = adminCallable(projectAdmin.approveMember);
+exports.revokeMember = adminCallable(projectAdmin.revokeMember);
+exports.updateMemberPermissions = adminCallable(projectAdmin.updateMemberPermissions);
+exports.updateMemberProfile = adminCallable(projectAdmin.updateMemberProfile);
+exports.approveMember = adminCallable(projectAdmin.approveMember, emailState);
+// Refus d'une inscription et suppression de son compte : fiche, coordonnées et compte de connexion ensemble.
+exports.rejectAccount = adminCallable(accountAdmin.rejectAccount, authAdmin);
+exports.deleteMyAccount = adminCallable(accountAdmin.deleteMyAccount, authAdmin);
+// Mot de passe oublié sans accès à sa boîte mail : lien remis au membre par l'administrateur de son chantier.
+exports.createPasswordLink = adminCallable(accountAdmin.createPasswordLink, authAdmin);
 // Sas d'entrée par code chantier : intérim / mission, politique d'entrée.
 exports.assignInterim = adminCallable(projectAdmin.assignInterim);
 exports.endMission = adminCallable(projectAdmin.endMission);
 exports.promoteToEmployee = adminCallable(projectAdmin.promoteToEmployee);
-exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy);
+exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy, emailState);
 
 // Outillage de l'entreprise : transfert entre chantiers et dépôt ; entreprise posée à la création.
 exports.transferEquipment = adminCallable(equipmentAdmin.transferEquipment);
@@ -71,10 +93,9 @@ exports.listEquipmentHolders = adminCallable(equipmentAssignee.listEquipmentHold
 // Documents du chantier : partage (avec héritage), archivage et suppression définitive, jamais écrits par le navigateur.
 exports.setDocumentShare = adminCallable(chantierDocuments.setDocumentShare);
 exports.setDocumentArchived = adminCallable(chantierDocuments.setDocumentArchived);
-exports.deleteDocumentItem = onCall({ region }, request => {
-  const { getStorage } = require("firebase-admin/storage");
-  return chantierDocuments.deleteDocumentItem(db, request.auth, request.data || {}, { bucket: getStorage().bucket() });
-});
+exports.deleteDocumentItem = adminCallable(chantierDocuments.deleteDocumentItem, bucketAdmin);
+// Stockage de la formule : place comptée avant chaque envoi (storage.rules refuse un envoi non réservé).
+exports.reserveDocumentUpload = adminCallable(storageQuota.reserveDocumentUpload);
 // Changement d'équipe ou fin d'adhésion : équipe recopiée sur les outils détenus (lecture du chef d'équipe).
 exports.syncHolderEquipment = onDocumentWritten(
   { document: "chantier_members/{membershipId}", region, retry: true },
@@ -104,6 +125,37 @@ exports.closeExpiredMissions = onSchedule(
   }
 );
 
+// Réclamations et dossiers de quitus archivés depuis 30 jours : supprimés définitivement (quitus signés conservés).
+exports.purgeArchives = onSchedule(
+  { schedule: "every day 02:00", timeZone: "Europe/Paris", region, timeoutSeconds: 540 },
+  async () => {
+    const { getStorage } = require("firebase-admin/storage");
+    const result = await archivePurge.purgeArchives(db, { bucket: getStorage().bucket() });
+    if (result.reclamations || result.folders) logger.info("Archives purged", result);
+  }
+);
+
+// Total réel des fichiers par entreprise, après la purge des archives.
+exports.recountStorage = onSchedule(
+  { schedule: "every day 03:00", timeZone: "Europe/Paris", region, timeoutSeconds: 540 },
+  async () => {
+    const result = await storageQuota.recountStorage(db, bucketAdmin());
+    logger.info("Storage recounted", result);
+  }
+);
+
+// Retards de paiement dont le délai de grâce est terminé : retour aux limites Essentiel. Puis chantiers en trop dont
+// le délai de choix est terminé : lecture seule.
+exports.expirePaymentGrace = onSchedule(
+  { schedule: "every day 01:15", timeZone: "Europe/Paris", region },
+  async () => {
+    const result = await stripeBilling.expirePaymentGrace(db);
+    if (result.expired) logger.info("Payment grace expired", result);
+    const excess = await projectLock.lockExcessProjects(db);
+    if (excess.locked) logger.info("Excess chantiers set to read-only", excess);
+  }
+);
+
 // Demande par code (création ou changement de statut d'une adhésion) : demande d'accès dans le vivier
 // de l'entreprise, intérim d'office si le chantier l'a activé. Idempotent : relit l'état courant.
 exports.syncMembershipRequest = onDocumentWritten(
@@ -123,15 +175,20 @@ exports.listCompanyChantiers = adminCallable(companyAdmin.listCompanyChantiers);
 exports.ensureCompanyAccess = adminCallable(companyAdmin.ensureCompanyAccess);
 exports.setChantierAdmins = adminCallable(companyAdmin.setChantierAdmins);
 exports.updateCompanyProfile = adminCallable(companyAdmin.updateCompanyProfile);
+exports.chooseActiveChantiers = adminCallable(companyAdmin.chooseActiveChantiers);
 
 // ---------- Abonnements Stripe (entreprise) ----------
 // Secrets (Secret Manager, jamais dans le code ni côté navigateur) :
 //   firebase functions:secrets:set STRIPE_SECRET_KEY      (clé secrète sk_test_… / sk_live_…)
 //   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET  (whsec_… du point de terminaison webhook)
-// Paramètres non secrets : functions/.env.batirplus (2 price ids Pro, origines autorisées pour le retour).
+// Paramètres non secrets : functions/.env.batirplus (price ids Équipe, Pro et Entreprise, origines autorisées pour le retour).
 const stripeSecretKey = defineSecret("STRIPE_SECRET_KEY");
 const stripeWebhookSecret = defineSecret("STRIPE_WEBHOOK_SECRET");
 const stripeParams = {
+  equipeMonth: defineString("STRIPE_PRICE_EQUIPE_MONTHLY", { default: "" }),
+  equipeYear: defineString("STRIPE_PRICE_EQUIPE_YEARLY", { default: "" }),
+  entrepriseMonth: defineString("STRIPE_PRICE_ENTREPRISE_MONTHLY", { default: "" }),
+  entrepriseYear: defineString("STRIPE_PRICE_ENTREPRISE_YEARLY", { default: "" }),
   proMonth: defineString("STRIPE_PRICE_PRO_MONTHLY", { default: "" }),
   proYear: defineString("STRIPE_PRICE_PRO_YEARLY", { default: "" }),
   allowedOrigins: defineString("APP_ALLOWED_ORIGINS", { default: "" }),
@@ -145,6 +202,8 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
     secretKey: stripeSecretKey.value(),
     ...(withWebhookSecret ? { webhookSecret: stripeWebhookSecret.value() } : {}),
     prices: {
+      equipe: { month: stripeParams.equipeMonth.value(), year: stripeParams.equipeYear.value() },
+      entreprise: { month: stripeParams.entrepriseMonth.value(), year: stripeParams.entrepriseYear.value() },
       pro: { month: stripeParams.proMonth.value(), year: stripeParams.proYear.value() },
     },
     allowedOrigins: stripeParams.allowedOrigins.value().split(",").map(origin => origin.trim()).filter(Boolean),
@@ -155,10 +214,11 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
   return config;
 }
 
-function billingCallable(handler) {
-  return onCall({ region, secrets: [stripeSecretKey] }, async request => {
+function billingCallable(handler, options = () => undefined) {
+  return onCall({ ...callableOptions, secrets: [stripeSecretKey] }, async request => {
+    requireCallRate(request);
     try {
-      return await handler(db, request.auth, request.data || {}, stripeConfig());
+      return await handler(db, request.auth, request.data || {}, stripeConfig(), await options(request));
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Stripe : échec de l'appel", { message: error?.message, stripe: error?.stripe });
@@ -166,9 +226,14 @@ function billingCallable(handler) {
     }
   });
 }
-exports.createCheckoutSession = billingCallable(stripeBilling.createCheckoutSession);
+exports.createCheckoutSession = billingCallable(stripeBilling.createCheckoutSession, emailState);
 exports.createPortalSession = billingCallable(stripeBilling.createPortalSession);
 exports.getBillingOffers = billingCallable(stripeBilling.getBillingOffers);
+// Erreurs du navigateur et alertes CSP. Instances limitées : une avalanche de rapports ne coûte rien.
+exports.clientReport = onRequest(
+  { region, maxInstances: 1, concurrency: 40, memory: "256MiB", timeoutSeconds: 10 },
+  (request, response) => handleClientReport(request, response, logger),
+);
 exports.stripeWebhook = onRequest(
   { region, secrets: [stripeSecretKey, stripeWebhookSecret] },
   (request, response) => stripeBilling.handleStripeWebhook(db, request, response, stripeConfig({ withWebhookSecret: true })),
@@ -415,43 +480,23 @@ async function removeInvalidTokens(tokenRecords, response) {
   await Promise.all(staleReferences);
 }
 
+// Rappels : chaque écriture d'un planning ou d'un rendez-vous tient la file à jour, la minute ne lit que les échéances.
+const syncReminderOn = (kind, document) => onDocumentWritten({ document, region, retry: true }, event => reminderQueue.syncReminder(
+  db, kind, event.params.sourceId, event.data?.before?.data(), event.data?.after?.data(), { leadMinutes: reminderConfig().leadMinutes }
+));
+exports.syncPlanReminder = syncReminderOn("plan", "plans/{sourceId}");
+exports.syncReclamationReminder = syncReminderOn("reclamation", "reclamations/{sourceId}");
+
 exports.sendScheduledReminders = onSchedule(
   { schedule: "* * * * *", timeZone: "Europe/Paris", region },
   async () => {
     const { enabled, leadMinutes } = reminderConfig();
     if (!enabled) return;
-    const now = new Date();
-    const range = reminderDateRange(now, leadMinutes);
-    const sources = [
-      { collection: "plans", field: "date", kind: "plan", candidates: planReminders },
-      { collection: "reclamations", field: "rdvDate", kind: "reclamation", candidates: reclamationReminders },
-    ];
-    let queued = 0;
-    let failures = 0;
-    for (const source of sources) {
-      const documents = await db.collection(source.collection)
-        .where(source.field, ">=", range.start).where(source.field, "<=", range.end).get();
-      for (const documentsChunk of chunks(documents.docs, 20)) {
-        const results = await Promise.allSettled(documentsChunk.map(async document => {
-          const candidates = source.candidates(document.data(), document.id, now, leadMinutes);
-          for (const candidate of candidates) {
-            if (await queueReminder({
-              db, sourceRef: document.ref, candidateId: candidate.id, kind: source.kind, now, leadMinutes,
-            })) queued += 1;
-          }
-        }));
-        results.forEach((result, index) => {
-          if (result.status === "rejected") {
-            failures += 1;
-            logger.error("Unable to queue scheduled reminder", {
-              path: documentsChunk[index].ref.path, error: result.reason,
-            });
-          }
-        });
-      }
-    }
-    if (queued || failures) logger.info("Scheduled reminder run completed", { queued, failures });
-    if (failures) throw new Error(`Failed to queue reminders for ${failures} documents`);
+    const result = await reminderQueue.runDueReminders(db, {
+      leadMinutes, onError: (path, error) => logger.error("Unable to queue scheduled reminder", { path, error }),
+    });
+    if (result.due || result.filled) logger.info("Scheduled reminder run completed", result);
+    if (result.failures) throw new Error(`Failed to queue reminders for ${result.failures} documents`);
   }
 );
 
@@ -472,7 +517,7 @@ exports.sendNotificationPush = onDocumentCreated(
     const projectSnapshot = await db.doc(`chantiers/${projectCode}`).get();
     const project = projectSnapshot.exists ? projectSnapshot.data() : null;
     // Chantier archivé : plus aucune alerte.
-    if (isArchived(project)) return;
+    if (isClosed(project)) return;
     const recipients = typeof notification.targetUserUid === "string" && notification.targetUserUid
       ? await getPersonalRecipient(projectCode, project, tabName, notification.targetUserUid, event.time)
       : await getEligibleRecipients(

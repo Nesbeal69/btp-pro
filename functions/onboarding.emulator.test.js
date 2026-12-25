@@ -129,7 +129,7 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   assert.equal(createdB.companyId, companyId);
   // Ancien chantier payé seulement (créé avant la vue Entreprise) par un autre compte.
   const legacy = nextCode();
-  await db.doc(`chantiers/${legacy}`).set({ code: legacy, name: "Chantier C", createdByUid: `other-${run}`, billingCompanyId: companyId, status: "archived" });
+  await db.doc(`chantiers/${legacy}`).set({ code: legacy, name: "Chantier C", createdByUid: `other-${run}`, billingCompanyId: companyId, status: "archived", billingPlan: "pro" });
 
   const worker = `worker-${run}`;
   await seedMember(worker, first);
@@ -140,6 +140,13 @@ test("company workspace: lists, opens and delegates chantiers; counter covers bi
   assert.equal(listed.chantiers.find(item => item.code === first).memberCount, 2);
   assert.ok(listed.people.some(person => person.uid === worker && !person.companyAdmin));
   assert.equal(listed.me.isOwner, true);
+  assert.equal(listed.chantiers.find(item => item.code === first).plannedStartDate, "");
+  // Comptes de la formule : propriétaire et membre salarié ; le chantier archivé n'ajoute personne.
+  // Pro souscrit avant les plafonds : sans limite ; plafond posé côté serveur : repris tel quel.
+  assert.deepEqual(listed.accounts, { used: 2, limit: null });
+  await db.doc(`companies/${companyId}`).set({ accountLimit: 20 }, { merge: true });
+  assert.deepEqual((await listCompanyChantiers(db, { uid: owner })).accounts, { used: 2, limit: 20 });
+  await db.doc(`companies/${companyId}`).set({ accountLimit: null }, { merge: true });
 
   // Accès au tableau de bord d'un chantier sans adhésion.
   assert.equal((await ensureCompanyAccess(db, { uid: owner }, { projectCode: legacy })).created, true);
@@ -225,7 +232,7 @@ test("new account: subscription chosen in the app after onboarding, for the onbo
   await createCheckoutSession(db, { uid, token: { email: "new@example.test" } }, { plan: "pro", interval: "month" }, config);
   const customer = calls.find(call => call.path === "customers").params;
   assert.equal(customer.get("metadata[companyId]"), started.companyId);
-  const session = calls.find(call => call.path === "checkout/sessions").params;
+  const session = calls.find(call => call.method === "POST" && call.path === "checkout/sessions").params;
   assert.equal(session.get("client_reference_id"), started.companyId, "the onboarding company is billed");
   assert.equal(session.get("customer"), `cus_new_${run}`);
   assert.equal(session.get("success_url"), "https://app.example.test/?billing=success", "returns to the app");

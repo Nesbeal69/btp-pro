@@ -5,7 +5,7 @@
 // - 1 chantier géré : aucun filtre (comportement classique, zéro clic en plus).
 // - N chantiers gérés (administrateur, direction, conducteur de l'entreprise ; gestionnaire outillage
 //   pour l'outillage) : « Ce chantier » (défaut), « Tous mes chantiers », chaque chantier actif.
-// Le dépôt de l'entreprise n'est pas dans ce filtre : il se consulte dans « Entreprise / Projet »
+// Le dépôt de l'entreprise n'est pas dans ce filtre : il se consulte dans l'onglet Entreprise
 // (administrateur d'entreprise) et reste une cible de transfert (transferTargets).
 // Compagnon, intérimaire, chef d'équipe : jamais de filtre multi-chantiers.
 
@@ -31,7 +31,7 @@ export function managesProject(kind, membership, { canManageProject = () => fals
 export function scopeProjects(kind, { projects = [], memberships = [], canManageProject } = {}) {
   const byCode = new Map((memberships || []).filter(approved).map(membership => [upper(membership.projectCode), membership]));
   return (projects || [])
-    .map(project => ({ code: upper(project?.code || project?.firestoreId), name: clean(project?.name), archived: clean(project?.status).toLowerCase() === 'archived', project }))
+    .map(project => ({ code: upper(project?.code || project?.firestoreId), name: clean(project?.name), archived: ['archived', 'readonly'].includes(clean(project?.status).toLowerCase()), project }))
     .filter(item => item.code && !item.archived && managesProject(kind, byCode.get(item.code), { canManageProject, project: item.project }))
     .map(({ code, name }) => ({ code, name: name || code }))
     .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));

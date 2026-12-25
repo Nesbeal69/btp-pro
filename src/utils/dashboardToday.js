@@ -1,16 +1,15 @@
-// Accueil : indicateurs et « À traiter aujourd'hui », calculés à partir des compteurs déjà dérivés
+// Accueil : « À traiter aujourd'hui », calculé à partir des compteurs déjà dérivés
 // des lectures en place (aucune requête Firestore ici). Logique pure, testée dans dashboardToday.test.js.
 //
 // Profils :
 // - pilotage : administrateur du chantier ou chef d'équipe (validations comprises) ;
 // - annexe   : compte bureau / suivi (rôle non terrain, sans gestion) : suivi des modules de ses droits ;
-// - terrain  : compagnon : ses propres actions seulement, ni indicateurs de chantier ni validations.
+// - terrain  : compagnon : ses propres actions seulement, sans validations.
 // Un élément n'apparaît que si son module est dans les droits (`canAccess`) et que son compteur est > 0.
 
 export const DASHBOARD_PROFILES = Object.freeze({ PILOTAGE: 'pilotage', ANNEXE: 'annexe', TERRAIN: 'terrain' });
 
 const SEVERITY_ORDER = Object.freeze({ high: 0, mid: 1, low: 2 });
-const MAX_KPIS = 4;
 const MAX_SHORTCUTS = 3;
 
 export function dashboardProfile({ isManager = false, isFieldWorker = false } = {}) {
@@ -18,18 +17,13 @@ export function dashboardProfile({ isManager = false, isFieldWorker = false } = 
   return isFieldWorker ? DASHBOARD_PROFILES.TERRAIN : DASHBOARD_PROFILES.ANNEXE;
 }
 
+// Compagnon sans action : le widget n'a rien à montrer (l'accueil reste épuré).
+export const hasTodayContent = view => Boolean(view) && !(view.profile === DASHBOARD_PROFILES.TERRAIN && view.actions.length === 0);
+
 const count = value => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
 };
-
-// Indicateurs : { id, module, value, target }. Le pointage à valider est réservé au pilotage.
-const KPIS = Object.freeze([
-  { id: 'reclamationsOpen', module: 'reclamations', target: 'reclamations', profiles: ['pilotage', 'annexe'] },
-  { id: 'rdvToday', module: 'reclamations', target: 'rdvToday', profiles: ['pilotage', 'annexe'] },
-  { id: 'requestsPending', module: 'requests', target: 'requests', profiles: ['pilotage', 'annexe'] },
-  { id: 'pointagesToReview', module: 'pointage', target: 'pointage', profiles: ['pilotage'] },
-]);
 
 // Actions : suivi (pilotage, annexe), validations (pilotage ; adhésions : administrateur), personnelles (tous).
 const ACTIONS = Object.freeze([
@@ -62,11 +56,6 @@ export function buildTodayDashboard({ profile, canAccess = () => false, isAdmin 
     return count(counts[id]);
   };
 
-  const kpis = KPIS
-    .filter(allowed)
-    .slice(0, MAX_KPIS)
-    .map(({ id, module, target }) => ({ id, module, target, value: count(counts[id]) }));
-
   const actions = ACTIONS
     .filter(allowed)
     .map(({ id, module, severity, target, verb }) => ({ id, module, severity, target, verb, count: value(id) }))
@@ -75,5 +64,5 @@ export function buildTodayDashboard({ profile, canAccess = () => false, isAdmin 
 
   const shortcuts = SHORTCUTS.filter(item => canAccess(item.module)).slice(0, MAX_SHORTCUTS);
 
-  return { profile, kpis, actions, shortcuts, calm: actions.length === 0 };
+  return { profile, actions, shortcuts, calm: actions.length === 0 };
 }

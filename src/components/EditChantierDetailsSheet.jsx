@@ -62,7 +62,6 @@ export default function EditChantierDetailsSheet({ t, project, loadPrivateDetail
   return (
     <Sheet
       placement="wide"
-      tone="brand"
       icon={Pencil}
       title={t('projectForm.editTitle')}
       subtitle={t('projectForm.editSubtitle')}
@@ -71,11 +70,11 @@ export default function EditChantierDetailsSheet({ t, project, loadPrivateDetail
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" disabled={busy} onClick={onClose}
-            className="min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 disabled:opacity-60">
+            className="min-h-11 app-cancel px-3.5 py-2 text-sm font-semibold">
             {t('common.cancel')}
           </button>
           <button type="submit" form={formId} disabled={busy || loading || loadFailed}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-5 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:from-emerald-700 hover:to-emerald-600 disabled:opacity-60 disabled:shadow-none">
+            className="app-cta inline-flex min-h-11 items-center gap-2 px-4 text-sm font-semibold transition-colors md:min-h-9">
             {busy
               ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               : <Check className="h-4 w-4" strokeWidth={2.75} aria-hidden="true" />}

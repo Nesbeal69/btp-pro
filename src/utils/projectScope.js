@@ -24,6 +24,9 @@ export const NON_FIELD_TERRAIN_ROLES = Object.freeze([
   'direction_chantier',
 ]);
 
+// Rôles de pilotage : attribués, retirés et révoqués par un administrateur seulement.
+export const PILOT_TERRAIN_ROLES = Object.freeze(['direction_chantier']);
+
 export const isFieldWorkerRole = role => !NON_FIELD_TERRAIN_ROLES.includes(normalizeTerrainRole(role));
 
 export const TAB_PERMISSION_FIELDS = Object.freeze({
@@ -261,6 +264,13 @@ export function isUnassignedLegacyReclamation(record) {
     && value.scopeType == null;
 }
 
+// Réclamation d'administrateur sans équipe : lisible par tout le chantier (même définition dans firestore.rules).
+export function isProjectWideReclamation(record) {
+  const value = asObject(record);
+  return value.scopeType === 'project' && !cleanId(value.teamId)
+    && Array.isArray(value.targetTeamIds) && value.targetTeamIds.length === 0;
+}
+
 export function filterProjectReclamationsForTeams(records, {
   projectCode,
   teamIds = [],
@@ -275,6 +285,7 @@ export function filterProjectReclamationsForTeams(records, {
   return (Array.isArray(records) ? records : []).filter(record => {
     const value = asObject(record);
     if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+    if (isProjectWideReclamation(value)) return true;
     if (!strictTeam && isUnassignedLegacyReclamation(value)) return true;
     if (!strictTeam && normalizedCreatorUid && cleanId(value.createdByUid) === normalizedCreatorUid) return true;
 
@@ -538,6 +549,28 @@ export function normalizeProjectMembership(membership = {}, user = {}) {
     ...(terrainRole ? { terrainRole } : {}),
     ...(specialty ? { specialty: specialty.toLowerCase() } : {}),
   };
+}
+
+/**
+ * Administrateur au sens strict (chantier, entreprise ou créateur d'un chantier individuel), sans la
+ * direction de chantier. Copie d'affichage : les règles Firestore et les Cloud Functions appliquent ce contrôle.
+ */
+export function hasFullProjectAdminRights(project, user, membership = {}) {
+  if (!canManageProjectScope(project, user, membership)) return false;
+  if (normalizeRoleToken(membership?.chantierRole) === 'admin') return true;
+  const scope = normalizeProjectScope(project);
+  return scope.mode === PROJECT_MODES.COMPANY
+    ? getCompanyRole(user) === 'company_admin' && cleanId(user.companyId) === scope.companyId
+    : scope.ownerId === (cleanId(user.uid) || cleanId(user.firestoreId));
+}
+
+// La fiche du chantier peut-elle changer le rôle ? Non si l'adhésion donne déjà l'administration, ni pour un membre
+// sans rôle d'entreprise ni compte créateur : inutile alors de l'attendre avant de lire les données du chantier.
+export function roleDependsOnProject(user, membership) {
+  if (normalizeRoleToken(membership?.chantierRole) === 'admin'
+    || normalizeTerrainRole(membership?.terrainRole) === 'direction_chantier') return getCompanyRole(user) === 'conducteur_travaux';
+  return ['company_admin', 'conducteur_travaux'].includes(getCompanyRole(user))
+    || ['creator', 'enterprise'].includes(user?.accountTier) || user?.canCreateChantiers === true;
 }
 
 export function canManageProjectScope(project, user, membership = {}) {

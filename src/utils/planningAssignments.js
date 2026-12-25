@@ -1,6 +1,16 @@
 import { addDays } from './isoWeek.js';
 import { normalizePlanColor } from './planColors.js';
+import { filterProjectPlansForUser } from './projectScope.js';
 import { PLAN_SLOT_TYPES } from './workSchedule.js';
+
+// Accueil : feuilles du jour, avec exactement le filtre de l'onglet Planning (données déjà chargées).
+export function plansForDay(plans, { date, canViewAll = false, ...scope }) {
+  const dayPlans = (plans || []).filter(plan => plan.date === date);
+  return canViewAll ? dayPlans : filterProjectPlansForUser(dayPlans, scope);
+}
+
+// Tâche adressée à toute une équipe, et non à une personne.
+export const isTeamWidePlan = plan => Boolean(plan?.teamId) && planSelectedIds(plan).includes('all');
 
 export function planRecipientName(plan) {
   return Array.isArray(plan?.assignedUserNames) && plan.assignedUserNames.length

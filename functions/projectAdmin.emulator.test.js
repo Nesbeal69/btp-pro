@@ -7,7 +7,7 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { DEFAULT_WORK_SCHEDULE } = require("./workSchedule");
 const {
   createChantier, updateChantierDetails, setChantierArchived, createProjectTeam, archiveProjectTeam, updateMemberAssignment,
-  approveMember, assignInterim, closeExpiredMissions, endMission, promoteToEmployee, setChantierEntryPolicy, syncMembershipRequest,
+  approveMember, revokeMember, updateMemberPermissions, assignInterim, closeExpiredMissions, endMission, promoteToEmployee, setChantierEntryPolicy, syncMembershipRequest,
 } = require("./projectAdmin");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -70,30 +70,20 @@ test("Essentiel: second active chantier refused, archive then new chantier accep
   await rejectsWith(setChantierArchived(db, owner, { projectCode: first, archived: false }), "limit-projects");
 });
 
-test("Legacy chantier without billingPlan stays Pro for itself only: isolated from the account plan and quota", { skip }, async () => {
+test("chantier without billingPlan is Essentiel and counts in the quota (point 18)", { skip }, async () => {
   const owner = await seedUser(`legacy-owner-${run}`);
   const legacy = nextCode();
   await seedProject(legacy, owner.uid);
-  const legacyTwo = nextCode();
-  await seedProject(legacyTwo, owner.uid);
-
-  // Ne propage plus Pro : le nouveau chantier est Essentiel, et les historiques ne prennent pas la place.
-  const { billingPlan, code: fresh } = await createChantier(db, owner, { name: "Encore un" }, { generateCode: nextCode });
-  assert.equal(billingPlan, "essentiel");
   await rejectsWith(createChantier(db, owner, { name: "Un de trop" }, { generateCode: nextCode }), "limit-projects");
-  // Un chantier historique se réactive librement ; un chantier Essentiel reste soumis au quota.
-  await setChantierArchived(db, owner, { projectCode: legacyTwo, archived: true });
-  await setChantierArchived(db, owner, { projectCode: legacyTwo, archived: false });
-  assert.equal((await db.doc(`chantiers/${legacyTwo}`).get()).data().status, "active");
-  assert.equal((await db.doc(`chantiers/${fresh}`).get()).data().billingPlan, "essentiel");
-
   const a = await seedMember(`legacy-a-${run}`, legacy);
   const b = await seedMember(`legacy-b-${run}`, legacy);
-  const c = await seedMember(`legacy-c-${run}`, legacy);
-  await createProjectTeam(db, owner, { projectCode: legacy, name: "A", leadMembershipId: a });
-  const { teamId } = await createProjectTeam(db, owner, { projectCode: legacy, name: "B", leadMembershipId: b });
-  await updateMemberAssignment(db, owner, { membershipId: c, teamId, terrainRole: "direction_chantier" });
-  assert.equal((await db.doc(`chantier_members/${c}`).get()).data().terrainRole, "direction_chantier");
+  const { teamId } = await createProjectTeam(db, owner, { projectCode: legacy, name: "A", leadMembershipId: a });
+  await rejectsWith(createProjectTeam(db, owner, { projectCode: legacy, name: "B", leadMembershipId: b }), "limit-teams");
+  await rejectsWith(updateMemberAssignment(db, owner, { membershipId: b, teamId, terrainRole: "direction_chantier" }), "role-requires-pro");
+  // Déjà deux chantiers : rien n'est retiré, mais un chantier archivé ne se réactive plus au-delà de la limite.
+  const second = nextCode();
+  await seedProject(second, owner.uid, { status: "archived" });
+  await rejectsWith(setChantierArchived(db, owner, { projectCode: second, archived: false }), "limit-projects");
 });
 
 test("Essentiel teams: one active team, one team lead, Pro-only roles refused", { skip }, async () => {
@@ -303,11 +293,201 @@ test("approveMember: admin only, pending requests only, profile checked like the
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId }), "account-not-approved");
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, role: " Admin " } }), "invalid-profile");
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canViewTools: "yes" } }), "invalid-profile");
-  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canAddRequest: true } }), "invalid-profile");
+  await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, canAddRequest: "yes" } }), "invalid-profile");
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile: { ...profile, notifTabs: { evil: true } } }), "invalid-profile");
   await rejectsWith(approveMember(db, owner, { membershipId: `${memberUid}_${code}` }), "request-not-pending");
   await approveMember(db, owner, { membershipId: pendingId, profile });
   await rejectsWith(approveMember(db, owner, { membershipId: pendingId, profile }), "request-not-pending");
+});
+
+// ---------- Phase 0 RBAC : non-régression F1 à F3, rôle appliqué à la validation ----------
+
+const memberData = async (uid, code) => (await db.doc(`chantier_members/${uid}_${code}`).get()).data();
+
+// Chantier Pro : créateur admin, second admin, direction, compagnon.
+async function seedRoles(tag, project = {}) {
+  const owner = await seedUser(`${tag}-owner-${run}`);
+  const code = nextCode();
+  await seedProject(code, owner.uid, { billingPlan: "pro", ...project });
+  const person = async (name, extra, user = {}) => {
+    const account = await seedUser(`${tag}-${name}-${run}`, { accountTier: "member", role: "Compagnon", ...user });
+    await seedMember(account.uid, code, extra);
+    return account;
+  };
+  return {
+    owner, code, person,
+    admin: await person("admin", { chantierRole: "admin", grantedVia: "delegation" }),
+    direction: await person("direction", { terrainRole: "direction_chantier" }),
+    worker: await person("worker", {}),
+  };
+}
+
+test("F1 revokeMember: owner, creator and last admin protected; admins and pilots only by an admin", { skip }, async () => {
+  const { owner, code, admin, direction, worker, person } = await seedRoles("f1");
+  const revoke = (by, target) => revokeMember(db, by, { projectCode: code, userUid: target.uid });
+
+  await rejectsWith(revoke(direction, owner), "cannot-revoke-owner");
+  await rejectsWith(revoke(admin, owner), "cannot-revoke-owner");
+  await rejectsWith(revoke(direction, admin), "admin-protected");
+  await rejectsWith(revoke(admin, admin), "cannot-edit-self");
+  await rejectsWith(revoke(worker, direction), "not-project-admin");
+  const peer = await person("peer", { terrainRole: "direction_chantier" });
+  await rejectsWith(revoke(direction, peer), "pilot-role-reserved");
+
+  await revoke(direction, worker);
+  const removed = await memberData(worker.uid, code);
+  assert.equal(removed.status, "revoked");
+  assert.equal(removed.removedBy, direction.uid);
+  assert.equal(removed.removedHistory.length, 1);
+  await revoke(admin, peer);
+  await revoke(owner, admin);
+  const formerAdmin = await memberData(admin.uid, code);
+  assert.equal(formerAdmin.status, "revoked");
+  assert.equal(formerAdmin.chantierRole, "member");
+  assert.equal(formerAdmin.grantedVia, undefined);
+  await rejectsWith(revoke(owner, admin), "member-not-found");
+});
+
+test("F1 revokeMember: company owner protected, company admin only by a company admin", { skip }, async () => {
+  const companyId = `co-f1-${run}`;
+  const { owner, code, admin, person } = await seedRoles("f1c", { mode: "company", companyId });
+  const boss = await person("boss", {}, { companyId, companyRole: "company_admin" });
+  const deputy = await person("deputy", { chantierRole: "admin" }, { companyId, companyRole: "company_admin" });
+  await db.doc(`companies/${companyId}`).set({ scope: "company", ownerUid: boss.uid, adminUids: [deputy.uid] });
+  const revoke = (by, target) => revokeMember(db, by, { projectCode: code, userUid: target.uid });
+  await rejectsWith(revoke(admin, boss), "cannot-revoke-owner");
+  await rejectsWith(revoke(admin, deputy), "admin-protected");
+  await rejectsWith(revoke(deputy, owner), "cannot-revoke-owner");
+  await revoke(boss, deputy);
+  assert.equal((await memberData(deputy.uid, code)).status, "revoked");
+});
+
+test("F1 revokeMember: two simultaneous removals never leave a chantier without an admin", { skip }, async () => {
+  // Ancien chantier sans créateur connu : seul le contrôle du dernier administrateur protège.
+  const code = nextCode();
+  await db.doc(`chantiers/${code}`).set({ code, name: code, status: "active", billingPlan: "pro" });
+  const [first, second] = await Promise.all(["one", "two"].map(name => seedUser(`f1last-${name}-${run}`)));
+  for (const { uid } of [first, second]) await seedMember(uid, code, { chantierRole: "admin" });
+  const revoke = (by, target) => revokeMember(db, by, { projectCode: code, userUid: target.uid });
+  const results = await Promise.allSettled([revoke(first, second), revoke(second, first)]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  const admins = await db.collection("chantier_members").where("projectCode", "==", code).where("chantierRole", "==", "admin").get();
+  assert.equal(admins.docs.filter(document => document.data().status === "approved").length, 1);
+
+  // Dernier administrateur retiré par un administrateur de l'entreprise sans adhésion « admin ».
+  const companyId = `co-last-${run}`;
+  const lone = nextCode();
+  await db.doc(`companies/${companyId}`).set({ scope: "company", ownerUid: `nobody-${run}` });
+  await db.doc(`chantiers/${lone}`).set({ code: lone, name: lone, status: "active", billingPlan: "pro", mode: "company", companyId });
+  const manager = await seedUser(`f1last-manager-${run}`, { companyId, companyRole: "company_admin" });
+  await seedMember(manager.uid, lone);
+  await seedMember(first.uid, lone, { chantierRole: "admin" });
+  await rejectsWith(revokeMember(db, manager, { projectCode: lone, userUid: first.uid }), "last-admin");
+});
+
+test("F2: pilot roles are given, changed and closed by an admin only, on every server path", { skip }, async () => {
+  const { owner, code, admin, direction, worker, person } = await seedRoles("f2");
+  const assign = (by, target, terrainRole) => updateMemberAssignment(db, by, { membershipId: `${target.uid}_${code}`, teamId: null, terrainRole });
+  await rejectsWith(assign(direction, worker, "direction_chantier"), "pilot-role-reserved");
+  await assign(direction, worker, "intervenant");
+  await assign(admin, worker, "direction_chantier");
+  await rejectsWith(assign(direction, worker, "compagnon"), "pilot-role-reserved");
+  await rejectsWith(createProjectTeam(db, direction, {
+    projectCode: code, name: "Équipe", leadMembershipId: `${worker.uid}_${code}`,
+  }), "pilot-role-reserved");
+  const interim = await person("interim", { terrainRole: "direction_chantier", assignmentType: "interim", assignmentStatus: "active", endAt: inDays(5) });
+  await rejectsWith(endMission(db, direction, { membershipId: `${interim.uid}_${code}` }), "pilot-role-reserved");
+  await assign(owner, worker, "compagnon");
+
+  const pending = await person("pending", { status: "pending", terrainRole: null });
+  const approve = by => approveMember(db, by, { membershipId: `${pending.uid}_${code}`, terrainRole: "direction_chantier" });
+  await rejectsWith(approve(direction), "pilot-role-reserved");
+  await approve(admin);
+  assert.equal((await memberData(pending.uid, code)).terrainRole, "direction_chantier");
+});
+
+test("F3 updateMemberPermissions: rights stay on this chantier's membership, admins are protected", { skip }, async () => {
+  const { owner, code, admin, direction, worker, person } = await seedRoles("f3");
+  const rights = {
+    role: "Intervenant", canViewPlanning: true, canViewRequests: false, canViewReclamations: true, canViewWorkers: false,
+    canViewTools: false, canViewPointage: false, canAddReclamation: false,
+  };
+  const change = (by, target, extra = {}) => updateMemberPermissions(db, by, { projectCode: code, userUid: target.uid, ...rights, ...extra });
+  await rejectsWith(change(direction, owner), "admin-protected");
+  await rejectsWith(change(owner, admin), "admin-protected");
+  await rejectsWith(change(worker, direction), "not-project-admin");
+  await rejectsWith(change(owner, worker, { role: " Admin " }), "invalid-profile");
+  await rejectsWith(change(owner, worker, { canViewTools: "yes" }), "invalid-profile");
+
+  await change(direction, worker, { companyRole: "company_admin", canAddRequest: true });
+  const updated = (await db.doc(`users/${worker.uid}`).get()).data();
+  assert.equal(updated.role, "Intervenant");
+  assert.equal(updated.companyRole, undefined);
+  assert.equal(updated.canViewPointage, undefined, "the account no longer carries module rights");
+  const own = await memberData(worker.uid, code);
+  assert.equal(own.canViewPointage, false);
+  assert.equal(own.canViewPlanning, true);
+  assert.equal(own.canAddRequest, true);
+  assert.equal(own.companyRole, undefined);
+
+  // Même créateur : autorisé, sans toucher à l'autre chantier. Personne travaillant ailleurs : ses droits ici se
+  // restreignent aussi, mais son rôle affiché reste celui de son compte.
+  const sibling = nextCode();
+  await seedProject(sibling, owner.uid, { billingPlan: "pro" });
+  await seedMember(worker.uid, sibling, { canViewPlanning: true });
+  await change(direction, worker, { canViewPlanning: false });
+  assert.equal((await memberData(worker.uid, code)).canViewPlanning, false);
+  assert.equal((await memberData(worker.uid, sibling)).canViewPlanning, true);
+  const stranger = await seedUser(`f3-stranger-${run}`);
+  const foreign = nextCode();
+  await seedProject(foreign, stranger.uid, { billingPlan: "pro" });
+  await seedMember(worker.uid, foreign);
+  assert.equal((await change(direction, worker, { role: "Compagnon", canViewReclamations: false })).roleKept, true);
+  assert.equal((await memberData(worker.uid, code)).canViewReclamations, false);
+  assert.equal((await db.doc(`users/${worker.uid}`).get()).data().role, "Intervenant");
+  const boss = await person("boss", {}, { companyId: `co-elsewhere-${run}`, companyRole: "company_admin" });
+  await change(owner, boss);
+  assert.equal((await memberData(boss.uid, code)).canViewRequests, false);
+});
+
+test("approveMember applies the chosen role and team, with plan, lead quota and mandatory team", { skip }, async () => {
+  const owner = await seedUser(`role-apply-${run}`);
+  const code = nextCode();
+  await seedProject(code, owner.uid, { billingPlan: "essentiel" });
+  const { teamId } = await createProjectTeam(db, owner, { projectCode: code, name: "Gros œuvre" });
+  const join = async (name, project = code) => {
+    const { uid } = await seedUser(`role-${name}-${run}`, { accountTier: "member" });
+    await seedMember(uid, project, { status: "pending", terrainRole: null });
+    return uid;
+  };
+  const approve = (uid, data) => approveMember(db, owner, { membershipId: `${uid}_${code}`, ...data });
+
+  const lead = await join("lead1");
+  await rejectsWith(approve(lead, { terrainRole: "chef_equipe" }), "lead-requires-team");
+  await rejectsWith(approve(lead, { terrainRole: "chef_equipe", teamId: "inconnue" }), "invalid-team");
+  await rejectsWith(approve(lead, { terrainRole: "bureau_coordination" }), "role-requires-pro");
+  await rejectsWith(approve(lead, { terrainRole: "patron" }), "invalid-assignment");
+  assert.equal((await memberData(lead, code)).status, "pending");
+  await approve(lead, { terrainRole: "chef_equipe", teamId });
+  assert.equal((await memberData(lead, code)).terrainRole, "chef_equipe");
+  assert.equal((await memberData(lead, code)).teamId, teamId);
+
+  const second = await join("lead2");
+  await rejectsWith(approve(second, { terrainRole: "chef_equipe", teamId }), "limit-team-leads");
+  await approve(second, { terrainRole: "compagnon", teamId });
+  assert.equal((await memberData(second, code)).teamId, teamId);
+
+  // Pro : bureau sans équipe ; chef sur un autre chantier = compagnon à nommer ; autre rôle conservé.
+  await db.doc(`chantiers/${code}`).update({ billingPlan: "pro" });
+  const other = nextCode();
+  await seedProject(other, owner.uid, { billingPlan: "pro" });
+  const office = await join("office");
+  await approve(office, { terrainRole: "bureau_coordination", teamId, extraProjectCodes: [other] });
+  assert.equal((await memberData(office, code)).teamId, null);
+  assert.equal((await memberData(office, other)).terrainRole, "bureau_coordination");
+  const third = await join("lead3");
+  await approve(third, { terrainRole: "chef_equipe", teamId, extraProjectCodes: [other] });
+  assert.equal((await memberData(third, other)).terrainRole, "compagnon");
 });
 
 // ---------- Sas d'entrée par code : missions, plafond Essentiel, transfert, vivier ----------
@@ -372,6 +552,8 @@ test("intérim : transfert entre deux chantiers administrés, passage salarié, 
   assert.equal((await db.doc(`chantier_members/${id}`).get()).data().status, "pending");
   await setChantierEntryPolicy(db, owner, { projectCode: from, autoInterim: true });
   assert.equal((await syncMembershipRequest(db, id)).action, "auto-interim");
+  // Ancienne mission sans date de fin (l'intérim d'office en a une désormais) : la date reste exigée.
+  await db.doc(`chantier_members/${id}`).update({ endAt: "" });
   await rejectsWith(assignInterim(db, owner, { membershipId: id, targetProjectCode: to, mode: "transfer" }), "invalid-assignment");
 
   await assignInterim(db, owner, { membershipId: id, targetProjectCode: to, mode: "transfer", endAt: inDays(15) });

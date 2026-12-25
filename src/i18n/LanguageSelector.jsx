@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Languages } from 'lucide-react';
-import { languageNames, supportedLanguages } from './translations';
+import { ChevronDown, Languages } from 'lucide-react';
+import { languageNames, supportedLanguages } from './languages';
 import { useTranslation } from './useTranslation';
 
 const languageFlags = {
@@ -10,7 +10,8 @@ const languageFlags = {
   ro: '🇷🇴',
 };
 
-export default function LanguageSelector({ className = '', alignEnd = false }) {
+// `plain` : liste sans pictogramme de langue, avec un chevron, pour l'écran de connexion.
+export default function LanguageSelector({ className = '', alignEnd = false, plain = false }) {
   const { language, setLanguage, t } = useTranslation();
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
@@ -77,14 +78,18 @@ export default function LanguageSelector({ className = '', alignEnd = false }) {
           </ul>
         )}
       </div>
-      <label className="hidden items-center gap-2 lg:inline-flex">
-        <Languages className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+      <label className={`hidden items-center gap-2 lg:inline-flex${plain ? ' relative' : ''}`}>
+        {plain
+          ? <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-slate-500" aria-hidden="true" />
+          : <Languages className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />}
         <span className="sr-only">{t('language.select')}</span>
         <select
           value={language}
           onChange={event => setLanguage(event.target.value)}
           aria-label={t('language.select')}
-          className="min-w-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          className={`min-w-0 cursor-pointer rounded-lg border bg-white outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 ${plain
+            ? 'h-9 appearance-none border-slate-300 pl-3 pr-9 text-sm text-slate-800'
+            : 'border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-700'}`}
         >
           {supportedLanguages.map(code => (
             <option key={code} value={code}>

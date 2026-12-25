@@ -1,18 +1,21 @@
+import { getTodayDateString } from '../utils/localDate';
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
 import { EMPTY_DECISION, decisionErrors } from '../utils/accessDecision';
+import { isFieldWorkerRole } from '../utils/projectScope';
 
 // Sas d'entrée par code chantier : décision de l'administrateur sur une demande (salarié ou mission),
 // et actions sur un intérimaire (ajout / transfert, clôture, passage en salarié).
 // Le serveur refait tous les contrôles (droits, places de la formule, dates).
 
 const TYPES = ['permanent', 'interim', 'external'];
-const todayIso = () => new Date().toISOString().slice(0, 10);
-const inputClass = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-200';
+const todayIso = () => getTodayDateString();
+const inputClass = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200';
 
-// Champs de la décision (contrôlés) : type, date de fin d'une mission, autres chantiers d'un salarié.
-export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, projects = [], missionQuota = null, showErrors = false }) {
+// Champs de la décision (contrôlés) : rôle (si `roles`), équipe, type, date de fin d'une mission, autres
+// chantiers d'un salarié. Un chef d'équipe a toujours une équipe ; direction et bureau n'en ont pas.
+export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, roles = null, teams = [], projects = [], missionQuota = null, showErrors = false }) {
   const missionLimit = missionQuota?.limit ?? null;
   const missionsFull = missionLimit != null && missionQuota.used >= missionLimit;
   const errors = showErrors ? decisionErrors(value) : [];
@@ -24,13 +27,40 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, proj
   });
   return (
     <div className="space-y-3">
+      {roles && (
+        <div>
+          <label htmlFor="access-role" className="mb-1 block text-xs font-semibold text-slate-700">{t('access.role')}</label>
+          <select id="access-role" value={value.terrainRole} onChange={event => set({ terrainRole: event.target.value })} className={inputClass}>
+            {roles.map(role => <AccessRoleOption key={role.terrainRole} t={t} role={role} value={role.terrainRole} />)}
+          </select>
+        </div>
+      )}
+      {isFieldWorkerRole(value.terrainRole) && (
+        <div>
+          <label htmlFor="access-team" className="mb-1 block text-xs font-semibold text-slate-700">{t('access.team')}</label>
+          <select
+            id="access-team"
+            value={value.teamId}
+            onChange={event => set({ teamId: event.target.value })}
+            className={inputClass}
+            aria-invalid={errors.includes('teamId:required') || undefined}
+          >
+            <option value="">{t('access.noTeam')}</option>
+            {teams.map(team => <option key={team.firestoreId} value={team.firestoreId}>{team.name}</option>)}
+          </select>
+          <p className="mt-1 text-xs text-slate-500">{t('access.teamHint')}</p>
+          {errors.includes('teamId:required') && (
+            <p className="mt-1 text-xs font-semibold text-red-600" role="alert">{t('access.teamRequired')}</p>
+          )}
+        </div>
+      )}
       <fieldset className="space-y-2">
         <legend className="mb-1 text-xs font-bold text-slate-800">{t('access.typeLabel')}</legend>
         {TYPES.map(type => (
           <label
             key={type}
             className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors ${
-              value.type === type ? 'border-indigo-300 bg-indigo-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
+              value.type === type ? 'border-blue-300 bg-blue-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
             <input
@@ -39,7 +69,7 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, proj
               value={type}
               checked={value.type === type}
               onChange={() => set({ type, ...(type === 'permanent' ? { endAt: '' } : { extraProjectCodes: [] }) })}
-              className="mt-0.5 h-4 w-4 text-indigo-600"
+              className="mt-0.5 h-4 w-4 text-blue-600"
             />
             <span>
               <span className="block text-sm font-semibold text-slate-900">{t(`access.type.${type}`)}</span>
@@ -58,12 +88,15 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, proj
                 type="checkbox"
                 checked={value.extraProjectCodes.includes(project.code)}
                 onChange={() => toggleProject(project.code)}
-                className="h-4 w-4 rounded text-indigo-600"
+                className="h-4 w-4 rounded text-blue-600"
               />
               <span className="min-w-0 truncate">{project.name}</span>
-              <span className="font-mono text-[11px] text-slate-400">{project.code}</span>
+              <span className="font-mono text-[11px] text-slate-500">{project.code}</span>
             </label>
           ))}
+          {value.terrainRole === 'chef_equipe' && value.extraProjectCodes.length > 0 && (
+            <p className="text-xs text-slate-600">{t('access.leadExtraHint')}</p>
+          )}
         </fieldset>
       )}
 
@@ -97,11 +130,18 @@ export function AccessDecisionFields({ t, value = EMPTY_DECISION, onChange, proj
   );
 }
 
+// Option de rôle : grisée avec son motif (formule Pro, ou aucune équipe à diriger).
+export function AccessRoleOption({ t, role, value }) {
+  const reason = role.proOnly ? ` · ${t('billing.proOnly')}` : role.needsTeam ? ` · ${t('access.needsTeam')}` : '';
+  return <option value={value} disabled={role.disabled}>{`${t(role.label)}${reason}`}</option>;
+}
+
 function FooterButton({ tone = 'primary', busy = false, disabled = false, onClick, children }) {
   const tones = {
-    primary: 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm shadow-indigo-600/20',
+    primary: 'bg-blue-600 text-white hover:bg-blue-700',
     danger: 'bg-red-50 text-red-600 hover:bg-red-100',
-    ghost: 'text-slate-500 hover:bg-slate-200/60 hover:text-slate-800',
+    ghost: 'app-key',
+    cancel: 'app-cancel',
   };
   return (
     <button
@@ -117,7 +157,7 @@ function FooterButton({ tone = 'primary', busy = false, disabled = false, onClic
 }
 
 // Demande d'un compte déjà validé : valider comme salarié, garder en mission, ou refuser.
-export default function AccessDecisionSheet({ t, request, projects = [], missionQuota = null, busy = false, onConfirm, onReject, onClose }) {
+export default function AccessDecisionSheet({ t, request, roles = null, teams = [], projects = [], missionQuota = null, busy = false, onConfirm, onReject, onClose }) {
   const [decision, setDecision] = useState(EMPTY_DECISION);
   const [submitted, setSubmitted] = useState(false);
   const invalid = decisionErrors(decision).length > 0;
@@ -136,7 +176,7 @@ export default function AccessDecisionSheet({ t, request, projects = [], mission
         <div className="flex flex-wrap items-center justify-between gap-2">
           <FooterButton tone="danger" disabled={busy} onClick={onReject}>{t('access.reject')}</FooterButton>
           <div className="flex flex-wrap items-center gap-2">
-            <FooterButton tone="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</FooterButton>
+            <FooterButton tone="cancel" disabled={busy} onClick={onClose}>{t('common.cancel')}</FooterButton>
             <FooterButton busy={busy} onClick={confirm}>
               {busy ? t('common.saving') : t(decision.type === 'permanent' ? 'access.confirmEmployee' : 'access.confirmMission')}
             </FooterButton>
@@ -157,7 +197,7 @@ export default function AccessDecisionSheet({ t, request, projects = [], mission
             </>
           )}
         </dl>
-        <AccessDecisionFields t={t} value={decision} onChange={setDecision} projects={projects} missionQuota={missionQuota} showErrors={submitted} />
+        <AccessDecisionFields t={t} value={decision} onChange={setDecision} roles={roles} teams={teams} projects={projects} missionQuota={missionQuota} showErrors={submitted} />
       </div>
     </Sheet>
   );
@@ -207,7 +247,7 @@ export function MissionSheet({ t, member, projects = [], busy = false, onAssign,
             <legend className="mb-1 text-xs font-semibold text-slate-700">{t('access.modeLabel')}</legend>
             {['add', 'transfer'].map(option => (
               <label key={option} className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
-                <input type="radio" name="mission-mode" value={option} checked={mode === option} onChange={() => setMode(option)} className="mt-0.5 h-4 w-4 text-indigo-600" />
+                <input type="radio" name="mission-mode" value={option} checked={mode === option} onChange={() => setMode(option)} className="mt-0.5 h-4 w-4 text-blue-600" />
                 <span>
                   <span className="block font-semibold text-slate-900">{t(`access.mode.${option}`)}</span>
                   <span className="block text-xs text-slate-500">{t(`access.modeHint.${option}`)}</span>

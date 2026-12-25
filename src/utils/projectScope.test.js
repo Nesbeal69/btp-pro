@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  hasFullProjectAdminRights,
   companyChantiers,
   isCompanyChantier,
   PROJECT_TEAM_COLLECTION,
@@ -14,6 +15,7 @@ import {
   getPrivateProfileUids,
   getReadableProjectMemberships,
   canManageProjectScope,
+  roleDependsOnProject,
   filterProjectReclamationsForTeams,
   filterProjectTeamRecords,
   filterProjectTeamRecordsIncludingOwn,
@@ -514,4 +516,32 @@ test('company chantiers: attached, paid by the company or created by its owner (
   assert.equal(isCompanyChantier({ billingCompanyId: 'co-1' }, { companyId: '' }), false);
   assert.equal(isCompanyChantier({ createdByUid: '' }, { companyId: 'co-1', ownerUid: '' }), false);
   assert.deepEqual(companyChantiers(null, company), []);
+});
+
+test('full admin rights exclude site direction and assigned conductors', () => {
+  const user = { uid: 'u', status: 'approved' };
+  const member = extra => ({ userUid: 'u', projectCode: 'SITE', status: 'approved', chantierRole: 'member', ...extra });
+  const project = { code: 'SITE', createdByUid: 'boss' };
+  const company = { ...project, mode: 'company', companyId: 'co', conductorIds: ['u'] };
+  assert.equal(hasFullProjectAdminRights(project, user, member({ chantierRole: 'admin' })), true);
+  assert.equal(hasFullProjectAdminRights(project, user, member({ terrainRole: 'direction_chantier' })), false);
+  assert.equal(hasFullProjectAdminRights({ ...project, createdByUid: 'u' }, user, member()), true);
+  assert.equal(hasFullProjectAdminRights(company, { ...user, companyId: 'co', companyRole: 'company_admin' }, member()), true);
+  assert.equal(hasFullProjectAdminRights(company, { ...user, companyId: 'co', companyRole: 'conducteur_travaux' }, member()), false);
+});
+
+test('attente de la fiche du chantier : seulement quand elle peut changer le rôle', () => {
+  const uid = 'u';
+  const project = extra => ({ code: 'P1', mode: 'company', companyId: 'c', ...extra });
+  const member = { userUid: uid, projectCode: 'P1', status: 'approved', chantierRole: 'member', terrainRole: 'compagnon' };
+  const admin = { ...member, chantierRole: 'admin' };
+  const user = extra => ({ uid, status: 'approved', ...extra });
+  assert.equal(roleDependsOnProject(user(), member), false);
+  assert.equal(roleDependsOnProject(user(), admin), false);
+  assert.equal(roleDependsOnProject(user({ companyRole: 'company_admin', companyId: 'c' }), member), true);
+  assert.equal(roleDependsOnProject(user({ companyRole: 'conducteur_travaux', companyId: 'c' }), admin), true);
+  assert.equal(roleDependsOnProject(user({ accountTier: 'creator' }), member), true);
+  // Administrateur par son adhésion : même réponse avec ou sans la fiche.
+  assert.equal(canManageProjectScope({ code: 'P1' }, user(), admin), true);
+  assert.equal(canManageProjectScope(project(), user(), admin), true);
 });

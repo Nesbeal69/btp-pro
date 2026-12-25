@@ -11,7 +11,7 @@ import {
 } from './companyEquipment';
 
 const VIEW_ICONS = { people: Users, depot: Warehouse, loans: Undo2, mine: UserCheck };
-const selectClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
+const selectClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100';
 
 export function CompanyToolRow({ t, locale, tool, uid, manager, toRecover = false, projectName, onAction }) {
   const holder = String(tool.assignedUid || '').trim();
@@ -25,7 +25,7 @@ export function CompanyToolRow({ t, locale, tool, uid, manager, toRecover = fals
         <span className="inline-flex items-center gap-1">
           {isAtDepot(tool)
             ? <><Warehouse className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.company.atDepot')}
-              {tool.lastSeenProjectCode && <span data-last-seen className="text-slate-400">· {t('tools.company.lastSeen', { project: projectName(tool.lastSeenProjectCode) })}</span>}</>
+              {tool.lastSeenProjectCode && <span data-last-seen className="text-slate-500">· {t('tools.company.lastSeen', { project: projectName(tool.lastSeenProjectCode) })}</span>}</>
             : <><Building2 className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.company.location', { project: projectName(tool.projectCode) })}</>}
         </span>
         {toRecover && (
@@ -40,12 +40,12 @@ export function CompanyToolRow({ t, locale, tool, uid, manager, toRecover = fals
       <span className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
         <ConditionBadge t={t} condition={toolCondition(tool)} />
         {manager && !onActiveLoan(tool) && (
-          <button type="button" onClick={() => onAction('assign', tool)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700">
+          <button type="button" onClick={() => onAction('assign', tool)} className="app-key inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold">
             <UserCheck className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.company.actions.assign')}
           </button>
         )}
         {manager && holder && !onActiveLoan(tool) && (
-          <button type="button" onClick={() => onAction('restitution', tool)} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${toRecover ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100' : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'}`}>
+          <button type="button" onClick={() => onAction('restitution', tool)} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${toRecover ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100' : 'app-key'}`}>
             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('tools.company.actions.restitution')}
           </button>
         )}
@@ -76,7 +76,7 @@ function AssignHolderSheet({ t, tool, people, onClose, onConfirm }) {
       closeLabel={t('tools.actions.close')}
       footer={(
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <SheetButton tone="ghost" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
+          <SheetButton tone="cancel" onClick={onClose}>{t('tools.actions.cancel')}</SheetButton>
           <SheetButton busy={busy} disabled={!personUid} onClick={confirm}>{t('tools.company.assignSheet.confirm')}</SheetButton>
         </div>
       )}
@@ -156,7 +156,7 @@ export default function CompanyEquipmentView({ t, locale, setup, uid, teamLead =
   return (
     <div className="space-y-4 pb-24 md:space-y-5">
       <header className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm"><Wrench className="h-5 w-5" aria-hidden="true" /></span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm"><Wrench className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
           <h2 className="text-lg font-black text-slate-900 md:text-xl">{t('tools.company.title')}</h2>
           <p className="text-xs text-slate-500 md:text-sm">{t('tools.company.subtitle')}</p>
@@ -175,7 +175,7 @@ export default function CompanyEquipmentView({ t, locale, setup, uid, teamLead =
               aria-selected={currentView === key}
               data-view={key}
               onClick={() => setView(key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${currentView === key ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'}`}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${currentView === key ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300'}`}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {t(`tools.company.views.${key}`)} <span className="tabular-nums opacity-80">{count}</span>
             </button>
@@ -199,8 +199,8 @@ export default function CompanyEquipmentView({ t, locale, setup, uid, teamLead =
             {groups.map(group => (
               <article key={group.uid} data-holder={group.uid} className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${group.toRecover ? 'border-red-200' : 'border-slate-200'}`}>
                 <h3 className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-sm font-black text-slate-900 md:px-4">
-                  <UserCheck className="h-4 w-4 text-indigo-500" aria-hidden="true" /> {group.name}
-                  <span className="text-xs font-semibold text-slate-400">· {group.tools.length}</span>
+                  <UserCheck className="h-4 w-4 text-blue-500" aria-hidden="true" /> {group.name}
+                  <span className="text-xs font-semibold text-slate-500">· {group.tools.length}</span>
                 </h3>
                 <ul className="divide-y divide-slate-100">
                   {group.tools.map(tool => <CompanyToolRow key={tool.firestoreId} {...rowProps} tool={tool} toRecover={group.toRecover} />)}
@@ -210,7 +210,7 @@ export default function CompanyEquipmentView({ t, locale, setup, uid, teamLead =
           </div>
         )
       ) : shown.length === 0 ? <Empty t={t} view={currentView} /> : (
-        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <ul className="divide-y divide-slate-100 overflow-hidden app-panel">
           {shown.map(tool => (
             <CompanyToolRow key={tool.firestoreId} {...rowProps} tool={tool} toRecover={Boolean(activeUids) && Boolean(tool.assignedUid) && !activeUids.has(tool.assignedUid)} />
           ))}

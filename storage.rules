@@ -1,6 +1,21 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Intérimaire ou externe : accès jusqu'à la fin du jour endAt (AAAA-MM-JJ), sans attendre la
+    // clôture nocturne. Le jour se termine à 23 h UTC (minuit à Paris en hiver, 1 h en été) : jamais coupé avant la
+    // fin de la journée. Date illisible = accès refusé. Sans endAt, salarié ou administrateur du chantier (épargné
+    // aussi par closeExpiredMissions) : inchangé.
+    function missionAccessOpen(member) {
+      return !(member.get('assignmentType', '') in ['interim', 'external'])
+        || member.get('endAt', null) == null
+        || member.get('chantierRole', '') == 'admin'
+        || missionDayOpen(member.endAt.split('-'));
+    }
+
+    function missionDayOpen(day) {
+      return request.time < timestamp.date(int(day[0]), int(day[1]), int(day[2])) + duration.value(23, 'h');
+    }
+
     function projectMember(projectCode) {
       return request.auth != null
         && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
@@ -8,7 +23,8 @@ service firebase.storage {
         && firestore.exists(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode))
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.status == 'approved'
         && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.userUid == request.auth.uid
-        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.projectCode == projectCode;
+        && firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.projectCode == projectCode
+        && missionAccessOpen(firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data);
     }
 
     // Documents du chantier : la fiche Firestore chantiers/{code}/documents/{id} porte le partage.
@@ -17,7 +33,15 @@ service firebase.storage {
       let membership = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
       return membership.status == 'approved'
         && membership.userUid == request.auth.uid
-        && membership.projectCode == projectCode;
+        && membership.projectCode == projectCode
+        && missionAccessOpen(membership);
+    }
+
+    // Quitus : à partir de la première formule payante (même définition que projectHasPaidTabs, firestore.rules).
+    // Vérifié à la lecture seulement : un envoi utilise déjà les deux lectures Firestore permises. En Essentiel, un
+    // fichier envoyé vers un ancien brouillon n'est donc ni lisible, ni rattachable (firestore.rules refuse l'écriture).
+    function chantierHasPaidTabs(projectCode) {
+      return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)).data.get('billingPlan', 'essentiel') != 'essentiel';
     }
 
     function chantierDocManager(projectCode) {
@@ -49,12 +73,15 @@ service firebase.storage {
           || chantierDocManager(projectCode)
         );
       // Envoi unique par le propriétaire de la fiche, tant qu'elle est « pending » : taille et type déclarés.
+      // quotaReserved est posé par la Cloud Function reserveDocumentUpload : place comptée dans la formule, chantier
+      // ni archivé ni en lecture seule.
       allow create: if request.auth != null
         && resource == null
         && approvedChantierMember(projectCode)
         && chantierDoc(projectCode, itemId).ownerId == request.auth.uid
         && chantierDoc(projectCode, itemId).kind == 'file'
         && chantierDoc(projectCode, itemId).uploadState == 'pending'
+        && chantierDoc(projectCode, itemId).get('quotaReserved', false) == true
         && chantierDoc(projectCode, itemId).storagePath == 'chantierDocs/' + projectCode + '/' + itemId + '/' + fileName
         && request.resource.size == chantierDoc(projectCode, itemId).size
         && request.resource.size <= 25 * 1024 * 1024
@@ -63,10 +90,80 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Logo d'un en-tête de quitus : envoyé une fois, par la personne qui vient de l'enregistrer dans le dossier (droit
+    // contrôlé par firestore.rules). Jamais remplacé ni supprimé : un quitus signé peut y faire référence.
+    match /quitusLogos/{projectCode}/{formId}/{fileName} {
+      function logoForm() {
+        return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data;
+      }
+
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && chantierHasPaidTabs(projectCode);
+      allow create: if request.auth != null && resource == null
+        && request.resource.size < 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && approvedChantierMember(projectCode)
+        && logoForm().header.logo == 'quitusLogos/' + projectCode + '/' + formId + '/' + fileName
+        && logoForm().updatedBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Photos d'un quitus : ajoutées ou retirées tant qu'il est en brouillon, figées dès la signature.
+    // Deux lectures Firestore par écriture (adhésion et quitus), une par lecture.
+    match /quitus/{projectCode}/{quitusId}/{fileName} {
+      function draftQuitus() {
+        return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitus/$(quitusId)).data.status == 'draft';
+      }
+
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && chantierHasPaidTabs(projectCode);
+      allow create: if request.auth != null && resource == null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && approvedChantierMember(projectCode) && draftQuitus();
+      allow delete: if request.auth != null && approvedChantierMember(projectCode) && draftQuitus();
+      allow update: if false;
+    }
+
+    // Photo d'une mise à jour de réclamation : lue et envoyée par qui voit cette réclamation (administrateur, équipe
+    // visée, auteur, répartiteur ; même définition que firestore.rules). Jamais remplacée ni supprimée : elle fait
+    // partie de l'historique. Deux lectures Firestore par requête : l'adhésion et la réclamation.
+    match /reclamations/{projectCode}/{reclamationId}/{fileName} {
+      // `reading` : une réclamation de chantier (sans équipe) se lit par tous, sans ouvrir l'ajout de photo.
+      function seesReclamation(reading) {
+        let member = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
+        let item = firestore.get(/databases/(default)/documents/reclamations/$(reclamationId)).data;
+        let teamId = member.get('teamId', null);
+        let targets = item.get('targetTeamIds', []);
+        let allowed = member.get('allowedTeamIds', []);
+        let role = member.get('terrainRole', '');
+        return item.projectCode == projectCode
+          && (
+            member.get('chantierRole', '') == 'admin'
+            || role == 'direction_chantier'
+            || (teamId is string && teamId != '' && (item.get('teamId', null) == teamId || (targets is list && teamId in targets)))
+            || (reading && item.get('teamId', null) == null && targets == [] && item.get('scopeType', null) == 'project')
+            || (role != 'chef_equipe' && (
+              item.get('createdByUid', '') == request.auth.uid
+              || (item.get('teamId', null) in [null, ''] && targets in [null, []] && item.get('scopeType', null) == null)
+              || (member.get('canDispatchReclamations', false) == true && (
+                role == 'bureau_coordination'
+                || (allowed is list && (item.get('teamId', null) in allowed || (targets is list && targets.hasAny(allowed))))
+              ))
+            ))
+          );
+      }
+
+      allow read: if request.auth != null && approvedChantierMember(projectCode) && seesReclamation(true);
+      allow create: if request.auth != null && resource == null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && approvedChantierMember(projectCode) && seesReclamation(false);
+      allow update, delete: if false;
+    }
+
     match /rehab/{projectCode}/{uid}/{mediaId} {
-      allow read: if request.auth != null && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2'
+      allow read: if request.auth != null && request.auth.token.get('rehab', false) == true
         && projectMember(projectCode);
-      allow create: if request.auth != null && request.auth.uid == 'FKVFRhISFZNJ33Ohz5OIAjUWGKj2'
+      allow create: if request.auth != null && request.auth.token.get('rehab', false) == true
         && resource == null && projectMember(projectCode) && uid == request.auth.uid
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');

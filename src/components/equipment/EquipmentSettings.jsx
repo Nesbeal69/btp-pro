@@ -21,12 +21,12 @@ export function EquipmentManagersForm({ t, people, managerUids, busy = false, on
         <Users className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> {t('tools.settings.managers.title')}
       </p>
       <p className="text-xs text-slate-500">{t('tools.settings.managers.hint')}</p>
-      {people.length === 0 ? <p className="text-xs italic text-slate-400">{t('tools.settings.managers.empty')}</p> : (
+      {people.length === 0 ? <p className="text-xs italic text-slate-500">{t('tools.settings.managers.empty')}</p> : (
         <ul className="grid gap-1 sm:grid-cols-2">
           {people.map(person => (
             <li key={person.uid}>
               <label className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm text-slate-700 hover:bg-slate-50">
-                <input type="checkbox" data-manager={person.uid} checked={selected.has(person.uid)} onChange={() => toggle(person.uid)} className="h-4 w-4 accent-indigo-600" />
+                <input type="checkbox" data-manager={person.uid} checked={selected.has(person.uid)} onChange={() => toggle(person.uid)} className="h-4 w-4 accent-blue-600" />
                 <span className="truncate">{person.name}</span>
               </label>
             </li>
@@ -51,7 +51,7 @@ export function ModeChangeAlert({ t, activeLoans = 0, assignedTools = 0 }) {
   );
 }
 
-// Paramètres de l'outillage dans « Entreprise / Projet » (administrateur d'entreprise) : mode de gestion,
+// Paramètres de l'outillage dans l'onglet Entreprise (administrateur d'entreprise) : mode de gestion,
 // changement confirmé (prêts en cours et outils confiés signalés), gestionnaires du parc.
 export default function EquipmentSettings({ t, projectCode, call, onNotify }) {
   const [setup, setSetup] = useState(null);
@@ -117,9 +117,9 @@ export default function EquipmentSettings({ t, projectCode, call, onNotify }) {
   };
 
   return (
-    <section aria-labelledby={titleId} data-equipment-settings className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section aria-labelledby={titleId} data-equipment-settings className="space-y-3 app-panel p-4">
       <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Wrench className="h-4 w-4" aria-hidden="true" /></span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Wrench className="h-4 w-4" aria-hidden="true" /></span>
         <div className="min-w-0">
           <h3 id={titleId} className="text-sm font-black text-slate-900">{t('tools.settings.title')}</h3>
           <p className="text-xs text-slate-500">{t('tools.settings.subtitle')}</p>
@@ -138,12 +138,12 @@ export default function EquipmentSettings({ t, projectCode, call, onNotify }) {
               data-mode={choice}
               disabled={Boolean(busy) || current}
               onClick={() => save(choice)}
-              className={`flex min-w-0 flex-col gap-1 rounded-xl border p-3 text-left transition disabled:cursor-default ${current ? 'border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-100' : 'border-slate-200 bg-white hover:border-indigo-300'}`}
+              className={`flex min-w-0 flex-col gap-1 rounded-xl border p-3 text-left transition disabled:cursor-default ${current ? 'border-blue-500 bg-blue-50/60 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-blue-300'}`}
             >
               <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Icon className={`h-4 w-4 ${current ? 'text-indigo-600' : 'text-slate-400'}`} aria-hidden="true" />
+                <Icon className={`h-4 w-4 ${current ? 'text-blue-600' : 'text-slate-500'}`} aria-hidden="true" />
                 {t(`tools.mode.onboarding.${choice}.title`)}
-                {current && <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.settings.current')}</span>}
+                {current && <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-blue-700"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />{t('tools.settings.current')}</span>}
               </span>
               <span className="text-xs text-slate-600">{t(`tools.mode.onboarding.${choice}.description`)}</span>
             </button>
