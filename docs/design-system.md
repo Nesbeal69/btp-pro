@@ -111,5 +111,5 @@ Ordre d'une page : `PageHeader`, `StatStrip`, barre de filtres, tableau ou liste
 
 ## 4. Prévu pour la suite
 
-- **« Ma journée » et vue multi-chantiers** : `NAV_GROUPS` a un groupe `scope`, utilisé aujourd'hui par Entreprise. `PlanningTable` accepte `projectNames` et affiche alors une colonne Chantier.
+- **« Ma journée » et vue multi-chantiers** : `NAV_GROUPS` a un groupe `scope`, vide, donc invisible aujourd'hui (Entreprise et Projet sont dans « Gestion », avec Comptes). `PlanningTable` accepte `projectNames` et affiche alors une colonne Chantier.
 - **Ordres de travail (`workOrders`)** : le tableau lit des lignes neutres (`planRow`, avec `kind` et `projectCode`). Un `workOrderRow` de même forme suffira ; aucune collection n'est créée ni lue pour l'instant.

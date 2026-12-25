@@ -6090,9 +6090,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   // Modules accessibles à ce compte : barre latérale (ordinateur) ou menu (mobile).
   const headerNavItems = [
-    { tab: 'company', label: t('nav.company'), Icon: Building2, visible: canSeeCompany, group: 'scope', tag: t('nav.companyBadge') },
     { tab: 'dashboard', label: t('nav.home'), Icon: Home, primary: true, visible: true, group: 'home' },
-    { tab: 'project', label: t('nav.project'), Icon: HardHat, visible: hasProjectAccess, group: 'home' },
     { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, visible: hasAccess('planning') },
     { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, visible: hasAccess('reclamations') },
     { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, visible: hasAccess('requests') },
@@ -6102,6 +6100,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'quitus', label: t('nav.quitus'), Icon: ClipboardSignature, visible: hasAccess('quitus'), locked: isTabLocked('quitus') },
     { tab: 'documents', label: t('nav.documents'), Icon: FolderOpen, visible: hasAccess('documents') },
     { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
+    { tab: 'company', label: t('nav.company'), Icon: Building2, visible: canSeeCompany, group: 'management', companyWide: true, tag: t('nav.companyBadge') },
+    { tab: 'project', label: t('nav.project'), Icon: HardHat, visible: hasProjectAccess, group: 'management' },
     { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, visible: rehabEnabled },
   ].filter(item => item.visible);
