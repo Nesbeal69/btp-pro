@@ -9,6 +9,7 @@ const { defineSecret, defineString } = require("firebase-functions/params");
 const projectAdmin = require("./projectAdmin");
 const accountAdmin = require("./accountAdmin");
 const { appCheckEnforced, requireCallRate } = require("./callGuard");
+const { emailUnconfirmed } = require("./emailConfirmation");
 const stripeBilling = require("./stripeBilling");
 const onboarding = require("./onboarding");
 const companyAdmin = require("./companyAdmin");
@@ -47,12 +48,14 @@ const invalidTokenCodes = new Set([
 // Mutations soumises aux limites de la formule : le serveur est la seule source de vérité.
 const callableOptions = { region, enforceAppCheck: appCheckEnforced() };
 function adminCallable(handler, options = () => undefined) {
-  return onCall(callableOptions, request => {
+  return onCall(callableOptions, async request => {
     requireCallRate(request);
-    return handler(db, request.auth, request.data || {}, options());
+    return handler(db, request.auth, request.data || {}, await options(request));
   });
 }
 const authAdmin = () => ({ authAdmin: require("firebase-admin/auth").getAuth() });
+// Créateur à l'adresse non confirmée : ni validation de membre, ni abonnement (emailConfirmation.js).
+const emailState = async request => ({ emailUnconfirmed: await emailUnconfirmed(request.auth, authAdmin().authAdmin) });
 const bucketAdmin = () => ({ bucket: require("firebase-admin/storage").getStorage().bucket() });
 exports.createChantier = adminCallable(projectAdmin.createChantier);
 exports.updateChantierDetails = adminCallable(projectAdmin.updateChantierDetails);
@@ -63,15 +66,17 @@ exports.updateMemberAssignment = adminCallable(projectAdmin.updateMemberAssignme
 exports.revokeMember = adminCallable(projectAdmin.revokeMember);
 exports.updateMemberPermissions = adminCallable(projectAdmin.updateMemberPermissions);
 exports.updateMemberProfile = adminCallable(projectAdmin.updateMemberProfile);
-exports.approveMember = adminCallable(projectAdmin.approveMember);
+exports.approveMember = adminCallable(projectAdmin.approveMember, emailState);
 // Refus d'une inscription et suppression de son compte : fiche, coordonnées et compte de connexion ensemble.
 exports.rejectAccount = adminCallable(accountAdmin.rejectAccount, authAdmin);
 exports.deleteMyAccount = adminCallable(accountAdmin.deleteMyAccount, authAdmin);
+// Mot de passe oublié sans accès à sa boîte mail : lien remis au membre par l'administrateur de son chantier.
+exports.createPasswordLink = adminCallable(accountAdmin.createPasswordLink, authAdmin);
 // Sas d'entrée par code chantier : intérim / mission, politique d'entrée.
 exports.assignInterim = adminCallable(projectAdmin.assignInterim);
 exports.endMission = adminCallable(projectAdmin.endMission);
 exports.promoteToEmployee = adminCallable(projectAdmin.promoteToEmployee);
-exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy);
+exports.setChantierEntryPolicy = adminCallable(projectAdmin.setChantierEntryPolicy, emailState);
 
 // Outillage de l'entreprise : transfert entre chantiers et dépôt ; entreprise posée à la création.
 exports.transferEquipment = adminCallable(equipmentAdmin.transferEquipment);
@@ -209,11 +214,11 @@ function stripeConfig({ withWebhookSecret = false } = {}) {
   return config;
 }
 
-function billingCallable(handler) {
+function billingCallable(handler, options = () => undefined) {
   return onCall({ ...callableOptions, secrets: [stripeSecretKey] }, async request => {
     requireCallRate(request);
     try {
-      return await handler(db, request.auth, request.data || {}, stripeConfig());
+      return await handler(db, request.auth, request.data || {}, stripeConfig(), await options(request));
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Stripe : échec de l'appel", { message: error?.message, stripe: error?.stripe });
@@ -221,7 +226,7 @@ function billingCallable(handler) {
     }
   });
 }
-exports.createCheckoutSession = billingCallable(stripeBilling.createCheckoutSession);
+exports.createCheckoutSession = billingCallable(stripeBilling.createCheckoutSession, emailState);
 exports.createPortalSession = billingCallable(stripeBilling.createPortalSession);
 exports.getBillingOffers = billingCallable(stripeBilling.getBillingOffers);
 exports.stripeWebhook = onRequest(

@@ -2,6 +2,7 @@
 // Seul le numéro d'étape passe dans l'URL ; les réponses restent en mémoire et disparaissent au rechargement.
 import { DETAIL_LIMITS, PROJECT_TYPES } from './chantierDetails.js';
 import { ONBOARDING_PATHS, companyErrors } from './onboarding.js';
+import { isValidMobile } from './phone.js';
 
 // Une question par écran. Créer un chantier demande en plus l'usage (Essentiel ou Entreprise), car
 // l'accueil du compte (startOnboarding) se termine avec l'inscription.
@@ -50,17 +51,6 @@ export function isValidSignupCode(value) {
   return CODE_PATTERN.test(normalizeSignupCode(value));
 }
 
-// Numéro français à 10 chiffres groupé par deux ; tout autre numéro est laissé tel que saisi.
-export function formatSignupPhone(value) {
-  const digits = String(value ?? '').replace(/[\s.-]/g, '');
-  return /^0\d{9}$/.test(digits) ? digits.match(/\d{2}/g).join(' ') : clean(value);
-}
-
-function isValidPhone(value) {
-  const compact = String(value).replace(/[\s().-]/g, '');
-  return /^0\d{9}$/.test(compact) || /^(?:\+|00)[1-9]\d{7,14}$/.test(compact);
-}
-
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Erreurs d'une étape : { champ: motif }, traduites par « signup.errors.<motif> ».
@@ -87,7 +77,7 @@ export function signupStepErrors(step, form) {
   } else if (id === 'contact') {
     if (!clean(form.firstName)) errors.firstName = 'required';
     if (!clean(form.lastName)) errors.lastName = 'required';
-    if (clean(form.phone) && !isValidPhone(form.phone)) errors.phone = 'phoneInvalid';
+    if (clean(form.phone) && !isValidMobile(form.phone)) errors.phone = 'phoneInvalid';
     if (!clean(form.email)) errors.email = 'required';
     else if (!EMAIL_PATTERN.test(clean(form.email))) errors.email = 'emailInvalid';
   } else if (id === 'password') {

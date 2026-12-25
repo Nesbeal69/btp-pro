@@ -223,7 +223,8 @@ test("28 : l'identité d'une personne qui travaille aussi ailleurs ne se modifie
   await seedMember(uid, code);
   await updateMemberProfile(db, owner, { projectCode: code, userUid: uid, name: "Corrigé", phone: "0611111111" });
   assert.equal((await data(`users/${uid}`)).name, "Corrigé");
-  assert.equal((await data(`userPrivateContacts/${uid}`)).phone, "0611111111");
+  assert.equal((await data(`userPrivateContacts/${uid}`)).phone, "06 11 11 11 11");
+  await rejectsWith(updateMemberProfile(db, owner, { projectCode: code, userUid: uid, phone: "01 23 45 67 89" }), "invalid-profile");
   await rejectsWith(updateMemberProfile(db, owner, { projectCode: code, userUid: uid, photoURL: "javascript:alert(1)" }), "invalid-profile");
   const other = await seedProject("ident-other");
   await seedMember(uid, other.code);

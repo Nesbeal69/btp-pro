@@ -6,6 +6,8 @@
 const { randomInt } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
+const { requireConfirmedEmail } = require("./emailConfirmation");
+const { normalizeMobile } = require("./phone");
 const {
   ALL_TERRAIN_ROLES, LIMIT_REASONS, NON_FIELD_TERRAIN_ROLES, PILOT_TERRAIN_ROLES, PLAN_IDS, accountPlanId, allowedTerrainRoles, companyPlanId, countsTowardQuota, exceeds, isFullPlan,
   isArchived, isClosed, isReadOnly, projectPlanId,
@@ -608,7 +610,7 @@ async function extraEmployeeAssignments(tx, db, uid, memberUid, user, codes, now
 // extraProjectCodes? }. Sans terrainRole (application non rechargée) : compagnon, comme avant.
 // type « permanent » (défaut, comportement d'avant) : salarié, place comptée, vivier de l'entreprise,
 // autres chantiers possibles ; « interim » / « external » : mission bornée (date de fin), sans place.
-async function approveMember(db, auth, data = {}, { now = () => new Date() } = {}) {
+async function approveMember(db, auth, data = {}, { now = () => new Date(), emailUnconfirmed = false } = {}) {
   const uid = requireUid(auth);
   const membershipId = clean(data.membershipId);
   if (!membershipId) throw fail("invalid-argument", "invalid-membership", "Demande invalide.");
@@ -625,6 +627,7 @@ async function approveMember(db, auth, data = {}, { now = () => new Date() } = {
     if (!member) throw fail("not-found", "member-not-found", "Demande introuvable.");
     const projectCode = requireProjectCode(member.projectCode);
     const context = await loadAdminContext(tx, db, uid, projectCode);
+    requireConfirmedEmail(context.user, emailUnconfirmed);
     const { project } = context;
     requireActiveProject(project);
     if (membershipId !== `${clean(member.userUid)}_${projectCode}` || member.status !== "pending" || member.chantierRole !== "member") {
@@ -842,13 +845,15 @@ async function closeExpiredMissions(db, { now = () => new Date(), limit = 400 } 
 
 // { projectCode, autoInterim } : désactivé par défaut. Activé, une demande d'un compte déjà validé
 // est acceptée d'office comme intérimaire (sans place) ; un nouveau compte reste toujours en attente.
-async function setChantierEntryPolicy(db, auth, data = {}) {
+async function setChantierEntryPolicy(db, auth, data = {}, { emailUnconfirmed = false } = {}) {
   const uid = requireUid(auth);
   const projectCode = requireProjectCode(data.projectCode);
   if (typeof data.autoInterim !== "boolean") throw fail("invalid-argument", "invalid-policy", "Réglage invalide.");
 
   return db.runTransaction(async tx => {
-    const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
+    const { project, projectRef, user } = await loadAdminContext(tx, db, uid, projectCode);
+    // Entrée d'office : elle valide des membres à la place de l'administrateur.
+    if (data.autoInterim) requireConfirmedEmail(user, emailUnconfirmed);
     requireActiveProject(project);
     tx.update(projectRef, {
       autoInterim: data.autoInterim, entryPolicyUpdatedAt: FieldValue.serverTimestamp(), entryPolicyUpdatedBy: uid,
@@ -1130,8 +1135,9 @@ async function updateMemberProfile(db, auth, data = {}) {
       || Object.entries(tabs).some(([key, value]) => !NOTIFICATION_TABS.includes(key) || typeof value !== "boolean")) errors.push("notifTabs:invalid");
     else updates.notifTabs = tabs;
   }
-  const phone = data.phone === undefined ? null : data.phone;
-  if (phone !== null && (typeof phone !== "string" || phone.length > 64)) errors.push("phone:invalid");
+  const typedPhone = typeof data.phone === "string" ? data.phone.trim() : null;
+  const phone = data.phone === undefined ? null : normalizeMobile(typedPhone);
+  if (phone === "" && typedPhone !== "") errors.push("phone:invalid");
   if (errors.length || (!Object.keys(updates).length && phone === null)) {
     throw fail("invalid-argument", "invalid-profile", "Profil invalide.", { errors });
   }
@@ -1141,7 +1147,7 @@ async function updateMemberProfile(db, auth, data = {}) {
     if (shared) throw fail("permission-denied", "other-company-member", "Cette personne travaille aussi pour une autre entreprise.");
     if (Object.keys(updates).length) tx.update(userRef, updates);
     if (phone !== null) {
-      tx.set(db.collection("userPrivateContacts").doc(memberUid), { phone: phone.trim(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(db.collection("userPrivateContacts").doc(memberUid), { phone, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
     return { projectCode, userUid: memberUid };
   });
@@ -1149,7 +1155,9 @@ async function updateMemberProfile(db, auth, data = {}) {
 
 module.exports = {
   canAdministerProject,
+  isFullAdmin,
   loadAdminContext,
+  loadEditableMember,
   createChantier,
   updateChantierDetails,
   setChantierArchived,

@@ -68,6 +68,7 @@ const ERROR_KEYS = Object.freeze({
   'not-company-admin': 'billing.subscription.errors.notAdmin',
   'billing-not-configured': 'billing.subscription.errors.notConfigured',
   'no-billing-account': 'billing.subscription.errors.noAccount',
+  'email-not-verified': 'emailCheck.required',
 });
 
 export function billingErrorKey(error) {

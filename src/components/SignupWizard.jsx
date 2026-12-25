@@ -3,8 +3,9 @@ import { ArrowLeft, ArrowRight, Building2, Check, CircleCheck, HardHat, KeyRound
 import { DETAIL_LIMITS, PROJECT_TYPES } from '../utils/chantierDetails';
 import { COMPANY_LIMITS } from '../utils/onboarding';
 import {
-  SIGNUP_ROLES, formatSignupPhone, isValidSignupCode, normalizeSignupCode, passwordStrength, signupStepErrors, signupSteps,
+  SIGNUP_ROLES, isValidSignupCode, normalizeSignupCode, passwordStrength, signupStepErrors, signupSteps,
 } from '../utils/signupWizard';
+import { formatMobile, mobileFromEvent } from '../utils/phone';
 import { EmailInput, Field, PasswordInput, SubmitButton } from './AuthFields';
 import { checkboxClass, focusClass, inputClass, linkClass } from './authStyles';
 
@@ -208,8 +209,8 @@ function ContactStep({ t, form, update, errorOf }) {
       </div>
       <Field label={t('signup.contact.phone')} error={errorOf('phone')}>
         {field => (
-          <input {...field} type="tel" autoComplete="tel" maxLength={24} value={form.phone} onChange={text('phone')}
-            onBlur={() => update({ phone: formatSignupPhone(form.phone) })} placeholder="06 12 34 56 78" className={inputClass} />
+          <input {...field} type="tel" autoComplete="tel" maxLength={24} value={form.phone} onChange={event => update({ phone: mobileFromEvent(event) })}
+            onBlur={() => update({ phone: formatMobile(form.phone) })} placeholder="06 12 34 56 78" className={inputClass} />
         )}
       </Field>
       {form.phone.trim() && (
