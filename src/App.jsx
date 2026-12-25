@@ -46,6 +46,10 @@ const BoutonNotifications = React.lazy(() => import("./components/BoutonNotifica
 import Vitrine from './vitrine/Vitrine';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
 import DeleteAccountSection from './components/DeleteAccountSection';
+import EmailConfirmationBanner from './components/EmailConfirmationBanner';
+import PasswordLinkSection from './components/PasswordLinkSection';
+import { needsEmailConfirmation } from './utils/emailConfirmation';
+import { formatMobile, isValidMobile, mobileFromEvent } from './utils/phone';
 import { memberAccess } from './utils/memberAccess';
 import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
@@ -1740,9 +1744,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   const formatPhoneFr = (phoneStr) => {
     if (!phoneStr) return 'Non renseigné';
-    const cleaned = phoneStr.replace(/\s+/g, '');
-    const match = cleaned.match(/.{1,2}/g);
-    return match ? match.join(' ') : phoneStr;
+    return formatMobile(phoneStr);
   };
 
   // « Lundi 21 décembre 2026 », dans la langue de l'utilisateur.
@@ -4626,6 +4628,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t('accounts.invalidProfileRole'), 'error');
       return;
     }
+    // Ancien numéro (fixe, étranger) laissé tel quel : seul un numéro modifié est contrôlé.
+    const initialPhone = userModalData.initialProfile?.phone || '';
+    const phoneChanged = formatMobile(userModalData.phone) !== formatMobile(initialPhone);
+    const nextPhone = phoneChanged ? formatMobile(userModalData.phone) : initialPhone;
+    if (phoneChanged && nextPhone && !isValidMobile(nextPhone)) {
+      setUserModalData(previous => ({ ...previous, phoneInvalid: true }));
+      document.getElementById('profile-phone')?.focus();
+      return;
+    }
 
     try {
       const updatePayload = {
@@ -4652,7 +4663,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       // Coordonnées d'un autre membre : Cloud Function, avec seulement ce qui a changé.
       if (profileUid !== authenticatedUserId) {
         const before = userModalData.initialProfile || {};
-        const changes = Object.fromEntries(Object.entries({ ...updatePayload, phone: userModalData.phone.trim() })
+        const changes = Object.fromEntries(Object.entries({ ...updatePayload, phone: nextPhone })
           .filter(([key, value]) => {
             const initial = key === 'sharePhone' || key === 'restModeEnabled' ? before[key] ?? true : before[key] ?? '';
             return key === 'notifTabs' ? value !== before.notifTabs && JSON.stringify(value) !== JSON.stringify(before.notifTabs)
@@ -4667,10 +4678,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       const profileBatch = writeBatch(db);
       profileBatch.update(doc(db, "users", profileUid), updatePayload);
-      profileBatch.set(doc(db, "userPrivateContacts", profileUid), {
-        phone: userModalData.phone.trim(),
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
+      // Seulement s'il a changé : une fiche ouverte avant le chargement du numéro ne l'efface pas.
+      if (phoneChanged) {
+        profileBatch.set(doc(db, "userPrivateContacts", profileUid), {
+          phone: nextPhone,
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+      }
       await profileBatch.commit();
       const newPwd = (userModalData.password || '').trim();
       if (newPwd && userModalData.firestoreId === currentUser.firestoreId && authUser) {
@@ -5708,6 +5722,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
+  const sendConfirmationEmail = user => {
+    auth.languageCode = language;
+    return sendEmailVerification(user);
+  };
+  // Confirmée : jeton renouvelé pour que les règles et le serveur le voient tout de suite.
+  const checkEmailConfirmed = async () => {
+    await authUser.reload();
+    if (!authUser.emailVerified) return false;
+    await authUser.getIdToken(true);
+    return true;
+  };
+
   const handleRegister = async () => {
     if (signupBusyRef.current) return;
     setAuthError('');
@@ -5792,7 +5818,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       const registrationBatch = writeBatch(db);
       registrationBatch.set(doc(db, "users", authUser.uid), newUser);
       registrationBatch.set(doc(db, "userPrivateContacts", authUser.uid), {
-        phone: signup.phone.trim(),
+        phone: formatMobile(signup.phone),
         updatedAt: serverTimestamp(),
       });
       registrationBatch.set(doc(db, "userPrivateEmails", authUser.uid), {
@@ -5834,8 +5860,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       registrationCommitted = true;
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
-      // Lien de vérification envoyé sans bloquer l'inscription.
-      sendEmailVerification(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
+      // Lien de confirmation : pour qui crée un chantier seulement. Envoi manqué : le bandeau permet de le renvoyer.
+      if (isCreateMode) sendConfirmationEmail(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
       // Accueil terminé dans la foulée : entreprise créée côté serveur avec les réponses de l'inscription.
       const accountSetup = isCreateMode ? await finishSignupOnboarding(authUser.uid, chantier) : {};
       // Mot de passe et coordonnées effacés de la mémoire dès que le compte existe.
@@ -6424,6 +6450,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         onOpenBilling={canManageBilling ? () => openBillingPanel() : null}
         onLogout={handleLogout}
       />
+
+      {needsEmailConfirmation(authUser, currentUser) && (
+        <EmailConfirmationBanner t={t} onSend={() => sendConfirmationEmail(authUser)} onCheck={checkEmailConfirmed} />
+      )}
 
       {archiveDialog && (
         <ConfirmSheet
@@ -8754,14 +8784,21 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Numéro de téléphone *</label>
+                <label htmlFor="profile-phone" className="block text-xs font-semibold text-slate-700 mb-1">Numéro de téléphone</label>
                 <input 
+                  id="profile-phone"
                   type="tel" 
+                  autoComplete="off"
+                  maxLength={24}
+                  placeholder="06 12 34 56 78"
                   value={userModalData.phone} 
-                  onChange={e => setUserModalData({...userModalData, phone: e.target.value})} 
+                  onChange={e => setUserModalData({...userModalData, phone: mobileFromEvent(e), phoneInvalid: false})} 
+                  onBlur={() => setUserModalData(previous => ({ ...previous, phone: formatMobile(previous.phone) }))}
+                  aria-invalid={Boolean(userModalData.phoneInvalid)}
+                  aria-describedby={userModalData.phoneInvalid ? 'profile-phone-error' : undefined}
                   className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
-                  required 
                 />
+                {userModalData.phoneInvalid && <p id="profile-phone-error" role="alert" className="mt-1 text-xs font-medium text-red-700">{t('signup.errors.phoneInvalid')}</p>}
               </div>
 
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
@@ -8963,6 +9000,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 />
               </div>}
+              {isAdmin && userModalData.firestoreId !== authenticatedUserId
+                && userModalData.initialProfile?.projectMembership?.chantierRole !== 'admin' && (
+                <PasswordLinkSection
+                  key={userModalData.firestoreId}
+                  t={t}
+                  name={userModalData.firstName || userModalData.name}
+                  phone={userModalData.phone}
+                  onCreate={async () => (await callProjectAdmin('createPasswordLink', {
+                    projectCode: myProjectCode, userUid: userModalData.firestoreId,
+                  })).link}
+                />
+              )}
               {userModalData.firestoreId === authenticatedUserId && <DeleteAccountSection t={t} onDelete={handleDeleteMyAccount} />}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">

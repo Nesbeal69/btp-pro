@@ -12,6 +12,7 @@
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
+const { requireConfirmedEmail } = require("./emailConfirmation");
 const { OFFERS_VERSION, PAID_PLAN_IDS, PAID_SUBSCRIPTION_STATUSES, PLAN_IDS, inPaymentGrace, paymentGraceEnd, planId, subscriptionPlanId } = require("./billingPlans");
 
 const clean = value => String(value ?? "").trim();
@@ -267,7 +268,7 @@ async function ensureCustomer(db, config, companyId, company, email) {
 
 // ---------- Callables ----------
 
-async function createCheckoutSession(db, auth, data = {}, config) {
+async function createCheckoutSession(db, auth, data = {}, config, { emailUnconfirmed = false } = {}) {
   const uid = clean(auth?.uid);
   if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
   requireConfigured(config);
@@ -278,6 +279,7 @@ async function createCheckoutSession(db, auth, data = {}, config) {
   if (!priceId) throw fail("invalid-argument", "invalid-offer", "Formule inconnue.");
 
   const user = await loadBillingUser(db, uid);
+  requireConfirmedEmail(user, emailUnconfirmed);
   const { companyId, company } = await ensureCompany(db, uid);
   if (clean(company.stripeSubscriptionId) && OPEN_SUBSCRIPTION_STATUSES.includes(clean(company.subscriptionStatus))) {
     throw fail("failed-precondition", "subscription-exists", "Un abonnement existe déjà : modifiez-le depuis le portail client.");

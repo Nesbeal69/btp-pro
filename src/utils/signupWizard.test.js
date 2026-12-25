@@ -3,7 +3,7 @@ import test from 'node:test';
 import { translations } from '../i18n/translations.js';
 import { generateChantierCode } from './chantierCode.js';
 import {
-  EMPTY_SIGNUP, SIGNUP_ROLES, formatSignupPhone, isValidSignupCode, normalizeSignupCode, passwordStrength,
+  EMPTY_SIGNUP, SIGNUP_ROLES, isValidSignupCode, normalizeSignupCode, passwordStrength,
   reachableSignupStep, signupSearch, signupSpecialty, signupStepErrors, signupStepFromSearch, signupSteps, stepForSignupError,
 } from './signupWizard.js';
 
@@ -45,13 +45,13 @@ test('contexte chantier : le code pour rejoindre, le nom et le rôle pour créer
 
 test('étape 3 : téléphone facultatif, mais valide s’il est rempli', () => {
   assert.deepEqual(signupStepErrors(3, { ...join, ...contact }), {});
-  for (const phone of ['06 12 34 56 78', '+351 912 345 678', '0040712345678']) {
+  for (const phone of ['06 12 34 56 78', '0712345678', '+33 6 12 34 56 78']) {
     assert.deepEqual(signupStepErrors(3, { ...join, ...contact, phone }), {}, phone);
   }
-  assert.deepEqual(signupStepErrors(3, { ...join, ...contact, phone: '06 12' }), { phone: 'phoneInvalid' });
+  for (const phone of ['06 12', '01 23 45 67 89', '+351 912 345 678']) {
+    assert.deepEqual(signupStepErrors(3, { ...join, ...contact, phone }), { phone: 'phoneInvalid' }, phone);
+  }
   assert.deepEqual(signupStepErrors(3, { ...join, ...contact, email: 'ana@demo' }), { email: 'emailInvalid' });
-  assert.equal(formatSignupPhone('0612345678'), '06 12 34 56 78');
-  assert.equal(formatSignupPhone('+351 912 345 678'), '+351 912 345 678');
 });
 
 test('étape 4 : mot de passe et conditions', () => {

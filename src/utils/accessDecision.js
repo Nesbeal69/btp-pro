@@ -30,6 +30,10 @@ const ACCESS_ERROR_KEYS = Object.freeze({
   'lead-requires-team': 'access.error.team',
   'duplicate-account-number': 'access.error.duplicateNumber',
   'rate-limited': 'access.error.rateLimited',
+  'email-not-verified': 'emailCheck.required',
+  'password-link-reserved': 'passwordLink.reserved',
+  'password-link-protected': 'passwordLink.protected',
+  'password-link-other-company': 'passwordLink.otherCompany',
 });
 export const accessErrorKey = (error, fallback) => ACCESS_ERROR_KEYS[error?.details?.reason] || fallback;
 

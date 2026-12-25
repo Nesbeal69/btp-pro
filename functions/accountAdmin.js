@@ -6,13 +6,17 @@
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { loadAdminContext } = require("./projectAdmin");
+const logger = require("firebase-functions/logger");
+const { PILOT_TERRAIN_ROLES } = require("./billingPlans");
+const { isCreator } = require("./emailConfirmation");
+const { isFullAdmin, loadAdminContext, loadEditableMember } = require("./projectAdmin");
 
 const clean = value => String(value ?? "").trim();
 const upper = value => clean(value).toUpperCase();
 // Suppression par la personne : mot de passe saisi il y a moins de 5 minutes.
 const RECENT_LOGIN_SECONDS = 300;
 const PAGE = 300;
+const LINK_LANGUAGES = ["fr", "en", "pt", "ro"];
 
 const fail = (code, reason, message) => new HttpsError(code, message, { reason });
 
@@ -126,4 +130,42 @@ async function deleteMyAccount(db, auth, data = {}, { authAdmin, now = () => new
   return { deleted: true };
 }
 
-module.exports = { deleteMyAccount, rejectAccount };
+// { projectCode, userUid } : lien pour choisir un nouveau mot de passe, à remettre à un membre qui n'a pas accès à
+// sa boîte mail. Le lien (une heure, une seule fois) ouvre le compte : il est réservé à l'administrateur au sens
+// strict, et refusé pour tout compte qui a des droits ailleurs (créateur, administrateur ou direction d'un
+// chantier, rôle d'entreprise, autre entreprise). Il n'est écrit nulle part ; seule sa création est journalisée.
+async function createPasswordLink(db, auth, data = {}, { authAdmin } = {}) {
+  const uid = clean(auth?.uid);
+  if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
+  const projectCode = upper(data.projectCode);
+  const memberUid = clean(data.userUid);
+  if (!/^[A-Z0-9_-]{3,40}$/.test(projectCode)) throw fail("invalid-argument", "invalid-project", "Code chantier invalide.");
+  if (!memberUid || memberUid.includes("/") || memberUid === uid) throw fail("invalid-argument", "invalid-membership", "Membre invalide.");
+
+  const user = await db.runTransaction(async tx => {
+    const target = await loadEditableMember(tx, db, uid, projectCode, memberUid);
+    if (!isFullAdmin(target.context)) {
+      throw fail("permission-denied", "password-link-reserved", "Réservé à l'administrateur du chantier.");
+    }
+    if (target.shared) throw fail("permission-denied", "password-link-other-company", "Cette personne travaille aussi pour une autre entreprise.");
+    const memberships = (await tx.get(db.collection("chantier_members").where("userUid", "==", memberUid))).docs
+      .map(document => document.data()).filter(member => member.status === "approved");
+    if (isCreator(target.user) || clean(target.user.companyRole) || memberships.some(member => (
+      clean(member.chantierRole) !== "member" || PILOT_TERRAIN_ROLES.includes(clean(member.terrainRole).toLowerCase())))) {
+      throw fail("permission-denied", "password-link-protected", "Ce compte a des droits d'administration.");
+    }
+    return target.user;
+  });
+
+  // Adresse du compte de connexion, jamais celle recopiée dans Firestore.
+  const account = await authAdmin.getUser(memberUid);
+  if (!account.email || account.disabled || account.customClaims?.canCreateChantiers === true) {
+    throw fail("permission-denied", "password-link-protected", "Ce compte ne peut pas recevoir de lien.");
+  }
+  const link = new URL(await authAdmin.generatePasswordResetLink(account.email));
+  link.searchParams.set("lang", LINK_LANGUAGES.includes(user.language) ? user.language : "fr");
+  logger.info("Lien de mot de passe créé par un administrateur", { projectCode, by: uid, userUid: memberUid });
+  return { link: link.toString() };
+}
+
+module.exports = { createPasswordLink, deleteMyAccount, rejectAccount };
