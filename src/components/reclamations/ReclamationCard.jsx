@@ -1,3 +1,4 @@
+import { deletionDay, firstDeletion } from '../../utils/archiveExpiry';
 import { placeName } from '../../utils/reclamationText';
 import { PassageList, Place, QuitusBadge, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
 import { SECONDARY } from './reclamationStyle';
@@ -22,6 +23,7 @@ function EntryActions({ t, entry, archived, actions, className = '' }) {
 
 export function ReclamationCard({ t, locale, entry, archived, actions }) {
   const { lead, others, passages } = entry;
+  const deletion = archived && firstDeletion(entry.items);
   const occupant = [entry.floor && t('complaints.floor', { name: entry.floor }), entry.clientName].filter(Boolean).join(' · ');
   return (
     <article data-entry={entry.key} className="flex min-w-0 flex-col gap-3 app-panel p-4 md:p-5">
@@ -35,6 +37,7 @@ export function ReclamationCard({ t, locale, entry, archived, actions }) {
       <p className="line-clamp-2 break-words text-sm font-semibold text-slate-950"><Title t={t} item={lead} /></p>
       <div className="flex empty:hidden"><QuitusBadge t={t} item={lead} /></div>
       {others > 0 && <p className="text-xs tabular-nums text-slate-600">{t('complaints.more', { count: others })}</p>}
+      {deletion && <p className="text-xs tabular-nums text-slate-700">{t('complaints.deletedOn', { date: deletionDay(deletion, locale) })}</p>}
       {!archived && <RdvBox t={t} locale={locale} rdv={entry.rdv} other={entry.rdvOther} />}
       <details className="border-t border-slate-200 pt-1">
         <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-xs font-bold text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600 md:min-h-8">

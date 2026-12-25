@@ -2,6 +2,7 @@ import { ClipboardSignature, MapPin } from 'lucide-react';
 import { quitusState } from '../../utils/reclamationQuitus';
 import { appointmentOf } from '../../utils/reclamations';
 import { Sheet } from '../ui/Sheet';
+import { deletionDate, deletionDay } from '../../utils/archiveExpiry';
 import { availabilityOf, shortTitle } from '../../utils/reclamationText';
 import { readReclamationPhoto } from './reclamationPhotos';
 import { PassageList, Place, QuitusBadge, RdvBox, Title, UrgencyBadge } from './ReclamationParts';
@@ -35,6 +36,7 @@ export default function ReclamationDetailSheet({ t, locale, today, entry, archiv
       {entry.items.map(item => {
         const teams = teamLabels(item);
         const availability = availabilityOf(item.observation);
+        const deletion = archived && deletionDate(item.archivedAt);
         const fullText = String(item.observation || '').trim();
         return (
           <article key={item.firestoreId} className="space-y-3 rounded-2xl border border-slate-200 p-4">
@@ -54,6 +56,7 @@ export default function ReclamationDetailSheet({ t, locale, today, entry, archiv
             <p className="text-xs tabular-nums text-slate-600">
               {t('complaints.createdBy')} {item.createdBy || '—'}{item.createdAt && ` · ${new Date(item.createdAt).toLocaleDateString(locale)}`}
             </p>
+            {deletion && <p className="text-xs font-semibold tabular-nums text-slate-900">{t('complaints.deletedOn', { date: deletionDay(deletion, locale) })}</p>}
             {!archived && <RdvBox t={t} locale={locale} rdv={appointmentOf(item, today)} />}
             {availability && (
               <div>

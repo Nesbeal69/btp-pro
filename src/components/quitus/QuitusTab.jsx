@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowLeft, CheckCircle2, CircleAlert, ChevronRight, ClipboardSignature, Columns3, Copy, Eye, FileText, Folder, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { deletionDate, deletionDay } from '../../utils/archiveExpiry';
 import ConfirmSheet from '../ConfirmSheet';
 import EmptyState from '../ui/EmptyState';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
@@ -15,7 +16,7 @@ import QuitusFormEditor, { FormPreview } from './QuitusFormEditor';
 import { ColumnSheet, QuitusTable } from './QuitusTable';
 import {
   activeForms, allFields, applySaved, createForm, createQuitus, documentName, duplicateForm, filterQuitus, folderColumns, folderNameTaken,
-  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, reclamationForm, quitusFolders, quitusHeader, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed, withReclamationForm,
+  formFromOwnTemplate, formFromTemplate, isColumnShown, knownBuildings, MAX_TEMPLATES, newId, ownTemplate, ownTemplates, reclamationForm, quitusFolders, quitusHeader, RECLAMATION_FORM_ID, quitusTitle, SEARCH_COLUMNS, shortId, TEMPLATE_IDS, templateNamed, withReclamationForm,
 } from './quitusModel';
 
 const ICON_BUTTON = `app-icon ${FOCUS}`;
@@ -24,10 +25,12 @@ const EMPTY = [];
 // Dossier des réclamations : pas d'archivage tant qu'un autre n'est pas désigné.
 const ReclamationTag = ({ t }) => <span title={t('quitus.forComplaintsHint')} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800" data-quitus-complaints><CircleAlert className="h-3.5 w-3.5" aria-hidden="true" />{t('quitus.forComplaints')}</span>;
 
-function FolderRow({ t, folder, forReclamations, total, canEdit, onOpen, onEdit, onCopy, onArchive }) {
+function FolderRow({ t, locale, folder, complete, forReclamations, total, canEdit, onOpen, onEdit, onCopy, onArchive }) {
   const drafts = folder.items.filter(item => item.status !== 'signed').length;
   const signed = folder.items.length - drafts;
   const { form, name, state } = folder;
+  // Date affichée seulement si elle est sûre : tous les quitus chargés, aucun signé.
+  const deletion = state === 'archived' && complete && !signed && folder.id !== RECLAMATION_FORM_ID ? deletionDate(form.updatedAt) : null;
   const tool = (Icon, label, onClick) => <button type="button" onClick={onClick} aria-label={label} title={label} className={ICON_BUTTON}><Icon className="h-4 w-4" aria-hidden="true" /></button>;
   return (
     <li className="flex items-center gap-1 pr-2 transition-colors hover:bg-slate-50 md:pr-3" data-quitus-folder={folder.id}>
@@ -38,6 +41,7 @@ function FolderRow({ t, folder, forReclamations, total, canEdit, onOpen, onEdit,
           <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tabular-nums">
             {forReclamations && <ReclamationTag t={t} />}
             {state !== 'active' && <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{t(`quitus.folders.${state}Tag`)}</span>}
+            {deletion && <span className="font-normal text-slate-700">{t('quitus.folders.deletedOn', { date: deletionDay(deletion, locale) })}</span>}
             {!folder.items.length && <span className="font-normal text-slate-600">{t('quitus.folders.none')}</span>}
             {drafts > 0 && <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">{t('quitus.folders.drafts', { count: total(drafts) })}</span>}
             {signed > 0 && <span className="whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">{t('quitus.folders.signed', { count: total(signed) })}</span>}
@@ -109,6 +113,7 @@ export function QuitusView({
         <div className="flex flex-wrap items-center gap-2" data-quitus-archives>
           <button type="button" autoFocus onClick={() => onArchives(false)} className={CANCEL_BUTTON}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('quitus.folders.all')}</button>
           <h3 className="min-w-0 flex-1 break-words text-base font-bold text-slate-950">{t('quitus.folders.archives')}</h3>
+          <p className="w-full text-[13px] text-slate-600">{t('quitus.folders.archivesHint')}</p>
         </div>
       )}
       {folder && (
@@ -138,7 +143,7 @@ export function QuitusView({
             : listed.length ? (
               <ul className="app-panel divide-y divide-slate-200">
                 {listed.map(entry => (
-                  <FolderRow key={entry.id} t={t} folder={entry} forReclamations={canEdit && entry.id === reclamationId} total={total} canEdit={canEdit} onOpen={onFolder} onEdit={onEditForm} onCopy={onCopyForm} onArchive={onArchiveForm} />
+                  <FolderRow key={entry.id} t={t} locale={locale} complete={!hasMore} folder={entry} forReclamations={canEdit && entry.id === reclamationId} total={total} canEdit={canEdit} onOpen={onFolder} onEdit={onEditForm} onCopy={onCopyForm} onArchive={onArchiveForm} />
                 ))}
               </ul>
             ) : !error && (archives ? <EmptyState title={t('quitus.folders.noArchives')} /> : (

@@ -79,6 +79,14 @@ test('liste : une ligne par lieu, titre court, détail réservé à la fiche', (
   assert.equal(count(render({}, { grouping: 'urgency', layout: 'cards' }), /<article data-entry/g), 3);
 });
 
+test('archives : date de suppression en liste, en carte et dans la fiche, jamais hors archives', () => {
+  const archived = [rec('vieux', '7', { archivedAt: '2027-03-01T10:00:00.000Z' })];
+  for (const layout of ['cards', 'list']) assert.match(render({ view: 'archives', archived }, { layout }), /complaints\.archivesHint/);
+  assert.match(render({ view: 'archives', archived }, { layout: 'list' }), /complaints\.columnDeletion.*31\/03\/2027/);
+  assert.match(render({ view: 'archives', archived }, { layout: 'cards' }), /complaints\.deletedOn/);
+  assert.doesNotMatch(render({}, { layout: 'list' }), /columnDeletion|deletedOn|archivesHint/);
+});
+
 test('droits : aucune action interdite proposée, ni sur la page ni dans le détail', () => {
   for (const layout of ['cards', 'list']) {
     const html = render({ actions: readOnly, canAdd: false }, { grouping: 'unit', layout });

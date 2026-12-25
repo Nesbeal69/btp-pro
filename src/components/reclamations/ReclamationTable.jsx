@@ -1,4 +1,5 @@
 import { History } from 'lucide-react';
+import { deletionDay, firstDeletion } from '../../utils/archiveExpiry';
 import { availabilityOf } from '../../utils/reclamationText';
 import { RdvCell, QuitusBadge, Title, UrgencyBadge } from './ReclamationParts';
 import { SECONDARY } from './reclamationStyle';
@@ -20,6 +21,7 @@ function PlaceCells({ entry: { building, apartment } }) {
 
 function Row({ t, locale, entry, archived, actions }) {
   const { lead, others, passages } = entry;
+  const deletion = archived && firstDeletion(entry.items);
   const action = !archived && actions.canUpdate(lead)
     ? { text: t('complaints.update'), run: () => actions.onUpdate(lead) }
     : archived && actions.canRestore && entry.items.length === 1 ? { text: t('complaints.restore'), run: () => actions.onRestore(lead) } : null;
@@ -43,7 +45,7 @@ function Row({ t, locale, entry, archived, actions }) {
         <div className="mt-0.5 flex empty:hidden"><QuitusBadge t={t} item={lead} /></div>
         {others > 0 && <p className="text-xs tabular-nums text-slate-600">{t('complaints.more', { count: others })}</p>}
       </div>
-      <span className="min-w-0 @4xl:order-2">{!archived && <RdvCell t={t} locale={locale} rdv={entry.rdv} hasAvailability={entry.items.some(item => availabilityOf(item.observation))} />}</span>
+      <span className="min-w-0 @4xl:order-2">{deletion && <span className="text-xs tabular-nums text-slate-700"><span className="@4xl:sr-only">{t('complaints.columnDeletion')} : </span>{deletionDay(deletion, locale)}</span>}{!archived && <RdvCell t={t} locale={locale} rdv={entry.rdv} hasAvailability={entry.items.some(item => availabilityOf(item.observation))} />}</span>
       <span className="justify-self-end @4xl:order-3 @4xl:justify-self-start">
         <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs tabular-nums ${passages.length ? 'bg-slate-100 font-bold text-slate-700' : 'text-slate-600'}`}>
           <History className="h-4 w-4" aria-hidden="true" />
@@ -64,7 +66,7 @@ export default function ReclamationTable({ t, locale, sections, archived, action
       <div className="@4xl:overflow-hidden @4xl:rounded-2xl @4xl:border @4xl:border-slate-200 @4xl:bg-white">
         <p className="pb-2 text-xs font-semibold tabular-nums text-slate-700 @4xl:bg-(--app-head) @4xl:px-3 @4xl:py-2 @4xl:text-[13px]">{t('complaints.total', { count: total })}</p>
         <div aria-hidden="true" className={`hidden border-t border-slate-200 bg-(--app-head) py-2 text-xs font-semibold text-slate-600 @4xl:grid ${COLUMNS}`}>
-          {['columnZone', 'columnUnit', 'columnTitle', 'columnUrgency', 'columnRdv', 'columnHistory'].map(key => <span key={key}>{t(`complaints.${key}`)}</span>)}
+          {['columnZone', 'columnUnit', 'columnTitle', 'columnUrgency', archived ? 'columnDeletion' : 'columnRdv', 'columnHistory'].map(key => <span key={key}>{t(`complaints.${key}`)}</span>)}
           <span className="text-right">{t('planning.table.actions')}</span>
         </div>
         {sections.map(({ id, entries: rows }) => (
