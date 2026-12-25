@@ -51,6 +51,7 @@ import PasswordLinkSection from './components/PasswordLinkSection';
 import { needsEmailConfirmation } from './utils/emailConfirmation';
 import { formatMobile, isValidMobile, mobileFromEvent } from './utils/phone';
 import { memberAccess } from './utils/memberAccess';
+import { isAppCheckError } from './utils/appCheckError';
 import { profilePhotoDataUrl } from './utils/profilePhoto';
 import { rehabHashId } from './modules/rehab/navigation';
 const RehabModule = React.lazy(() => import('./modules/rehab/RehabModule'));
@@ -5519,7 +5520,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       console.error(error);
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         setAuthError('auth.errors.invalidCredentials');
-      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+      } else if (isAppCheckError(error)) {
         setAuthError('auth.appCheckBlocked');
       } else {
         setAuthError('auth.errors.loginFailed');
@@ -5784,7 +5785,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         failSignup('auth.errors.invalidEmail');
       } else if (error.code === 'auth/weak-password') {
         failSignup('auth.errors.weakPassword');
-      } else if (error.code === 'auth/firebase-app-check-token-is-invalid' || String(error.code || '').startsWith('appcheck/')) {
+      } else if (isAppCheckError(error)) {
         failSignup('auth.appCheckBlocked');
       } else if (error.code === 'permission-denied') {
         failSignup(isCreateMode ? 'auth.errors.createDenied' : 'auth.errors.joinDenied');
