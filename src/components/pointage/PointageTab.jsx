@@ -18,6 +18,8 @@ export default function PointageTab({
   onWeekChange,
   mode,
   records,
+  periodState = () => 'ready',
+  onReportPeriod,
   draftScope,
   workers,
   teams,
@@ -30,6 +32,8 @@ export default function PointageTab({
   const [reportOpen, setReportOpen] = useState(false);
   const weekDates = useMemo(() => isoWeekDates(week.year, week.week), [week.year, week.week]);
   const normalized = useMemo(() => (records || []).map(normalizePointage), [records]);
+  // Semaine ancienne pas encore lue : aucune journée ne doit paraître « oubliée » ni être ressaisie.
+  const weekState = periodState({ from: weekDates[0], to: weekDates[6] });
   const currentWeek = isoWeekOf(today);
   const isCurrentWeek = currentWeek && currentWeek.year === week.year && currentWeek.week === week.week;
   const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-bold text-slate-700 transition hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-600';
@@ -72,7 +76,12 @@ export default function PointageTab({
           {t('attendance.notFieldRole')}
         </p>
       )}
-      {mode === 'worker' && (
+      {mode !== 'none' && weekState !== 'ready' && (
+        <p role="status" className={`app-panel p-6 text-center text-sm font-semibold ${weekState === 'error' ? 'text-red-800' : 'text-slate-600'}`}>
+          {t(weekState === 'error' ? 'common.dataLoadFailed' : 'common.dataLoading')}
+        </p>
+      )}
+      {mode === 'worker' && weekState === 'ready' && (
         <WorkerPointage
           t={t}
           locale={locale}
@@ -84,7 +93,7 @@ export default function PointageTab({
           workSchedule={workSchedule}
         />
       )}
-      {mode === 'team' && (
+      {mode === 'team' && weekState === 'ready' && (
         <TeamPointage
           t={t}
           locale={locale}
@@ -109,6 +118,8 @@ export default function PointageTab({
             week={week}
             mode={mode}
             records={normalized}
+            periodState={periodState}
+            onPeriod={onReportPeriod}
             workers={workers}
             teams={teams}
             showTeamFilter={showTeamFilter}

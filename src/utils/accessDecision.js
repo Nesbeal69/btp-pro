@@ -1,6 +1,7 @@
 // Décision de l'administrateur sur une demande d'accès par code chantier, et actions d'intérim.
 // Le serveur (approveMember, assignInterim, endMission, promoteToEmployee) refait tous les contrôles.
 
+import { getTodayDateString } from './localDate.js';
 import { assignmentOf, parseAssignmentRequest } from './projectAssignments.js';
 import { isFieldWorkerRole } from './projectScope.js';
 
@@ -69,7 +70,7 @@ export function administeredProjects(projects, myMemberships, currentCode) {
 }
 
 // Étiquette d'un membre : type et, pour une mission, sa date de fin (dépassée ou non).
-export function missionBadge(member, today = new Date().toISOString().slice(0, 10)) {
+export function missionBadge(member, today = getTodayDateString()) {
   const assignment = assignmentOf(member);
   if (assignment.type === 'permanent') return null;
   return { type: assignment.type, endAt: assignment.endAt, overdue: Boolean(assignment.endAt) && assignment.endAt < today };

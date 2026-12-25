@@ -264,6 +264,13 @@ export function isUnassignedLegacyReclamation(record) {
     && value.scopeType == null;
 }
 
+// Réclamation d'administrateur sans équipe : lisible par tout le chantier (même définition dans firestore.rules).
+export function isProjectWideReclamation(record) {
+  const value = asObject(record);
+  return value.scopeType === 'project' && !cleanId(value.teamId)
+    && Array.isArray(value.targetTeamIds) && value.targetTeamIds.length === 0;
+}
+
 export function filterProjectReclamationsForTeams(records, {
   projectCode,
   teamIds = [],
@@ -278,6 +285,7 @@ export function filterProjectReclamationsForTeams(records, {
   return (Array.isArray(records) ? records : []).filter(record => {
     const value = asObject(record);
     if (normalizeProjectCode(value.projectCode) !== normalizedProjectCode) return false;
+    if (isProjectWideReclamation(value)) return true;
     if (!strictTeam && isUnassignedLegacyReclamation(value)) return true;
     if (!strictTeam && normalizedCreatorUid && cleanId(value.createdByUid) === normalizedCreatorUid) return true;
 

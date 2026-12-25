@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-  parseStartTime, parisInstant, reminderConfig, reminderDateRange, isDue,
+  parseStartTime, parisInstant, reminderConfig, isDue,
   planReminders, reclamationReminders,
 } = require("./scheduledReminders");
 
@@ -46,8 +46,6 @@ test("validates deployment configuration, offsets and bounded catch-up", () => {
   assert.equal(isDue(new Date("2026-06-15T06:15:00Z"), now, 15), true);
   assert.equal(isDue(new Date("2026-06-15T06:15:01Z"), now, 15), false);
   assert.equal(isDue(new Date("2026-06-15T05:55:00Z"), now, 0), false);
-  assert.deepEqual(reminderDateRange(new Date("2026-06-15T21:59:00Z"), 2),
-    { start: "2026-06-15", end: "2026-06-16" });
 });
 
 test("produces one targeted reminder per due task, with stable IDs across group edits", () => {

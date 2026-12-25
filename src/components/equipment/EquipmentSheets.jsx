@@ -1,3 +1,4 @@
+import { getTodayDateString } from '../../utils/localDate';
 import { useId, useMemo, useState } from 'react';
 import {
   AlertTriangle, Archive, ArchiveRestore, ArrowRightLeft, Camera, Check, EyeOff, History, ImagePlus, Loader2, PackageCheck, Pencil,
@@ -736,7 +737,7 @@ export function LendSheet({ t, unit, targets, onClose, onConfirm }) {
   const [busy, setBusy] = useState(false);
   const targetId = useId();
   const dueId = useId();
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const [today] = useState(() => getTodayDateString());
   const confirm = async () => {
     setBusy(true);
     const ok = await onConfirm(unit, { targetProjectCode: target, dueAt });

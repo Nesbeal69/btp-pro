@@ -38,7 +38,7 @@ export default function ReclamationsPage({
 
   const kpis = [
     // Passage par un indicateur : le choix enregistré de l'utilisateur n'est pas remplacé.
-    { id: 'critical', text: t('complaints.kpiCritical'), onClick: () => { onView('cards'); onStatus('À faire'); onQuery(''); setDisplay({ ...display, grouping: 'urgency' }); } },
+    { id: 'urgent', text: t('complaints.kpiUrgent'), onClick: () => { onView('cards'); onStatus('À faire'); onQuery(''); setDisplay({ ...display, grouping: 'urgency' }); } },
     { id: 'open', text: t('complaints.kpiOpen'), onClick: () => { onView('cards'); onStatus('À faire'); onQuery(''); } },
     { id: 'rdvToday', text: t('complaints.kpiToday'), onClick: () => { onQuery(''); onView('agenda'); agenda.onGoTo(today); } },
   ];

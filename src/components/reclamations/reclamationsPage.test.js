@@ -52,7 +52,7 @@ const count = (html, pattern) => (html.match(pattern) || []).length;
 
 test('page : trois indicateurs, onglets, recherche et deux sélecteurs indépendants', () => {
   const html = render();
-  for (const [id, value] of [['critical', 1], ['open', 3], ['rdvToday', 1]]) {
+  for (const [id, value] of [['urgent', 2], ['open', 3], ['rdvToday', 1]]) {
     assert.match(html, new RegExp(`data-kpi="${id}"(?:(?!</button>).)*tabular-nums[^>]*>${value}<`), id);
   }
   for (const key of ['reports', 'agenda', 'archives', 'byUnit', 'byUrgency', 'cards', 'list']) assert.ok(html.includes(`complaints.${key}`), key);

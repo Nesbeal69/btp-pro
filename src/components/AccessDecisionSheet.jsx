@@ -1,3 +1,4 @@
+import { getTodayDateString } from '../utils/localDate';
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
@@ -9,7 +10,7 @@ import { isFieldWorkerRole } from '../utils/projectScope';
 // Le serveur refait tous les contrôles (droits, places de la formule, dates).
 
 const TYPES = ['permanent', 'interim', 'external'];
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => getTodayDateString();
 const inputClass = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200';
 
 // Champs de la décision (contrôlés) : rôle (si `roles`), équipe, type, date de fin d'une mission, autres
