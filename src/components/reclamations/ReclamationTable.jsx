@@ -9,12 +9,12 @@ import { urgencyOf } from '../../utils/reclamations';
 const COLUMNS = '@4xl:grid-cols-[4.5rem_4.5rem_minmax(0,1fr)_6rem_5.5rem_7rem_4rem_7.5rem] @4xl:gap-x-3 @4xl:px-3 @6xl:grid-cols-[6.5rem_6.5rem_minmax(0,1fr)_6.75rem_6rem_8.5rem_5rem_7.5rem] @6xl:gap-x-4 @6xl:px-4';
 const EMPTY_CELL = <span className="text-slate-500">—</span>;
 
-// Zone puis lieu : une colonne chacun dans le tableau, côte à côte sur une carte.
+// Zone puis lieu : une colonne chacun dans le tableau, en texte simple ; côte à côte sur une carte, où le cadre distingue la zone.
 function PlaceCells({ entry: { building, apartment } }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold leading-tight tabular-nums text-slate-950 @4xl:contents">
       <div className={`min-w-0 max-w-full ${building ? '' : 'hidden @4xl:block'}`}>
-        {building ? <span className="inline-block max-w-full break-words rounded-md border border-slate-300 bg-slate-50 px-1.5 font-semibold text-slate-800">{building}</span> : EMPTY_CELL}
+        {building ? <span className="inline-block max-w-full break-words rounded-md border border-slate-300 bg-slate-50 px-1.5 font-semibold text-slate-800 @4xl:border-0 @4xl:bg-transparent @4xl:px-0 @4xl:font-medium @4xl:text-slate-700">{building}</span> : EMPTY_CELL}
       </div>
       <div className={`min-w-0 max-w-full break-words ${apartment || !building ? '' : 'hidden @4xl:block'}`}>{apartment ? <span>{apartment}</span> : EMPTY_CELL}</div>
     </div>
