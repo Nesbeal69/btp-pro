@@ -4014,7 +4014,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     return !activeProjectArchived && !item.archivedAt && !item.isArchived && canUpdateReclamationStatus(item) ? 'create' : 'none';
   };
   const openReclamationQuitus = item => {
-    setQuitusOrigin(reclamationOrigin(item, { t, photoBlob: resolutionDraft?.id === item.firestoreId ? resolutionDraft.photo?.blob : null }));
+    const draft = resolutionDraft?.id === item.firestoreId ? resolutionDraft : null;
+    setQuitusOrigin(reclamationOrigin(item, { t, photoBlob: draft?.photo?.blob, photoStatus: draft?.status }));
     setResolvingReclamation(null);
     setActiveTab('quitus');
     window.scrollTo(0, 0);

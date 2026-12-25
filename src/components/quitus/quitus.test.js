@@ -380,8 +380,10 @@ test('quitus depuis une réclamation : dossier prévu, contenu pré-rempli et mo
   const [a, b, c] = [form('a'), form('b', { forReclamations: true }), form('c', { archived: true })];
   assert.equal(model.reclamationForm([a, b, c], 'a').id, 'a');
   assert.equal(model.reclamationForm([a, b, c], 'c').id, 'b', 'dossier archivé : celui du chantier');
-  assert.equal(model.reclamationForm([a, c], '').id, 'a', 'un seul dossier actif');
-  assert.equal(model.reclamationForm([a, form('d')], ''), null, 'à choisir');
+  assert.equal(model.reclamationForm([a, c], ''), null, 'jamais un autre dossier, même seul');
+  const all = model.withReclamationForm([a, c], t);
+  assert.equal(model.reclamationForm(all, '').id, model.RECLAMATION_FORM_ID, 'présent d’office');
+  assert.equal(model.reclamationForm(model.withReclamationForm([b], t), '').id, 'b', 'dossier désigné prioritaire');
   const quitus = model.createQuitus(a, { id: 'r', title: 'T'.repeat(200), observation: 'Fuite', place: { client: ' Mme L ', building: 'B' } });
   assert.equal(quitus.reclamationId, 'r');
   assert.equal(quitus.title.length, model.LIMITS.title);
@@ -389,4 +391,34 @@ test('quitus depuis une réclamation : dossier prévu, contenu pré-rempli et mo
   assert.deepEqual(quitus.answers, { d: 'Fuite' });
   assert.equal(model.photoField(quitus).id, 'p');
   assert.ok(!('reclamationId' in model.createQuitus(a)));
+});
+
+test('dossier « Réclamations » : présent d’office, champs stables, en-tête de l’entreprise, remplacé une fois personnalisé', () => {
+  const fr = lookup('fr');
+  const [preset] = model.withReclamationForm([], fr);
+  assert.deepEqual([preset.name, preset.header], ['Réclamations', { title: 'Levée de réclamation' }]);
+  assert.doesNotMatch(JSON.stringify(preset), /réserve/i);
+  assert.equal(model.formError(preset), '');
+  assert.deepEqual(preset, model.withReclamationForm([], fr)[0], 'mêmes identifiants à chaque appel');
+  const other = { id: 'f', name: 'F', sections: [], updatedAt: 1, header: { company: 'Martel', title: 'Autre' } };
+  assert.deepEqual(model.withReclamationForm([other], fr)[0].header, { company: 'Martel', title: 'Levée de réclamation' });
+  const custom = [{ id: model.RECLAMATION_FORM_ID, name: 'Perso', sections: [] }];
+  assert.equal(model.withReclamationForm(custom, fr), custom);
+  const quitus = model.createQuitus(preset, { id: 'r', title: 'T', observation: 'Fuite', place: {} });
+  const label = id => model.allFields(quitus.sections).find(item => item.id === id).label;
+  assert.equal(label(Object.keys(quitus.answers)[0]), 'Réclamation à lever');
+  assert.deepEqual([false, true].map(after => model.photoField(quitus, after).label), ['Photos avant', 'Photos après']);
+});
+
+test('dossier des réclamations : signalé, non archivable, un autre peut être désigné par un responsable', () => {
+  const list = model.withReclamationForm(forms(), t);
+  const show = (props, context) => render({ forms: list, onReclamationForm: noop, ...props }, context);
+  const rows = show({ items: [] }, { canManage: true }).split('<li').filter(row => row.includes('data-quitus-folder'));
+  const preset = rows.find(row => row.includes('data-quitus-folder="reclamations"'));
+  assert.match(preset, /data-quitus-complaints/);
+  assert.doesNotMatch(preset, /folders\.archiveNamed/);
+  assert.equal(rows.filter(row => row.includes('data-quitus-complaints')).length, 1);
+  assert.match(show({ folderId: 'f1' }, { canManage: true }), /quitus\.forComplaintsUse/);
+  assert.doesNotMatch(show({ folderId: 'reclamations' }, { canManage: true }), /quitus\.forComplaintsUse/);
+  assert.doesNotMatch(show({ folderId: 'f1' }), /quitus\.forComplaintsUse/);
 });

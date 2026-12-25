@@ -134,7 +134,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
   });
 
   // Copie de la photo de la réclamation dans ce quitus : elle est figée avec lui à la signature.
-  const photoTarget = !locked && origin?.photo ? photoField(quitus) : null;
+  const photoTarget = !locked && origin?.photo ? photoField(quitus, origin.photo.after) : null;
   const takePhoto = () => act('photo', async () => {
     const blob = origin.photo.blob || await api.readPhoto(origin.photo.path);
     setAnswer(photoTarget.id, current => [...(current || []), { id: newId(), blob }].slice(0, LIMITS.photos));
@@ -155,7 +155,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
         {pdfButton}
       </div>
       <div>
-        <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 break-words text-xl font-bold text-slate-950">{locked ? quitusTitle(quitus) : quitus.formName}</h2><StatusBadge t={t} status={quitus.status} /></div>
+        <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 break-words text-xl font-bold text-slate-950">{locked ? quitusTitle(quitus) : header?.title?.trim() || quitus.formName}</h2><StatusBadge t={t} status={quitus.status} /></div>
         <p className="mt-0.5 text-[13px] tabular-nums text-slate-600" title={quitus.id}>{t('quitus.columns.id')} {shortId(quitus.id)}</p>
         {quitus.status === 'signed' && <p className="mt-1 text-sm text-slate-600">{t('quitus.signedLocked')}</p>}
       </div>

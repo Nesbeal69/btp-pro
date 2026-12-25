@@ -89,6 +89,18 @@ test('dossier obligatoire : existant et non archivé ; un brouillon déjà cré�
   await assertSucceeds(setDoc(doc(as('w1'), base, 'n'), draft('w1')));
 });
 
+test('dossier « reclamations » : utilisable sans être enregistré, fermé une fois archivé', async () => {
+  await seedClaim();
+  const link = linkOf('draft', { quitusFolderId: 'reclamations' });
+  await assertFails(createLinked('gone', { quitus: { formId: 'reclamations' }, link }));
+  await assertSucceeds(createLinked('w1', { quitus: { formId: 'reclamations' }, link }));
+  await assertFails(setDoc(doc(as('w1'), forms, 'reclamations'), formData('w1')));
+  await assertSucceeds(setDoc(doc(as('adm'), forms, 'reclamations'), { ...formData('adm'), header: { title: 'T' } }));
+  await assertSucceeds(setDoc(doc(as('w1'), base, 'n1'), draft('w1', { formId: 'reclamations' })));
+  await assertSucceeds(updateDoc(doc(as('adm'), forms, 'reclamations'), { archived: true, updatedAt: serverTimestamp(), updatedBy: 'adm' }));
+  await assertFails(setDoc(doc(as('w1'), base, 'n2'), draft('w1', { formId: 'reclamations' })));
+});
+
 test('lecture : membres approuvés seulement, 50 quitus par requête au plus', async () => {
   const list = (uid, size) => getDocs(query(collection(as(uid), base), orderBy('createdAt', 'desc'), limit(size)));
   await assertSucceeds(list('w2', 50));

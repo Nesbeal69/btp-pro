@@ -1520,9 +1520,11 @@ service cloud.firestore {
             || reclamationAfter(data.reclamationId).get('quitusId', '') != quitusId;
         }
 
-        // Dossier obligatoire : existant et non archivé (une lecture par création).
+        // Dossier obligatoire : existant et non archivé (une lecture par création). « reclamations » est fourni d'office
+        // par l'application : il n'est enregistré que s'il est personnalisé (RECLAMATION_FORM_ID, quitusModel.js).
         function openFolder(formId) {
-          return get(/databases/$(database)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data.get('archived', false) == false;
+          let folder = /databases/$(database)/documents/chantiers/$(projectCode)/quitusForms/$(formId);
+          return (formId == 'reclamations' && !exists(folder)) || get(folder).data.get('archived', false) == false;
         }
 
         allow get: if hasProjectAccess(projectCode);
