@@ -7,6 +7,7 @@ const {
   approveMember, closeExpiredMissions, syncMembershipRequest, updateMemberPermissions, updateMemberProfile,
 } = require("./projectAdmin");
 const { deleteMyAccount, rejectAccount } = require("./accountAdmin");
+const { parisToday } = require("./parisDate");
 const { migrateMemberAccess } = require("./migrateMemberAccess");
 const { ACCESS_FIELDS } = require("./memberAccess");
 
@@ -17,7 +18,7 @@ let db;
 let counter = 0;
 const nextCode = () => `CHT-S${run}${(counter += 1)}`;
 const data = async path => (await db.doc(path).get()).data();
-const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+const inDays = days => parisToday(new Date(Date.now() + days * 86400000));
 const allRights = value => Object.fromEntries(ACCESS_FIELDS.map(field => [field, value]));
 
 async function rejectsWith(promise, reason) {
