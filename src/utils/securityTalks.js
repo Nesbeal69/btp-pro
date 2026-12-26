@@ -89,3 +89,15 @@ export function effectiveSecurityTalkScope(form, { canPublishToProject = false, 
   const teamId = teamIds.includes(form?.teamId) ? form.teamId : teamIds[0] || '';
   return { shareScope: 'team', teamId };
 }
+
+/**
+ * Causeries dont on peut écouter les signatures. Une causerie encore en cours d'envoi n'existe pas pour le serveur,
+ * qui refuserait l'écoute (« permission-denied ») : on attend sa confirmation.
+ */
+export function securityTalkIdsToWatch(talks) {
+  return talks
+    .filter(talk => !talk.pendingWrite)
+    .map(talk => String(talk.firestoreId || ''))
+    .filter(Boolean)
+    .sort();
+}

@@ -20,7 +20,7 @@ export default {
   },
   security: {
     title: 'Safety briefings', description: 'Share prevention updates for the active site.',
-    createTitle: 'New safety briefing', theme: 'Topic / title', date: 'Meeting date',
+    create: 'Create a briefing', createTitle: 'New safety briefing', theme: 'Topic / title', date: 'Meeting date',
     summary: 'Meeting summary', attendees: 'People present',
     shareScope: 'Share with', allProject: 'Everyone', team: 'One team',
     selectTeam: 'Choose a team', filters: 'Quick filters', filterAll: 'All',
@@ -52,6 +52,7 @@ export default {
     dashboardDescription: 'Site briefings and signatures to follow up.',
   },
   common: {
+    searchPerson: 'Search for a person', removePerson: 'Remove {{name}}',
     deletedOn: 'Deleted on {{date}}', daysLeft: '{{count}} d', deletionTonight: 'Tonight',
     cancel: 'Cancel', close: 'Close', save: 'Save', delete: 'Delete', edit: 'Edit',
     search: 'Search', all: 'All', allStatuses: 'All statuses', clearFilters: 'Clear filters',
@@ -1941,7 +1942,7 @@ export default {
       },
       securitySign: {
         q: "How do I sign a safety briefing?",
-        answer: "“{{securityTab}}” tab: open the briefing marked “{{signaturePending}}”, then “{{sign}}” and sign with your finger or mouse. To publish one, fill in “{{newTalk}}”.",
+        answer: "“{{securityTab}}” tab: open the briefing marked “{{signaturePending}}”, then “{{sign}}” and sign with your finger or mouse. To publish one, click “{{newTalk}}”.",
         keywords: "safety, briefing, talk, toolbox, sign, signature, prevention, meeting",
       },
       language: {

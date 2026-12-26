@@ -47,22 +47,12 @@ export function buildPlanAssignments(base, groupId, ids, names, broadcastName) {
   }));
 }
 
-export function searchPlanningMembers(members, search) {
-  const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr').trim();
-  const term = normalize(search);
-  if (!term) return members;
-  return members
-    .map((member, index) => {
-      const first = normalize(member.firstName);
-      const last = normalize(member.name);
-      const full = `${first} ${last}`.trim();
-      const matches = full.includes(term) || `${last} ${first}`.includes(term);
-      const starts = first.startsWith(term) || last.startsWith(term);
-      return { member, index, matches, starts };
-    })
-    .filter(item => item.matches)
-    .sort((a, b) => Number(b.starts) - Number(a.starts) || a.index - b.index)
-    .map(item => item.member);
+/** Ajoute ou retire un destinataire ; « all » (tout le monde) et les personnes s'excluent. */
+export function togglePlanRecipient(selectedIds, uid) {
+  const current = selectedIds || ['all'];
+  const others = current.filter(id => String(id) !== String(uid));
+  if (others.length !== current.length) return others;
+  return uid === 'all' ? ['all'] : [...others.filter(id => id !== 'all'), uid];
 }
 
 /**

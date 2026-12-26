@@ -20,7 +20,7 @@ export default {
   },
   security: {
     title: 'Reuniões de segurança', description: 'Partilhe os pontos de prevenção da obra ativa.',
-    createTitle: 'Nova reunião de segurança', theme: 'Tema / título', date: 'Data da reunião',
+    create: 'Criar uma reunião', createTitle: 'Nova reunião de segurança', theme: 'Tema / título', date: 'Data da reunião',
     summary: 'Resumo da reunião', attendees: 'Pessoas presentes',
     shareScope: 'Partilhar com', allProject: 'Todos', team: 'Uma equipa',
     selectTeam: 'Escolher uma equipa', filters: 'Filtros rápidos', filterAll: 'Tudo',
@@ -52,6 +52,7 @@ export default {
     dashboardDescription: 'Reuniões de segurança e assinaturas pendentes.',
   },
   common: {
+    searchPerson: 'Pesquisar uma pessoa', removePerson: 'Remover {{name}}',
     deletedOn: 'Eliminação em {{date}}', daysLeft: '{{count}} d', deletionTonight: 'Esta noite',
     cancel: 'Cancelar', close: 'Fechar', save: 'Guardar', delete: 'Eliminar', edit: 'Editar',
     search: 'Pesquisar', all: 'Todos', allStatuses: 'Todos os estados',
@@ -1945,7 +1946,7 @@ export default {
       },
       securitySign: {
         q: "Como assino uma reunião de segurança?",
-        answer: "Separador «{{securityTab}}»: abra a reunião marcada «{{signaturePending}}», depois «{{sign}}» e assine com o dedo ou o rato. Para publicar uma, preencha «{{newTalk}}».",
+        answer: "Separador «{{securityTab}}»: abra a reunião marcada «{{signaturePending}}», depois «{{sign}}» e assine com o dedo ou o rato. Para publicar uma, clique em «{{newTalk}}».",
         keywords: "seguranca, reuniao, assinar, assinatura, prevencao, conversa",
       },
       language: {
