@@ -193,7 +193,8 @@ import { mergeLiveProfile } from './utils/liveProfile';
 import { liveSince, weekPeriod } from './utils/recordHistory';
 import { SESSION_ONLY_KEY } from './utils/localData';
 import { googleErrorKey, googleSignupFields, hasGoogle, hasPassword } from './utils/googleAccount';
-import { confirmWithGoogle, openGoogleSignIn, prepareGoogleWindow } from './utils/googleSignIn';
+import { INSTALLED_IOS } from './firebaseAuth';
+import { confirmWithGoogle, finishGoogleSignIn, openGoogleSignIn, prepareGoogleWindow, takeGoogleReturn } from './utils/googleSignIn';
 import { renewedTimestamp, sessionExpired } from './utils/sessionAge';
 import { openPointageSpecs, planSpecs, pointageSpecs } from './utils/recordQueries';
 import { isUrgent } from './utils/urgency';
@@ -468,6 +469,8 @@ export default function App({ guest, onStage, actionsRef }) {
     signup, setSignup, signupStep, setSignupStep, signupBusyRef, setSignupBusy, setShowRegPassword,
   } = guest;
   const sessionOnlyRef = useRef(false);
+  const googleReturnRef = useRef(null);
+  const [googleChecked, setGoogleChecked] = useState(false); // retour de Google traité (iPhone installé)
   const googleSignupStepRef = useRef(1); // étape où reprendre l'inscription après la fenêtre Google
   const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
@@ -1753,8 +1756,36 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     };
   }, []);
 
+  // Retour de Google par redirection : connexion terminée avant le suivi de session, avec les réglages d'avant le départ.
   useEffect(() => {
-    if (!firebaseReady) return undefined;
+    if (!firebaseReady) return;
+    const finish = async () => {
+      const choices = takeGoogleReturn();
+      if (!choices) return;
+      try {
+        if (!choices.stay) {
+          await setPersistence(auth, browserSessionPersistence);
+          sessionOnlyRef.current = true;
+        }
+        await localSession.localData.prepare(choices.stay);
+        if (choices.register) {
+          googleSignupStepRef.current = 2;
+          setSignup(current => ({ ...current, type: choices.type }));
+        }
+        await finishGoogleSignIn();
+      } catch (error) {
+        googleSignupStepRef.current = 1;
+        console.error('Retour de Google :', error);
+        setAuthError(isAppCheckError(error) ? 'auth.appCheckBlocked' : googleErrorKey(error?.code));
+      }
+    };
+    googleReturnRef.current ??= finish();
+    googleReturnRef.current.finally(() => setGoogleChecked(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois, au chargement
+  }, [firebaseReady]);
+
+  useEffect(() => {
+    if (!firebaseReady || !googleChecked) return undefined;
 
     let active = true;
     let authGeneration = 0;
@@ -1895,7 +1926,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       stopProfile();
       unsubscribeAuth?.();
     };
-  }, [firebaseReady]);
+  }, [firebaseReady, googleChecked]);
 
   // Écrans privés : téléchargés une fois la session ouverte, jamais pour un visiteur.
   useEffect(() => {
@@ -4409,6 +4440,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const handleDeleteMyAccount = async password => {
     if (!authUser?.email) return 'deleteAccount.failed';
     try {
+      if (!hasPassword(authUser) && INSTALLED_IOS) return 'deleteAccount.googleInstalled';
       if (hasPassword(authUser)) await reauthenticateWithCredential(authUser, EmailAuthProvider.credential(authUser.email, password));
       else await confirmWithGoogle(authUser);
     } catch (error) {
@@ -5318,7 +5350,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     googleSignupStepRef.current = authMode === 'register' ? 2 : 1;
     try {
       await prepareSession();
-      await openGoogleSignIn();
+      await openGoogleSignIn({ stay: stayConnected, register: authMode === 'register', type: signup.type });
       setActiveTab('dashboard');
     } catch (error) {
       googleSignupStepRef.current = 1;

@@ -63,6 +63,10 @@ test('adresses : un fichier absent ou une page inconnue ne renvoie plus l’accu
   const toApp = rewrites.filter(rule => rule.destination === '/index.html').map(rule => rule.source);
   for (const path of [LOGIN_PATH, ONBOARDING_PATH, COMPANY_PATH]) assert.ok(toApp.includes(path) && toApp.includes(`${path}/`), path);
   assert.ok(toApp.every(source => /^\/[a-z]+\/?$/.test(source)), 'aucune règle générale');
+  // iPhone installé : pages d'identité Google servies par notre domaine, sans la politique qui bloque leurs scripts.
+  assert.ok(rewrites.some(rule => rule.source === '/__/auth/:path*' && rule.destination === 'https://batirplus.firebaseapp.com/__/auth/:path*'));
+  const everywhere = new RegExp(`^${headers[0].source}$`);
+  assert.ok(everywhere.test('/') && everywhere.test('/login') && !everywhere.test('/__/auth/handler'));
   assert.match(await root('index.html'), /<script src="\/recovery\.js"><\/script>[\s\S]*src\/main\.jsx/);
   const names = headers[0].headers.map(header => header.key);
   for (const name of ['Content-Security-Policy', 'Content-Security-Policy-Report-Only', 'X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy']) {

@@ -1794,6 +1794,7 @@ export default {
     wrongPassword: "Palavra-passe incorreta.",
     googleHint: "O Google vai pedir-lhe que confirme a sua conta.",
     googleFailed: "Conta Google não confirmada. Tente novamente com a conta que utiliza para iniciar sessão.",
+    googleInstalled: "Esta conta Google não pode ser eliminada na aplicação instalada. Abra www.batirpluspro.com no Safari e tente novamente.",
     owner: "Esta conta administra uma obra ou tem uma subscrição. Escreva para contact@batirpluspro.com para a eliminar.",
     failed: "A conta não foi eliminada. Tente novamente.",
     done: "A sua conta foi eliminada.",

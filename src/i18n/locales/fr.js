@@ -1792,6 +1792,7 @@ export default {
     wrongPassword: "Mot de passe incorrect.",
     googleHint: "Google vous demandera de confirmer votre compte.",
     googleFailed: "Compte Google non confirmé. Réessayez avec le compte utilisé pour vous connecter.",
+    googleInstalled: "Dans l'application installée, ce compte Google ne peut pas être supprimé. Ouvrez www.batirpluspro.com dans Safari, puis recommencez.",
     owner: "Ce compte administre un chantier ou porte un abonnement. Écrivez à contact@batirpluspro.com pour le supprimer.",
     failed: "Le compte n'a pas été supprimé. Réessayez.",
     done: "Votre compte est supprimé.",

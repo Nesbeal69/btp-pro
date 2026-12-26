@@ -1796,6 +1796,7 @@ export default {
     wrongPassword: "Parolă incorectă.",
     googleHint: "Google vă va cere să confirmați contul.",
     googleFailed: "Contul Google nu a fost confirmat. Reîncercați cu contul folosit la conectare.",
+    googleInstalled: "Acest cont Google nu poate fi șters din aplicația instalată. Deschideți www.batirpluspro.com în Safari, apoi reîncercați.",
     owner: "Acest cont administrează un șantier sau are un abonament. Scrieți la contact@batirpluspro.com pentru a-l șterge.",
     failed: "Contul nu a fost șters. Reîncercați.",
     done: "Contul dvs. a fost șters.",

@@ -26,9 +26,16 @@ const emulatorConfig = {
   appId: "1:0:web:0",
 };
 
+// Application installée sur l'écran d'accueil d'un iPhone : la fenêtre Google y perd le lien avec l'application. La
+// connexion passe donc par une redirection, qui demande que les pages d'identité soient servies par notre propre
+// domaine (vercel.json, /__/auth). Partout ailleurs, rien ne change.
+export const INSTALLED_IOS = typeof navigator !== "undefined" && navigator.standalone === true;
+const OWN_AUTH_DOMAIN = "www.batirpluspro.com";
+const useOwnAuthDomain = INSTALLED_IOS && typeof window !== "undefined" && window.location.hostname === OWN_AUTH_DOMAIN;
+
 const productionConfig = {
   apiKey: "AIzaSyB6NIS1-Q0VwUQltAae-77oHL79FVsXH_w",
-  authDomain: "batirplus.firebaseapp.com",
+  authDomain: useOwnAuthDomain ? OWN_AUTH_DOMAIN : "batirplus.firebaseapp.com",
   projectId: "batirplus",
   storageBucket: "batirplus.firebasestorage.app",
   messagingSenderId: "784365309479",

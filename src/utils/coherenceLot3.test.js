@@ -119,7 +119,9 @@ test('connexion : la purge et la préparation du cache passent toujours avant, d
     'await signOut(auth);', 'await followProfile(user)', 'setCurrentUser({',
   ]);
   inOrder('const prepareSession = async', 'const handleGoogle = async', ['setPersistence(', 'localData.prepare(stayConnected)', "removeLocalStorage('loginTimestamp')"]);
-  inOrder('const handleGoogle = async', 'const handleGoogleCancel', ['await prepareSession()', 'await openGoogleSignIn()']);
+  inOrder('const handleGoogle = async', 'const handleGoogleCancel', ['await prepareSession()', 'await openGoogleSignIn(']);
+  inOrder('const choices = takeGoogleReturn()', 'setGoogleChecked(true)', ['setPersistence(', 'localData.prepare(choices.stay)', 'await finishGoogleSignIn()']);
+  assert.match(app, /if \(!firebaseReady \|\| !googleChecked\) return undefined;/, 'suivi de session après le retour de Google');
   inOrder('const handleLogin = async', 'const handleForgotPassword', ['await prepareSession()', 'signInWithEmailAndPassword(', 'getDoc(']);
   inOrder('const handleRegister = async', 'const handleLogout', ['localData.prepare(', 'createUserWithEmailAndPassword(', 'registrationBatch.commit()']);
 });
