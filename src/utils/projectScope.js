@@ -169,10 +169,12 @@ export function getProjectSpecialty(membership = {}, user = {}) {
     const label = terrainRole === 'direction_chantier' ? 'Direction chantier' : 'Bureau / Coordination';
     return String(m.specialty || u.specialty || label).trim().toLowerCase().replace(/\s+/g, ' ');
   }
+  // Anciens profils enregistrés « Ouvriers » : l'application dit toujours « compagnons ».
   return String(m.specialty || m.team || u.specialty || u.team || 'intervenant')
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .replace(/^ouvriers?$/, 'compagnons');
 }
 
 export function hasProjectTabPermission(user = {}, tabName) {
@@ -507,6 +509,18 @@ export function hasFullProjectAdminRights(project, user, membership = {}) {
   return scope.mode === PROJECT_MODES.COMPANY
     ? getCompanyRole(user) === 'company_admin' && cleanId(user.companyId) === scope.companyId
     : scope.ownerId === (cleanId(user.uid) || cleanId(user.firestoreId));
+}
+
+// Compte propriétaire, seul à pouvoir archiver ou désarchiver : celui de l'entreprise, sinon le créateur du chantier.
+// Affichage seulement : setChantierArchived (Cloud Function) applique le même contrôle.
+// `company` : entreprise du compte ({ id, ownerUid }), ignorée si le chantier appartient à une autre.
+export function isProjectOwner(project, user, membership = {}, company = null) {
+  if (!canManageProjectScope(project, user, membership)) return false;
+  const uid = cleanId(user.uid) || cleanId(user.firestoreId);
+  const companyId = cleanId(project.companyId) || cleanId(project.billingCompanyId);
+  if (companyId) return cleanId(company?.id) === companyId && cleanId(company.ownerUid) === uid;
+  const { ownerId } = normalizeProjectScope(project);
+  return ownerId ? ownerId === uid : hasFullProjectAdminRights(project, user, membership);
 }
 
 // La fiche du chantier peut-elle changer le rôle ? Non si l'adhésion donne déjà l'administration, ni pour un membre

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutGrid, List, Plus } from 'lucide-react';
+import { LayoutGrid, List, Plus, SlidersHorizontal } from 'lucide-react';
 import { matchesReclamation, readDisplay, reclamationCounts, reclamationSections, storeDisplay, unitHistory } from '../../utils/reclamations';
 import EmptyState from '../ui/EmptyState';
 import PageHeader from '../ui/PageHeader';
@@ -7,11 +7,11 @@ import SearchField from '../ui/SearchField';
 import Segmented from '../ui/Segmented';
 import DataPending from '../ui/DataPending';
 import StatStrip from '../ui/StatStrip';
-import { FOCUS } from '../ui/focus';
+import { CANCEL_BUTTON, FOCUS } from '../ui/focus';
 import ReclamationAgenda from './ReclamationAgenda';
 import { ReclamationCard } from './ReclamationCard';
 import ReclamationDetailSheet from './ReclamationDetailSheet';
-import ReclamationFilters, { DEFAULT_STATUS, FacetMenu } from './ReclamationFilters';
+import ReclamationFilters, { DEFAULT_STATUS, FacetMenu, PANEL_ID, activeFilterCount } from './ReclamationFilters';
 import ReclamationHistorySheet from './ReclamationHistorySheet';
 import { UrgencyBadge } from './ReclamationParts';
 import ReclamationTable from './ReclamationTable';
@@ -47,6 +47,9 @@ export default function ReclamationsPage({
   const sections = filtering ? sectionsOf(kept, '') : listed;
   // Suit les données en direct ; une réclamation archivée ou restaurée quitte sa liste, donc la fiche se ferme.
   const openItem = opened && (opened.archived ? archived : active).find(item => item.firestoreId === opened.id);
+  // Téléphone : regroupement, affichage et critères sont derrière un seul bouton, à côté de la recherche.
+  const activeCount = activeFilterCount(filters, status, showArchives);
+  const optionClass = `w-full sm:w-auto ${filtersOpen ? '' : 'max-sm:hidden'}`;
   const facetProps = { t, options, filters, onChange: onFilters, status, onStatus };
 
   const kpis = [
@@ -92,9 +95,14 @@ export default function ReclamationsPage({
 
       <div className="flex flex-wrap items-center gap-2">
         <SearchField value={query} onChange={onQuery} label={t('complaints.searchPlaceholder')} className="flex-[1_1_9rem]" />
+        {view !== 'agenda' && (
+          <button type="button" aria-expanded={filtersOpen} aria-controls={PANEL_ID} onClick={() => setFiltersOpen(!filtersOpen)} className={`${CANCEL_BUTTON} tabular-nums sm:hidden`}>
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {t('complaints.filters.short')}{activeCount > 0 && ` (${activeCount})`}
+          </button>
+        )}
         {view === 'cards' && (
           <Segmented
-            className="w-full sm:w-auto"
+            className={optionClass}
             label={t('complaints.groupBy')}
             value={display.grouping}
             onChange={grouping => choose({ grouping })}
@@ -104,7 +112,7 @@ export default function ReclamationsPage({
         {view !== 'agenda' && (
           <Segmented
             quiet
-            className="w-full sm:w-auto"
+            className={optionClass}
             label={t('complaints.display')}
             value={display.layout}
             onChange={layout => choose({ layout })}

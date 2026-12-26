@@ -51,9 +51,9 @@ test('sans le droit Effectifs : responsables et chefs visibles, ni équipe ni no
 });
 
 test('administrateur : code, modification et en-tête des exports ; chantier archivé sans réglage', () => {
-  const html = render({ isAdmin: true, company: { name: 'Démo BTP' }, onEditProject() {}, onChangeEntryPolicy() {} });
-  for (const key of ['companySite\\.project\\.code', 'projectForm\\.infoButton', 'project-settings', 'project-export']) assert.match(html, new RegExp(key));
+  const html = render({ isAdmin: true, company: { name: 'Démo BTP' }, onEditProject() {}, onChangeEntryPolicy() {}, onArchive() {} });
+  for (const key of ['companySite\\.project\\.code', 'projectForm\\.infoButton', 'project-settings', 'project-export', 'billing\\.archive\\.action']) assert.match(html, new RegExp(key));
   const archived = render({ isAdmin: true, archived: true });
   assert.match(archived, /companyView\.status\.archived/);
-  assert.doesNotMatch(archived, /project-settings/);
+  assert.doesNotMatch(archived, /project-settings|billing\.archive\.action/);
 });

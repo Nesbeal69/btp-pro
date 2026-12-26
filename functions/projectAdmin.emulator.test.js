@@ -215,9 +215,30 @@ test("team leads are refused every chantier administration callable; site direct
 
   const created = await createProjectTeam(db, direction, { projectCode: code, name: "Équipe B" });
   await archiveProjectTeam(db, direction, { teamId: created.teamId });
-  await setChantierArchived(db, direction, { projectCode: code, archived: true });
-  await setChantierArchived(db, direction, { projectCode: code, archived: false });
+  // Archiver et désarchiver : compte propriétaire seulement, pas la direction ni un administrateur nommé.
+  const named = await seedUser(`role-named-${run}`, { accountTier: "member" });
+  await seedMember(named.uid, code, { chantierRole: "admin" });
+  for (const refused of [direction, named]) {
+    await rejectsWith(setChantierArchived(db, refused, { projectCode: code, archived: true }), "owner-required");
+  }
+  await setChantierArchived(db, owner, { projectCode: code, archived: true });
+  await rejectsWith(setChantierArchived(db, named, { projectCode: code, archived: false }), "owner-required");
+  await setChantierArchived(db, owner, { projectCode: code, archived: false });
   assert.equal((await db.doc(`chantiers/${code}`).get()).data().status, "active");
+});
+
+test("company chantier: only the company owner archives, not the delegate who created it", { skip }, async () => {
+  const companyId = `co-archive-${run}`;
+  const profile = { companyId, companyRole: "company_admin" };
+  const owner = await seedUser(`arch-owner-${run}`, profile);
+  const delegate = await seedUser(`arch-delegate-${run}`, profile);
+  await db.doc(`companies/${companyId}`).set({ name: "Démo", ownerUid: owner.uid, adminUids: [delegate.uid] });
+  const code = nextCode();
+  await seedProject(code, delegate.uid, { mode: "company", companyId, billingPlan: "pro" });
+  await seedMember(owner.uid, code, { chantierRole: "admin" });
+  await rejectsWith(setChantierArchived(db, delegate, { projectCode: code, archived: true }), "owner-required");
+  await setChantierArchived(db, owner, { projectCode: code, archived: true });
+  assert.equal((await db.doc(`chantiers/${code}`).get()).data().status, "archived");
 });
 
 test("Essentiel (free): 1 admin + 5 members; the 6th approval is refused, Pro is unlimited", { skip }, async () => {

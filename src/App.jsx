@@ -78,6 +78,7 @@ import {
   getTerrainRole,
   normalizeTerrainRole,
   hasFullProjectAdminRights,
+  isProjectOwner,
   isFieldWorkerRole,
   PILOT_TERRAIN_ROLES,
   isUnassignedLegacyReclamation,
@@ -245,7 +246,7 @@ import {
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
-import { SITE_LEAD_FILTERS } from './utils/projectOverview';
+import { SITE_LEAD_FILTERS, projectAddress } from './utils/projectOverview';
 import {
   buildSecurityTalkQueryScopes,
   canPublishSecurityTalkToProject,
@@ -1050,6 +1051,7 @@ const myApprovedChantiers = useMemo(() => {
   const isAdmin = Boolean(activeMembershipIsCanonical && hasProjectAccess && canManageActiveProject);
   // Rôles de pilotage et administrateurs : affichage seulement, le serveur et les règles le vérifient.
   const canAssignPilotRoles = isAdmin && hasFullProjectAdminRights(activeChantierObj, currentUser, activeMembership);
+  const canArchiveProject = isAdmin && isProjectOwner(activeChantierObj, currentUser, activeMembership, { id: billingCompanyId, ownerUid: companyOwnerUid });
   const isProtectedMember = member => member?.chantierRole === 'admin' || PILOT_TERRAIN_ROLES.includes(member?.terrainRole);
   // Droit Réhab lu dans le jeton déjà en mémoire (aucune lecture Firestore).
   const [rehabClaim, setRehabClaim] = useState({ uid: '', enabled: false });
@@ -5447,7 +5449,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         language,
         ...(isCreateMode ? { createdProjectCode: assignedProjectCode, onboarding: { status: 'pending' } } : {}),
         role: isCreateMode ? 'Admin' : 'Employé',
-        team: isCreateMode ? 'Direction' : 'Ouvriers',
+        team: isCreateMode ? 'Direction' : 'Compagnons',
         status: isCreateMode ? 'approved' : 'pending',
         projectCode: assignedProjectCode,
         activeChantierCode: assignedProjectCode,
@@ -6157,7 +6159,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             isTeamLead: isTeamLead && Boolean(activeTeamId),
             canManageEquipment: hasEquipmentManagementCapability,
           })}
-          canAccess={tab => (tab === 'chat' ? hasProjectAccess : hasAccess(tab))}
+          canAccess={tab => (tab === 'chat' || tab === 'project' ? hasProjectAccess : hasAccess(tab))}
           onNavigate={navigateToTab}
           onClose={() => setShowHelp(false)}
         />
@@ -6171,7 +6173,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <Archive className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
               {t(activeProjectReadOnly ? 'billing.readOnly.banner' : 'billing.archive.banner')}
             </p>
-            {isAdmin && !activeProjectReadOnly && (
+            {canArchiveProject && !activeProjectReadOnly && (
               <button
                 type="button"
                 onClick={() => setArchiveDialog({ kind: 'project', archived: false })}
@@ -6376,6 +6378,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 name={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
                 roleLabel={activeRoleKey === 'company_admin' ? roleLabels.admin : activeRoleLabel}
                 manager={Boolean(canManageActiveProject)}
+                address={projectAddress(activeChantierObj)}
                 projectCode={canManageActiveProject ? myProjectCode : ''}
                 codeVisible={showProjectCode}
                 onToggleCode={() => setShowProjectCode(previous => !previous)}
@@ -6797,7 +6800,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   <h3 className="text-[15px] font-bold text-slate-950">{t('workers.teamsTitle')}</h3>
                   <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">{t('workers.teamsHelp')}</p>
                 </div>
-                <div className="grid w-full grid-cols-2 items-center gap-2 *:first:col-span-2 sm:flex sm:w-auto sm:shrink-0">
+                <div className="grid w-full items-center gap-2 sm:flex sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     disabled={activeProjectArchived}
@@ -6819,29 +6822,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       </span>
                     )}
                   </button>
-                  {!activeProjectArchived && (
-                    <button
-                      type="button"
-                      onClick={() => setArchiveDialog({ kind: 'project', archived: true })}
-                      className={SECONDARY_BUTTON}
-                    >
-                      <Archive className="h-3.5 w-3.5" aria-hidden="true" /> {t('billing.archive.action')}
-                    </button>
-                  )}
-                  <WorkScheduleSettings
-                    t={t}
-                    locale={dateLocale}
-                    schedule={hasCustomWorkSchedule ? activeChantierObj.workSchedule : null}
-                    isCustom={hasCustomWorkSchedule}
-                    onSave={saveWorkSchedule}
-                    onReset={() => saveWorkSchedule(null)}
-                    onNotify={showFeedbackToast}
-                  />
                 </div>
                 </div>
 
                 {projectTeams.length > 0 && (
-                  <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+                  <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                     {projectTeams.map(team => (
                       <div key={team.firestoreId} className="flex shrink-0 items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1">
                         {renamingProjectTeamId === team.firestoreId ? (
@@ -6924,7 +6909,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             </div>
             <p className="text-[13px] text-slate-600" aria-live="polite">{t('workers.results', { count: filteredWorkers.length })}</p>
 
-            <div className={filteredWorkers.length ? 'app-panel divide-y divide-slate-200' : ''}>
+            <div className={filteredWorkers.length ? 'grid grid-cols-1 items-start gap-3 md:gap-4 lg:grid-cols-2' : ''}>
               {filteredWorkers.map(user => {
                 const canSeePhone = hasAccessToPhone(user);
                 const membership = memberships.find(record => record.firestoreId === user.membershipId);
@@ -6959,6 +6944,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     phone={canSeePhone ? user.phone : ''}
                     phoneLabel={canSeePhone && user.phone ? formatPhoneFr(user.phone) : ''}
                     onRequestPhone={canSeePhone ? null : () => handleRequestPhoneNumber(user)}
+                    onEdit={isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId) ? () => handleOpenUserModal(user) : null}
                     expanded={isWorkerCardExpanded}
                     detailsId={workerDetailsId}
                     onToggle={() => setExpandedWorkerCards(current => ({
@@ -7122,13 +7108,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                             {t('workers.registeredOn')} {user.joinedAt || t('common.unknownDate')}
                           </div>
 
-                          {(isAdmin || String(user.uid || user.firestoreId) === String(currentUser.uid || currentUser.firestoreId)) && (
-                            <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row">
-                              <button onClick={() => handleOpenUserModal(user)} className="flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 app-key px-3.5 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs">{t('common.edit')}</button>
-                              {isAdmin && (canAssignPilotRoles || !isProtectedMember(user))
-                                && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
-                                <button onClick={() => handleDeleteUser(user)} className="min-h-11 rounded-xl border border-red-200 bg-white px-3 text-xs font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9" title={t('workers.removeFromProject')}>{t('workers.removeFromProject')}</button>
-                              )}
+                          {isAdmin && (canAssignPilotRoles || !isProtectedMember(user))
+                            && String(user.uid || user.firestoreId) !== String(currentUser.uid || currentUser.firestoreId) && (
+                            <div className="border-t border-slate-100 pt-3">
+                              <button type="button" onClick={() => handleDeleteUser(user)} className={`${DANGER_BUTTON} w-full sm:w-auto`}>{t('workers.removeFromProject')}</button>
                             </div>
                           )}
                   </WorkerCard>
@@ -7305,6 +7288,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               company={billingCompany}
               onEditProject={isAdmin && !activeProjectArchived ? () => setShowEditChantierDetails(true) : null}
               onChangeEntryPolicy={isAdmin && !activeProjectArchived ? saveEntryPolicy : null}
+              onArchive={canArchiveProject && !activeProjectArchived ? () => setArchiveDialog({ kind: 'project', archived: true }) : null}
               scheduleSettings={isAdmin && !activeProjectArchived ? (
                 <WorkScheduleSettings
                   t={t}
@@ -8460,7 +8444,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             }
 
             // Une feuille par destinataire : les règles Firestore ne peuvent prouver une requête
-            // `array-contains`, seul `targetUserId` est lisible côté ouvrier.
+            // `array-contains`, seul `targetUserId` est lisible côté compagnon.
             const planBase = {
               tasksList: newPlanData.tasksList.map(task => ({
                 ...task,

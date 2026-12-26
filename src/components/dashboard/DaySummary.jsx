@@ -1,6 +1,8 @@
-import { AlertTriangle, ArrowUpRight, Calendar, CalendarClock, ClipboardList, Download, Eye, EyeOff, FileText, Home, Key, SlidersHorizontal, Users } from 'lucide-react';
+import { useId, useRef } from 'react';
+import { AlertTriangle, ArrowUpRight, Calendar, CalendarClock, ClipboardList, Download, Eye, EyeOff, FileText, Home, Key, MapPin, Navigation, SlidersHorizontal, Users } from 'lucide-react';
 import { dashboardWidget } from '../../utils/dashboardLayout';
 import { planRecipientName } from '../../utils/planningAssignments';
+import { mapsUrl, wazeUrl } from '../../utils/projectOverview';
 import DataPending from '../ui/DataPending';
 import { FOCUS } from '../ui/focus';
 import PendingValue from '../ui/PendingValue';
@@ -20,40 +22,80 @@ const SLOT_TONES = {
 };
 const ACTION = `inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 font-bold text-white transition-colors hover:bg-cyan-700 ${FOCUS}`;
 
-function Welcome({ t, name, roleLabel, manager, projectCode, codeVisible, onToggleCode, onCustomize }) {
+const BANNER_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+const BANNER_BUTTON = `flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-[13px] font-bold transition-colors hover:bg-white/20 md:min-h-10 ${BANNER_FOCUS}`;
+
+// Adresse du chantier et un seul bouton « Itinéraire », qui propose Google Maps ou Waze : l'adresse n'est envoyée à Google Maps ou à Waze que si la personne appuie.
+function SiteRoute({ t, address }) {
+  const menuId = useId();
+  const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+  const place = () => {
+    const button = buttonRef.current?.getBoundingClientRect();
+    if (!button || !menuRef.current) return;
+    Object.assign(menuRef.current.style, { left: `${button.left}px`, top: `${button.bottom + 4}px`, width: `${Math.max(button.width, 176)}px` });
+  };
   return (
-    <header className="rounded-2xl bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 p-4 text-white shadow-md md:flex md:items-center md:justify-between md:gap-6 md:px-6 md:py-5">
-      <div className="min-w-0">
-        <h1 className="text-lg font-extrabold md:text-2xl leading-tight [overflow-wrap:anywhere]">{t('dashboard.welcome', { name })}</h1>
-        <p className="mt-1 text-[13px] leading-5 text-slate-200 md:text-sm">{t('dashboard.intro')}</p>
-        <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs font-bold">
-          <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-1">{roleLabel}</span>
-          {manager && <span className="rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-emerald-200">{t('scope.projectManager')}</span>}
-        </div>
+    <div className="flex min-w-0 grow flex-wrap items-center gap-x-3 gap-y-2">
+      <p className="flex min-w-0 items-start gap-2 text-[13px] font-semibold leading-5 max-md:w-full md:text-sm">
+        <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{address}</span>
+      </p>
+      <button ref={buttonRef} type="button" popoverTarget={menuId} aria-label={`${t('projectPage.access.directions')} : ${address}`} className={`${BANNER_BUTTON} max-md:w-full`}>
+        <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" /> {t('projectPage.access.directions')}
+      </button>
+      {/* « popover » du navigateur : Échap ou un appui à côté le ferme. */}
+      <div ref={menuRef} id={menuId} popover="auto" onBeforeToggle={event => { if (event.newState === 'open') place(); }} className="fixed inset-auto m-0 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+        {[['Google Maps', mapsUrl(address)], ['Waze', wazeUrl(address)]].map(([name, href]) => (
+          <a key={name} href={href} target="_blank" rel="noreferrer" onClick={() => menuRef.current?.hidePopover()} className={`flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-950 hover:bg-blue-50 ${FOCUS}`}>
+            <Navigation className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" /> {name}
+          </a>
+        ))}
       </div>
-      <div className="mt-3 flex flex-wrap gap-2 text-[13px] font-bold md:mt-0 md:max-w-1/2 md:shrink-0 md:justify-end">
-        {projectCode && (
-          <div className="relative flex min-w-0 max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 py-1 pl-3 pr-1">
-            <Key className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0">
-              {t('dashboard.projectCode')}
-              {codeVisible && <strong className="block break-all font-mono text-xs">{projectCode}</strong>}
-            </span>
-            <button
-              type="button"
-              onClick={onToggleCode}
-              aria-label={t(codeVisible ? 'dashboard.hideCode' : 'dashboard.showCode')}
-              aria-expanded={codeVisible}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
-            >
-              {codeVisible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-            </button>
+    </div>
+  );
+}
+
+// « Personnaliser » : en haut à droite ; sur téléphone, l'icône seule.
+function Welcome({ t, name, roleLabel, manager, address = '', projectCode, codeVisible, onToggleCode, onCustomize }) {
+  return (
+    <header className="rounded-2xl bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 p-4 text-white shadow-md md:px-6 md:py-5">
+      <div className="flex items-start justify-between gap-3 md:items-center md:gap-6">
+        <div className="min-w-0">
+          <h1 className="text-lg font-extrabold leading-tight [overflow-wrap:anywhere] md:text-2xl">{t('dashboard.welcome', { name })}</h1>
+          <p className="mt-1 text-[13px] leading-5 text-slate-200 md:text-sm">{t('dashboard.intro')}</p>
+          <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs font-bold">
+            <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-1">{roleLabel}</span>
+            {manager && <span className="rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-emerald-200">{t('scope.projectManager')}</span>}
           </div>
-        )}
-        <button type="button" id="dashboard-customize-button" onClick={onCustomize} aria-haspopup="dialog" className="flex min-h-11 items-center gap-2 rounded-xl border border-white/20 bg-black/40 px-3 focus-visible:outline-2 focus-visible:outline-white">
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {t('dashboard.customize.button')}
+        </div>
+        <button type="button" id="dashboard-customize-button" onClick={onCustomize} title={t('dashboard.customize.button')} aria-haspopup="dialog" className={`${BANNER_BUTTON} shrink-0 max-md:w-11 max-md:px-0`}>
+          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> <span className="max-md:sr-only">{t('dashboard.customize.button')}</span>
         </button>
       </div>
+      {(address || projectCode) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-white/15 pt-3 md:mt-4 md:pt-4">
+          {address && <SiteRoute t={t} address={address} />}
+          {projectCode && (
+            <div className="flex min-w-0 max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/40 py-1 pl-3 pr-1 text-[13px] font-bold max-md:w-full">
+              <Key className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 max-md:grow">
+                {t('dashboard.projectCode')}
+                {codeVisible && <strong className="block break-all font-mono text-xs">{projectCode}</strong>}
+              </span>
+              <button
+                type="button"
+                onClick={onToggleCode}
+                aria-label={t(codeVisible ? 'dashboard.hideCode' : 'dashboard.showCode')}
+                aria-expanded={codeVisible}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15 ${BANNER_FOCUS}`}
+              >
+                {codeVisible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </header>
   );
 }

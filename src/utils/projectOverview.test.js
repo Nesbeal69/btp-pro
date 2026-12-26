@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDay, mapsUrl, projectAddress, projectLeads, projectPeople, startsLater, toolSummary } from './projectOverview.js';
+import { formatDay, mapsUrl, projectAddress, projectLeads, projectPeople, startsLater, toolSummary, wazeUrl } from './projectOverview.js';
 
 const member = (uid, extra = {}) => ({ userUid: uid, projectCode: 'CUR', status: 'approved', terrainRole: 'compagnon', firstName: uid, name: 'X', ...extra });
 
@@ -28,6 +28,9 @@ test('adresse, itinéraire et dates', () => {
   assert.equal(projectAddress({ address: ' 2 av. Y ', city: 'Paris' }), '2 av. Y, Paris');
   assert.equal(projectAddress(null), '');
   assert.equal(mapsUrl(''), '');
+  assert.equal(wazeUrl(''), '');
+  assert.equal(mapsUrl('2 av. Y & Z, Paris'), 'https://www.google.com/maps/search/?api=1&query=2%20av.%20Y%20%26%20Z%2C%20Paris');
+  assert.equal(wazeUrl('2 av. Y & Z, Paris'), 'https://waze.com/ul?q=2%20av.%20Y%20%26%20Z%2C%20Paris&navigate=yes');
   assert.equal(formatDay('2027-01-04', 'fr-FR'), '4 janv. 2027');
   assert.equal(formatDay('bientôt', 'fr-FR'), '');
   assert.equal(startsLater({ plannedStartDate: '2027-01-04' }, '2026-12-25'), true);

@@ -320,7 +320,7 @@ export default {
   },
   quitus: {
     title: "Autos de receção",
-    description: "Obter a assinatura do fim dos trabalhos e guardar a prova.",
+    description: "Digitalize e faça a gestão dos seus controlos em obra.",
     new: "Novo auto",
     newForm: "Nova pasta",
     fromComplaint: "Reclamação {{ref}}",
@@ -1294,7 +1294,7 @@ export default {
     kpiOpen: 'Em curso',
     kpiToday: 'Marcações hoje',
     filters: {
-      title: 'Filtros avançados',
+      short: 'Filtros', title: 'Filtros avançados',
       any: 'Todos',
       by: 'Filtrar: {{name}}',
       zones: 'Zona',
@@ -1900,7 +1900,7 @@ export default {
       },
       schedule: {
         q: "Como altero o horário da obra?",
-        answerManager: "Separador «{{workersTab}}» › botão «{{scheduleButton}}» ao lado de «Créer une équipe»: dias de trabalho, horas, pausa e modo de descanso da obra. O registo de horas, os períodos do planeamento e o modo de descanso seguem este horário.",
+        answerManager: "Separador «{{projectTab}}» › «{{projectSettings}}» › botão «{{scheduleButton}}»: dias de trabalho, horas, pausa e modo de descanso da obra. O registo de horas, os períodos do planeamento e o modo de descanso seguem este horário.",
         answerMember: "O horário da obra está reservado aos administradores. Peça ao seu diretor de obra ou ao administrador da obra para o alterar.",
         keywords: "horario, horarios, obra, inicio, fim, pausa, sexta, semana, 35h, 37h, dia, objetivo",
       },

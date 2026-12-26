@@ -80,6 +80,11 @@ test('carte : appel direct si le numéro est visible, demande d’accès s’il 
   assert.doesNotMatch(missing, /workers\.requestPhone/);
 });
 
+test('carte : « Modifier » visible sans déplier, seulement si c’est autorisé', () => {
+  assert.doesNotMatch(render({}), /common\.edit/);
+  assert.match(render({ onEdit: () => {} }), /common\.edit/);
+});
+
 test('carte : gestion de mission seulement si elle est autorisée', () => {
   const mission = { type: 'interim', endAt: '2027-01-22', overdue: false };
   assert.doesNotMatch(render({ mission }), /access\.manageMission/);
