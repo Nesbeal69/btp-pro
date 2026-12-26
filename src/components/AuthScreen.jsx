@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, ArrowRight, Calendar, Check, Clock, Globe, ShieldCheck } from 'lucide-react';
 import LanguageSelector from '../i18n/LanguageSelector';
 import { BuildingBackdrop, CraneBackdrop } from './AuthBackdrops';
-import { EmailInput, Field, PasswordInput, SubmitButton } from './AuthFields';
+import { EmailInput, Field, GoogleButton, PasswordInput, SubmitButton } from './AuthFields';
 import { checkboxClass, focusClass } from './authStyles';
 import PrivacyFooter from './PrivacyFooter';
 import SignupWizard from './SignupWizard';
@@ -139,6 +139,7 @@ export default function AuthScreen({
   resetSent,
   login,
   register,
+  google,
   onOpenLegal,
   onBackToLogin,
   onOpenLanding,
@@ -165,7 +166,7 @@ export default function AuthScreen({
           <div aria-hidden="true" className="absolute inset-0 -z-10"><BuildingBackdrop /></div>
           <div className={`w-full ${mode === 'register' ? 'max-w-xl' : 'max-w-sm'}`}>
             {mode === 'register' ? (
-              <SignupWizard t={t} register={register} notice={errorNotice} onOpenLegal={onOpenLegal} />
+              <SignupWizard t={t} register={register} google={google} notice={errorNotice} onOpenLegal={onOpenLegal} />
             ) : (
               <>
                 <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[1.75rem] sm:leading-9">
@@ -193,6 +194,7 @@ export default function AuthScreen({
                         </div>
                       )}
                       <LoginForm t={t} login={login} />
+                      <GoogleButton t={t} ready={google.ready} onClick={google.onContinue} />
                     </div>
                   </>
                 )}

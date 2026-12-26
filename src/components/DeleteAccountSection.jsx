@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { CANCEL_BUTTON, DANGER_BUTTON, FOCUS } from './ui/focus';
 
 // Suppression de son propre compte, dans la fenêtre du profil. `onDelete(motDePasse)` renvoie une clé d'erreur, ou rien.
-export default function DeleteAccountSection({ t, onDelete }) {
+// `google` : compte sans mot de passe, confirmé dans la fenêtre Google (préparée par `onOpen`).
+export default function DeleteAccountSection({ t, onDelete, google = false, onOpen }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -11,7 +12,7 @@ export default function DeleteAccountSection({ t, onDelete }) {
   const close = () => { setOpen(false); setPassword(''); setError(''); };
   const confirm = async () => {
     if (busy) return;
-    if (!password) { setError('deleteAccount.passwordRequired'); return; }
+    if (!google && !password) { setError('deleteAccount.passwordRequired'); return; }
     setBusy(true);
     setError('');
     const failure = await onDelete(password);
@@ -23,9 +24,10 @@ export default function DeleteAccountSection({ t, onDelete }) {
       <h4 id="delete-account-title" className="text-xs font-bold text-slate-800">{t('deleteAccount.title')}</h4>
       <p className="text-xs text-slate-600">{t('deleteAccount.description')}</p>
       {!open ? (
-        <button type="button" onClick={() => setOpen(true)} className={DANGER_BUTTON}>{t('deleteAccount.open')}</button>
+        <button type="button" onClick={() => { onOpen?.(); setOpen(true); }} className={DANGER_BUTTON}>{t('deleteAccount.open')}</button>
       ) : (
         <div className="space-y-2">
+          {google ? <p className="text-xs font-semibold text-slate-700">{t('deleteAccount.googleHint')}</p> : <>
           <label htmlFor="delete-account-password" className="block text-xs font-semibold text-slate-700">{t('deleteAccount.password')}</label>
           <input
             id="delete-account-password"
@@ -39,6 +41,7 @@ export default function DeleteAccountSection({ t, onDelete }) {
             aria-describedby={error ? 'delete-account-error' : undefined}
             className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
           />
+          </>}
           {error && <p id="delete-account-error" role="alert" className="text-xs font-medium text-red-700">{t(error)}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={close} disabled={busy} className={CANCEL_BUTTON}>{t('common.cancel')}</button>

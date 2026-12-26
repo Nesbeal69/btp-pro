@@ -192,6 +192,8 @@ import { useSubmitLock } from './hooks/useSubmitLock';
 import { mergeLiveProfile } from './utils/liveProfile';
 import { liveSince, weekPeriod } from './utils/recordHistory';
 import { SESSION_ONLY_KEY } from './utils/localData';
+import { googleErrorKey, googleSignupFields, hasGoogle, hasPassword } from './utils/googleAccount';
+import { confirmWithGoogle, openGoogleSignIn, prepareGoogleWindow } from './utils/googleSignIn';
 import { renewedTimestamp, sessionExpired } from './utils/sessionAge';
 import { openPointageSpecs, planSpecs, pointageSpecs } from './utils/recordQueries';
 import { isUrgent } from './utils/urgency';
@@ -464,6 +466,7 @@ export default function App({ guest, onStage, actionsRef }) {
     signup, setSignup, signupStep, setSignupStep, signupBusyRef, setSignupBusy, setShowRegPassword,
   } = guest;
   const sessionOnlyRef = useRef(false);
+  const googleSignupStepRef = useRef(1); // étape où reprendre l'inscription après la fenêtre Google
   const [activeTab, setActiveTab] = useState(() => (isCompanyPath(currentPathname()) ? 'company' : 'dashboard'));
   const [activeChatChannelId, setActiveChatChannelId] = useState('general');
   const [chatHistory, setChatHistory] = useState({ channelKey: '', messages: [] });
@@ -1763,7 +1766,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       stopProfile = subscribeToSnapshot(doc(db, 'users', user.uid), snapshot => {
         const missing = !snapshot.exists();
         if (missing && snapshot.metadata.fromCache) {
-          if (!started) reject(new Error('Profil indisponible hors connexion.'));
+          // Inscription Google interrompue : l'absence de profil est restée en cache, le serveur tranche.
+          if (!started && hasGoogle(user)) {
+            getDocFromServer(doc(db, 'users', user.uid)).then(confirmed => {
+              if (started) return;
+              started = true;
+              last = JSON.stringify(confirmed.exists() ? confirmed.data() : null);
+              resolve(confirmed);
+            }, reject);
+          } else if (!started) reject(new Error('Profil indisponible hors connexion.'));
           return;
         }
         const data = missing ? null : snapshot.data();
@@ -1806,6 +1817,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         setCurrentUser(null);
         setSessionUid('');
         setLoadingUser(true);
+        // Inscription Google commencée : elle ne vaut que pour la session qui l'a ouverte.
+        setSignup(current => (current.google ? EMPTY_SIGNUP : current));
         try {
           await localDataReady;
           if (!active || callbackGeneration !== authGeneration) return;
@@ -1826,6 +1839,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             setSessionUid(user.uid); // adhésions demandées en même temps que le profil
             const userSnap = await followProfile(user);
             if (!active || callbackGeneration !== authGeneration) return;
+            if (!userSnap.exists() && hasGoogle(user)) {
+              // Première venue avec Google, ou inscription interrompue : le parcours se termine sans mot de passe.
+              // Profil plus suivi : handleRegister décide seul de la suite.
+              stopProfile();
+              setSessionUid('');
+              setSignup(current => googleSignupFields(user, current));
+              setAuthMode('register');
+              setSignupStep(googleSignupStepRef.current);
+              googleSignupStepRef.current = 1;
+              setAuthError('');
+              return;
+            }
             if (!userSnap.exists()) {
               setAuthError('auth.errors.profileMissing');
               return;
@@ -4382,12 +4407,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   };
   
 
-  // Suppression de son compte : mot de passe revérifié, puis tout est effacé côté serveur. Renvoie une clé d'erreur.
+  // Suppression de son compte : mot de passe (ou compte Google) revérifié, puis tout est effacé côté serveur. Renvoie une clé d'erreur.
   const handleDeleteMyAccount = async password => {
     if (!authUser?.email) return 'deleteAccount.failed';
     try {
-      await reauthenticateWithCredential(authUser, EmailAuthProvider.credential(authUser.email, password));
+      if (hasPassword(authUser)) await reauthenticateWithCredential(authUser, EmailAuthProvider.credential(authUser.email, password));
+      else await confirmWithGoogle(authUser);
     } catch (error) {
+      if (error?.code === 'auth/popup-blocked') return 'auth.google.blocked';
+      if (!hasPassword(authUser)) return 'deleteAccount.googleFailed';
       return ['auth/wrong-password', 'auth/invalid-credential'].includes(error?.code)
         ? 'deleteAccount.wrongPassword' : 'deleteAccount.failed';
     }
@@ -5271,6 +5299,51 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     selectedDayOfWeek
   ]);
 
+  // Avant toute connexion. « Rester connecté » décoché : la session s'arrête à la fermeture de l'onglet. Coché,
+  // Firebase garde son réglage par défaut ; on ne le rétablit que s'il a été changé depuis le chargement de la page.
+  const prepareSession = async () => {
+    if (!stayConnected || sessionOnlyRef.current) {
+      await setPersistence(auth, stayConnected ? indexedDBLocalPersistence : browserSessionPersistence);
+      sessionOnlyRef.current = !stayConnected;
+    }
+    await localSession.localData.prepare(stayConnected);
+    removeLocalStorage('loginTimestamp'); // repère d'une ancienne session : il fermerait celle-ci aussitôt
+  };
+
+  // Connexion ou inscription avec Google : le suivi de session lit le profil, puis ouvre l'application ou,
+  // sans profil, l'inscription.
+  const handleGoogle = async () => {
+    setAuthError('');
+    if (!firebaseReady || !auth || !db) {
+      setAuthError(firebaseError || 'auth.errors.notReady');
+      return;
+    }
+    googleSignupStepRef.current = authMode === 'register' ? 2 : 1;
+    try {
+      await prepareSession();
+      await openGoogleSignIn();
+      setActiveTab('dashboard');
+    } catch (error) {
+      googleSignupStepRef.current = 1;
+      const key = isAppCheckError(error) ? 'auth.appCheckBlocked' : googleErrorKey(error?.code);
+      if (!key) return;
+      console.error('Connexion Google :', error);
+      setAuthError(key);
+    }
+  };
+
+  // Inscription Google abandonnée : la session se ferme, rien n'a été créé dans l'application.
+  const handleGoogleCancel = async () => {
+    try {
+      await signOut(auth);
+      setAuthError('');
+      setAuthMode('login');
+    } catch (error) {
+      console.error('Session Google non fermée :', error);
+      setAuthError('auth.errors.logoutFailed');
+    }
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -5279,14 +5352,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return;
     }
     try {
-      // « Rester connecté » décoché : la session s'arrête à la fermeture de l'onglet. Coché, Firebase garde
-      // son réglage par défaut ; on ne le rétablit que s'il a été changé depuis le chargement de la page.
-      if (!stayConnected || sessionOnlyRef.current) {
-        await setPersistence(auth, stayConnected ? indexedDBLocalPersistence : browserSessionPersistence);
-        sessionOnlyRef.current = !stayConnected;
-      }
-      await localSession.localData.prepare(stayConnected);
-      removeLocalStorage('loginTimestamp'); // repère d'une ancienne session : il fermerait celle-ci aussitôt
+      await prepareSession();
       const userCredential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       const authUser = userCredential.user;
 
@@ -5361,7 +5427,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   // Refus : message affiché sur l'étape à corriger.
   const failSignup = key => {
     setAuthError(key);
-    setSignupStep(stepForSignupError(key, signup.type));
+    setSignupStep(stepForSignupError(key, signup.type, signup.google));
   };
 
   // Fin de l'accueil d'un compte créateur. En cas d'échec, le compte et le chantier existent déjà : la page
@@ -5405,7 +5471,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       setAuthError(firebaseError || 'auth.errors.signupNotReady');
       return;
     }
-    const lastStep = signupSteps(signup.type).length;
+    const lastStep = signupSteps(signup.type, signup.google).length;
     const step = reachableSignupStep(lastStep, signup);
     if (step < lastStep || Object.keys(signupStepErrors(step, signup)).length) {
       setSignupStep(step);
@@ -5423,13 +5489,19 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     let registrationCommitted = false;
     try {
       removeLocalStorage('loginTimestamp');
-      await localSession.localData.prepare(!sessionOnlyRef.current);
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        signup.email.trim(),
-        signup.password
-      );
-      authUser = userCredential.user;
+      if (signup.google) {
+        // Session déjà ouverte par la fenêtre Google (handleGoogle).
+        authUser = getAuthCurrentUser(auth);
+        if (!authUser) throw new Error('Session Google fermée.');
+      } else {
+        await localSession.localData.prepare(!sessionOnlyRef.current);
+        const userCredential = await createUserWithEmailAndPassword(
+          auth,
+          signup.email.trim(),
+          signup.password
+        );
+        authUser = userCredential.user;
+      }
       const userIdNum = signupNumericId(authUser.metadata?.creationTime);
       const cleanFirstName = signup.firstName.trim();
       const cleanLastName = signup.lastName.trim();
@@ -5525,7 +5597,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       writeLocalStorage('batirplus_has_account', 'true');
       setShowVitrine(false);
       // Lien de confirmation : pour qui crée un chantier seulement. Envoi manqué : le bandeau permet de le renvoyer.
-      if (isCreateMode) sendConfirmationEmail(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
+      if (isCreateMode && !authUser.emailVerified) sendConfirmationEmail(authUser).catch(error => console.error('E-mail de vérification non envoyé :', error?.code));
       // Accueil terminé dans la foulée : entreprise créée côté serveur avec les réponses de l'inscription.
       const accountSetup = isCreateMode ? await finishSignupOnboarding(authUser.uid, chantier) : {};
       // Mot de passe et coordonnées effacés de la mémoire dès que le compte existe.
@@ -5550,7 +5622,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }
     } catch (error) {
       console.error(error);
-      if (authUser && !registrationCommitted) {
+      // Compte Google : gardé, la personne corrige sa saisie et renvoie.
+      if (authUser && !registrationCommitted && !signup.google) {
         try {
           await deleteUser(authUser);
         } catch (cleanupError) {
@@ -5631,7 +5704,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
   // Avant l'affichage : la coque montre ou cache son écran dans la même image, sans clignotement.
   const stage = loadingUser ? 'loading' : currentUser ? 'user' : 'guest';
-  useLayoutEffect(() => { actionsRef.current = { handleLogin, handleForgotPassword, handleRegister }; });
+  useLayoutEffect(() => { actionsRef.current = { handleLogin, handleForgotPassword, handleRegister, handleGoogle, handleGoogleCancel }; });
+  useEffect(() => { if (stage === 'guest' && !showVitrine) prepareGoogleWindow(); }, [stage, showVitrine]);
   useLayoutEffect(() => { onStage(stage); }, [onStage, stage]);
   if (stage !== 'user') return null;
 
@@ -8120,7 +8194,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   })).link}
                 />
               )}
-              {userModalData.firestoreId === authenticatedUserId && <DeleteAccountSection t={t} onDelete={handleDeleteMyAccount} />}
+              {userModalData.firestoreId === authenticatedUserId && <DeleteAccountSection
+                t={t} onDelete={handleDeleteMyAccount} google={Boolean(authUser) && !hasPassword(authUser)}
+                onOpen={() => { if (!hasPassword(authUser)) prepareGoogleWindow(); }}
+              />}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
                 <button 

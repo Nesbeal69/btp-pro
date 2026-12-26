@@ -118,6 +118,8 @@ test('connexion : la purge et la préparation du cache passent toujours avant, d
     'localData.claim(user.uid) : localSession.localData.release()', 'if (signupBusyRef.current) return;', 'await localDataReady;',
     'await signOut(auth);', 'await followProfile(user)', 'setCurrentUser({',
   ]);
-  inOrder('const handleLogin = async', 'const handleForgotPassword', ['setPersistence(', 'localData.prepare(stayConnected)', 'signInWithEmailAndPassword(', 'getDoc(']);
+  inOrder('const prepareSession = async', 'const handleGoogle = async', ['setPersistence(', 'localData.prepare(stayConnected)', "removeLocalStorage('loginTimestamp')"]);
+  inOrder('const handleGoogle = async', 'const handleGoogleCancel', ['await prepareSession()', 'await openGoogleSignIn()']);
+  inOrder('const handleLogin = async', 'const handleForgotPassword', ['await prepareSession()', 'signInWithEmailAndPassword(', 'getDoc(']);
   inOrder('const handleRegister = async', 'const handleLogout', ['localData.prepare(', 'createUserWithEmailAndPassword(', 'registrationBatch.commit()']);
 });

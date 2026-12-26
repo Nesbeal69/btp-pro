@@ -102,6 +102,7 @@ export default {
       roleHint: "Affiché sur votre fiche. Vous restez administrateur du chantier.",
     },
     contact: { title: "Qui êtes-vous ?", subtitle: "Ces informations identifient votre compte auprès de l’équipe.", phone: "Téléphone mobile (facultatif)" },
+    terms: { title: "Dernière étape", subtitle: "Acceptez les conditions pour créer votre compte." },
     password: {
       title: "Sécurisez votre compte", subtitle: "Dernière étape : choisissez un mot de passe.",
       hint: "6 caractères au minimum, 12 recommandés.", strength: "Robustesse :",
@@ -126,6 +127,15 @@ export default {
     createProjectHint: "Créer un nouveau chantier et en devenir administrateur.",
     createProjectSubmit: "Créer le chantier", yourDetails: "Vos coordonnées",
     appCheckBlocked: "Vérification de sécurité impossible. Ouvrez www.batirpluspro.com directement, désactivez un éventuel bloqueur de publicités pour ce site, puis réessayez.",
+    google: {
+      or: "ou",
+      continue: "Continuer avec Google",
+      signedInAs: "Compte Google : {{email}}",
+      change: "Changer de compte",
+      blocked: "La fenêtre Google a été bloquée. Appuyez de nouveau sur le bouton, ou autorisez les fenêtres pour ce site.",
+      passwordAccount: "Cette adresse a déjà un compte avec mot de passe. Connectez-vous avec votre e-mail et votre mot de passe.",
+      unavailable: "La connexion avec Google n'est pas disponible pour le moment. Utilisez votre e-mail et votre mot de passe.",
+    },
     errors: {
       initFailed: "Impossible d'initialiser les services de connexion. Vous pouvez réessayer en rechargeant la page.",
       servicesUnavailable: "Les services de connexion ne sont pas disponibles. Vérifiez votre connexion puis réessayez.",
@@ -1779,6 +1789,8 @@ export default {
     busy: "Suppression…",
     passwordRequired: "Saisissez votre mot de passe actuel.",
     wrongPassword: "Mot de passe incorrect.",
+    googleHint: "Google vous demandera de confirmer votre compte.",
+    googleFailed: "Compte Google non confirmé. Réessayez avec le compte utilisé pour vous connecter.",
     owner: "Ce compte administre un chantier ou porte un abonnement. Écrivez à contact@batirpluspro.com pour le supprimer.",
     failed: "Le compte n'a pas été supprimé. Réessayez.",
     done: "Votre compte est supprimé.",
