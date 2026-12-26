@@ -18,7 +18,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const CHIP = `inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition md:min-h-9 ${FOCUS}`;
 const FIELD = `min-h-11 min-w-0 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 ${FOCUS}`;
 
-export default function TeamPointage({ t, locale, today, weekDates, records, workers, teams, showTeamFilter, actions, workSchedule = null, onOpenWeek }) {
+export default function TeamPointage({ t, locale, today, weekDates, records, workers, teams, showTeamFilter, actions, readOnly = false, workSchedule = null, onOpenWeek }) {
   const [teamFilter, setTeamFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -71,6 +71,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
 
   const openDay = (worker, day) => {
     const record = day.record;
+    if (readOnly && !record) return;
     setSheet({
       mode: record ? 'view' : 'correct',
       worker,
@@ -167,7 +168,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
             columns={columns}
             teamNames={teamNames}
             selected={selected}
-            onToggle={toggleSelected}
+            onToggle={readOnly ? null : toggleSelected}
             onToggleAll={toggleAll}
             onOpen={openDay}
           />
@@ -210,7 +211,7 @@ export default function TeamPointage({ t, locale, today, weekDates, records, wor
           subtitle={formatDayLabel(sheet.date, locale)}
           onClose={closeSheet}
           closeLabel={t('common.close')}
-          footer={<SheetFooter t={t} sheet={sheet} busy={busy} actions={{
+          footer={<SheetFooter t={t} sheet={sheet} busy={busy} readOnly={readOnly} actions={{
             close: closeSheet,
             setMode: mode => patchSheet({ mode, reason: '', errors: {}, failed: false }),
             validate: () => run(() => actions.validate(sheet.record, sheet.worker)),
@@ -291,11 +292,13 @@ function ReviewBody({ t, locale, sheet, busy, patchSheet, workSchedule }) {
   );
 }
 
-function SheetFooter({ t, sheet, busy, actions }) {
+function SheetFooter({ t, sheet, busy, readOnly, actions }) {
   const { record, mode } = sheet;
   const saving = busy ? t('common.saving') : null;
   let buttons;
-  if (mode === 'correct') {
+  if (readOnly) {
+    buttons = null;
+  } else if (mode === 'correct') {
     buttons = (
       <ActionButton tone="success" busy={busy} onClick={actions.saveCorrection}>
         <Check className="h-3.5 w-3.5" aria-hidden="true" />{saving || t('attendance.saveAndValidate')}
@@ -345,7 +348,7 @@ function SheetFooter({ t, sheet, busy, actions }) {
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <ActionButton tone="cancel" disabled={busy} onClick={actions.close}>{t('common.cancel')}</ActionButton>
+      <ActionButton tone="cancel" disabled={busy} onClick={actions.close}>{t(readOnly ? 'common.close' : 'common.cancel')}</ActionButton>
       {buttons}
     </div>
   );

@@ -11,6 +11,8 @@ const isSafeFile = data => /^(data:(image\/|application\/pdf)|https?:\/\/)/i.tes
 export default function RequestDetailSheet({ t, locale, request, actions, onClose }) {
   const { items, description, attachmentData, attachmentName, quantity, urgency, createdAt } = request;
   const title = supplyTitle(items) || '—';
+  // Son auteur peut la corriger tant que personne ne l'a traitée (même condition dans les règles).
+  const own = actions.canEditOwn?.(request);
   const fullItems = String(items || '').trim();
   return (
     <Sheet
@@ -41,10 +43,11 @@ export default function RequestDetailSheet({ t, locale, request, actions, onClos
           </a>
         </div>
       )}
-      {actions.canManage && (
+      {(actions.canManage || own) && (
         <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-4">
-          <ReceiveButton t={t} request={request} actions={actions} primary />
-          <button type="button" onClick={() => { onClose(); actions.onDelete(request.firestoreId); }} className={`${DANGER} ml-auto`}>{t('requests.deleteRequest')}</button>
+          {actions.canManage && <ReceiveButton t={t} request={request} actions={actions} primary />}
+          {own && <button type="button" onClick={() => { onClose(); actions.onEdit(request); }} className={SECONDARY}>{t('requests.editRequest')}</button>}
+          <button type="button" onClick={() => { onClose(); actions.onDelete(request.firestoreId, !actions.canManage); }} className={`${DANGER} ml-auto`}>{t(actions.canManage ? 'requests.deleteRequest' : 'requests.cancelRequest')}</button>
         </div>
       )}
     </Sheet>

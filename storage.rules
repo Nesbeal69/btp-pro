@@ -44,6 +44,23 @@ service firebase.storage {
       return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)).data.get('billingPlan', 'essentiel') != 'essentiel';
     }
 
+    // Chantier archivé ou en lecture seule : état recopié sur l'adhésion par la fonction syncClosedChantier, faute de
+    // pouvoir lire une troisième fiche Firestore dans la même requête.
+    function chantierOpenForMember(projectCode) {
+      return firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data.get('chantierClosed', false) != true;
+    }
+
+    // Droit de voir les quitus : même définition que hasQuitusAccess (firestore.rules), sans lecture de plus.
+    function quitusMember(projectCode) {
+      let member = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
+      return approvedChantierMember(projectCode) && (
+        member.get('canViewQuitus', member.get('terrainRole', '') != 'intervenant') == true
+        || member.get('canManageQuitus', false) == true
+        || (member.get('terrainRole', '') == 'chef_equipe' && member.get('teamId', null) is string)
+        || chantierDocManager(projectCode)
+      );
+    }
+
     function chantierDocManager(projectCode) {
       let membership = firestore.get(/databases/(default)/documents/chantier_members/$(request.auth.uid + '_' + projectCode)).data;
       return membership.get('chantierRole', '') == 'admin'
@@ -97,7 +114,7 @@ service firebase.storage {
         return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitusForms/$(formId)).data;
       }
 
-      allow read: if request.auth != null && approvedChantierMember(projectCode) && chantierHasPaidTabs(projectCode);
+      allow read: if request.auth != null && quitusMember(projectCode) && chantierHasPaidTabs(projectCode);
       allow create: if request.auth != null && resource == null
         && request.resource.size < 1024 * 1024
         && request.resource.contentType == 'image/jpeg'
@@ -114,12 +131,12 @@ service firebase.storage {
         return firestore.get(/databases/(default)/documents/chantiers/$(projectCode)/quitus/$(quitusId)).data.status == 'draft';
       }
 
-      allow read: if request.auth != null && approvedChantierMember(projectCode) && chantierHasPaidTabs(projectCode);
+      allow read: if request.auth != null && quitusMember(projectCode) && chantierHasPaidTabs(projectCode);
       allow create: if request.auth != null && resource == null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg'
-        && approvedChantierMember(projectCode) && draftQuitus();
-      allow delete: if request.auth != null && approvedChantierMember(projectCode) && draftQuitus();
+        && quitusMember(projectCode) && chantierOpenForMember(projectCode) && draftQuitus();
+      allow delete: if request.auth != null && quitusMember(projectCode) && chantierOpenForMember(projectCode) && draftQuitus();
       allow update: if false;
     }
 
@@ -156,7 +173,7 @@ service firebase.storage {
       allow create: if request.auth != null && resource == null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg'
-        && approvedChantierMember(projectCode) && seesReclamation(false);
+        && approvedChantierMember(projectCode) && chantierOpenForMember(projectCode) && seesReclamation(false);
       allow update, delete: if false;
     }
 

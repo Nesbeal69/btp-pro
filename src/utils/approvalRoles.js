@@ -36,6 +36,7 @@ export function approvalAccessPreset(role) {
     canViewPointage: !office && !intervenant,
     canAddReclamation: false,
     canAddRequest: !intervenant,
+    canViewQuitus: !intervenant,
   };
 }
 

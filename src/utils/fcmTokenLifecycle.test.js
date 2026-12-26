@@ -66,3 +66,13 @@ test('logout fails on cleanup errors; a foreign or missing document requires suc
     token: 'old', deleteDocument: denied, revokeToken: async () => { throw new Error('revocation failed'); },
   }), /revocation failed/);
 });
+
+test('P2-09 : la déconnexion n’est jamais bloquée, et l’appareil est désinscrit en cas d’échec', async () => {
+  const { releaseDevice } = await import('./fcmTokenLifecycle.js');
+  const calls = [];
+  const device = { deactivate: async () => { calls.push('serveur'); }, unsubscribe: async () => { calls.push('local'); } };
+  assert.equal(await releaseDevice({ ...device, online: true }), true);
+  assert.equal(await releaseDevice({ ...device, online: false }), false);
+  assert.deepEqual(calls, ['serveur', 'local']);
+  assert.equal(await releaseDevice({ online: true, timeoutMs: 10, deactivate: () => new Promise(() => {}), unsubscribe: async () => { throw new Error('refus'); } }), false);
+});

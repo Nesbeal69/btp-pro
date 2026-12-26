@@ -39,6 +39,7 @@ export const TAB_PERMISSION_FIELDS = Object.freeze({
   tools: 'canViewTools',
   outillage: 'canViewTools',
   pointage: 'canViewPointage',
+  quitus: 'canViewQuitus',
 });
 
 const asObject = value => (value && typeof value === 'object' ? value : {});

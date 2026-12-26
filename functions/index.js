@@ -25,7 +25,7 @@ const { buildSecurityTalkNotifications } = require("./securityTalkNotifications"
 const { personalPushEligible, selectEligibleRecipients, tabPermissions } = require("./notificationRecipients");
 const {
   equipmentCreatedIntent, equipmentEventIntents, planCreatedIntent, reclamationCreatedIntent,
-  reclamationTransferIntents, requestCreatedIntent, requestReceivedIntent,
+  membershipIntent, reclamationTransferIntents, requestCreatedIntent, requestReceivedIntent,
 } = require("./businessNotifications");
 const { dispatchIntent, loadProjectAudience } = require("./notificationDispatch");
 const { pushPresentation } = require("./pushPresentation");
@@ -167,6 +167,19 @@ exports.syncMembershipRequest = onDocumentWritten(
     if (!after || (before && before.status === after.status)) return;
     const result = await projectAdmin.syncMembershipRequest(db, event.params.membershipId);
     if (result.action !== "none") logger.info("Membership request", { membershipId: event.params.membershipId, ...result });
+    // Acceptée d'office ou refusée à l'instant : l'administrateur n'a rien à décider, il n'est pas alerté.
+    if (after.status === "pending" && !["pending", "pool-request"].includes(result.action)) return;
+    await dispatchIntents([membershipIntent(before, after, event.id, event.time)], "Membership", { membershipId: event.params.membershipId });
+  }
+);
+
+// Chantier fermé ou rouvert : état recopié sur ses adhésions, lu par storage.rules (projectLock.js).
+exports.syncClosedChantier = onDocumentUpdated(
+  { document: "chantiers/{projectCode}", region, retry: true },
+  async event => {
+    if (isClosed(event.data?.before.data()) === isClosed(event.data?.after.data())) return;
+    const result = await projectLock.syncClosedChantier(db, event.params.projectCode);
+    logger.info("Chantier closed state", { projectCode: event.params.projectCode, ...result });
   }
 );
 
@@ -571,12 +584,14 @@ exports.sendNotificationPush = onDocumentCreated(
         notification.teamId,
         notification.scopeType
       );
-    // Au repos : l'alerte attend la reprise. Un rappel de tâche n'aurait plus de sens une fois l'heure passée.
-    if (resting.length && notification.scheduledReminder !== true) {
+    // Au repos : l'alerte attend la reprise. Un rappel aussi, sauf si l'heure de la tâche serait alors passée.
+    if (resting.length) {
       const withDevice = new Set((await loadPushTokens(resting)).map(record => record.userId));
       const deferred = await deferPush(db, {
         notificationId: event.params.notificationId, projectCode, project,
         uids: resting.filter(uid => withDevice.has(uid)), instant: new Date(event.time || Date.now()),
+        until: notification.scheduledReminder === true
+          ? new Date(Date.parse(notification.createdAt) + (Number(notification.reminderLeadMinutes) || 0) * 60000) : null,
       });
       if (deferred) logger.info("Push deferred until work resumes", { notificationId: event.params.notificationId, deferred });
     }

@@ -30,3 +30,22 @@ export async function removeOwnedToken({ token, deleteDocument, revokeToken }) {
   await revokeToken();
   return { documentDenied };
 }
+
+// Déconnexion : retire le token du serveur, sinon désinscrit au moins l'appareil, qui ne reçoit alors plus les push du
+// compte (le document restant est supprimé au premier envoi rejeté par FCM). Ne rejette jamais.
+export async function releaseDevice({ online, deactivate, unsubscribe, timeoutMs = 12000 }) {
+  const limited = (operation, delay) => {
+    let timer;
+    return Promise.race([operation(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('délai dépassé')), delay); })])
+      .finally(() => clearTimeout(timer));
+  };
+  try {
+    if (!online) throw new Error('hors connexion');
+    await limited(deactivate, timeoutMs);
+    return true;
+  } catch (error) {
+    console.warn('Token push non supprimé à la déconnexion :', error);
+    await limited(unsubscribe, 3000).catch(reason => console.warn('Désinscription locale impossible :', reason));
+    return false;
+  }
+}

@@ -71,10 +71,10 @@ function Legend({ t }) {
   );
 }
 
-// Tableau à partir de la tablette ; sur mobile, une carte par compagnon sur une colonne.
+// Tableau à partir de la tablette ; sur mobile, une carte par compagnon sur une colonne. Sans `onToggle` : pas de sélection.
 export default function TeamWeekTable({ t, locale, today, rows, columns, teamNames, selected, onToggle, onToggleAll, onOpen }) {
   const checkedCount = rows.filter(row => selected.has(row.worker.key)).length;
-  const checkbox = worker => (
+  const checkbox = worker => onToggle && (
     <input type="checkbox" checked={selected.has(worker.key)} onChange={() => onToggle(worker.key)} aria-label={t('attendance.selectWorker', { name: worker.name })} className={CHECKBOX} />
   );
   const dayOf = (row, date) => row.summary.days.find(day => day.date === date);
@@ -87,14 +87,14 @@ export default function TeamWeekTable({ t, locale, today, rows, columns, teamNam
           <thead>
             <tr className="text-xs text-slate-700">
               <th className="w-11 py-2 pl-4 pr-1">
-                <input
+                {onToggle && <input
                   type="checkbox"
                   ref={node => { if (node) node.indeterminate = checkedCount > 0 && checkedCount < rows.length; }}
                   checked={checkedCount === rows.length}
                   onChange={onToggleAll}
                   aria-label={t('attendance.selectAll')}
                   className={CHECKBOX}
-                />
+                />}
               </th>
               <th scope="col" className="px-2 py-2 font-bold">{t('common.worker')}</th>
               {columns.map(date => {

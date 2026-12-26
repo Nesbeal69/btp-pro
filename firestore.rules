@@ -1494,6 +1494,18 @@ service cloud.firestore {
             || isProjectAdmin(projectCode));
       }
 
+      // Voir et remplir les quitus : droit de l'adhésion, fermé par défaut aux intervenants (memberRight, memberAccess.js).
+      // Toujours ouvert aux administrateurs, aux responsables des quitus et aux chefs d'équipe.
+      function hasQuitusAccess() {
+        let member = get(membershipPath(request.auth.uid, projectCode)).data;
+        return hasProjectAccess(projectCode) && (
+          member.get('canViewQuitus', member.get('terrainRole', '') != 'intervenant') == true
+          || member.get('canManageQuitus', false) == true
+          || (member.get('terrainRole', '') == 'chef_equipe' && member.get('teamId', null) is string)
+          || isProjectAdmin(projectCode)
+        );
+      }
+
       // En-tête du PDF : réglé dans le dossier, copié dans le quitus à la signature. Logo : image de ce chantier.
       function validQuitusHeader(header) {
         return header is map
@@ -1514,7 +1526,7 @@ service cloud.firestore {
       }
 
       match /quitusForms/{formId} {
-        allow read: if hasProjectAccess(projectCode) && projectHasPaidTabs(projectCode);
+        allow read: if hasQuitusAccess() && projectHasPaidTabs(projectCode);
         allow create, update: if projectOpenWithPaidTabs(projectCode) && isQuitusManager()
           && request.resource.data.keys().hasOnly(['name', 'sections', 'header', 'archived', 'forReclamations', 'updatedAt', 'updatedBy'])
           && request.resource.data.get('forReclamations', false) is bool
@@ -1529,7 +1541,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Quitus remplis : tout membre du chantier remplit et fait signer un brouillon ; une fois signé, plus personne ne
+      // Quitus remplis : tout membre qui voit les quitus remplit et fait signer un brouillon ; une fois signé, plus personne ne
       // peut le modifier ni le supprimer. `revision` refuse un enregistrement fait à partir d'une version dépassée.
       match /quitus/{quitusId} {
         function shortText(value, max) {
@@ -1601,11 +1613,11 @@ service cloud.firestore {
             && data.createdAt == request.time;
         }
 
-        allow get: if hasProjectAccess(projectCode) && projectHasPaidTabs(projectCode);
-        allow list: if hasProjectAccess(projectCode) && projectHasPaidTabs(projectCode) && request.query.limit <= 50;
-        allow create: if projectOpenWithPaidTabs(projectCode) && hasProjectAccess(projectCode)
+        allow get: if hasQuitusAccess() && projectHasPaidTabs(projectCode);
+        allow list: if hasQuitusAccess() && projectHasPaidTabs(projectCode) && request.query.limit <= 50;
+        allow create: if projectOpenWithPaidTabs(projectCode) && hasQuitusAccess()
           && validNewQuitus(request.resource.data);
-        allow update: if projectOpenWithPaidTabs(projectCode) && hasProjectAccess(projectCode)
+        allow update: if projectOpenWithPaidTabs(projectCode) && hasQuitusAccess()
           && resource.data.status == 'draft'
           && request.resource.data.revision == resource.data.revision + 1
           && validQuitusContent(request.resource.data)
@@ -1624,7 +1636,7 @@ service cloud.firestore {
               && validQuitusSignature(request.resource.data)
             )
           );
-        allow delete: if projectOpenWithPaidTabs(projectCode) && hasProjectAccess(projectCode)
+        allow delete: if projectOpenWithPaidTabs(projectCode) && hasQuitusAccess()
           && resource.data.status == 'draft'
           && (resource.data.createdBy == request.auth.uid || isQuitusManager())
           && reclamationReleased(resource.data);
@@ -2287,13 +2299,26 @@ service cloud.firestore {
           && validRequestScope(data);
       }
 
+      // Son auteur corrige ou annule sa demande tant que personne ne l'a traitée.
+      function ownsPendingRequest() {
+        return resource.data.get('requesterUid', null) == request.auth.uid
+          && resource.data.status == 'En attente'
+          && canReadTab(resource.data.projectCode, 'canViewRequests');
+      }
+
       allow create: if canCreateRequest(request.resource.data);
-      allow update: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode)
+      allow update: if projectOpen(resource.data.get('projectCode', null)) && ((ownsPendingRequest()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'items', 'quantity', 'urgency', 'description', 'attachmentName', 'attachmentData'
+        ])
+        && validRequest(request.resource.data))
+        || (isProjectAdmin(resource.data.projectCode)
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'receivedDate'
-        ]));
-      allow delete: if projectOpen(resource.data.get('projectCode', null)) && (isProjectAdmin(resource.data.projectCode));
+        ])));
+      allow delete: if projectOpen(resource.data.get('projectCode', null))
+        && (ownsPendingRequest() || isProjectAdmin(resource.data.projectCode));
     }
 
     match /plans/{documentId} {

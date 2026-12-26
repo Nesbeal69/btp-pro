@@ -82,3 +82,20 @@ test('tools notify managers on creation, the new holder on assignment and manage
   const other = equipmentEventIntents({ ...tool, id: 'P-2', notes: [] }, { ...tool, id: 'P-2', notes: [{ ...assigned, id: 'e9' }] }, 't2');
   assert.deepEqual(other[0].eventParts, intents[0].eventParts);
 });
+
+test('P2-06 : demande d’accès annoncée aux administrateurs, acceptation annoncée à la personne', () => {
+  const { membershipIntent } = require('./businessNotifications');
+  const pending = { projectCode: 'SITE-1', userUid: 'ana', userName: 'Ana Silva', status: 'pending', chantierRole: 'member' };
+  const approved = { ...pending, status: 'approved', approvedBy: 'patron' };
+  const asked = membershipIntent(null, pending, 'evt-1', '2026-12-26T10:00:00Z');
+  assert.deepEqual([asked.tabName, asked.textKey, asked.textParams.name], ['accounts', 'accounts.requested', 'Ana Silva']);
+  assert.deepEqual(asked.include, { admins: true });
+  const accepted = membershipIntent(pending, approved, 'evt-2', '2026-12-26T10:05:00Z');
+  assert.deepEqual([accepted.tabName, accepted.textKey], ['dashboard', 'accounts.approved']);
+  assert.deepEqual(accepted.include, { uids: ['ana'] });
+  assert.ok(membershipIntent({ ...pending, status: 'revoked' }, pending, 'evt-3', '2026-12-26T11:00:00Z'), 'nouvelle demande après un retrait');
+  assert.equal(membershipIntent(approved, { ...approved, teamId: 'a' }, 'evt-4', 'x'), null);
+  assert.equal(membershipIntent(null, { ...approved, chantierRole: 'admin' }, 'evt-5', 'x'), null);
+  assert.equal(membershipIntent(null, { ...approved }, 'evt-6', 'x'), null, 'ajout direct : pas de demande acceptée');
+  assert.equal(membershipIntent(pending, { ...pending, status: 'rejected' }, 'evt-7', 'x'), null);
+});

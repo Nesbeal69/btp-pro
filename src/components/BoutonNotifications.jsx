@@ -80,12 +80,12 @@ export default function BoutonNotifications({
         setPushState({ userId, enabled });
         window.localStorage.setItem(`btp:fcm-enabled:${userId}`, String(enabled));
       } else {
-        console.error("Erreur de configuration des notifications push :", res.message);
+        console.error("Erreur de configuration des notifications push :", res.reason);
       }
       onNotify?.(
         res.ok
           ? t(enabled ? 'notifications.activated' : 'notifications.deactivated')
-          : t('notifications.unavailable'),
+          : t(`notifications.errors.${res.reason}`),
         res.ok ? 'success' : 'error'
       );
     } catch (error) {

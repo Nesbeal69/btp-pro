@@ -4,12 +4,14 @@
 
 export const ACCESS_FIELDS = Object.freeze([
   'canViewPlanning', 'canViewRequests', 'canViewReclamations', 'canViewWorkers',
-  'canViewTools', 'canViewPointage', 'canAddReclamation', 'canAddRequest',
+  'canViewTools', 'canViewPointage', 'canAddReclamation', 'canAddRequest', 'canViewQuitus',
 ]);
 
 export function memberRight(member, user, field) {
   if (typeof member?.[field] === 'boolean') return member[field];
   if (field === 'canAddRequest') return memberRight(member, user, 'canViewRequests');
+  // Droit ajouté après coup, jamais porté par le compte : ouvert, sauf aux intervenants.
+  if (field === 'canViewQuitus') return String(member?.terrainRole || '').trim().toLowerCase() !== 'intervenant';
   return user?.[field] === true;
 }
 

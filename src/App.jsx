@@ -236,6 +236,7 @@ import {
   MATRIX_FILTERS, absencesFromPointages, buildPlanningMatrix, memberWeeklyAssignments, scopeMatrixMembers,
 } from './utils/planningMatrix';
 import { APPROVAL_ROLES, approvalAccessPreset, approvalRoleOptions, approvalTerrainRole, isAllowedProfileRole } from './utils/approvalRoles';
+import { AccessRightFields, NotifTabFields } from './components/access/MemberRights';
 import { createDocumentSubscriptionSet, privateEmailListenerIds } from './utils/documentSubscriptions';
 import { subscribeQuery } from './utils/liveReads';
 import { combineStatus } from './utils/readStatus';
@@ -336,6 +337,9 @@ function buildRdvMonthCalendar(todayString, monthOffset, locale) {
 }
 
 // Formulaires vides, aussi remis en place au changement de chantier.
+// Chef d'équipe avec une équipe : les règles lui ouvrent tout le périmètre de son équipe.
+const isLeadWithTeam = member => member?.terrainRole === 'chef_equipe' && Boolean(member.teamId) && member.chantierRole !== 'admin';
+// `editingId` : demande en cours de correction par son auteur (jamais enregistré).
 const emptyRequest = () => ({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
 const emptyReclamation = () => ({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
 const emptyPlan = () => ({
@@ -597,6 +601,7 @@ export default function App({ guest, onStage, actionsRef }) {
     canViewWorkers: true,
     canViewTools: true,
     canViewPointage: true,
+    canViewQuitus: true,
     canAddReclamation: false,
     canManageEquipment: false,
     canDispatchReclamations: false,
@@ -642,6 +647,7 @@ export default function App({ guest, onStage, actionsRef }) {
     canViewWorkers: true,
     canViewTools: true,
     canViewPointage: true,
+    canViewQuitus: true,
     canAddReclamation: false,
     canManageEquipment: false,
     canDispatchReclamations: false,
@@ -1599,11 +1605,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
-  const { canViewPlanning, canViewRequests, canViewReclamations, canViewTools, canViewPointage } = myAccess;
+  const { canViewPlanning, canViewRequests, canViewReclamations, canViewTools, canViewPointage, canViewQuitus } = myAccess;
   const canViewWorkersRight = myAccess.canViewWorkers;
   const permissionProfile = useMemo(() => ({
-    canViewPlanning, canViewRequests, canViewReclamations, canViewWorkers: canViewWorkersRight, canViewTools, canViewPointage,
-  }), [canViewPlanning, canViewRequests, canViewReclamations, canViewWorkersRight, canViewTools, canViewPointage]);
+    canViewPlanning, canViewRequests, canViewReclamations, canViewWorkers: canViewWorkersRight, canViewTools, canViewPointage, canViewQuitus,
+  }), [canViewPlanning, canViewRequests, canViewReclamations, canViewWorkersRight, canViewTools, canViewPointage, canViewQuitus]);
   const hasCurrentUser = Boolean(currentUser);
   const hasAccess = useCallback((tabName) => {
     if (!hasProjectAccess) return false;
@@ -1613,6 +1619,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (isTeamLead && activeTeamId) return true;
     return hasProjectTabPermission(permissionProfile, tabName)
       || (tabName === 'tools' && hasEquipmentManagementCapability)
+      || (tabName === 'quitus' && hasQuitusManagementCapability)
       || (tabName === 'reclamations' && canDispatchReclamations);
   }, [
     hasProjectAccess,
@@ -1620,6 +1627,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     hasCurrentUser,
     permissionProfile,
     hasEquipmentManagementCapability,
+    hasQuitusManagementCapability,
     canDispatchReclamations,
     isTeamLead,
     activeTeamId,
@@ -1653,10 +1661,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       tools: 'canViewTools',
       pointage: 'canViewPointage',
       security: null,
+      dashboard: null, // accès accepté
+      accounts: null, // demande d'accès, administrateurs seulement
     };
     const permissionField = tabPermissionFields[requestedTab];
     if (!requestedProjectCode
-      || (!permissionField && requestedTab !== 'security')
+      || !Object.hasOwn(tabPermissionFields, requestedTab)
       || String(currentUser.status || '').trim().toLowerCase() !== 'approved') {
       removePushContext();
       return;
@@ -1674,7 +1684,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
     const isRequestedProjectAdmin =
       String(requestedMembership.chantierRole || '').trim().toLowerCase() === 'admin';
-    const permissionValue = permissionField ? memberAccess(requestedMembership, currentUser)[permissionField] : true;
+    const permissionValue = permissionField ? memberAccess(requestedMembership, currentUser)[permissionField]
+      : requestedTab !== 'accounts' || requestedMembership.terrainRole === 'direction_chantier';
     if (!isRequestedProjectAdmin
       && permissionValue !== undefined
       && permissionValue !== true) {
@@ -1940,7 +1951,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       || currentUser?.status !== 'approved') return undefined;
     let active = true;
     import('./utils/notifications').then(notifications => {
-      if (active) return notifications.synchroniserNotificationsSession(authenticatedUserId);
+      notifications.installerModeHorsLigne();
+      // Hors connexion : rien à synchroniser, et pas d'alerte à chaque ouverture.
+      if (active && navigator.onLine !== false) return notifications.synchroniserNotificationsSession(authenticatedUserId);
       return undefined;
     }).catch(error => {
       if (active) {
@@ -4244,6 +4257,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     notifyError: key => showFeedbackToast(t(key), 'error'),
   };
 
+  const closeRequestModal = () => {
+    setShowAddRequestModal(false);
+    // Une correction abandonnée ne doit pas préremplir la prochaine demande.
+    if (newRequestData.editingId) setNewRequestData(emptyRequest());
+  };
+
+  const handleEditRequest = request => {
+    setNewRequestData({
+      items: request.items || '', quantity: request.quantity, urgency: request.urgency || 'Normal', description: request.description || '',
+      attachmentName: request.attachmentName || '', attachmentData: request.attachmentData || '', editingId: request.firestoreId,
+    });
+    setShowAddRequestModal(true);
+  };
+
   const handleCreateRequest = async (e) => {
     e.preventDefault();
     const items = newRequestData.items.trim();
@@ -4255,12 +4282,24 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       return;
     }
 
+    const { editingId, ...request } = newRequestData;
+    if (editingId) {
+      try {
+        await updateDoc(doc(db, "requests", editingId), { ...request, items, quantity });
+        closeRequestModal();
+      } catch (e) {
+        console.error("Erreur modification demande matériel :", e);
+        showFeedbackToast(t('requests.editError'), 'error');
+      }
+      return;
+    }
+
     try {
       const requesterFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
       const requesterUid = String(authUserUid).trim();
       if (!requesterUid) return;
       await addDoc(collection(db, "requests"), {
-        ...newRequestData,
+        ...request,
         items,
         quantity,
         projectCode: myProjectCode,
@@ -4312,12 +4351,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
   };
 
-  const handleDeleteRequest = async (firestoreId) => {
+  // `own` : le demandeur annule sa demande encore en attente.
+  const handleDeleteRequest = async (firestoreId, own = false) => {
     if (!firestoreId) return;
     if (!(await askConfirm({
-      title: t('confirmActions.deleteRequestTitle'),
-      body: t('confirmActions.deleteRequestBody'),
-      confirmLabel: t('confirmActions.deleteRequestConfirm'),
+      title: t(own ? 'requests.cancelTitle' : 'confirmActions.deleteRequestTitle'),
+      body: t(own ? 'requests.cancelBody' : 'confirmActions.deleteRequestBody'),
+      confirmLabel: t(own ? 'requests.cancelRequest' : 'confirmActions.deleteRequestConfirm'),
       danger: true,
     }))) return;
     try {
@@ -4416,10 +4456,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       const updatePayload = {
         name: userModalData.name,
         firstName: userModalData.firstName,
-        sharePhone: userModalData.sharePhone,
         photoURL: userModalData.photoURL || '',
-        restModeEnabled: userModalData.restModeEnabled,
-        notifTabs: userModalData.notifTabs
+        notifTabs: userModalData.notifTabs,
+        // Réglages propres à la personne : jamais envoyés pour un autre membre (refusés par la Cloud Function).
+        ...(userModalData.firestoreId === authenticatedUserId
+          ? { sharePhone: userModalData.sharePhone, restModeEnabled: userModalData.restModeEnabled } : {}),
       };
 
       const profileUid = String(userModalData.firestoreId).trim();
@@ -4439,7 +4480,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         const before = userModalData.initialProfile || {};
         const changes = Object.fromEntries(Object.entries({ ...updatePayload, phone: nextPhone })
           .filter(([key, value]) => {
-            const initial = key === 'sharePhone' || key === 'restModeEnabled' ? before[key] ?? true : before[key] ?? '';
+            const initial = before[key] ?? '';
             return key === 'notifTabs' ? value !== before.notifTabs && JSON.stringify(value) !== JSON.stringify(before.notifTabs)
               && Object.values(value).some(enabled => !enabled || before.notifTabs) : value !== initial;
           }));
@@ -4703,6 +4744,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   };
 
   // Archivage : Cloud Functions (le statut n'est jamais écrit par le navigateur).
+  // Outils et réclamations encore rattachés à l'équipe (déjà chargés) : à réaffecter avant l'archivage.
+  const teamArchiveBody = team => {
+    const id = team.firestoreId;
+    const tools = projectEquipment.filter(tool => !isArchivedTool(tool) && getEquipmentTeamId(tool) === id).length;
+    const claims = projectActiveReclamations.filter(item => item.status !== 'Fait' && reclamationTeamIds(item).includes(id)).length;
+    return [t('billing.teamArchive.confirmBody'), (tools || claims) && t('billing.teamArchive.openItems', { tools, claims })].filter(Boolean).join(' ');
+  };
+
   const confirmArchiveDialog = async () => {
     if (!archiveDialog || archiveBusy) return;
     setArchiveBusy(true);
@@ -4942,6 +4991,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         canViewWorkers: approvePermissions.canViewWorkers,
         canViewTools: approvePermissions.canViewTools,
         canViewPointage: approvePermissions.canViewPointage,
+        canViewQuitus: approvePermissions.canViewQuitus,
         canAddReclamation: approvePermissions.canAddReclamation,
         notifTabs: approvePermissions.notifTabs,
         canAddRequest: approvePermissions.canAddRequest === true
@@ -5276,7 +5326,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     reopen();
   };
 
-  const planManagementContext = { isAdmin, isTeamLead, teamId: activeTeamId, uid: String(authUserUid || '').trim() };
+  // Chantier archivé ou en lecture seule : aucune feuille n'est modifiable (même refus dans les règles).
+  const planManagementContext = activeProjectArchived ? {} : { isAdmin, isTeamLead, teamId: activeTeamId, uid: String(authUserUid || '').trim() };
 
   const handleDeletePlan = async (plan) => {
     if (!canManagePlan(plan, planManagementContext)) return;
@@ -5683,11 +5734,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     let cleanedUserId;
     try {
       if (auth?.currentUser) {
-        notifications = await import('./utils/notifications');
         const userId = auth.currentUser.uid;
-        await notifications.preparerDeconnexionNotifications(userId);
+        // Saisies faites hors connexion : effacées avec le cache à la déconnexion. La personne décide.
+        if (!await localSession.flushPendingWrites() && !await askConfirm({
+          title: t('confirmActions.unsentTitle'),
+          body: t('confirmActions.unsentBody'),
+          confirmLabel: t('confirmActions.unsentConfirm'),
+          danger: true,
+        })) return;
+        // Module absent hors connexion : la session se ferme quand même.
+        notifications = await import('./utils/notifications').catch(error => { console.error('Module de notifications indisponible :', error); });
+        await notifications?.preparerDeconnexionNotifications(userId);
         cleanedUserId = userId;
-        await localSession.flushPendingWrites();
         await signOut(auth);
       }
       removeLocalStorage('loginTimestamp');
@@ -5754,7 +5812,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       labels: { noTeam: t('planning.matrix.noTeam'), unknownTeam: t('planning.team') },
     })
     : null;
-  const canCreatePlans = isAdmin || Boolean(isTeamLead && activeTeamId);
+  const canCreatePlans = !activeProjectArchived && (isAdmin || Boolean(isTeamLead && activeTeamId));
   // Case vide → création pré-remplie (membre + jour) ; case remplie → édition si autorisée, sinon la liste du jour.
   const openMatrixCreate = (row, date) => {
     if (!canCreatePlans) return;
@@ -5880,7 +5938,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'security', label: t('nav.security'), Icon: Shield, visible: hasAccess('security'), badge: pendingSecurityTalkSignatureCount },
     { tab: 'company', label: t('nav.company'), Icon: Building2, visible: canSeeCompany, group: 'management', companyWide: true, tag: t('nav.companyBadge') },
     { tab: 'project', label: t('nav.project'), Icon: HardHat, visible: hasProjectAccess, group: 'management' },
-    { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length, group: 'management' },
+    { tab: 'accounts', label: t('nav.accounts'), Icon: UserCheck, visible: isAdmin, badge: pendingUsers.length + standalonePendingMemberships.length, group: 'management' },
     { tab: 'rehab', label: 'Réhab', Icon: Layers, visible: rehabEnabled },
   ].filter(item => item.visible);
   // Ordinateur : les modules autorisés passent dans la barre latérale (rien d'autre que l'accueil → pas de barre).
@@ -5923,7 +5981,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const dashboardPhones = new Map(projectRoster
     .filter(member => member.phone && hasAccessToPhone(member))
     .map(member => [String(member.uid || member.firestoreId || ''), String(member.phone)]));
-  // Activité récente = notifications déjà chargées et filtrées (mêmes données que la cloche).
+  // Cloche et activité récente (mêmes données, déjà chargées et filtrées) : lue, puis ouverte sur son onglet.
   const openDashboardActivity = async (notification) => {
     await markNotificationsAsRead([notification]);
     if (headerNavItems.some(item => item.tab === notification.tabName)) navigateToTab(notification.tabName);
@@ -6098,27 +6156,25 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
                   {projectNotifications.length > 0 ? (
                     projectNotifications.map(n => (
-                      <div 
+                      <button
+                        type="button"
                         key={n.firestoreId} 
-                        onClick={async () => {
-                          await markNotificationsAsRead([n]);
-                          if (n.tabName === 'security') {
-                            setActiveTab('security');
-                            setShowNotifPanel(false);
-                          }
+                        onClick={() => {
+                          setShowNotifPanel(false);
+                          void openDashboardActivity(n);
                         }}
-                        className={`p-3 rounded-2xl transition-colors cursor-pointer text-xs space-y-1 ${
+                        className={`block w-full rounded-lg p-3 text-left text-xs space-y-1 transition-colors ${FOCUS} ${
                           isNotificationRead(n, authUserUid) ? 'bg-white hover:bg-slate-50 text-slate-600' : 'bg-blue-50/70 hover:bg-blue-50 text-slate-900 font-semibold border-l-2 border-blue-600'
                         }`}
                       >
-                        <div className="flex justify-between items-start">
-                          <span className="font-bold text-slate-900">{n.title}</span>
-                          <span className="text-[11px] text-slate-500 font-mono">
-                            {n.createdAt ? new Date(n.createdAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) : ''}
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 font-bold text-slate-900">{n.title}</span>
+                          <span className="shrink-0 text-[11px] font-normal tabular-nums text-slate-600">
+                            {n.createdAt ? new Date(n.createdAt).toLocaleString(dateLocale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
-                        </div>
-                        <p className="text-[11px] leading-relaxed">{n.message}</p>
-                      </div>
+                        </span>
+                        <span className="block text-[11px] leading-relaxed">{n.message}</span>
+                      </button>
                     ))
                   ) : (
                     <div className="py-12 text-center text-xs text-slate-500 space-y-2">
@@ -6158,9 +6214,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           title={archiveDialog.kind === 'team'
             ? t('billing.teamArchive.confirmTitle', { name: archiveDialog.team.name })
             : t(archiveDialog.archived ? 'billing.archive.confirmTitle' : 'billing.archive.unarchiveTitle')}
-          body={t(archiveDialog.kind === 'team'
-            ? 'billing.teamArchive.confirmBody'
-            : archiveDialog.archived ? 'billing.archive.confirmBody' : 'billing.archive.unarchiveBody')}
+          body={archiveDialog.kind === 'team'
+            ? teamArchiveBody(archiveDialog.team)
+            : t(archiveDialog.archived ? 'billing.archive.confirmBody' : 'billing.archive.unarchiveBody')}
           confirmLabel={t(archiveDialog.kind === 'team'
             ? 'billing.teamArchive.confirm'
             : archiveDialog.archived ? 'billing.archive.confirm' : 'billing.archive.confirmUnarchive')}
@@ -6331,8 +6387,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       String(member.uid || member.firestoreId || '') === authorUid
                     );
                     const authorDisplayName = authorProfile
-                      ? `${authorProfile.firstName || ''} ${authorProfile.name || ''}`.trim() || authorUid
-                      : authorUid;
+                      ? `${authorProfile.firstName || ''} ${authorProfile.name || ''}`.trim() || message.authorName || t('chat.formerMember')
+                      : message.authorName || t('chat.formerMember');
                     return (
                       <div key={message.firestoreId} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
                         <article className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 ${
@@ -6400,7 +6456,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         
         {projectAccessPending && !companyTabOpen && (
           <section className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-3xl p-6 text-center shadow-sm">
-            <p className="text-sm font-semibold text-slate-600">Vérification de votre accès au chantier…</p>
+            <p className="text-sm font-semibold text-slate-600">{t('dashboard.accessChecking')}</p>
           </section>
         )}
 
@@ -6408,16 +6464,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <section className="max-w-2xl mx-auto bg-white border border-amber-200 rounded-3xl p-6 md:p-8 text-center shadow-sm">
             <Lock className="mx-auto h-6 w-6 text-amber-700" aria-hidden="true" />
             <h2 className="mt-4 text-lg font-black text-slate-900">
-              {membershipVerificationFailed ? "Impossible de vérifier votre accès" : t('dashboard.accessUnavailable')}
+              {t(membershipVerificationFailed ? 'dashboard.accessUnverified' : 'dashboard.accessUnavailable')}
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              {membershipVerificationFailed
-                ? "L'accès n'a pas pu être confirmé. Les données du chantier restent masquées ; reconnectez-vous ou réessayez plus tard."
-                : t('dashboard.accessPendingOrRevoked')}
+              {t(membershipVerificationFailed ? 'dashboard.accessUnverifiedBody' : 'dashboard.accessPendingOrRevoked')}
             </p>
             {membershipVerificationFailed ? (
               <button onClick={handleLogout} className={PRIMARY_BUTTON}>
-                Se reconnecter
+                {t('dashboard.signInAgain')}
               </button>
             ) : (
               <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -6944,6 +6998,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             teams={pointageTeams}
             showTeamFilter={isAdmin}
             actions={pointageActions}
+            readOnly={activeProjectArchived}
             workSchedule={workSchedule}
             projectName={String(activeChantierObj?.name || '').trim()}
             selfName={`${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()}
@@ -6978,10 +7033,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
             onWorker={setRequestWorkerFilter}
             query={requestSearch}
             onQuery={setRequestSearch}
-            onAdd={canAddRequest ? () => setShowAddRequestModal(true) : null}
+            onAdd={canAddRequest && !activeProjectArchived ? () => setShowAddRequestModal(true) : null}
             onSms={isAdmin ? () => { setCopiedSms(false); setShowSmsModal(true); } : null}
             actions={{
-              canManage: Boolean(isAdmin),
+              canManage: Boolean(isAdmin) && !activeProjectArchived,
+              canEditOwn: request => !activeProjectArchived && request.status === 'En attente' && Boolean(authUserUid) && request.requesterUid === authUserUid,
+              onEdit: handleEditRequest,
               receivingId: markingRequestReceivedId,
               onStatus: handleUpdateRequestStatus,
               onReceive: handleMarkRequestReceived,
@@ -7270,8 +7327,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <section className="app-panel space-y-3 p-3 md:px-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 basis-full sm:flex-1 sm:basis-64">
-                  <h3 className="text-[15px] font-bold text-slate-950">Équipes du chantier</h3>
-                  <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">Les affectations et rôles sont enregistrés sur l’adhésion de chaque membre.</p>
+                  <h3 className="text-[15px] font-bold text-slate-950">{t('workers.teamsTitle')}</h3>
+                  <p className="mt-0.5 hidden text-xs text-slate-600 sm:block">{t('workers.teamsHelp')}</p>
                 </div>
                 <div className="grid w-full grid-cols-2 items-center gap-2 *:first:col-span-2 sm:flex sm:w-auto sm:shrink-0">
                   <button
@@ -7284,7 +7341,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     }}
                     className={PRIMARY_BUTTON}
                   >
-                    Créer une équipe
+                    {t('workers.createTeam')}
                     {!checkBillingLimit({
                       action: BILLING_ACTIONS.CREATE_TEAM,
                       plan: resolveBillingPlan({ project: activeChantierObj }),
@@ -7331,7 +7388,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               className="w-32 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-900"
                             />
                             <button type="submit" className="min-h-9 px-1 text-xs font-bold text-blue-700">OK</button>
-                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="min-h-9 px-1 text-xs font-semibold text-slate-600">Annuler</button>
+                            <button type="button" onClick={() => setRenamingProjectTeamId(null)} className="min-h-9 px-1 text-xs font-semibold text-slate-600">{t('common.cancel')}</button>
                           </form>
                         ) : (
                           <div className="flex min-w-0 items-center gap-2">
@@ -7351,7 +7408,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               }}
                               className="min-h-9 shrink-0 text-xs font-semibold text-slate-600 hover:text-blue-700 md:min-h-6"
                             >
-                              Renommer
+                              {t('workers.rename')}
                             </button>
                             {team.status === 'active' && !activeProjectArchived && (
                               <button
@@ -7428,7 +7485,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     user={user}
                     roleKey={getProjectMembershipRoleKey(user)}
                     roleLabel={getAssignedWorkerRoleLabel(user)}
-                    teamLabel={userIsFieldRole ? assignedTeam?.name || 'Sans équipe' : null}
+                    teamLabel={userIsFieldRole ? assignedTeam?.name || t('workers.noTeam') : null}
                     teamTone={userIsFieldRole && assignedTeam ? workerTeamTones.get(assignedTeam.firestoreId) : undefined}
                     mission={mission}
                     onManageMission={mission && canManageTeamAssignment ? () => setMissionFor(membership) : null}
@@ -7447,7 +7504,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
                                 {userIsFieldRole ? (
                                 <label className="block min-w-0">
-                                  <span className="mb-1 block text-xs font-bold text-slate-600">Équipe</span>
+                                  <span className="mb-1 block text-xs font-bold text-slate-600">{t('workers.team')}</span>
                                   <select
                                     value={user.teamId || ''}
                                     onChange={event => {
@@ -7459,7 +7516,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                     }}
                                     className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 md:min-h-9"
                                   >
-                                    <option value="">Sans équipe</option>
+                                    <option value="">{t('workers.noTeam')}</option>
                                     {projectTeams.map(team => (
                                       <option key={team.firestoreId} value={team.firestoreId} disabled={team.status !== 'active'}>{team.name}</option>
                                     ))}
@@ -7467,14 +7524,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                 </label>
                                 ) : (
                                 <div className="min-w-0">
-                                  <span className="mb-1 block text-xs font-bold text-slate-600">Équipe</span>
+                                  <span className="mb-1 block text-xs font-bold text-slate-600">{t('workers.team')}</span>
                                   <p className="rounded-lg border border-dashed border-slate-200 bg-white px-2 py-2 text-xs text-slate-500">
                                     {t('workers.teamNotApplicable')}
                                   </p>
                                 </div>
                                 )}
                                 <label className="block min-w-0">
-                                  <span className="mb-1 block text-xs font-bold text-slate-600">Rôle terrain</span>
+                                  <span className="mb-1 block text-xs font-bold text-slate-600">{t('workers.fieldRole')}</span>
                                   <select
                                     value={user.terrainRole || 'compagnon'}
                                     disabled={isProtectedMember(user) && !canAssignPilotRoles}
@@ -7490,10 +7547,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                     }}
                                     className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 md:min-h-9"
                                   >
-                                    <option value="compagnon">Compagnon</option>
+                                    <option value="compagnon">{t('scope.roles.companion')}</option>
                                     <option value="compagnon_interimaire">{t('scope.roles.interimCompanion')}</option>
-                                    <option value="chef_equipe" disabled={!user.teamId}>Chef d'équipe</option>
-                                    {!user.teamId && <option value="__create_team__">Créer une équipe et nommer chef</option>}
+                                    <option value="chef_equipe" disabled={!user.teamId}>{t('scope.roles.teamLead')}</option>
+                                    {!user.teamId && <option value="__create_team__">{t('workers.createTeamWithLead')}</option>}
                                     {['direction_chantier', 'bureau_coordination']
                                       .filter(role => canAssignPilotRoles || role === user.terrainRole || !PILOT_TERRAIN_ROLES.includes(role))
                                       .map(role => (
@@ -7516,7 +7573,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       canManageEquipment: event.target.checked,
                                     })}
                                   />
-                                  Peut gérer les affectations d'outillage
+                                  {t('workers.manageEquipment')}
                                 </label>
                                 <label className="flex items-center min-h-9 gap-2 text-xs font-semibold text-slate-800 md:min-h-6">
                                   <input
@@ -7536,12 +7593,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                                       enabled: event.target.checked,
                                     })}
                                   />
-                                  Peut dispatcher les réclamations
+                                  {t('workers.dispatchClaims')}
                                 </label>
                                 {getDispatchDraft(membership).enabled && (
                                   <fieldset className="space-y-1 border-t border-blue-100 pt-2">
                                     <legend className="mb-1 text-xs font-bold text-slate-600">
-                                      Équipes autorisées
+                                      {t('workers.allowedTeams')}
                                     </legend>
                                     {activeProjectTeams.map(team => {
                                       const draftTeamIds = getDispatchDraft(membership).teamIds;
@@ -7911,14 +7968,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
               <div>
-                <h3 id="create-project-team-title" className="text-base font-bold text-slate-900">Créer une équipe</h3>
-                <p className="mt-1 text-xs text-slate-500">Les membres resteront enregistrés sur leurs adhésions au chantier.</p>
+                <h3 id="create-project-team-title" className="text-base font-bold text-slate-900">{t('workers.createTeam')}</h3>
+                <p className="mt-1 text-xs text-slate-500">{t('workers.teamForm.help')}</p>
               </div>
               <button
                 type="button"
                 onClick={closeCreateProjectTeamModal}
                 disabled={isCreatingProjectTeam}
-                aria-label="Fermer"
+                aria-label={t('common.close')}
                 className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}
               >
                 <X className="h-4 w-4" />
@@ -7927,7 +7984,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
             <div className="space-y-5 p-5 sm:p-6">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-slate-700">Nom de l'équipe *</span>
+                <span className="mb-1.5 block text-xs font-semibold text-slate-700">{t('workers.teamForm.name')}</span>
                 <input
                   type="text"
                   value={newProjectTeamName}
@@ -7935,44 +7992,44 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   maxLength={80}
                   required
                   autoFocus
-                  placeholder="Ex. Équipe Plombiers"
+                  placeholder={t('workers.teamForm.nameExample')}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
                 />
               </label>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">Spécialité / corps d'état</span>
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">{t('workers.teamForm.specialty')}</span>
                   <input
                     type="text"
                     value={newProjectTeamSpecialty}
                     onChange={event => setNewProjectTeamSpecialty(event.target.value)}
                     maxLength={80}
-                    placeholder="Ex. Plomberie"
+                    placeholder={t('workers.teamForm.specialtyExample')}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">Zone / secteur</span>
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700">{t('workers.teamForm.zone')}</span>
                   <input
                     type="text"
                     value={newProjectTeamZone}
                     onChange={event => setNewProjectTeamZone(event.target.value)}
                     maxLength={100}
-                    placeholder="Ex. Bâtiment B — étage 2"
+                    placeholder={t('workers.teamForm.zoneExample')}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
                   />
                 </label>
               </div>
 
               <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-slate-700">Chef d'équipe (facultatif)</span>
+                <span className="mb-1.5 block text-xs font-semibold text-slate-700">{t('workers.teamForm.lead')}</span>
                 <select
                   value={newProjectTeamLeadId}
                   onChange={event => setNewProjectTeamLeadId(event.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-emerald-500"
                 >
-                  <option value="">Aucun chef d'équipe pour le moment</option>
+                  <option value="">{t('workers.teamForm.noLead')}</option>
                   {approvedProjectTeamCandidates.map(member => (
                     <option key={member.membershipId} value={member.membershipId}>
                       {`${member.firstName || ''} ${member.name || ''}`.trim()}
@@ -7980,14 +8037,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   ))}
                 </select>
                 <span className="mt-1.5 block text-[11px] text-slate-500">
-                  Le chef sélectionné sera automatiquement affecté à cette équipe.
+                  {t('workers.teamForm.leadHelp')}
                 </span>
               </label>
 
               <div>
                 <div className="mb-2 flex items-center justify-between gap-3">
-                  <span className="text-xs font-semibold text-slate-700">Membres à affecter (facultatif)</span>
-                  <span className="text-[11px] text-slate-500">{selectedProjectTeamCandidates.length} sélectionné(s)</span>
+                  <span className="text-xs font-semibold text-slate-700">{t('workers.teamForm.members')}</span>
+                  <span className="text-[11px] text-slate-500">{t('workers.teamForm.count', { count: selectedProjectTeamCandidates.length })}</span>
                 </div>
                 <div className="relative">
                   <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
@@ -7995,7 +8052,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     type="search"
                     value={projectTeamMemberSearch}
                     onChange={event => setProjectTeamMemberSearch(event.target.value)}
-                    placeholder="Rechercher un membre approuvé..."
+                    placeholder={t('workers.teamForm.search')}
                     className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-500"
                   />
                   {projectTeamMemberSearch.trim() && (
@@ -8027,12 +8084,12 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                               )}
                             </span>
                             <span className={`shrink-0 text-[11px] font-semibold ${isSelected ? 'text-emerald-700' : 'text-slate-500'}`}>
-                              {isSelected ? 'Sélectionné' : 'Ajouter'}
+                              {t(isSelected ? 'workers.teamForm.selected' : 'workers.teamForm.add')}
                             </span>
                           </button>
                         );
                       }) : (
-                        <p className="px-3 py-3 text-xs text-slate-500">Aucun membre trouvé.</p>
+                        <p className="px-3 py-3 text-xs text-slate-500">{t('workers.teamForm.noMatch')}</p>
                       )}
                     </div>
                   )}
@@ -8043,14 +8100,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     const isTeamLead = member.membershipId === newProjectTeamLeadId;
                     return (
                       <span key={member.membershipId} className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 py-1 pl-2.5 pr-1 text-[11px] font-semibold text-emerald-800">
-                        <span className="max-w-40 truncate">{fullName}{isTeamLead ? ' · Chef' : ''}</span>
+                        <span className="max-w-40 truncate">{fullName}{isTeamLead ? ` · ${t('workers.teamForm.leadShort')}` : ''}</span>
                         <button
                           type="button"
                           onClick={() => {
                             setNewProjectTeamMemberIds(current => current.filter(id => id !== member.membershipId));
                             if (isTeamLead) setNewProjectTeamLeadId('');
                           }}
-                          aria-label={`Retirer ${fullName}`}
+                          aria-label={t('workers.teamForm.remove', { name: fullName })}
                           className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-emerald-700 hover:bg-emerald-100"
                         >
                           <X className="h-3 w-3" />
@@ -8059,7 +8116,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     );
                   })}
                   {selectedProjectTeamCandidates.length === 0 && (
-                    <span className="text-[11px] text-slate-500">Aucun membre sélectionné.</span>
+                    <span className="text-[11px] text-slate-500">{t('workers.teamForm.none')}</span>
                   )}
                 </div>
               </div>
@@ -8072,14 +8129,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 disabled={isCreatingProjectTeam}
                 className="app-cancel px-4 py-2.5 text-xs font-semibold"
               >
-                Annuler
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isCreatingProjectTeam || !newProjectTeamName.trim()}
                 className={PRIMARY_BUTTON}
               >
-                {isCreatingProjectTeam ? "Création..." : "Créer l'équipe"}
+                {t(isCreatingProjectTeam ? 'workers.teamForm.creating' : 'workers.teamForm.submit')}
               </button>
             </div>
           </form>
@@ -8433,7 +8490,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <div className="bg-white rounded-xl w-full max-w-md shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto">
             <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
-                <h3 className="text-base font-bold text-slate-900">Modifier le profil</h3>
+                <h3 className="text-base font-bold text-slate-900">{t('memberForm.editTitle')}</h3>
               </div>
               <button type="button" onClick={() => setShowUserModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
@@ -8444,7 +8501,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   {userModalData.photoURL ? (
                     <img 
                       src={userModalData.photoURL} 
-                      alt="Aperçu profil" 
+                      alt={t('memberForm.photoAlt')}
                       className="w-20 h-20 rounded-2xl object-cover border-2 border-slate-200 shadow-md" 
                     />
                   ) : (
@@ -8456,7 +8513,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
                 <div className="flex flex-col items-center">
                   <label className="app-key cursor-pointer px-4 py-2 text-xs font-bold flex items-center gap-2">
-                    <span>Choisir une photo</span>
+                    <span>{t('memberForm.choosePhoto')}</span>
                     <input 
                       type="file" 
                       accept="image/*" 
@@ -8479,7 +8536,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nom *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('memberForm.lastName')}</label>
                 <input 
                   type="text" 
                   value={userModalData.name} 
@@ -8490,7 +8547,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Prénom *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('memberForm.firstName')}</label>
                 <input 
                   type="text" 
                   value={userModalData.firstName} 
@@ -8501,7 +8558,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div>
-                <label htmlFor="profile-phone" className="block text-xs font-semibold text-slate-700 mb-1">Numéro de téléphone</label>
+                <label htmlFor="profile-phone" className="block text-xs font-semibold text-slate-700 mb-1">{t('memberForm.phone')}</label>
                 <input 
                   id="profile-phone"
                   type="tel" 
@@ -8518,35 +8575,27 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 {userModalData.phoneInvalid && <p id="profile-phone-error" role="alert" className="mt-1 text-xs font-medium text-red-700">{t('signup.errors.phoneInvalid')}</p>}
               </div>
 
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 block">Partager mon numéro</span>
-                  <span className="text-[11px] text-slate-500">Autoriser son affichage public dans l'onglet Effectifs.</span>
-                </div>
-                <input 
-                  type="checkbox" 
-                  checked={userModalData.sharePhone} 
-                  onChange={e => setUserModalData({...userModalData, sharePhone: e.target.checked})} 
-                  className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer" 
-                />
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 block">Mode Repos (Horaires de travail)</span>
-                  <span className="text-[11px] text-slate-500">Suspendre les alertes hors horaires chantier.</span>
-                </div>
-                <input 
-                  type="checkbox" 
-                  checked={userModalData.restModeEnabled} 
-                  onChange={e => setUserModalData({...userModalData, restModeEnabled: e.target.checked})} 
-                  className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer" 
-                />
-              </div>
+              {userModalData.firestoreId === authenticatedUserId ? [
+                ['sharePhone', 'memberForm.sharePhone', 'memberForm.sharePhoneHelp'],
+                ['restModeEnabled', 'memberForm.restMode', 'memberForm.restModeHelp'],
+              ].map(([field, label, help]) => (
+                <label key={field} className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <span>
+                    <span className="block text-xs font-bold text-slate-800">{t(label)}</span>
+                    <span className="text-[11px] text-slate-600">{t(field === 'restModeEnabled' && !quietHoursEnabled(workSchedule) ? 'workSchedule.restModeProjectOff' : help)}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={userModalData[field]}
+                    onChange={e => setUserModalData({ ...userModalData, [field]: e.target.checked })}
+                    className="h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600"
+                  />
+                </label>
+              )) : <p className="text-xs text-slate-600">{t('memberForm.personalNote')}</p>}
 
               {isAdmin && userModalData.firestoreId !== authenticatedUserId && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Rôle</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">{t('memberForm.role')}</label>
                   <select 
                     value={userModalData.role} 
                     onChange={e => setUserModalData({...userModalData, role: e.target.value})}
@@ -8555,10 +8604,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     {APPROVAL_ROLES.map(role => (
                       <option key={role.value} value={role.value}>{t(role.label)}</option>
                     ))}
-                    <option value="Employé">Employé</option>
-                    <option value="Intérimaire">Intérimaire</option>
-                    <option value="Apprenti">Apprenti</option>
-                    <option value="Autre">Autre (Personnalisé)</option>
+                    <option value="Employé">{t('memberForm.roleEmployee')}</option>
+                    <option value="Intérimaire">{t('memberForm.roleInterim')}</option>
+                    <option value="Apprenti">{t('memberForm.roleApprentice')}</option>
+                    <option value="Autre">{t('memberForm.roleOther')}</option>
                   </select>
 
                   {userModalData.role === 'Autre' && (
@@ -8567,151 +8616,28 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                       required
                       value={userModalData.customRole} 
                       onChange={e => setUserModalData({...userModalData, customRole: e.target.value})}
-                      placeholder="Tapez le rôle personnalisé..."
+                      placeholder={t('memberForm.customRole')}
                       className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                     />
                   )}
                 </div>
               )}
 
-              {/* SECTION GESTION DES NOTIFICATIONS PAR ONGLET PAR L'ADMIN */}
-              {isAdmin && (
-                <div className="pt-3 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                    <Bell className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Activer les notifications par onglet :</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input 
-                        type="checkbox" 
-                        checked={userModalData.notifTabs?.planning ?? true} 
-                        onChange={e => setUserModalData({
-                          ...userModalData, 
-                          notifTabs: {...userModalData.notifTabs, planning: e.target.checked}
-                        })} 
-                        className="rounded text-blue-600 w-4 h-4" 
-                      />
-                      <span>Planning</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input 
-                        type="checkbox" 
-                        checked={userModalData.notifTabs?.requests ?? true} 
-                        onChange={e => setUserModalData({
-                          ...userModalData, 
-                          notifTabs: {...userModalData.notifTabs, requests: e.target.checked}
-                        })} 
-                        className="rounded text-blue-600 w-4 h-4" 
-                      />
-                      <span>Matériel</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input 
-                        type="checkbox" 
-                        checked={userModalData.notifTabs?.reclamations ?? true} 
-                        onChange={e => setUserModalData({
-                          ...userModalData, 
-                          notifTabs: {...userModalData.notifTabs, reclamations: e.target.checked}
-                        })} 
-                        className="rounded text-blue-600 w-4 h-4" 
-                      />
-                      <span>Réclamations</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input 
-                        type="checkbox" 
-                        checked={userModalData.notifTabs?.workers ?? true} 
-                        onChange={e => setUserModalData({
-                          ...userModalData, 
-                          notifTabs: {...userModalData.notifTabs, workers: e.target.checked}
-                        })} 
-                        className="rounded text-blue-600 w-4 h-4" 
-                      />
-                      <span>Effectifs</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input 
-                        type="checkbox" 
-                        checked={userModalData.notifTabs?.tools ?? true} 
-                        onChange={e => setUserModalData({
-                          ...userModalData, 
-                          notifTabs: {...userModalData.notifTabs, tools: e.target.checked}
-                        })} 
-                        className="rounded text-blue-600 w-4 h-4" 
-                      />
-                      <span>Outillage</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input 
-                        type="checkbox" 
-                        checked={userModalData.notifTabs?.pointage ?? true} 
-                        onChange={e => setUserModalData({
-                          ...userModalData, 
-                          notifTabs: {...userModalData.notifTabs, pointage: e.target.checked}
-                        })} 
-                        className="rounded text-blue-600 w-4 h-4" 
-                      />
-                      <span>Pointage</span>
-                    </label>
-                  </div>
-                </div>
-              )}
-
+              {isAdmin && <NotifTabFields t={t} value={userModalData} onPatch={patch => setUserModalData(previous => ({ ...previous, ...patch }))} />}
               {isAdmin && userModalData.firestoreId !== authenticatedUserId && (
-                <div className="pt-3 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                    <Shield className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Autorisations d'accès aux onglets :</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={userModalData.canViewPlanning} onChange={e => setUserModalData({...userModalData, canViewPlanning: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>Planning</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={userModalData.canViewRequests} onChange={e => setUserModalData({...userModalData, canViewRequests: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>Matériel</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={userModalData.canViewReclamations} onChange={e => setUserModalData({...userModalData, canViewReclamations: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>Réclamations (Voir)</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={userModalData.canViewWorkers} onChange={e => setUserModalData({...userModalData, canViewWorkers: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>Effectifs</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={userModalData.canViewTools} onChange={e => setUserModalData({...userModalData, canViewTools: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>Outillage</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={userModalData.canViewPointage} onChange={e => setUserModalData({...userModalData, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>Pointage</span>
-                    </label>
-                  </div>
-
-                  <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
-                    <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
-                      <input type="checkbox" checked={userModalData.canAddRequest === true} onChange={e => setUserModalData({...userModalData, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                      <span>{t('accounts.allowRequests')}</span>
-                    </label>
-                  </div>
-
-                  <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
-                    <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
-                      <input type="checkbox" checked={userModalData.canAddReclamation} onChange={e => setUserModalData({...userModalData, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
-                      <span>Autoriser à créer des réclamations</span>
-                    </label>
-                  </div>
-                </div>
+                <AccessRightFields
+                  t={t}
+                  value={userModalData}
+                  lead={isLeadWithTeam(userModalData.initialProfile?.projectMembership)}
+                  onPatch={patch => setUserModalData(previous => ({ ...previous, ...patch }))}
+                />
               )}
 
               {userModalData.firestoreId === authenticatedUserId && <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nouveau mot de passe (optionnel)</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('memberForm.newPassword')}</label>
                 <input 
                   type="password" 
-                  placeholder="Laisser vide pour ne pas changer" 
+                  placeholder={t('memberForm.passwordHelp')}
                   value={userModalData.password} 
                   onChange={e => setUserModalData({...userModalData, password: e.target.value})} 
                   className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
@@ -8737,13 +8663,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   onClick={() => setShowUserModal(false)} 
                   className={CANCEL_BUTTON}
                 >
-                  Annuler
+                  {t('common.cancel')}
                 </button>
                 <button 
                   type="submit" 
                   className={PRIMARY_BUTTON}
                 >
-                  Enregistrer
+                  {t('common.save')}
                 </button>
               </div>
             </form>
@@ -8755,8 +8681,8 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center overflow-x-clip p-4 z-50">
           <form onSubmit={handleConfirmApprove} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md min-w-0 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto overflow-x-clip">
             <div>
-              <h3 className="text-lg font-bold text-slate-900">Approuver {userToApprove.firstName} {userToApprove.name}</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Définissez son rôle, ses accès et ses notifications par onglet.</p>
+              <h3 className="text-lg font-bold text-slate-900">{t('memberForm.approveTitle', { name: `${userToApprove.firstName || ''} ${userToApprove.name || ''}`.trim() })}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">{t('memberForm.approveHelp')}</p>
             </div>
             
             <div>
@@ -8789,83 +8715,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             </div>
 
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <span className="text-xs font-bold text-slate-800 block">Activer les notifications par onglet :</span>
-              <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.notifTabs.planning} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, planning: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Planning</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.notifTabs.requests} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, requests: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Matériel</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.notifTabs.reclamations} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, reclamations: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Réclamations</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.notifTabs.workers} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, workers: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Effectifs</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.notifTabs.tools} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, tools: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Outillage</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.notifTabs.pointage} onChange={e => setApprovePermissions({...approvePermissions, notifTabs: {...approvePermissions.notifTabs, pointage: e.target.checked}})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Pointage</span>
-                </label>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <span className="text-xs font-bold text-slate-800 block">Autorisations d'accès aux onglets :</span>
-              <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.canViewPlanning} onChange={e => setApprovePermissions({...approvePermissions, canViewPlanning: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Planning</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.canViewRequests} onChange={e => setApprovePermissions({...approvePermissions, canViewRequests: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Matériel</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.canViewReclamations} onChange={e => setApprovePermissions({...approvePermissions, canViewReclamations: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Réclamations (Voir)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.canViewWorkers} onChange={e => setApprovePermissions({...approvePermissions, canViewWorkers: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Effectifs</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.canViewTools} onChange={e => setApprovePermissions({...approvePermissions, canViewTools: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Outillage</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input type="checkbox" checked={approvePermissions.canViewPointage} onChange={e => setApprovePermissions({...approvePermissions, canViewPointage: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>Pointage</span>
-                </label>
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mt-2">
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-800">
-                  <input type="checkbox" checked={approvePermissions.canAddRequest === true} onChange={e => setApprovePermissions({...approvePermissions, canAddRequest: e.target.checked})} className="rounded text-blue-600 w-4 h-4" />
-                  <span>{t('accounts.allowRequests')}</span>
-                </label>
-              </div>
-
-              <div className="bg-red-50/60 p-3 rounded-2xl border border-red-200/60 mt-2">
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs text-red-900">
-                  <input type="checkbox" checked={approvePermissions.canAddReclamation} onChange={e => setApprovePermissions({...approvePermissions, canAddReclamation: e.target.checked})} className="rounded text-red-600 w-4 h-4" />
-                  <span>Autoriser à créer des réclamations</span>
-                </label>
-              </div>
-            </div>
+            <NotifTabFields t={t} value={approvePermissions} onPatch={patch => setApprovePermissions(previous => ({ ...previous, ...patch }))} />
+            <AccessRightFields
+              t={t}
+              value={approvePermissions}
+              lead={isLeadWithTeam(approveDecision)}
+              onPatch={patch => setApprovePermissions(previous => ({ ...previous, ...patch }))}
+            />
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={CANCEL_BUTTON}>Annuler</button>
-              <button type="submit" className={PRIMARY_BUTTON}>Valider l'accès</button>
+              <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={CANCEL_BUTTON}>{t('common.cancel')}</button>
+              <button type="submit" className={PRIMARY_BUTTON}>{t('memberForm.approveConfirm')}</button>
             </div>
           </form>
         </div>
@@ -8876,13 +8736,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           <div className="bg-white rounded-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-xl">
             <div className="flex border-b border-slate-200 px-4 py-3 md:px-5 justify-between items-center">
               <div className="flex items-center gap-2.5">
-                <h3 className="text-base font-bold text-slate-900">Demande de Matériel & Fournitures</h3>
+                <h3 className="text-base font-bold text-slate-900">{t(newRequestData.editingId ? 'requests.editRequest' : 'requests.formTitle')}</h3>
               </div>
-              <button type="button" onClick={() => setShowAddRequestModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
+              <button type="button" onClick={closeRequestModal} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
             <form onSubmit={submitLocked('request', handleCreateRequest)} className="space-y-4 p-4 md:p-5">
-              <ProjectField
+              {!newRequestData.editingId && <ProjectField
                 t={t}
                 activeCode={myProjectCode}
                 projects={creationProjects}
@@ -8890,14 +8750,14 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                   setShowAddRequestModal(false);
                   switchChantierAndReopen(code, 'requests', () => setShowAddRequestModal(true));
                 }}
-              />
+              />}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Désignation du matériel *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">{t('requests.item')}</label>
                   <input
                     type="text"
                     required
-                    placeholder="ex: Coudes Ø20, Multicouche..."
+                    placeholder={t('requests.itemExample')}
                     value={newRequestData.items}
                     onChange={e => setNewRequestData({ ...newRequestData, items: e.target.value })}
                     className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
@@ -8905,7 +8765,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Quantité *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">{t('requests.quantityField')}</label>
                   <input
                     type="number"
                     min="1"
@@ -8919,20 +8779,20 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Niveau d'urgence</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('requests.urgencyLevel')}</label>
                 <select
                   value={newRequestData.urgency}
                   onChange={e => setNewRequestData({ ...newRequestData, urgency: e.target.value })}
                   className={`app-field w-full px-2.5 py-2 text-base md:text-[13px] ${FOCUS}`}
                 >
-                  <option value="Normal">Normal (Standard chantier)</option>
-                  <option value="Urgent">Urgent (Besoin rapide)</option>
-                  <option value="Critique">Critique (Bloquant)</option>
+                  <option value="Normal">{t('requests.normalOption')}</option>
+                  <option value="Urgent">{t('requests.urgentOption')}</option>
+                  <option value="Critique">{t('requests.criticalOption')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Pièce jointe / Photo (optionnel, 600 Ko maximum)</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('requests.fileField')}</label>
                 <div className="space-y-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
                   <input
                     type="file"
@@ -8974,7 +8834,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                         onClick={() => setNewRequestData(prev => ({ ...prev, attachmentName: '', attachmentData: '' }))}
                         className="text-red-600 hover:text-red-700 font-bold shrink-0"
                       >
-                        Retirer
+                        {t('requests.removeFile')}
                       </button>
                     </div>
                   )}
@@ -8982,9 +8842,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Précisions / Références</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">{t('requests.notes')}</label>
                 <textarea
-                  placeholder="Ex: Prévoir raccord pour cuivre, livraison pour la zone B..."
+                  placeholder={t('requests.notesExample')}
                   value={newRequestData.description}
                   onChange={e => setNewRequestData({ ...newRequestData, description: e.target.value })}
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 h-24 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 outline-none transition-all resize-none"
@@ -8994,17 +8854,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddRequestModal(false)}
+                  onClick={closeRequestModal}
                   className={CANCEL_BUTTON}
                 >
-                  Annuler
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isBusy('request')}
                   className={PRIMARY_BUTTON}
                 >
-                  {isBusy('request') ? t('common.saving') : 'Envoyer la demande'}
+                  {t(isBusy('request') ? 'common.saving' : newRequestData.editingId ? 'common.save' : 'requests.submit')}
                 </button>
               </div>
             </form>

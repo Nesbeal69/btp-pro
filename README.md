@@ -16,7 +16,7 @@ Ces tests tournent aussi sur chaque PR (`.github/workflows/tests.yml`). Mise en 
 
 ## Notifications push (Firebase Cloud Messaging)
 
-Les notifications persistées dans Firestore sont envoyées aux navigateurs inscrits par la Cloud Function `sendNotificationPush`. Le service worker `public/firebase-messaging-sw.js` affiche les notifications quand l'application est en arrière-plan et ouvre le chantier/onglet concerné au clic.
+Les notifications persistées dans Firestore sont envoyées aux navigateurs inscrits par la Cloud Function `sendNotificationPush`. Le service worker `public/firebase-messaging-sw.js` affiche les notifications quand l'application est en arrière-plan et ouvre le chantier/onglet concerné au clic. Il garde aussi une copie locale des fichiers publics de l'application (page, `/assets/`, icônes ; aucune donnée), pour l'ouvrir sans réseau : la page est demandée d'abord au réseau, la copie sert de secours. Un onglet jamais ouvert avec du réseau peut manquer hors connexion.
 
 ## Langues de l’interface
 
@@ -208,17 +208,17 @@ Avant le déploiement :
 
 La fonction ne cible que les adhésions canoniques approuvées et, lorsqu'une équipe est indiquée, uniquement les membres de cette équipe, administrateurs compris. Les identifiants numériques et textuels sont comparés avec leur type Firestore ; `targetUserUid`, lorsqu'il est présent, désigne exclusivement le compte correspondant. La fonction respecte les droits d'onglet et les préférences `notifTabs` et `restModeEnabled`, puis supprime les tokens FCM invalides. Le mode repos suit l'horaire du chantier (voir « Horaires de travail par chantier »).
 
-La déconnexion retire le token de l'utilisateur et révoque l'inscription de l'appareil avant de fermer la session ; en cas d'échec, la session reste ouverte pour permettre une nouvelle tentative. À la connexion, les push déjà activés par cet utilisateur sur cet appareil sont resynchronisés. Si un ancien token appartient à un autre compte, il est révoqué et remplacé, sans modifier son propriétaire dans Firestore ; son ancien document pourra être supprimé lors d'un prochain envoi rejeté par FCM.
+La déconnexion retire le token de l'utilisateur et révoque l'inscription de l'appareil avant de fermer la session . En cas d'échec (hors connexion par exemple), la session se ferme quand même : l'appareil est désinscrit localement et son token est supprimé au premier envoi rejeté par FCM. À la connexion, les push déjà activés par cet utilisateur sur cet appareil sont resynchronisés. Si un ancien token appartient à un autre compte, il est révoqué et remplacé, sans modifier son propriétaire dans Firestore ; son ancien document pourra être supprimé lors d'un prochain envoi rejeté par FCM.
 
 ### Rappels du planning et des rendez-vous
 
 `sendScheduledReminders` s'exécute chaque minute en région `europe-west9`, fuseau `Europe/Paris`. Il vérifie les dates des feuilles `plans` et les dates de RDV des `reclamations` existantes, puis crée les notifications via une transaction avec une marque persistante par occurrence. Les tâches doivent commencer leur champ horaire par une heure lisible, par exemple `08h00 - 12h00`, `8h` ou `08:00`. Un RDV doit avoir une date et une heure ; les RDV supprimés, annulés, terminés ou archivés sont ignorés. Pour un RDV sans équipe, seul son auteur est ciblé ; sinon, seules les équipes indiquées le sont.
 
-Par défaut, les rappels sont activés à l'heure prévue. Pour les configurer, créer ou modifier `functions/.env`, puis redéployer les fonctions :
+Par défaut, les rappels partent 30 minutes avant l'heure prévue. S'ils tombent pendant le mode repos, le push attend la reprise du chantier (8 h pour une tâche de 8 h) ; il n'est pas envoyé si la tâche a déjà commencé. Pour les configurer, créer ou modifier `functions/.env`, puis redéployer les fonctions :
 
 ```env
 SCHEDULED_REMINDERS_ENABLED=true
-SCHEDULED_REMINDER_LEAD_MINUTES=0
+SCHEDULED_REMINDER_LEAD_MINUTES=30
 ```
 
 Le délai est un nombre entier de minutes de 0 à 1440 ; `false` désactive la création des rappels. Une exécution en retard rattrape seulement les cinq dernières minutes, afin de ne pas envoyer de vieux rappels après une panne. Les heures locales inexistantes au changement d'heure sont ignorées ; pour une heure répétée, la première occurrence est utilisée. Les préférences d'onglet et le mode repos s'appliquent aussi aux rappels, y compris si un délai les place hors horaires.
