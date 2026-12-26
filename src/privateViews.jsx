@@ -7,6 +7,7 @@ const loadPointage = lazyModule(() => import('./components/pointage/PointageTab'
 const loadReclamations = lazyModule(() => import('./components/reclamations/reclamationViews'));
 const loadRequests = lazyModule(() => import('./components/requests/RequestsPage'));
 const loadEquipment = lazyModule(() => import('./components/equipment/equipmentViews'));
+const loadSecurity = lazyModule(() => import('./components/security/SecurityPage'));
 const loadBilling = lazyModule(() => import('./components/BillingPanel'));
 
 const PAGE = (
@@ -33,6 +34,7 @@ export const PlanCategoryField = lazyView(loadPlanning, 'PlanCategoryField');
 export const PlanAttachedFiles = lazyView(loadPlanning, 'PlanAttachedFiles');
 
 export const PointageTab = lazyView(loadPointage, 'default', PAGE);
+export const SecurityPage = lazyView(loadSecurity, 'default', PAGE);
 export const RequestsPage = lazyView(loadRequests, 'default', PAGE);
 export const ReclamationsPage = lazyView(loadReclamations, 'ReclamationsPage', PAGE);
 export const ReclamationUpdateSheet = lazyView(loadReclamations, 'ReclamationUpdateSheet');

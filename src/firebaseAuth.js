@@ -45,13 +45,12 @@ if (!USE_EMULATORS && typeof window !== "undefined" && window.location.hostname 
 export const app = initializeApp(firebaseConfig);
 
 // App Check : production seulement (les émulateurs ne le vérifient pas).
-export const appCheck =
-  typeof window !== "undefined" && !USE_EMULATORS
-    ? initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider("6LfGMT8uAAAAALWkdDDLCOkhk6oQFCsmE_JYDPl5"),
-        isTokenAutoRefreshEnabled: true,
-      })
-    : null;
+if (typeof window !== "undefined" && !USE_EMULATORS) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider("6LfGMT8uAAAAALWkdDDLCOkhk6oQFCsmE_JYDPl5"),
+    isTokenAutoRefreshEnabled: true,
+  });
+}
 
 // Mêmes persistances que getAuth(), sans la connexion par fenêtre Google (inutilisée) : sur mobile et Safari,
 // getAuth() attend le chargement d'une iframe avant de dire si une session est ouverte.

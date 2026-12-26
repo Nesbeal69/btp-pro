@@ -27,14 +27,7 @@ function isProjectAdmin(project, membership, user) {
   if (!isCompany) {
     return project.ownerId === membership.userUid || project.createdByUid === membership.userUid;
   }
-  if (typeof project.companyId !== "string" || user.companyId !== project.companyId) return false;
-  if (user.companyRole === "company_admin") return true;
-  return user.companyRole === "conducteur_travaux"
-    && (project.ownerId === membership.userUid
-      || project.createdByUid === membership.userUid
-      || project.conductorId === membership.userUid
-      || (Array.isArray(project.conductorIds) && project.conductorIds.includes(membership.userUid))
-      || membership.chantierRole === "conducteur_travaux");
+  return typeof project.companyId === "string" && user.companyId === project.companyId && user.companyRole === "company_admin";
 }
 
 const NON_FIELD_TERRAIN_ROLES = ["bureau_coordination", "direction_chantier"];

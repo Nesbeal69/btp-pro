@@ -2,13 +2,16 @@
 //
 // Le navigateur ne pouvait effacer que la fiche users/{uid} : le compte de connexion, le téléphone et l'e-mail
 // restaient. Ici tout part ensemble, le compte de connexion en dernier : si une étape échoue, l'appel se relance.
-// Conservés : pointages, réclamations, plannings et quitus signés (registres du chantier, tenus par l'entreprise).
+// Conservés : pointages, réclamations, plannings, causeries sécurité et quitus signés (registres du chantier, tenus par
+// l'entreprise). Les messages du tchat restent, sans le nom de leur auteur.
 
 const { FieldValue } = require("firebase-admin/firestore");
 const { HttpsError } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 const { PILOT_TERRAIN_ROLES } = require("./billingPlans");
 const { isCreator } = require("./emailConfirmation");
+const { buildRecipientNotifications } = require("./notificationAudience");
+const { notificationLanguage } = require("./notificationCopy");
 const { isFullAdmin, loadAdminContext, loadEditableMember } = require("./projectAdmin");
 
 const clean = value => String(value ?? "").trim();
@@ -26,6 +29,49 @@ async function deleteAuthUser(authAdmin, uid) {
   } catch (error) {
     if (error?.code !== "auth/user-not-found") throw error;
   }
+}
+
+const fullName = user => clean(`${clean(user?.firstName)} ${clean(user?.name)}`);
+
+// Messages du tchat, salon par salon : pas d'index de groupe à créer pour une opération aussi rare.
+async function anonymizeMessages(db, uid) {
+  const memberships = await db.collection("chantier_members").where("userUid", "==", uid).get();
+  const codes = [...new Set(memberships.docs.map(document => clean(document.data().projectCode)).filter(Boolean))];
+  for (const code of codes) {
+    const channels = await db.collection(`chantiers/${code}/chatChannels`).listDocuments();
+    for (const channel of channels) {
+      const { docs } = await channel.collection("messages").where("authorUid", "==", uid).get();
+      const named = docs.filter(document => document.data().authorName);
+      for (let index = 0; index < named.length; index += PAGE) {
+        const batch = db.batch();
+        named.slice(index, index + PAGE).forEach(document => batch.update(document.ref, { authorName: "" }));
+        await batch.commit();
+      }
+    }
+  }
+}
+
+// Nom ou prénom modifié : recopié sur les adhésions et dans le vivier des entreprises. Relit le profil courant
+// (déclencheur rejoué ou en retard) et n'écrit que ce qui change. Une adhésion anonymisée ne retrouve jamais de nom.
+async function syncMemberName(db, uid, before, after) {
+  if (!after || (clean(before?.firstName) === clean(after.firstName) && clean(before?.name) === clean(after.name))) return { updated: 0 };
+  return db.runTransaction(async tx => {
+    const user = (await tx.get(db.collection("users").doc(uid))).data();
+    const name = fullName(user);
+    if (!name) return { updated: 0 };
+    const memberships = (await tx.get(db.collection("chantier_members").where("userUid", "==", uid))).docs
+      .filter(document => document.data().accountDeleted !== true);
+    const codes = [...new Set(memberships.map(document => clean(document.data().projectCode)).filter(Boolean))];
+    const projects = await Promise.all(codes.map(code => tx.get(db.collection("chantiers").doc(code))));
+    const companyIds = [...new Set(projects.flatMap(project => [project.data()?.companyId, project.data()?.billingCompanyId]).map(clean).filter(Boolean))];
+    const companies = await Promise.all(companyIds.map(id => tx.get(db.collection("companies").doc(id))));
+    const identity = { userName: name, firstName: clean(user.firstName), name: clean(user.name) };
+    const stale = memberships.filter(document => Object.entries(identity).some(([field, value]) => clean(document.data()[field]) !== value));
+    const pools = companies.filter(company => company.data()?.staff?.[uid] && company.data().staff[uid].name !== name);
+    stale.forEach(document => tx.update(document.ref, identity));
+    pools.forEach(company => tx.update(company.ref, { [`staff.${uid}.name`]: name }));
+    return { updated: stale.length + pools.length };
+  });
 }
 
 async function deleteWhere(db, name, field, uid) {
@@ -126,6 +172,7 @@ async function deleteMyAccount(db, auth, data = {}, { authAdmin, now = () => new
     deleteWhere(db, "notifications", "targetUserUid", uid),
     deleteWhere(db, "phoneRequests", "requesterUid", uid),
     deleteWhere(db, "phoneRequests", "targetUid", uid),
+    anonymizeMessages(db, uid),
   ]);
   await deleteAuthUser(authAdmin, uid);
   return { deleted: true };
@@ -134,8 +181,9 @@ async function deleteMyAccount(db, auth, data = {}, { authAdmin, now = () => new
 // { projectCode, userUid } : lien pour choisir un nouveau mot de passe, à remettre à un membre qui n'a pas accès à
 // sa boîte mail. Le lien (une heure, une seule fois) ouvre le compte : il est réservé à l'administrateur au sens
 // strict, et refusé pour tout compte qui a des droits ailleurs (créateur, administrateur ou direction d'un
-// chantier, rôle d'entreprise, autre entreprise). Il n'est écrit nulle part ; seule sa création est journalisée.
-async function createPasswordLink(db, auth, data = {}, { authAdmin } = {}) {
+// chantier, rôle d'entreprise, autre entreprise). Il n'est écrit nulle part ; sa création est journalisée
+// et signalée à la personne.
+async function createPasswordLink(db, auth, data = {}, { authAdmin, now = () => new Date() } = {}) {
   const uid = clean(auth?.uid);
   if (!uid) throw fail("unauthenticated", "unauthenticated", "Connexion requise.");
   const projectCode = upper(data.projectCode);
@@ -155,7 +203,7 @@ async function createPasswordLink(db, auth, data = {}, { authAdmin } = {}) {
       clean(member.chantierRole) !== "member" || PILOT_TERRAIN_ROLES.includes(clean(member.terrainRole).toLowerCase())))) {
       throw fail("permission-denied", "password-link-protected", "Ce compte a des droits d'administration.");
     }
-    return target.user;
+    return { ...target.user, requestedBy: fullName(target.context.user) };
   });
 
   // Adresse du compte de connexion, jamais celle recopiée dans Firestore.
@@ -165,8 +213,16 @@ async function createPasswordLink(db, auth, data = {}, { authAdmin } = {}) {
   }
   const link = new URL(await authAdmin.generatePasswordResetLink(account.email));
   link.searchParams.set("lang", LINK_LANGUAGES.includes(user.language) ? user.language : "fr");
+  // Avant de remettre le lien, et sans tenir compte des préférences : la personne sait toujours qu'il existe.
+  const createdAt = now().toISOString();
+  const [notice] = buildRecipientNotifications({
+    projectCode, tabName: "dashboard", kind: "password-link", eventParts: [projectCode, memberUid, createdAt],
+    textKey: "accounts.passwordLink", textParams: { by: user.requestedBy.slice(0, 120) }, createdByUid: uid, createdAt,
+    recipients: [{ uid: memberUid, language: notificationLanguage(user) }],
+  });
+  await db.collection("notifications").doc(notice.id).set(notice.data);
   logger.info("Lien de mot de passe créé par un administrateur", { projectCode, by: uid, userUid: memberUid });
   return { link: link.toString() };
 }
 
-module.exports = { createPasswordLink, deleteMyAccount, rejectAccount };
+module.exports = { createPasswordLink, deleteMyAccount, rejectAccount, syncMemberName };

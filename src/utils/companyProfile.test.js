@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
   PROFILE_FIELDS, PROFILE_LIMITS, STORED_KEYS, companyInitials, companyProfileFromCompany, exportHeader,
-  IDENTITY_FIELDS, canOpenCompanyPage, companyProjectList, exportHeaderLines, identityChanges, identityIsFallback, identityLocked, formatSiret, parseCompanyProfile,
+  IDENTITY_FIELDS, canOpenCompanyPage, companyProjectList, identityChanges, identityIsFallback, identityLocked, formatSiret, parseCompanyProfile,
 } from './companyProfile.js';
 
 const require = createRequire(import.meta.url);
@@ -74,8 +74,6 @@ test('en-tête d’export : nom d’opération prioritaire seulement s’il est 
   assert.equal(bare.title, 'Résidence Test');
   assert.equal(bare.subtitle, '');
   assert.deepEqual(bare.companyLines, []);
-  assert.deepEqual(exportHeaderLines(bare), ['Résidence Test', '2 av. Y, Paris']);
-  assert.deepEqual(exportHeaderLines(null), []);
 });
 
 test('onglet Entreprise : administrateur d’entreprise ou créateur, jamais un simple administrateur de chantier', () => {

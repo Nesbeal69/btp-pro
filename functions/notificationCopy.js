@@ -86,6 +86,7 @@ const COPY = {
     "security.talk": p => ["Nouvelle causerie sécurité", `Nouvelle causerie à consulter : ${p.title}`],
     "accounts.requested": p => ["Demande d'accès au chantier", `${p.name || "Une personne"} demande à rejoindre le chantier.`],
     "accounts.approved": () => ["Accès accepté", "Vous avez maintenant accès au chantier."],
+    "accounts.passwordLink": p => ["Lien de mot de passe créé", `${p.by || "Un administrateur"} a créé un lien pour changer votre mot de passe. Si vous ne l'avez pas demandé, parlez-en avec cette personne.`],
   },
   en: {
     "planning.plan": (p, l) => ["New daily plan", `Schedule updated for ${formatDate(p.date, "en")} (${p.teamName || l.allProject})`],
@@ -105,6 +106,7 @@ const COPY = {
     "security.talk": p => ["New safety briefing", `New briefing to review: ${p.title}`],
     "accounts.requested": p => ["Site access request", `${p.name || "Someone"} is asking to join the site.`],
     "accounts.approved": () => ["Access approved", "You now have access to the site."],
+    "accounts.passwordLink": p => ["Password link created", `${p.by || "An administrator"} created a link to change your password. If you did not ask for it, talk to them.`],
   },
   pt: {
     "planning.plan": (p, l) => ["Nova folha de serviço", `Planeamento atualizado para ${formatDate(p.date, "pt")} (${p.teamName || l.allProject})`],
@@ -124,6 +126,7 @@ const COPY = {
     "security.talk": p => ["Nova reunião de segurança", `Nova reunião para consultar: ${p.title}`],
     "accounts.requested": p => ["Pedido de acesso à obra", `${p.name || "Uma pessoa"} pede para entrar na obra.`],
     "accounts.approved": () => ["Acesso aceite", "Já tem acesso à obra."],
+    "accounts.passwordLink": p => ["Ligação de palavra-passe criada", `${p.by || "Um administrador"} criou uma ligação para alterar a sua palavra-passe. Se não a pediu, fale com essa pessoa.`],
   },
   ro: {
     "planning.plan": (p, l) => ["Fișă de lucru nouă", `Planificare actualizată pentru ${formatDate(p.date, "ro")} (${p.teamName || l.allProject})`],
@@ -143,6 +146,7 @@ const COPY = {
     "security.talk": p => ["Discuție nouă de siguranță", `Discuție nouă de consultat: ${p.title}`],
     "accounts.requested": p => ["Cerere de acces la șantier", `${p.name || "O persoană"} cere să se alăture șantierului.`],
     "accounts.approved": () => ["Acces acceptat", "Aveți acum acces la șantier."],
+    "accounts.passwordLink": p => ["Link de parolă creat", `${p.by || "Un administrator"} a creat un link pentru schimbarea parolei dvs. Dacă nu l-ați cerut, discutați cu persoana respectivă.`],
   },
 };
 

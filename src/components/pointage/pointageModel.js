@@ -196,16 +196,6 @@ export function entryFromRecord(record, dateString, schedule = null) {
   };
 }
 
-export function entryFromChangeRequest(request) {
-  return {
-    dayType: request.status,
-    hours: request.status === DAY_TYPES.PRESENT ? String(request.hours || '') : '',
-    startTime: request.startTime || '',
-    endTime: request.endTime || '',
-    reason: request.absenceReason || '',
-  };
-}
-
 // ---- Contenu des écritures Firestore ----
 
 export function buildWorkerSubmission(value, now) {
@@ -307,10 +297,6 @@ export function needsReview(record) {
   const normalized = record?.dayType ? record : normalizePointage(record);
   if (!normalized) return false;
   return normalized.state === STATES.SUBMITTED || Boolean(normalized.changeRequest);
-}
-
-export function countPendingReviews(records) {
-  return (records || []).filter(needsReview).length;
 }
 
 // Journées à traiter, séparées entre rappel (7 derniers jours, ou date future) et plus anciennes.

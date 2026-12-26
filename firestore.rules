@@ -110,39 +110,20 @@ service cloud.firestore {
         || (mode != 'individual' && project.get('companyId', null) is string);
     }
 
-    function canManageScopedProjectData(project, profile, membership) {
+    function canManageScopedProjectData(project, profile) {
       let companyId = project.get('companyId', null);
       let sameCompany = companyId is string
         && profile.get('companyId', null) == companyId;
-      let ownerId = project.get('ownerId', '');
-      let createdByUid = project.get('createdByUid', '');
-      let conductorId = project.get('conductorId', '');
-      let conductorIds = project.get('conductorIds', []);
-      let isAssignedConductor = ownerId == request.auth.uid
-        || createdByUid == request.auth.uid
-        || conductorId == request.auth.uid
-        || (conductorIds is list && conductorIds.hasAny([request.auth.uid]))
-        || membership.get('chantierRole', '') == 'conducteur_travaux';
 
       return isCompanyProject(project)
-        ? (
-          sameCompany
-          && (
-            profile.get('companyRole', '') == 'company_admin'
-            || (
-              profile.get('companyRole', '') == 'conducteur_travaux'
-              && isAssignedConductor
-            )
-          )
-        )
-        : (ownerId == request.auth.uid || createdByUid == request.auth.uid);
+        ? (sameCompany && profile.get('companyRole', '') == 'company_admin')
+        : (project.get('ownerId', '') == request.auth.uid || project.get('createdByUid', '') == request.auth.uid);
     }
 
     function canManageScopedProject(projectCode) {
       return canManageScopedProjectData(
         get(chantierPath(projectCode)).data,
-        get(userPath(request.auth.uid)).data,
-        get(membershipPath(request.auth.uid, projectCode)).data
+        get(userPath(request.auth.uid)).data
       );
     }
 
@@ -218,16 +199,8 @@ service cloud.firestore {
     }
 
     function isProjectChatManagerMembership(projectCode) {
-      return (
-          get(membershipPath(request.auth.uid, projectCode)).data.get(
-            'chantierRole',
-            ''
-          ) == 'conducteur_travaux'
-          || get(membershipPath(request.auth.uid, projectCode)).data.get(
-            'terrainRole',
-            ''
-          ) in ['direction_chantier', 'bureau_coordination']
-        );
+      return get(membershipPath(request.auth.uid, projectCode)).data.get('terrainRole', '')
+        in ['direction_chantier', 'bureau_coordination'];
     }
 
     function isProjectChatManager(projectCode) {
@@ -421,7 +394,7 @@ service cloud.firestore {
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
-          || (projectData != null && canManageScopedProjectData(project, viewer, membership))
+          || (projectData != null && canManageScopedProjectData(project, viewer))
         );
         return {
           'access': access,
@@ -678,6 +651,8 @@ service cloud.firestore {
             || validIdentity(request.resource.data))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sharePhone'])
             || request.resource.data.sharePhone is bool)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['restModeEnabled'])
+            || request.resource.data.restModeEnabled is bool)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notifTabs'])
             || validNotificationPreferences(request.resource.data.notifTabs))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dashboardPrefs'])
@@ -749,7 +724,7 @@ service cloud.firestore {
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
-          || (projectData != null && canManageScopedProjectData(project, viewer, membership))
+          || (projectData != null && canManageScopedProjectData(project, viewer))
         );
         return {
           'access': access,
@@ -868,8 +843,8 @@ service cloud.firestore {
           return data.keys().hasOnly(['email'])
             && data.keys().hasAll(['email'])
             && data.email is string
-            && data.email.size() > 0
-            && data.email.size() <= 254;
+            && data.email.size() <= 254
+            && data.email.matches('^[^\\s@<>]+@[^\\s@<>]+[.][^\\s@<>]+$');
         }
 
         allow get: if signedIn() && (uid == request.auth.uid || canReadPrivateEmail(uid));
@@ -2316,7 +2291,12 @@ service cloud.firestore {
         && request.resource.data.projectCode == resource.data.projectCode
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'receivedDate'
-        ])));
+        ])
+        && (request.resource.data.get('status', null) == resource.data.get('status', null)
+          || request.resource.data.status in ['En attente', 'Validé / Commandé', 'Refusé'])
+        && (request.resource.data.get('receivedDate', null) == resource.data.get('receivedDate', null)
+          || request.resource.data.receivedDate == null
+          || optionalText(request.resource.data, 'receivedDate', 40))));
       allow delete: if projectOpen(resource.data.get('projectCode', null))
         && (ownsPendingRequest() || isProjectAdmin(resource.data.projectCode));
     }
@@ -2632,7 +2612,7 @@ service cloud.firestore {
               || canDispatchReclamationToTeams(data.projectCode, data)
             )
           )
-          || canManageScopedProjectData(get(chantierPath(data.projectCode)).data, profile, membership);
+          || canManageScopedProjectData(get(chantierPath(data.projectCode)).data, profile);
       }
 
       function validNewReclamation(data) {
@@ -2648,6 +2628,18 @@ service cloud.firestore {
           && optionalText(data, 'observation', 10000)
           && data.get('status', 'À faire') == 'À faire'
           && data.get('passages', []) == [];
+      }
+
+      // Champ modifié : un texte de longueur bornée. Une ancienne valeur laissée telle quelle ne bloque rien.
+      function keepsOrText(before, after, field, max) {
+        return after.get(field, null) == before.get(field, null) || optionalText(after, field, max);
+      }
+
+      function validReclamationTexts(before, after) {
+        return keepsOrText(before, after, 'observation', 10000)
+          && keepsOrText(before, after, 'status', 40)
+          && keepsOrText(before, after, 'rdvDate', 40)
+          && keepsOrText(before, after, 'rdvTime', 40);
       }
 
       // Historique des passages : jamais réécrit ni raccourci. Une mise à jour ajoute au plus un passage, en tête.
@@ -2877,6 +2869,7 @@ service cloud.firestore {
         ? validQuitusLink(resource.data, request.resource.data)
         : canReadTab(resource.data.projectCode, 'canViewReclamations')
         && request.resource.data.projectCode == resource.data.projectCode
+        && validReclamationTexts(resource.data, request.resource.data)
         && keepsPassages(resource.data, request.resource.data)
         && (
           (
@@ -3188,7 +3181,7 @@ service cloud.firestore {
         let admin = access && (
           membership.get('chantierRole', '') == 'admin'
           || membership.get('terrainRole', '') == 'direction_chantier'
-          || (projectData != null && canManageScopedProjectData(project, viewer, membership))
+          || (projectData != null && canManageScopedProjectData(project, viewer))
         );
         return {
           'access': access,

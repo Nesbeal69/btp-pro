@@ -41,7 +41,7 @@ const PRESETS = Object.freeze({
 
 export function defaultPresetFor({ roleKey = '', terrainRole = '', isAdmin = false } = {}) {
   if (roleKey === 'company_admin') return 'admin';
-  if (roleKey === 'conducteur_travaux' || ['direction_chantier', 'bureau_coordination'].includes(terrainRole)) return 'conducteur';
+  if (['direction_chantier', 'bureau_coordination'].includes(terrainRole)) return 'conducteur';
   if (isAdmin) return 'admin';
   return terrainRole === 'chef_equipe' ? 'chef_equipe' : 'terrain';
 }

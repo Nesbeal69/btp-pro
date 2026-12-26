@@ -78,11 +78,11 @@ test('P1-01 : le chantier à un seul administrateur reste utilisable', async () 
   await assertSucceeds(setDoc(ref('patron', 'chef', day(-20)), filled('patron', 'chef', { date: day(-20) })));
 });
 
-test('P1-01 : l’administrateur et le conducteur de l’entreprise valident aussi, sans adhésion d’administrateur', async () => {
+test('P1-01 : les administrateurs de l’entreprise valident aussi, sans adhésion d’administrateur', async () => {
   await seed(async db => {
-    await updateDoc(doc(db, 'chantiers', code), { mode: 'company', companyId: 'co-1', conductorIds: ['second'] });
+    await updateDoc(doc(db, 'chantiers', code), { mode: 'company', companyId: 'co-1' });
     await updateDoc(doc(db, 'users', 'ouvrier'), { companyId: 'co-1', companyRole: 'company_admin' });
-    await updateDoc(doc(db, 'users', 'second'), { companyId: 'co-1', companyRole: 'conducteur_travaux' });
+    await updateDoc(doc(db, 'users', 'second'), { companyId: 'co-1', companyRole: 'company_admin' });
     await updateDoc(doc(db, 'chantier_members', `second_${code}`), { terrainRole: 'bureau_coordination', teamId: null });
     await updateDoc(doc(db, 'chantier_members', `ouvrier_${code}`), { terrainRole: 'bureau_coordination', teamId: null });
   });

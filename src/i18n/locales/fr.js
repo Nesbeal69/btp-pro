@@ -178,7 +178,7 @@ export default {
     accessRequestPending: 'Votre demande d’accès à ce chantier est déjà en attente de validation.',
     accessRequestSent: 'Demande envoyée pour le chantier {{code}}. L’administrateur doit valider votre accès.',
     invalidProjectCode: 'Code de chantier invalide ou demande refusée. Vérifiez le code et réessayez.',
-    creatorActivationRequired: 'L’activation du compte créateur doit être accordée côté serveur. Contactez un administrateur.',
+    accessRequestFailed: 'Demande non envoyée. Vérifiez votre connexion et réessayez.',
   },
   dashboard: {
     accessChecking: "Vérification de votre accès au chantier…",
@@ -1152,6 +1152,7 @@ export default {
     attachmentLabel: 'Pièce jointe',
   },
   planning: {
+    exportFailed: 'Export du planning impossible. Réessayez.',
     table: { slot: "Jour / Créneau", team: "Équipe", lot: "Lot / Logement", instruction: "Consigne", actions: "Actions", project: "Chantier", summary: "Synthèse de la période affichée", sheets: "Feuilles de route", tasks: "Tâches", days: "Jours planifiés", files: "Documents PDF", search: "Rechercher un nom, un lot, une consigne", noMatch: "Aucune feuille ne correspond à cette recherche", noMatchHint: "Essayez un autre mot ou effacez la recherche.", clearSearch: "Effacer la recherche", exportExcel: "Exporter en Excel", date: "Date", time: "Horaire", people: "Compagnons", place: "Logement", category: "Lot", slotName: "Créneau" },
     categories: {
       label: "Catégorie (optionnel)",
@@ -1284,6 +1285,8 @@ export default {
     saveError: 'Impossible de créer la réclamation. Veuillez réessayer.',
     resolveError: 'Impossible d’enregistrer la résolution. Veuillez réessayer.',
     updateError: 'Impossible de modifier la réclamation. Veuillez réessayer.',
+    archiveError: 'Impossible d’archiver la réclamation. Veuillez réessayer.',
+    restoreError: 'Impossible de restaurer la réclamation. Veuillez réessayer.',
     kpiUrgent: 'Urgentes',
     kpiOpen: 'En cours',
     kpiToday: 'RDV aujourd’hui',
@@ -1694,7 +1697,7 @@ export default {
     },
     extraProjects: "Affecter aussi à",
     endAt: "Fin de la mission",
-    endAtHint: "La mission reste visible dans l'historique après sa fin.",
+    endAtHint: "L'accès s'ouvre dès la validation. La mission reste visible dans l'historique après sa fin.",
     endAtRequired: "Indiquez une date de fin (aujourd'hui ou plus tard).",
     missionQuota: "Formule Essentiel : {{used}}/{{limit}} missions en cours sur ce chantier (intérimaires et externes).",
     missionQuotaFull: "Plafond Essentiel atteint : {{limit}} missions en cours. Clôturez une mission ou changez de formule.",
@@ -1765,7 +1768,7 @@ export default {
   },
   deleteAccount: {
     title: "Supprimer mon compte",
-    description: "Efface définitivement votre compte et vos coordonnées. Les pointages, réclamations et quitus déjà enregistrés restent au chantier.",
+    description: "Efface définitivement votre compte et vos coordonnées. Les pointages, réclamations, quitus et causeries sécurité déjà enregistrés restent au chantier ; vos messages du tchat y restent sans votre nom.",
     open: "Supprimer mon compte…",
     password: "Mot de passe actuel",
     confirm: "Supprimer définitivement",
@@ -2179,11 +2182,6 @@ export default {
     codePlaceholder: "Ex : CHT-AB12CD",
     submit: "Envoyer la demande",
   },
-  creatorAccess: {
-    title: "Devenir créateur de chantier",
-    body: "La création de chantiers doit être activée pour votre compte. Contactez un administrateur pour demander cette activation.",
-    request: "Demander l’activation",
-  },
   confirmActions: {
     unsentTitle: "Des saisies ne sont pas encore envoyées",
     unsentBody: "Cet appareil n'a pas pu joindre le serveur. Si vous vous déconnectez maintenant, ces saisies seront perdues.",
@@ -2532,6 +2530,7 @@ export default {
     resetDone: "Horaires par défaut rétablis.",
     saveError: "Impossible d'enregistrer les horaires du chantier. Réessayez.",
     errors: { dayOrder: "La fin doit être après le début.", noWorkingDay: "Indiquez au moins un jour travaillé.", lunchStart: "Heure de début de pause invalide.", breakMinutes: "La pause doit durer entre 0 et 120 minutes." },
+    restModeSaveError: 'Mode repos non modifié. Vérifiez votre connexion et réessayez.',
     restModeHours: "Horaires appliqués : {{hours}}",
     restModeProjectOff: "Mode repos désactivé pour ce chantier · notifications en continu",
     range: "{{from}} – {{to}}",

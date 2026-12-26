@@ -32,6 +32,8 @@ const { pushPresentation } = require("./pushPresentation");
 const { reminderConfig, claimReminderPush } = require("./scheduledReminders");
 const reminderQueue = require("./reminderQueue");
 const { deferPush, runDueDigests } = require("./pushDigest");
+const { deliver, pastRetryWindow } = require("./pushDelivery");
+const { runSteps } = require("./runSteps");
 const { handleClientReport } = require("./clientReports");
 
 if (getApps().length === 0) {
@@ -41,10 +43,6 @@ if (getApps().length === 0) {
 const db = getFirestore();
 const messaging = getMessaging();
 const region = "europe-west9";
-const invalidTokenCodes = new Set([
-  "messaging/invalid-registration-token",
-  "messaging/registration-token-not-registered",
-]);
 
 // Mutations soumises aux limites de la formule : le serveur est la seule source de vérité.
 const callableOptions = { region, enforceAppCheck: appCheckEnforced() };
@@ -146,15 +144,19 @@ exports.recountStorage = onSchedule(
 );
 
 // Retards de paiement dont le délai de grâce est terminé : retour aux limites Essentiel. Puis chantiers en trop dont
-// le délai de choix est terminé : lecture seule.
+// le délai de choix est terminé : lecture seule. L'un ne bloque pas l'autre.
 exports.expirePaymentGrace = onSchedule(
   { schedule: "every day 01:15", timeZone: "Europe/Paris", region },
-  async () => {
-    const result = await stripeBilling.expirePaymentGrace(db);
-    if (result.expired) logger.info("Payment grace expired", result);
-    const excess = await projectLock.lockExcessProjects(db);
-    if (excess.locked) logger.info("Excess chantiers set to read-only", excess);
-  }
+  () => runSteps([
+    ["payment-grace", async () => {
+      const result = await stripeBilling.expirePaymentGrace(db);
+      if (result.expired) logger.info("Payment grace expired", result);
+    }],
+    ["excess-chantiers", async () => {
+      const excess = await projectLock.lockExcessProjects(db);
+      if (excess.locked) logger.info("Excess chantiers set to read-only", excess);
+    }],
+  ], { onError: (step, error) => logger.error("Nightly billing step failed", { step, error }) })
 );
 
 // Demande par code (création ou changement de statut d'une adhésion) : demande d'accès dans le vivier
@@ -170,6 +172,15 @@ exports.syncMembershipRequest = onDocumentWritten(
     // Acceptée d'office ou refusée à l'instant : l'administrateur n'a rien à décider, il n'est pas alerté.
     if (after.status === "pending" && !["pending", "pool-request"].includes(result.action)) return;
     await dispatchIntents([membershipIntent(before, after, event.id, event.time)], "Membership", { membershipId: event.params.membershipId });
+  }
+);
+
+// Nom corrigé dans le profil : recopié sur les adhésions. Aucune lecture pour les autres modifications du profil.
+exports.syncMemberName = onDocumentUpdated(
+  { document: "users/{uid}", region, retry: true },
+  async event => {
+    const result = await accountAdmin.syncMemberName(db, event.params.uid, event.data?.before.data(), event.data?.after.data());
+    if (result.updated) logger.info("Member name", { uid: event.params.uid, ...result });
   }
 );
 
@@ -412,6 +423,7 @@ exports.createSecurityTalkNotifications = onDocumentCreated(
   {
     document: "chantiers/{projectCode}/securityTalks/{talkId}",
     region,
+    retry: true, // identifiants fixes : un document déjà créé n'est jamais recréé
   },
   async event => {
     const talk = event.data?.data();
@@ -503,15 +515,7 @@ exports.createSecurityTalkNotifications = onDocumentCreated(
   }
 );
 
-async function removeInvalidTokens(tokenRecords, response) {
-  const staleReferences = [];
-  response.responses.forEach((result, index) => {
-    if (!result.success && invalidTokenCodes.has(result.error?.code)) {
-      staleReferences.push(tokenRecords[index].reference.delete());
-    }
-  });
-  await Promise.all(staleReferences);
-}
+const warnDelivery = (text, error) => logger.warn(text, { error });
 
 // Rappels : chaque écriture d'un planning ou d'un rendez-vous tient la file à jour, la minute ne lit que les échéances.
 const syncReminderOn = (kind, document) => onDocumentWritten({ document, region, retry: true }, event => reminderQueue.syncReminder(
@@ -540,12 +544,10 @@ exports.sendDeferredPushes = onSchedule(
     const send = async ({ uid, projectCode, tabName, notificationId, title, body, language, headers }) => {
       const records = await loadPushTokens([uid]);
       if (!records.length) return;
-      const response = await messaging.sendEachForMulticast({
-        tokens: records.map(record => record.token),
+      await deliver(messaging, records, {
         data: { notificationId, projectCode, tabName, title, body, language, url: pushUrl(tabName, projectCode) },
         webpush: { headers },
-      });
-      await removeInvalidTokens(records, response);
+      }, { onWarn: warnDelivery });
     };
     const result = await runDueDigests(db, {
       send, onError: (id, error) => logger.error("Unable to send deferred push", { id, error }),
@@ -554,12 +556,18 @@ exports.sendDeferredPushes = onSchedule(
   }
 );
 
+// Relancé en cas de panne tant qu'aucun appareil n'a rien reçu (pushDelivery.js), pendant une demi-heure au plus.
 exports.sendNotificationPush = onDocumentCreated(
   {
     document: "notifications/{notificationId}",
     region,
+    retry: true,
   },
   async event => {
+    if (pastRetryWindow(event.time)) {
+      logger.warn("Push abandoned after repeated failures", { notificationId: event.params.notificationId });
+      return;
+    }
     let notification = event.data?.data();
     if (!notification || typeof notification.projectCode !== "string") return;
 
@@ -635,23 +643,9 @@ exports.sendNotificationPush = onDocumentCreated(
       url: pushUrl(tabName, projectCode),
     };
 
-    for (const tokenChunk of chunks(tokenRecords, 500)) {
-      const response = await messaging.sendEachForMulticast({
-        tokens: tokenChunk.map(record => record.token),
-        data,
-        webpush: { headers },
-      });
-      await removeInvalidTokens(tokenChunk, response);
-      if (notification.scheduledReminder === true && response.failureCount) {
-        logger.warn("Scheduled push delivery failed for some tokens", {
-          notificationId: event.params.notificationId, failureCount: response.failureCount,
-        });
-      }
-      logger.info("Notification push processed", {
-        notificationId: event.params.notificationId,
-        successCount: response.successCount,
-        failureCount: response.failureCount,
-      });
-    }
+    const { sent, failed } = await deliver(messaging, tokenRecords, { data, webpush: { headers } }, { onWarn: warnDelivery });
+    logger[failed ? "warn" : "info"]("Notification push processed", {
+      notificationId: event.params.notificationId, successCount: sent, failureCount: failed,
+    });
   }
 );

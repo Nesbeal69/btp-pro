@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isTeamWidePlan,
   plansForDay,
   buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
   nextPlanDate, planDuplicateDraft, teamLeadAssignment,
@@ -114,5 +113,4 @@ test('accueil : mêmes tâches que Planning, équipe comprise, avec étiquette d
   assert.deepEqual(ids({ teamId: null }), ['mine', 'site']);
   assert.deepEqual(ids({ teamId: 'a', isTeamLead: true }), ['mine', 'team', 'mate', 'site']);
   assert.equal(ids({ canViewAll: true }).length, 5);
-  assert.deepEqual(plans.filter(isTeamWidePlan).map(plan => plan.firestoreId), ['team', 'other-team', 'tomorrow']);
 });

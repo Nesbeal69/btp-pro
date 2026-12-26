@@ -50,10 +50,6 @@ export function isoWeekStart(year, week) {
   return formatIsoDate(new Date(week1Monday + (week - 1) * 7 * DAY_MS));
 }
 
-export function isoWeeksInYear(year) {
-  return isoWeekOf(`${year}-12-28`).week;
-}
-
 export function isoWeekDates(year, week) {
   const monday = isoWeekStart(year, week);
   return Array.from({ length: 7 }, (_, index) => addDays(monday, index));

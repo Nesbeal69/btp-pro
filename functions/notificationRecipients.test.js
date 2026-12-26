@@ -97,7 +97,7 @@ test('project administrators get permissions only within their approved project 
     ['conductor', profile(13, { canViewPlanning: false, companyId: 'company-a', companyRole: 'conducteur_travaux' })],
   ]);
   assert.deepEqual(selectEligibleRecipients({ ...base, memberships, usersByUid, targetTeamId: 'a' }),
-    ['company-admin', 'project-admin', 'direction', 'conductor']);
+    ['company-admin', 'project-admin', 'direction']);
 });
 
 test('respects user preferences and working hours', () => {

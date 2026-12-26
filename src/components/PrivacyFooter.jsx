@@ -338,6 +338,11 @@ export default function PrivacyFooter({ showLogo = false, inApp = false, slim = 
                         concernée.
                       </li>
                       <li>
+                        <strong>Compte supprimé :</strong> vos messages du tchat restent sans votre nom. Les pointages,
+                        réclamations, plannings, quitus et causeries sécurité signées restent au chantier, comme registres
+                        de l&apos;entreprise.
+                      </li>
+                      <li>
                         <strong>Factures :</strong> 10 ans, durée légale de conservation des pièces comptables.
                       </li>
                       <li>

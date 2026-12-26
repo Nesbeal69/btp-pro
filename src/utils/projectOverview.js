@@ -9,14 +9,13 @@ const clean = value => String(value ?? '').trim();
 const upper = value => clean(value).toUpperCase();
 
 // Rôles qui pilotent le chantier, dans l'ordre d'affichage.
-export const LEAD_ROLES = Object.freeze(['admin', 'conducteur_travaux', 'direction_chantier', 'bureau_coordination']);
+export const LEAD_ROLES = Object.freeze(['admin', 'direction_chantier', 'bureau_coordination']);
 const TEAM_ORDER = Object.freeze([...LEAD_ROLES, 'chef_equipe', 'compagnon', 'compagnon_interimaire', 'intervenant']);
 const rank = role => { const index = TEAM_ORDER.indexOf(role); return index < 0 ? TEAM_ORDER.length : index; };
 
-const roleOf = membership => {
-  const role = clean(membership.chantierRole).toLowerCase();
-  return role === 'admin' || role === 'conducteur_travaux' ? role : getTerrainRole(membership) || 'compagnon';
-};
+const roleOf = membership => (
+  clean(membership.chantierRole).toLowerCase() === 'admin' ? 'admin' : getTerrainRole(membership) || 'compagnon'
+);
 
 // Membres approuvés du chantier, une seule fois chacun, responsables d'abord. Les demandes en attente
 // (chargées pour les administrateurs seulement) n'en font jamais partie.

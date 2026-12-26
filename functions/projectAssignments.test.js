@@ -8,7 +8,7 @@ const {
   approveMember, assignInterim, endMission, promoteToEmployee, setChantierEntryPolicy, syncMembershipRequest,
 } = require("./projectAdmin");
 const {
-  assignmentOf, assignmentType, companyStaff, countsAsSeat, parseAssignmentRequest,
+  assignmentOf, assignmentType, countsAsSeat, parseAssignmentRequest,
 } = require("./projectAssignments");
 
 const DELETE = FieldValue.delete();
@@ -133,11 +133,6 @@ test("demande de validation : type, dates bornées, chantiers supplémentaires r
   assert.ok(parseAssignmentRequest({ type: "chef" }).errors.includes("type:invalid"));
   assert.ok(parseAssignmentRequest({ type: "interim", endAt: "2026-04-01", extraProjectCodes: [B] }).errors.includes("extraProjectCodes:permanentOnly"));
   assert.deepEqual(parseAssignmentRequest({ extraProjectCodes: [" cht-bbbbbb", B] }).values.extraProjectCodes, [B]);
-});
-
-test("vivier : anciennes entreprises sans staff → propriétaire et délégués administrateurs actifs", () => {
-  const staff = companyStaff({ ownerUid: "o", adminUids: ["d"], staff: { w: { role: "employee", status: "pending" }, bad: null } });
-  assert.deepEqual(staff.map(entry => [entry.uid, entry.role, entry.status]), [["w", "employee", "pending"], ["o", "admin", "active"], ["d", "admin", "active"]]);
 });
 
 // ---------- Code → attente ----------

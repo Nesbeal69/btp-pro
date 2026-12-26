@@ -75,8 +75,8 @@ export function countPendingSecurityTalkSignatures(
 }
 
 /**
- * Diffusion d'une causerie à tout le chantier : administrateurs, bureau/coordination (et direction,
- * conducteur de travaux) et chefs d'équipe. Les autres membres publient pour leur équipe.
+ * Diffusion d'une causerie à tout le chantier : administrateurs, bureau/coordination (et direction)
+ * et chefs d'équipe. Les autres membres publient pour leur équipe.
  */
 export function canPublishSecurityTalkToProject({ isAdmin = false, isTeamLead = false, canManageAllChatTeams = false } = {}) {
   return Boolean(isAdmin || isTeamLead || canManageAllChatTeams);
