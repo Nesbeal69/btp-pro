@@ -1789,6 +1789,7 @@ export default {
     wrongPassword: "Incorrect password.",
     googleHint: "Google will ask you to confirm your account.",
     googleFailed: "Google account not confirmed. Try again with the account you use to sign in.",
+    googleInstalled: "This Google account cannot be deleted from the installed app. Open www.batirpluspro.com in Safari, then try again.",
     owner: "This account manages a site or holds a subscription. Write to contact@batirpluspro.com to delete it.",
     failed: "The account was not deleted. Try again.",
     done: "Your account has been deleted.",
