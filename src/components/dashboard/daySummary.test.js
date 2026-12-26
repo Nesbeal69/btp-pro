@@ -45,6 +45,13 @@ test('résumé du jour : code projet et gestion réservés à qui les reçoit, c
   assert.ok(render({ projectCode: 'CHT-1', codeVisible: true }).includes('CHT-1'));
 });
 
+test('bienvenue : un seul bouton Itinéraire (Google Maps ou Waze), seulement si le chantier a une adresse', () => {
+  assert.ok(!/google|waze/.test(render()));
+  const html = render({ address: '2 av. Y, Paris' });
+  assert.ok(html.includes('2 av. Y, Paris') && html.includes('href="https://www.google.com/maps/search/') && html.includes('href="https://waze.com/ul?q='));
+  assert.equal(html.match(/popoverTarget=/gi).length, 1);
+});
+
 test('résumé du jour : RDV du jour en orange et à part, sinon leur nombre', () => {
   assert.match(render({ appointments: { total: 6, today: 2 } }), /bg-orange-100[^>]*>.*rdvTodayCount\[2\]/);
   assert.ok(render({ appointments: { total: 6, today: 0 } }).includes('rdvIncluded[6]'));

@@ -317,7 +317,7 @@ export default {
   },
   quitus: {
     title: "Sign-offs",
-    description: "Get completed work signed off and keep the proof.",
+    description: "Digitise and manage your site inspections.",
     new: "New sign-off",
     newForm: "New folder",
     fromComplaint: "Snag {{ref}}",
@@ -1290,7 +1290,7 @@ export default {
     kpiOpen: 'Open',
     kpiToday: 'Appointments today',
     filters: {
-      title: 'Advanced filters',
+      short: 'Filters', title: 'Advanced filters',
       any: 'All',
       by: 'Filter: {{name}}',
       zones: 'Zone',
@@ -1896,7 +1896,7 @@ export default {
       },
       schedule: {
         q: "How do I change the site working hours?",
-        answerManager: "“{{workersTab}}” tab › “{{scheduleButton}}” button next to “Créer une équipe”: working days, hours, break and the site’s quiet mode. Time tracking, planning slots and quiet mode follow these hours.",
+        answerManager: "“{{projectTab}}” tab › “{{projectSettings}}” › “{{scheduleButton}}” button: working days, hours, break and the site’s quiet mode. Time tracking, planning slots and quiet mode follow these hours.",
         answerMember: "Site working hours are reserved for administrators. Ask your site manager or the site administrator to change them.",
         keywords: "working hours, hours, site, start, end, break, friday, week, 35h, 37h, day, schedule, target",
       },

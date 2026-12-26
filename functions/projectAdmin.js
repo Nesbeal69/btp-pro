@@ -295,17 +295,29 @@ async function updateChantierDetails(db, auth, data = {}) {
 
 // ---------- Archivage / désarchivage ----------
 
+// Compte propriétaire : celui de l'entreprise, sinon le créateur du chantier. Ni la direction de chantier, ni un
+// administrateur nommé. Ancien chantier sans propriétaire enregistré : un administrateur au sens strict.
+// Copie d'affichage : isProjectOwner dans src/utils/projectScope.js.
+function requireProjectOwner(context, company) {
+  const owner = clean(company?.ownerUid) || clean(context.project.ownerId) || clean(context.project.createdByUid);
+  if (owner ? owner !== context.uid : !isFullAdmin(context)) {
+    throw fail("permission-denied", "owner-required", "Réservé au compte propriétaire.");
+  }
+}
+
 async function setChantierArchived(db, auth, data = {}) {
   const uid = requireUid(auth);
   const projectCode = requireProjectCode(data.projectCode);
   const archived = data.archived === true;
 
   return db.runTransaction(async tx => {
-    const { project, projectRef } = await loadAdminContext(tx, db, uid, projectCode);
+    const context = await loadAdminContext(tx, db, uid, projectCode);
+    const { project, projectRef } = context;
+    const scope = await projectScope(tx, db, project);
+    requireProjectOwner(context, scope.company);
     if (isArchived(project) === archived) return { projectCode, status: project.status || "active" };
 
     if (!archived) {
-      const scope = await projectScope(tx, db, project);
       const counted = await quotaProjects(tx, db, scope);
       const plan = accountPlan(scope.company, counted);
       const otherActive = counted.filter(item => item.code !== projectCode && countsTowardQuota(item)).length;

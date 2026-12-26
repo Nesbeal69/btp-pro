@@ -4,7 +4,7 @@
 
 // Onglets réels de l'application (navigateToTab / AppHeader).
 export const HELP_TABS = Object.freeze([
-  'dashboard', 'planning', 'reclamations', 'requests', 'pointage', 'workers', 'tools', 'security', 'chat',
+  'dashboard', 'planning', 'reclamations', 'requests', 'pointage', 'workers', 'tools', 'security', 'chat', 'project',
 ]);
 
 // variant : la réponse dépend du profil ('manager', 'admin', 'toolManager') ; sinon une seule réponse.
@@ -18,7 +18,7 @@ export const HELP_QUESTIONS = Object.freeze([
   { id: 'pointageEnter', tab: 'pointage', variant: 'manager' },
   { id: 'pointageCorrect', tab: 'pointage' },
   { id: 'pointageValidate', tab: 'pointage', variant: 'manager', suggestFor: 'manager' },
-  { id: 'schedule', tab: 'workers', variant: 'admin', suggestFor: 'admin' },
+  { id: 'schedule', tab: 'project', variant: 'admin', suggestFor: 'admin' },
   { id: 'restMode', tab: null },
   { id: 'push', tab: null },
   { id: 'switchProject', tab: null },
@@ -42,6 +42,8 @@ export const HELP_LABEL_KEYS = Object.freeze({
   materialTab: 'nav.material',
   attendanceTab: 'nav.attendance',
   workersTab: 'nav.workers',
+  projectTab: 'nav.project',
+  projectSettings: 'projectPage.settings',
   toolsTab: 'nav.tools',
   securityTab: 'nav.security',
   chatTab: 'nav.chat',
@@ -79,6 +81,7 @@ export const HELP_TAB_LABEL_KEYS = Object.freeze({
   tools: 'nav.tools',
   security: 'nav.security',
   chat: 'nav.chat',
+  project: 'nav.project',
 });
 
 export function helpLabels(t) {

@@ -318,7 +318,7 @@ export default {
   },
   quitus: {
     title: "Quitus",
-    description: "Faire signer la fin des travaux et garder la preuve.",
+    description: "Numérisez et gérez vos contrôles terrain.",
     new: "Nouveau quitus",
     newForm: "Nouveau dossier",
     fromComplaint: "Réclamation {{ref}}",
@@ -1292,7 +1292,7 @@ export default {
     kpiOpen: 'En cours',
     kpiToday: 'RDV aujourd’hui',
     filters: {
-      title: 'Filtres avancés',
+      short: 'Filtres', title: 'Filtres avancés',
       any: 'Tous',
       by: 'Filtrer : {{name}}',
       zones: 'Zone',
@@ -1433,7 +1433,7 @@ export default {
     },
     title: 'Annuaire & Gestion des Effectifs',
     description: 'Liste des collaborateurs rattachés à votre chantier.',
-    searchPlaceholder: 'Rechercher prénom ou nom...', activeMembers: '{{count}} membre(s) actif(s)', fieldWorkersCount: '{{count}} ouvrier(s)',
+    searchPlaceholder: 'Rechercher prénom ou nom...', activeMembers: '{{count}} membre(s) actif(s)', fieldWorkersCount: '{{count}} compagnon(s)',
     results: '{{count}} résultat(s) affiché(s)', filterRole: 'Filtrer par rôle',
     allRoles: 'Tous les rôles', phoneDirect: 'Téléphone (appel direct)',
     hiddenNumber: 'Numéro masqué', noPhone: 'Téléphone non renseigné', showOptions: 'Afficher les options de {{name}}', hideOptions: 'Masquer les options de {{name}}', teamNotApplicable: 'Non concerné (rôle hors terrain)', requestPhone: 'Demander', registeredOn: 'Inscrit le :',
@@ -1898,7 +1898,7 @@ export default {
       },
       schedule: {
         q: "Comment changer les horaires du chantier ?",
-        answerManager: "Onglet « {{workersTab}} » › bouton « {{scheduleButton}} » à côté de « Créer une équipe » : jours travaillés, heures, pause et mode repos du chantier. Le pointage, les créneaux du planning et le mode repos suivent ces horaires.",
+        answerManager: "Onglet « {{projectTab}} » › « {{projectSettings}} » › bouton « {{scheduleButton}} » : jours travaillés, heures, pause et mode repos du chantier. Le pointage, les créneaux du planning et le mode repos suivent ces horaires.",
         answerMember: "Les horaires du chantier sont réservés aux administrateurs. Demandez à votre conducteur de travaux ou à l’administrateur du chantier de les modifier.",
         keywords: "horaires, horaire, chantier, debut, fin, pause, vendredi, semaine, 35h, 37h, journee, temps de travail, objectif",
       },

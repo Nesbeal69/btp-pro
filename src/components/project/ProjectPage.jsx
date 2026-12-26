@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  AlertTriangle, ArrowUpRight, Building2, CalendarDays, ClipboardList, FileText, FolderOpen, ListChecks, MapPin, Pencil, Phone, Settings, Shield,
+  AlertTriangle, Archive, ArrowUpRight, Building2, CalendarDays, ClipboardList, FileText, FolderOpen, ListChecks, MapPin, Pencil, Phone, Settings, Shield,
   UserCog, Users, Wrench,
 } from 'lucide-react';
 import { exportHeader } from '../../utils/companyProfile';
@@ -68,7 +68,7 @@ function Person({ person, roleLabels, tone, phone, callLabel }) {
 export default function ProjectPage({
   t, locale, today, project, projectCode, archived = false, readOnly = false, isAdmin = false, memberships = [], roleLabels = {}, phones = new Map(), teamTones = new Map(),
   counts, dataStatus = {}, taskCount = 0, tools = [], allTools = false, canAccess, onNavigate, company = null,
-  onEditProject = null, scheduleSettings = null, onChangeEntryPolicy = null,
+  onEditProject = null, scheduleSettings = null, onChangeEntryPolicy = null, onArchive = null,
 }) {
   const people = projectPeople(memberships, projectCode);
   // Sans le droit Effectifs, seuls les responsables et les chefs d'équipe sont chargés : tous vont dans ce panneau,
@@ -177,11 +177,16 @@ export default function ProjectPage({
               {canAccess('requests') && <div className="mt-3"><OpenTab label={t('projectPage.tools.request')} onClick={() => onNavigate('requests')} /></div>}
             </Panel>
           )}
-          {isAdmin && (scheduleSettings || onChangeEntryPolicy) && (
+          {isAdmin && (scheduleSettings || onChangeEntryPolicy || onArchive) && (
             <Panel id="project-settings" icon={Settings} title={t('projectPage.settings')}>
               <div className="space-y-3">
                 {scheduleSettings}
                 {onChangeEntryPolicy && <EntryPolicyToggle t={t} enabled={project.autoInterim === true} onChange={onChangeEntryPolicy} />}
+                {onArchive && (
+                  <button type="button" onClick={onArchive} className={SECONDARY_BUTTON}>
+                    <Archive className="h-4 w-4" aria-hidden="true" /> {t('billing.archive.action')}
+                  </button>
+                )}
               </div>
             </Panel>
           )}

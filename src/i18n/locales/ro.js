@@ -321,7 +321,7 @@ export default {
   },
   quitus: {
     title: "Procese-verbale",
-    description: "Obțineți semnătura la finalul lucrărilor și păstrați dovada.",
+    description: "Digitalizați și gestionați controalele din teren.",
     new: "Proces-verbal nou",
     newForm: "Dosar nou",
     fromComplaint: "Reclamația {{ref}}",
@@ -1296,7 +1296,7 @@ export default {
     kpiOpen: 'În curs',
     kpiToday: 'Programări astăzi',
     filters: {
-      title: 'Filtre avansate',
+      short: 'Filtre', title: 'Filtre avansate',
       any: 'Toate',
       by: 'Filtrează: {{name}}',
       zones: 'Zonă',
@@ -1903,7 +1903,7 @@ export default {
       },
       schedule: {
         q: "Cum schimb programul șantierului?",
-        answerManager: "Fila „{{workersTab}}” › butonul „{{scheduleButton}}” lângă „Créer une équipe”: zile lucrătoare, ore, pauză și modul repaus al șantierului. Pontajul, intervalele din planificare și modul repaus urmează acest program.",
+        answerManager: "Fila „{{projectTab}}” › „{{projectSettings}}” › butonul „{{scheduleButton}}”: zile lucrătoare, ore, pauză și modul repaus al șantierului. Pontajul, intervalele din planificare și modul repaus urmează acest program.",
         answerMember: "Programul șantierului este rezervat administratorilor. Cereți șefului de șantier sau administratorului șantierului să îl modifice.",
         keywords: "program, orar, santier, inceput, sfarsit, pauza, vineri, saptamana, 35h, 37h, zi, obiectiv",
       },

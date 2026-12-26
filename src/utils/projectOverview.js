@@ -71,6 +71,9 @@ export const projectAddress = project => [clean(project?.address), clean(project
 export function mapsUrl(address) {
   return address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '';
 }
+export function wazeUrl(address) {
+  return address ? `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes` : '';
+}
 
 // « 2027-01-04 » → date lisible ; chaîne vide si la date manque ou est invalide.
 export function formatDay(value, locale, options = { day: 'numeric', month: 'short', year: 'numeric' }) {

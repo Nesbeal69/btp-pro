@@ -51,13 +51,13 @@ function Row({ t, locale, entry, archived, actions }) {
         {others > 0 && <p className="text-xs tabular-nums text-slate-600">{t('complaints.more', { count: others })}</p>}
       </div>
       <span className="min-w-0 @4xl:order-3">{deletion && <span className="flex items-center gap-2 text-xs text-slate-700"><span aria-hidden="true" className="@4xl:hidden">{t('complaints.columnDeletion')}</span><DeletionCountdown t={t} locale={locale} date={deletion} /></span>}{!archived && <RdvCell t={t} locale={locale} rdv={entry.rdv} hasAvailability={entry.items.some(item => availabilityOf(item.observation))} />}</span>
-      <span className="justify-self-end @4xl:order-4 @4xl:justify-self-start">
+      <span className={`justify-self-end @4xl:order-4 @4xl:justify-self-start ${action ? 'max-sm:hidden' : ''}`}>
         <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs tabular-nums ${passages.length ? 'bg-slate-100 font-bold text-slate-700' : 'text-slate-600'}`}>
           <History className="h-4 w-4" aria-hidden="true" />
           <span aria-hidden="true">{passages.length}</span><span className="sr-only">{t('complaints.history', { count: passages.length })}</span>
         </span>
       </span>
-      {action && <button type="button" onClick={action.run} className={`${SECONDARY} @4xl:min-h-8! relative z-10 col-span-2 @md:justify-self-start @4xl:order-5 @4xl:col-span-1 @4xl:justify-self-end`}>{action.text}</button>}
+      {action && <button type="button" onClick={action.run} className={`${SECONDARY} @4xl:min-h-8! relative z-10 max-sm:justify-self-end sm:col-span-2 sm:justify-self-start @4xl:order-5 @4xl:col-span-1 @4xl:justify-self-end`}>{action.text}</button>}
     </li>
   );
 }

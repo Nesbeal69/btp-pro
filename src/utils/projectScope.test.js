@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   hasFullProjectAdminRights,
+  isProjectOwner,
   companyChantiers,
   isCompanyChantier,
   PROJECT_TEAM_COLLECTION,
@@ -249,7 +250,7 @@ test('non-field roles are excluded from the worker scope and never fall back to 
   assert.equal(getProjectSpecialty(office, { team: 'Ouvriers' }), 'bureau / coordination');
   assert.equal(getProjectSpecialty({ terrainRole: 'direction_chantier' }, { team: 'Ouvriers' }), 'direction chantier');
   assert.equal(getProjectSpecialty({ ...office, specialty: 'Méthodes' }, { team: 'Ouvriers' }), 'méthodes');
-  assert.equal(getProjectSpecialty({ terrainRole: 'compagnon' }, { team: 'Ouvriers' }), 'ouvriers');
+  assert.equal(getProjectSpecialty({ terrainRole: 'compagnon' }, { team: 'Ouvriers' }), 'compagnons');
 });
 
 test('builds simple project-scoped terrain metadata', () => {
@@ -499,4 +500,20 @@ test('attente de la fiche du chantier : seulement quand elle peut changer le rô
   // Administrateur par son adhésion : même réponse avec ou sans la fiche.
   assert.equal(canManageProjectScope({ code: 'P1' }, user(), admin), true);
   assert.equal(canManageProjectScope(project(), user(), admin), true);
+});
+
+test('archiver : compte propriétaire seulement, ni la direction, ni un administrateur nommé', () => {
+  const user = { uid: 'u', status: 'approved' };
+  const as = extra => ({ userUid: 'u', projectCode: 'P', status: 'approved', ...extra });
+  const admin = as({ chantierRole: 'admin' });
+  assert.equal(isProjectOwner({ code: 'P', createdByUid: 'u' }, user, admin), true);
+  assert.equal(isProjectOwner({ code: 'P', createdByUid: 'autre' }, user, admin), false);
+  assert.equal(isProjectOwner({ code: 'P', createdByUid: 'autre' }, user, as({ terrainRole: 'direction_chantier' })), false);
+  const site = { code: 'P', companyId: 'co', createdByUid: 'u' };
+  const boss = { ...user, companyId: 'co', companyRole: 'company_admin' };
+  assert.equal(isProjectOwner(site, boss, admin, { id: 'co', ownerUid: 'u' }), true);
+  assert.equal(isProjectOwner(site, boss, admin, { id: 'co', ownerUid: 'autre' }), false);
+  assert.equal(isProjectOwner(site, boss, admin, { id: 'ailleurs', ownerUid: 'u' }), false);
+  // Ancien chantier sans propriétaire enregistré.
+  assert.equal(isProjectOwner({ code: 'P' }, user, admin), true);
 });
