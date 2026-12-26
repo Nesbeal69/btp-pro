@@ -908,6 +908,15 @@ service cloud.firestore {
           || (profile != null && profile.get('companyRole', '') == 'company_admin');
       }
 
+      // Responsables du chantier : visibles de tous ses membres (onglet Projet). Comparaisons directes, sans valeur
+      // par défaut, pour qu'une liste filtrée sur ces champs soit acceptée.
+      function isSiteLead() {
+        return resource.data.chantierRole == 'admin'
+          || resource.data.terrainRole in ['direction_chantier', 'bureau_coordination', 'chef_equipe'];
+      }
+
+      // Sa propre adhésion, toujours. Celles des autres : administrateur, chef d'équipe ou droit Effectifs
+      // (canReadTab) ; sans ce droit, les responsables seulement.
       allow get: if signedIn() && (
         resource.data.userUid == request.auth.uid
         || (
@@ -917,9 +926,10 @@ service cloud.firestore {
             isProjectAdmin(resource.data.projectCode)
             || (
               resource.data.status == 'approved'
+              && (isSiteLead() || (canReadTab(resource.data.projectCode, 'canViewWorkers')
               && (!isTeamLeadMembership(resource.data.projectCode)
                 || hasProjectTeamMembership(request.auth.uid, resource.data.projectCode,
-                  currentProjectTeamId(resource.data.projectCode)))
+                  currentProjectTeamId(resource.data.projectCode)))))
             )
           )
         )
@@ -932,9 +942,10 @@ service cloud.firestore {
           && (
             (
               resource.data.status == 'approved'
+              && (isSiteLead() || (canReadTab(resource.data.projectCode, 'canViewWorkers')
               && (!isTeamLeadMembership(resource.data.projectCode)
                 || hasProjectTeamMembership(request.auth.uid, resource.data.projectCode,
-                  currentProjectTeamId(resource.data.projectCode)))
+                  currentProjectTeamId(resource.data.projectCode)))))
             )
             || isProjectAdmin(resource.data.projectCode)
           )

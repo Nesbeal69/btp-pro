@@ -40,6 +40,12 @@ export function projectPeople(memberships, projectCode) {
 
 export const projectLeads = people => people.filter(person => LEAD_ROLES.includes(person.role));
 
+// Lectures permises sans le droit Effectifs (firestore.rules, isSiteLead) : les responsables et les chefs d'équipe.
+export const SITE_LEAD_FILTERS = Object.freeze([
+  ['chantierRole', '==', 'admin'],
+  ['terrainRole', 'in', ['direction_chantier', 'bureau_coordination', 'chef_equipe']],
+]);
+
 // Outillage visible par la personne : total, à signaler, et nombre par catégorie (les plus fournies d'abord).
 export function toolSummary(tools, maxCategories = 4) {
   const active = (Array.isArray(tools) ? tools : []).filter(tool => !isArchived(tool));

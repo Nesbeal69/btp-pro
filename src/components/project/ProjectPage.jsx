@@ -71,7 +71,10 @@ export default function ProjectPage({
   onEditProject = null, scheduleSettings = null, onChangeEntryPolicy = null,
 }) {
   const people = projectPeople(memberships, projectCode);
-  const leads = projectLeads(people);
+  // Sans le droit Effectifs, seuls les responsables et les chefs d'équipe sont chargés : tous vont dans ce panneau,
+  // et ni le nombre de membres ni l'équipe ne s'affichent (ils seraient faux).
+  const seesTeam = canAccess('workers');
+  const leads = seesTeam ? projectLeads(people) : people;
   const others = people.filter(person => !leads.includes(person));
   const address = projectAddress(project);
   const empty = t('companySite.project.empty');
@@ -113,7 +116,7 @@ export default function ProjectPage({
         items={[
           canAccess('reclamations') && { id: 'reclamations', label: t('projectPage.stats.complaints'), value: counts.reclamationsOpen, status: dataStatus.reclamationsOpen, Icon: AlertTriangle, tone: counts.reclamationsUrgent > 0 ? 'problem' : counts.reclamationsOpen > 0 ? 'watch' : 'ok', onClick: () => onNavigate('reclamations') },
           canAccess('requests') && { id: 'requests', label: t('projectPage.stats.requests'), value: counts.requestsPending, status: dataStatus.requestsPending, Icon: ClipboardList, tone: counts.requestsPending > 0 ? 'watch' : 'ok', onClick: () => onNavigate('requests') },
-          { id: 'people', label: t('projectPage.stats.people'), value: people.length, status: dataStatus.fieldTeam, Icon: Users, onClick: canAccess('workers') ? () => onNavigate('workers') : undefined },
+          seesTeam && { id: 'people', label: t('projectPage.stats.people'), value: people.length, status: dataStatus.fieldTeam, Icon: Users, onClick: () => onNavigate('workers') },
           canAccess('tools') && { id: 'tools', label: t(allTools ? 'projectPage.stats.tools' : 'projectPage.stats.myTools'), value: equipment.total, status: dataStatus.tools, Icon: Wrench, tone: equipment.flagged > 0 ? 'watch' : 'info', onClick: () => onNavigate('tools') },
         ].filter(Boolean)}
       />
@@ -184,12 +187,12 @@ export default function ProjectPage({
           )}
         </div>
         <div className="min-w-0 space-y-3 md:space-y-4 lg:col-span-5">
-          <Panel id="project-team" icon={Users} title={t('projectPage.team', { count: people.length })} action={canAccess('workers') && <OpenTab label={t('nav.workers')} onClick={() => onNavigate('workers')} />}>
+          {seesTeam && <Panel id="project-team" icon={Users} title={t('projectPage.team', { count: people.length })} action={<OpenTab label={t('nav.workers')} onClick={() => onNavigate('workers')} />}>
             {others.length > 0
               ? <ul className="grid gap-2.5 sm:grid-cols-2">{others.slice(0, TEAM_PREVIEW).map(person)}</ul>
               : <p className="text-sm text-slate-600">{t('projectPage.teamEmpty')}</p>}
             {others.length > TEAM_PREVIEW && <p className="mt-2.5 text-[13px] text-slate-600">{t('projectPage.teamMore', { count: others.length - TEAM_PREVIEW })}</p>}
-          </Panel>
+          </Panel>}
           {canAccess('documents') && (
             <Panel id="project-documents" icon={FileText} title={t('projectPage.documents.title')} description={t('projectPage.documents.hint')}>
               <div className="flex flex-wrap gap-2">

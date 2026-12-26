@@ -68,6 +68,12 @@ test('adresses : un fichier absent ou une page inconnue ne renvoie plus l’accu
   for (const name of ['Content-Security-Policy', 'Content-Security-Policy-Report-Only', 'X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy']) {
     assert.ok(names.includes(name), name);
   }
+  // Scripts réellement bloqués : seulement les nôtres et ceux de Google (App Check), jamais de script écrit dans la page.
+  const policy = headers[0].headers.find(header => header.key === 'Content-Security-Policy').value;
+  const scripts = policy.split(';').map(part => part.trim()).find(part => part.startsWith('script-src '));
+  assert.equal(scripts, "script-src 'self' https://www.google.com https://www.gstatic.com https://apis.google.com");
+  assert.match(policy, /object-src 'none'/);
+  assert.match(policy, /base-uri 'self'/);
 });
 
 test('erreurs : pas de doublon, cinq au plus, bruit réseau ignoré', () => {
