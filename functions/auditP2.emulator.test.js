@@ -6,6 +6,8 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { approveMember, syncMembershipRequest, updateMemberPermissions, updateMemberProfile } = require("./projectAdmin");
 const { syncClosedChantier } = require("./projectLock");
 const { deferPush } = require("./pushDigest");
+const { listCompanyChantiers } = require("./companyAdmin");
+const { scopeProjectDocs } = require("./companyScope");
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
 const run = Date.now().toString(36).toUpperCase();
@@ -101,4 +103,20 @@ test("P2-11 : rappel avant l'ouverture gardé pour la reprise, sauf s'il arriver
   assert.equal(await deferPush(db, { ...base, notificationId: "huit-heures", until: new Date("2026-12-23T07:00:00Z") }), 1);
   assert.equal(await deferPush(db, { ...base, notificationId: "sept-heures", until: new Date("2026-12-23T06:45:00Z") }), 0);
   assert.deepEqual((await db.doc(`pushDigests/ana_${A}`).get()).data().notificationIds, ["huit-heures"]);
+});
+
+test("P2-18 : la vue Entreprise montre exactement les chantiers couverts par la formule", { skip }, async () => {
+  // Rattaché, payé ou créé par le propriétaire : dans les deux. Ancien champ seul ou simple administrateur : dans aucun.
+  await db.doc("chantiers/CHT-PAYE").set({ code: "CHT-PAYE", billingCompanyId: "co", status: "active" });
+  await db.doc("chantiers/CHT-CREE").set({ code: "CHT-CREE", createdByUid: owner.uid, status: "active" });
+  await db.doc("chantiers/CHT-ANCIEN").set({ code: "CHT-ANCIEN", createdBy: owner.uid, status: "active" });
+  await db.doc("chantiers/CHT-SANS").set({ code: "CHT-SANS", status: "active" });
+  await member(owner.uid, "CHT-SANS").set({ userUid: owner.uid, projectCode: "CHT-SANS", chantierRole: "admin", status: "approved" });
+  await db.doc("chantiers/CHT-AUTRE").set({ code: "CHT-AUTRE", createdByUid: owner.uid, companyId: "autre", status: "active" });
+  await db.doc(`users/${owner.uid}`).update({ canCreateChantiers: true });
+  const company = (await db.doc("companies/co").get()).data();
+  const billed = await db.runTransaction(tx => scopeProjectDocs(tx, db, { companyId: "co", company }));
+  const listed = (await listCompanyChantiers(db, owner)).chantiers.map(chantier => chantier.code);
+  assert.deepEqual(listed.sort(), billed.map(document => document.id).sort());
+  assert.deepEqual(listed, [A, B, "CHT-CREE", "CHT-PAYE"].sort());
 });

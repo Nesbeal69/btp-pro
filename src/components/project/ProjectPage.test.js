@@ -42,6 +42,14 @@ test('modules non permis : ni chiffre, ni raccourci', () => {
   assert.doesNotMatch(html, /data-kpi="(reclamations|requests|tools)"|project-tools|project-documents|projectPage\.today\.(appointments|requests|signatures)/);
 });
 
+test('sans le droit Effectifs : responsables et chefs visibles, ni équipe ni nombre de membres', () => {
+  const html = render({ memberships: memberships.slice(0, 2), canAccess: tab => tab !== 'workers' });
+  const leads = html.slice(html.indexOf('project-leads'), html.indexOf('project-today'));
+  assert.match(leads, /boss Test/);
+  assert.match(leads, /lead Test/);
+  assert.doesNotMatch(html, /project-team|data-kpi="people"/);
+});
+
 test('administrateur : code, modification et en-tête des exports ; chantier archivé sans réglage', () => {
   const html = render({ isAdmin: true, company: { name: 'Démo BTP' }, onEditProject() {}, onChangeEntryPolicy() {} });
   for (const key of ['companySite\\.project\\.code', 'projectForm\\.infoButton', 'project-settings', 'project-export']) assert.match(html, new RegExp(key));

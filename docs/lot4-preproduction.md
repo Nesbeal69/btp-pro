@@ -29,7 +29,7 @@ Dans Cloud Logging, créer une alerte par e-mail sur :
 
     severity>=ERROR AND jsonPayload.alert="client"
 
-Les alertes CSP sont au niveau avertissement : `jsonPayload.type="csp"`. Après une à deux semaines sans alerte légitime, passer la valeur de `Content-Security-Policy-Report-Only` dans `Content-Security-Policy`.
+Les alertes CSP sont au niveau avertissement : `jsonPayload.type="csp"`. Les scripts, les objets et les formulaires sont déjà bloqués (`Content-Security-Policy`) ; le reste signale seulement. Après une à deux semaines sans alerte légitime, passer toute la valeur de `Content-Security-Policy-Report-Only` dans `Content-Security-Policy`.
 
 ## Retour arrière
 

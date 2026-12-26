@@ -103,38 +103,10 @@ async function ensureCreatorCompany(db, uid) {
   await ensureCompany(db, uid);
 }
 
-// Chantiers de l'entreprise : rattachés (companyId), payés par elle (billingCompanyId) ou créés par
-// son propriétaire. Même périmètre que le report de formule du webhook Stripe.
+// Chantiers de l'entreprise : exactement ceux des quotas et de la facturation (companyScope.js).
 async function companyProjects(db, companyId, company, tx = null) {
-  const read = reader(db, tx);
-  const queries = [
-    db.collection("chantiers").where("companyId", "==", companyId),
-    db.collection("chantiers").where("billingCompanyId", "==", companyId),
-  ];
-  const ownerUid = clean(company.ownerUid);
-  if (ownerUid) {
-    queries.push(db.collection("chantiers").where("createdByUid", "==", ownerUid));
-    queries.push(db.collection("chantiers").where("createdBy", "==", ownerUid));
-  }
-  const [snapshots, legacy] = await Promise.all([
-    Promise.all(queries.map(query => read(query.limit(MAX_LISTED)))),
-    ownerUid ? legacyAdminChantiers(db, ownerUid, tx) : [],
-  ]);
-  const byCode = new Map();
-  // Cloisonnement strict : un chantier rattaché ou facturé à une autre entreprise n'en fait jamais
-  // partie, même s'il a été créé par le propriétaire de celle-ci.
-  const foreign = project => [project.companyId, project.billingCompanyId].some(value => clean(value) && clean(value) !== companyId);
-  for (const snapshot of snapshots) {
-    for (const document of snapshot.docs) {
-      const project = document.data();
-      if (!foreign(project)) byCode.set(document.id, { ...project, code: document.id });
-    }
-  }
-  // Anciens chantiers du propriétaire sans champ créateur (seulement ceux qui ont un document).
-  for (const { code, project } of legacy) {
-    if (project && !foreign(project) && !byCode.has(code)) byCode.set(code, { ...project, code });
-  }
-  return [...byCode.values()];
+  const documents = await scopeProjectDocs({ get: reader(db, tx) }, db, { companyId, company });
+  return documents.map(document => ({ ...document.data(), code: document.id }));
 }
 
 // Délégation d'administrateurs réservée à Pro et Entreprise : même forme que les refus de limite (details.reason).

@@ -2,7 +2,9 @@
 import { after, before, beforeEach, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import assert from 'node:assert/strict';
+import { SITE_LEAD_FILTERS } from '../src/utils/projectOverview.js';
 import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
 
 const code = 'CHT-PDEUX2';
@@ -111,4 +113,30 @@ test('P2-05 : plus aucune photo ajoutée ni retirée une fois le chantier archiv
   await assertFails(uploadBytes(photo('ana', `reclamations/${code}/c1/deux.jpg`), new Uint8Array([1]), jpeg));
   await assertFails(deleteObject(photo('ana', `quitus/${code}/q1/un.jpg`)));
   await assertSucceeds(getBytes(photo('ana', `quitus/${code}/q1/un.jpg`)));
+});
+
+test('P2-02 : la liste des membres suit le droit Effectifs', async () => {
+  await seed(async db => {
+    await updateDoc(doc(db, 'chantier_members', `bob_${code}`), { canViewWorkers: true });
+    await updateDoc(doc(db, 'chantier_members', `ana_${code}`), { canViewWorkers: false });
+    await updateDoc(doc(db, 'users', 'ana'), { canViewWorkers: true });
+  });
+  const roster = (uid, ...extra) => getDocs(query(collection(dbOf(uid), 'chantier_members'), where('projectCode', '==', code), where('status', '==', 'approved'), ...extra));
+  for (const uid of ['ana', 'ferme', 'sousTraitant', 'delegue']) {
+    await assertFails(roster(uid));
+    await assertFails(getDoc(doc(dbOf(uid), 'chantier_members', `bob_${code}`)));
+    // Les responsables, si : mêmes filtres que l'application (SITE_LEAD_FILTERS).
+    for (const filter of SITE_LEAD_FILTERS) {
+      const leads = await assertSucceeds(roster(uid, where(...filter)));
+      assert.deepEqual(leads.docs.map(item => item.data().userUid), [filter[0] === 'chantierRole' ? 'patron' : 'chef']);
+    }
+    await assertFails(roster(uid, where('terrainRole', 'in', ['chef_equipe', 'compagnon'])));
+    // Sa propre adhésion reste lisible : elle ouvre le chantier.
+    await assertSucceeds(getDoc(doc(dbOf(uid), 'chantier_members', `${uid}_${code}`)));
+    await assertSucceeds(getDocs(query(collection(dbOf(uid), 'chantier_members'), where('userUid', '==', uid))));
+  }
+  await assertSucceeds(roster('bob'));
+  await assertSucceeds(getDoc(doc(dbOf('bob'), 'chantier_members', `ana_${code}`)));
+  await assertSucceeds(roster('chef', where('teamId', '==', 'team-a')));
+  await assertSucceeds(getDocs(query(collection(dbOf('patron'), 'chantier_members'), where('projectCode', '==', code))));
 });

@@ -353,7 +353,8 @@ test("company view for chantier creators only: legacy creator without company (f
     await db.doc(`chantier_members/${legacyOwner}_${code}`).set({ userUid: legacyOwner, projectCode: code, chantierRole: "admin", status: "approved" });
   }
   const listed = await listCompanyChantiers(db, { uid: legacyOwner });
-  assert.deepEqual(listed.chantiers.map(item => item.code), [legacyCode], "legacy chantier listed; a chantier without document is not");
+  // Sans créateur ni entreprise, aucun quota ni formule ne couvre ce chantier : la vue ne l'affiche pas non plus.
+  assert.deepEqual(listed.chantiers, [], "a chantier outside the billing scope is not listed");
   assert.equal(listed.company.scope, "account");
   assert.equal(listed.me.isOwner, true);
   assert.ok(!/@/.test(JSON.stringify(listed)), "no e-mail address in the payload");

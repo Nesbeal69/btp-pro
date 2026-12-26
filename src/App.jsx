@@ -245,6 +245,7 @@ import {
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
+import { SITE_LEAD_FILTERS } from './utils/projectOverview';
 import {
   buildSecurityTalkQueryScopes,
   canPublishSecurityTalkToProject,
@@ -2028,11 +2029,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     if (!authenticatedUserId || !myProjectCode || !membershipsLoaded || !hasProjectAccess) {
       return undefined;
     }
-
-    return subscribeQuery('chantier_members', {
-      where: [['projectCode', '==', myProjectCode], ...(isAdmin ? [] : [['status', '==', 'approved']])],
-    }, documents => {
-      setProjectMembershipRecords(documents.map(normalizeProjectMembership));
+    // Sans le droit Effectifs, les règles ne donnent que les responsables du chantier (onglet Projet).
+    const site = [['projectCode', '==', myProjectCode], ...(isAdmin ? [] : [['status', '==', 'approved']])];
+    const reads = canViewWorkers ? [site] : SITE_LEAD_FILTERS.map(filter => [...site, filter]);
+    const answers = new Map();
+    const unsubscribers = reads.map((where, index) => subscribeQuery('chantier_members', { where }, documents => {
+      answers.set(index, documents);
+      if (answers.size < reads.length) return;
+      const unique = new Map([...answers.values()].flat().map(document => [document.firestoreId, document]));
+      setProjectMembershipRecords([...unique.values()].map(normalizeProjectMembership));
       setProjectMembershipsLoaded(true);
     }, (error) => {
       setProjectMembershipsLoaded(true);
@@ -2042,8 +2047,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       // Relire sa propre fiche (une lecture, dans ce seul cas) la met à jour et ferme le chantier.
       getDocFromServer(doc(db, 'chantier_members', canonicalMembershipId(authenticatedUserId, myProjectCode)))
         .then(membership => { if (membership.data()?.status === 'approved') report(); }, report);
-    });
-  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, isAdmin, reportFirebaseError]);
+    }));
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [authenticatedUserId, myProjectCode, membershipsLoaded, hasProjectAccess, canViewWorkers, isAdmin, reportFirebaseError]);
 
   useEffect(() => {
     setProjectTeams([]);
