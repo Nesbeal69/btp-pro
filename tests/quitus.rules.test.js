@@ -353,9 +353,9 @@ test('réclamation : chef d’équipe, équipier autorisé et répartiteur lient
     await updateDoc(claimAt(db), { targetTeamIds: five });
   });
   await assertSucceeds(createLinked('w2'));
-  // Conducteur de travaux affecté au chantier de son entreprise, sans adhésion administrateur.
-  await setup({}, { companyId: 'c1', companyRole: 'conducteur_travaux' });
-  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', CODE), { mode: 'company', companyId: 'c1', conductorId: 'w2' }));
+  // Administrateur de l'entreprise du chantier, sans adhésion administrateur.
+  await setup({}, { companyId: 'c1', companyRole: 'company_admin' });
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'chantiers', CODE), { mode: 'company', companyId: 'c1' }));
   await assertSucceeds(createLinked('w2'));
 });
 

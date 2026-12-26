@@ -98,12 +98,6 @@ export function exportHeader({ company = null, project = null, labels = {} } = {
   };
 }
 
-// Lignes de texte simples (tableur / CSV) : titre, sous-titre, coordonnées, adresse du chantier.
-export function exportHeaderLines(header) {
-  if (!header) return [];
-  return [header.title, header.subtitle, ...(header.companyLines || []), header.projectLine].filter(Boolean);
-}
-
 // Onglet « Entreprise » : administrateur de l'entreprise, ou créateur de chantier dont l'entreprise n'est pas encore
 // créée (`isCreatorWorkspace`, voir canOpenCompanyWorkspace). Administrer un chantier ne suffit pas : ses informations
 // sont dans l'onglet « Projet ». Même limite côté serveur : règle companies/{id} et Cloud Functions.

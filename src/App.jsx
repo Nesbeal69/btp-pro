@@ -38,7 +38,7 @@ import {
   BillingPanel, CompanyEquipmentView, DashboardActivity, DashboardCustomizeSheet, DashboardHeader, DashboardPlanning,
   DashboardToday, DashboardWidgets, DaySummary, EquipmentModeGate, EquipmentSettings, EquipmentTab, PlanAttachedFiles,
   PlanCategoryField, PlanSlotSelect, PlanningMatrix, PlanningMemberSheet, PlanningPlanCard, PlanningTable, PointageTab,
-  ReclamationUpdateSheet, ReclamationsPage, RequestsPage, preloadPrivateViews,
+  ReclamationUpdateSheet, ReclamationsPage, RequestsPage, SecurityPage, preloadPrivateViews,
 } from './privateViews';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
 import DeleteAccountSection from './components/DeleteAccountSection';
@@ -69,7 +69,6 @@ import {
   filterProjectPlansForUser,
   filterProjectTeamRecords,
   filterProjectTeamRecordsIncludingOwn,
-  getEquipmentAssignedUid,
   getEquipmentTeamId,
   getCompanyRole,
   getProjectTeamId,
@@ -249,11 +248,8 @@ import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/mate
 import {
   buildSecurityTalkQueryScopes,
   canPublishSecurityTalkToProject,
-  canSignSecurityTalk,
   countPendingSecurityTalkSignatures,
   effectiveSecurityTalkScope,
-  filterSecurityTalks,
-  securityAuthorName,
 } from './utils/securityTalks';
 
 import { 
@@ -278,17 +274,12 @@ import {
   Home,
   ChevronLeft,
   ChevronRight,
-  Image as ImageIcon,
   Shield,
   Bell,
   BellOff,
-  Check,
-  Crown,
   Layers,
   MessageCircle,
   Send,
-  PenLine,
-  Eraser,
   Lock,
   CheckCircle2,
   Download,
@@ -339,6 +330,8 @@ function buildRdvMonthCalendar(todayString, monthOffset, locale) {
 // Formulaires vides, aussi remis en place au changement de chantier.
 // Chef d'équipe avec une équipe : les règles lui ouvrent tout le périmètre de son équipe.
 const isLeadWithTeam = member => member?.terrainRole === 'chef_equipe' && Boolean(member.teamId) && member.chantierRole !== 'admin';
+// Bureau : ni heures à saisir, ni équipe à valider ; l'onglet Pointage n'a rien à lui montrer.
+const isOfficeRole = member => member?.terrainRole === 'bureau_coordination' && member.chantierRole !== 'admin';
 // `editingId` : demande en cours de correction par son auteur (jamais enregistré).
 const emptyRequest = () => ({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
 const emptyReclamation = () => ({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
@@ -760,11 +753,6 @@ export default function App({ guest, onStage, actionsRef }) {
     queryKey: '',
     byTalkId: EMPTY_SECURITY_SIGNATURES,
   });
-  const [securitySigningTalkId, setSecuritySigningTalkId] = useState('');
-  const [securitySignatureHasInk, setSecuritySignatureHasInk] = useState(false);
-  const [securitySignatureSavingTalkId, setSecuritySignatureSavingTalkId] = useState('');
-  const [securitySignatureError, setSecuritySignatureError] = useState('');
-  const securitySignatureCanvasRef = useRef(null);
   const [securityTalkFilter, setSecurityTalkFilter] = useState('all');
   const [securityTalkTeamFilter, setSecurityTalkTeamFilter] = useState('all');
   const [securityTalkForm, setSecurityTalkForm] = useState({
@@ -775,8 +763,6 @@ export default function App({ guest, onStage, actionsRef }) {
     teamId: '',
     attendeeUids: [],
   });
-  const [securityTalkSaving, setSecurityTalkSaving] = useState(false);
-  const [securityTalkFormError, setSecurityTalkFormError] = useState('');
   const [showCreateProjectTeamModal, setShowCreateProjectTeamModal] = useState(false);
   const [newProjectTeamName, setNewProjectTeamName] = useState('');
   const [newProjectTeamSpecialty, setNewProjectTeamSpecialty] = useState('');
@@ -796,7 +782,6 @@ export default function App({ guest, onStage, actionsRef }) {
   const [confirmRequest, setConfirmRequest] = useState(null);
   const [showJoinChantierModal, setShowJoinChantierModal] = useState(false);
   const [joinChantierCodeInput, setJoinChantierCodeInput] = useState('');
-  const [showCreatorUpgradeModal, setShowCreatorUpgradeModal] = useState(false);
 
 const isCreator = Boolean(
   currentUser && (
@@ -962,16 +947,7 @@ const isCreator = Boolean(
     || (activeMembershipApproved && !roleDependsOnProject(currentUser, getEffectiveMembership(activeProjectMemberships)));
   const projectAccessPending = Boolean(currentUser && myProjectCode)
     && (!membershipsLoaded || (activeMembershipApproved && !projectRoleKnown));
-  const hasProjectAccess = useMemo(() => {
-    if (!activeMembershipApproved || !projectRoleKnown) return false;
-
-    // Conducteur de travaux : limité aux chantiers qui lui sont confiés. Un administrateur d'entreprise
-    // garde, comme tout membre, l'accès aux chantiers d'autres entreprises où il est adhérent.
-    if (companyRole === 'conducteur_travaux') {
-      return canManageProjectScope(activeChantierObj, currentUser, getEffectiveMembership(activeProjectMemberships));
-    }
-    return true;
-  }, [currentUser, activeMembershipApproved, projectRoleKnown, activeProjectMemberships, activeChantierObj, companyRole]);
+  const hasProjectAccess = activeMembershipApproved && projectRoleKnown;
 
   const chantierCodesToListen = useMemo(() => {
     const codes = new Set(
@@ -1006,18 +982,8 @@ const myApprovedChantiers = useMemo(() => {
       if (!listedCodes.has(code)) list.push({ code, name: code });
     });
 
-    if (companyRole === 'conducteur_travaux') {
-      return list.filter(chantier => {
-        const code = String(chantier.code || chantier.firestoreId || '').trim().toUpperCase();
-        const membership = getEffectiveMembership(myMemberships.filter(record =>
-          String(record.projectCode || '').trim().toUpperCase() === code
-        ));
-        return canManageProjectScope(chantier, currentUser, membership);
-      });
-    }
-
     return list;
-  }, [myMemberships, chantiers, myProjectCode, activeChantierObj, currentUser, companyRole]);
+  }, [myMemberships, chantiers, currentUser]);
 
   // Vue multi-chantiers (outillage, matériel, réclamations) : seulement pour les rôles qui gèrent plusieurs
   // chantiers ; rien n'est lu avant que l'utilisateur choisisse une autre vue que « Ce chantier ».
@@ -1115,10 +1081,7 @@ const myApprovedChantiers = useMemo(() => {
     : membershipTeamId;
   const canManageAllChatTeams = Boolean(
     activeMembershipIsCanonical
-    && (
-      activeMembership.chantierRole === 'conducteur_travaux'
-      || ['direction_chantier', 'bureau_coordination'].includes(activeTerrainRole)
-    )
+    && ['direction_chantier', 'bureau_coordination'].includes(activeTerrainRole)
   );
   const canDispatchReclamations = Boolean(
     activeMembershipIsCanonical
@@ -1221,13 +1184,11 @@ const myApprovedChantiers = useMemo(() => {
       && isUnassignedLegacyReclamation(item)
     );
   const activeProjectCompanyId = normalizeProjectScope(activeChantierObj || {}).companyId;
-  const companyRoleApplies = companyRole === 'conducteur_travaux'
-    || (companyRole === 'company_admin' && Boolean(billingCompanyId) && activeProjectCompanyId === billingCompanyId);
+  const companyRoleApplies = companyRole === 'company_admin' && Boolean(billingCompanyId) && activeProjectCompanyId === billingCompanyId;
   const activeRoleKey = (companyRoleApplies ? companyRole : '') || (isAdmin ? 'admin' : activeTerrainRole);
   const roleLabels = {
     admin: t('accounts.adminRole'),
     company_admin: t('scope.roles.companyAdmin'),
-    conducteur_travaux: t('scope.roles.conductor'),
     chef_equipe: t('scope.roles.teamLead'),
     compagnon: t('scope.roles.companion'),
     compagnon_interimaire: t('scope.roles.interimCompanion'),
@@ -1306,6 +1267,7 @@ const myApprovedChantiers = useMemo(() => {
       setCurrentUser(prev => ({ ...prev, restModeEnabled: newValue }));
     } catch (e) {
       console.error("Erreur mise à jour mode repos :", e);
+      showFeedbackToast(t('workSchedule.restModeSaveError'), 'error');
     }
   };
 
@@ -1379,7 +1341,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     [setSelectedWorkerFilter, setPlanningTeamFilter, setProjectSpecialtyFilter, setWorkerRoleFilter, setRequestStatusFilter,
       setRequestWorkerFilter, setSecurityTalkFilter, setSecurityTalkTeamFilter].forEach(reset => reset('all'));
     [setPlanningSearch, setPlanningAssigneeSearch, setWorkerSearch, setRequestSearch, setReclamationSearch, setSelectedRdvDate,
-      setChatDraft, setChatError, setEditSignalementText, setSecuritySigningTalkId, setSecuritySignatureError, setSecurityTalkFormError,
+      setChatDraft, setChatError, setEditSignalementText,
       setNewProjectTeamName, setNewProjectTeamSpecialty, setNewProjectTeamZone, setNewProjectTeamLeadId,
       setProjectTeamMemberSearch, setRenamingProjectTeamName].forEach(clear => clear(''));
     [setEditingPlan, setPlanningMemberRow, setResolvingReclamation, setResolutionDraft, setQuitusOrigin, setEditingSignalement,
@@ -1418,13 +1380,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     const targetAllowed = String(effectiveTargetMembership?.status || '').trim().toLowerCase() === 'approved'
       && effectiveTargetMembership.firestoreId === canonicalMembershipId(currentUser.uid || currentUser.firestoreId, targetNorm);
     if (!targetAllowed) return refuse();
-    const targetProject = chantiers.find(project =>
-      String(project.code || project.firestoreId || '').trim().toUpperCase() === targetNorm
-    );
-    if (
-      companyRole === 'conducteur_travaux'
-      && !canManageProjectScope(targetProject, currentUser, effectiveTargetMembership)
-    ) return refuse();
     try {
       await updateDoc(doc(db, "users", currentUser.firestoreId), {
         activeChantierCode: targetCode,
@@ -1577,9 +1532,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }
 
       const membershipRef = doc(db, "chantier_members", membershipId);
+      const numericId = currentUser.userIdNum || currentUser.id;
       await setDoc(membershipRef, {
         userUid: uid,
-        userIdNum: currentUser.userIdNum || currentUser.id,
+        ...(numericId ? { userIdNum: numericId } : {}),
         userName: fullName,
         firstName: currentUser.firstName || '',
         name: currentUser.name || '',
@@ -1596,13 +1552,9 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       showFeedbackToast(t('auth.accessRequestSent', { code }), 'success');
     } catch (err) {
       console.error("Erreur demande accès chantier :", err);
-      showFeedbackToast(t('auth.invalidProjectCode'), 'error');
+      // Refus des règles : code inconnu ou demande interdite. Toute autre erreur est une panne, le code n'est pas en cause.
+      showFeedbackToast(t(err?.code === 'permission-denied' ? 'auth.invalidProjectCode' : 'auth.accessRequestFailed'), 'error');
     }
-  };
-
-  const handleActivateCreatorTestAccess = async () => {
-    setShowCreatorUpgradeModal(false);
-    showFeedbackToast(t('auth.creatorActivationRequired'), 'info');
   };
 
   const { canViewPlanning, canViewRequests, canViewReclamations, canViewTools, canViewPointage, canViewQuitus } = myAccess;
@@ -2690,34 +2642,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     });
   }, [approvedUsers, projectRoster, isTeamLead, activeTeamId]);
   const currentUserIsFieldWorker = isFieldWorkerRole(activeTerrainRole);
-  const securityTalkAttendeeOptions = useMemo(() => projectRoster
-    .filter(member => {
-      const uid = String(member.uid || member.firestoreId || '').trim();
-      const memberTeamId = String(member.teamId || '');
-      const isApprovedCanonicalMember = Boolean(
-        member.isFieldWorker
-        && uid
-        && member.membershipStatus === 'approved'
-        && member.membershipId === canonicalMembershipId(uid, myProjectCode)
-      );
-      const matchesSelectedTeam = securityTalkScope.shareScope !== 'team'
-        || memberTeamId === securityTalkScope.teamId;
-      return isApprovedCanonicalMember && matchesSelectedTeam;
-    })
-    .map(member => ({
-      uid: String(member.uid || member.firestoreId || '').trim(),
-      name: `${member.firstName || ''} ${member.name || ''}`.trim()
-        || member.displayName
-        || member.email
-        || String(member.uid || member.firestoreId || '').trim(),
-    }))
-    .sort((left, right) => left.name.localeCompare(right.name)),
-  [
-    projectRoster,
-    myProjectCode,
-    securityTalkScope.shareScope,
-    securityTalkScope.teamId,
-  ]);
   const securityTalkTeamIdsKey = JSON.stringify(securityTalkTeamOptions.map(team => team.firestoreId).sort());
   const securityTalkQueryKey = JSON.stringify([
     authUserUid,
@@ -2730,10 +2654,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     ? securityTalkData
     : null;
   const securityTalks = currentSecurityTalkData?.talks || EMPTY_SECURITY_TALKS;
-  const visibleSecurityTalks = useMemo(
-    () => filterSecurityTalks(securityTalks, securityTalkFilter, securityTalkTeamFilter),
-    [securityTalks, securityTalkFilter, securityTalkTeamFilter]
-  );
   const securityTalksLoading = currentSecurityTalkData?.loading ?? true;
   const securityTalksError = currentSecurityTalkData?.error || '';
   const currentSecuritySignatureData = securitySignatureData.queryKey === securityTalkQueryKey
@@ -2902,119 +2822,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     showAllSecuritySignatures,
     reportFirebaseError,
   ]);
-
-  const handleSecuritySignatureSubmit = async talk => {
-    const canvas = securitySignatureCanvasRef.current;
-    if (!canvas || !authUserUid || !canSignSecurityTalk(talk, securitySignatureContext)) return;
-    if (!securitySignatureHasInk) {
-      setSecuritySignatureError(t('security.signatureRequired'));
-      return;
-    }
-
-    const signatureData = canvas.toDataURL('image/png');
-    if (signatureData.length > 180000) {
-      setSecuritySignatureError(t('security.signatureTooLarge'));
-      return;
-    }
-
-    const signerName = securityAuthorName(currentUser, authUserUid);
-    setSecuritySignatureSavingTalkId(talk.firestoreId);
-    setSecuritySignatureError('');
-    try {
-      await setDoc(
-        doc(db, 'chantiers', myProjectCode, 'securityTalks', talk.firestoreId, 'signatures', authUserUid),
-        {
-          signerUid: authUserUid,
-          signerName,
-          signatureData,
-          signedAt: serverTimestamp(),
-        }
-      );
-      setSecuritySigningTalkId('');
-      setSecuritySignatureHasInk(false);
-    } catch (error) {
-      console.error('Impossible d’enregistrer la signature de causerie sécurité :', error);
-      setSecuritySignatureError(t('security.signatureSaveError'));
-      reportFirebaseError('Impossible d’enregistrer la signature de causerie sécurité', error);
-    } finally {
-      setSecuritySignatureSavingTalkId('');
-    }
-  };
-
-  const handleCreateSecurityTalk = async event => {
-    event.preventDefault();
-    setSecurityTalkFormError('');
-
-    const title = securityTalkForm.title.trim();
-    const meetingDate = securityTalkForm.meetingDate;
-    const summary = securityTalkForm.summary.trim();
-    const { shareScope } = securityTalkScope;
-    const selectedTeam = securityTalkTeamOptions.find(team =>
-      team.firestoreId === securityTalkScope.teamId
-    );
-    if (!title || !meetingDate || !summary) {
-      setSecurityTalkFormError(t('security.requiredFields'));
-      return;
-    }
-    if (shareScope === 'team' && !selectedTeam) {
-      setSecurityTalkFormError(t('security.teamRequired'));
-      return;
-    }
-
-    const requestedAttendeeUids = [...new Set(securityTalkForm.attendeeUids)];
-    if (requestedAttendeeUids.length > 100) {
-      setSecurityTalkFormError(t('security.attendeesLimit'));
-      return;
-    }
-    const attendees = securityTalkAttendeeOptions
-      .filter(member => requestedAttendeeUids.includes(member.uid))
-      .map(member => ({ uid: member.uid, name: member.name }));
-    if (attendees.length === 0) {
-      setSecurityTalkFormError(t('security.attendeesRequired'));
-      return;
-    }
-    if (attendees.length !== requestedAttendeeUids.length) {
-      setSecurityTalkFormError(t('security.attendeesRequired'));
-      return;
-    }
-    if (!hasProjectAccess || !myProjectCode || !authUserUid) {
-      setSecurityTalkFormError(t('security.saveError'));
-      return;
-    }
-
-    const authorName = securityAuthorName(currentUser, authUserUid);
-    setSecurityTalkSaving(true);
-    try {
-      await addDoc(collection(db, 'chantiers', myProjectCode, 'securityTalks'), {
-        projectCode: myProjectCode,
-        title,
-        meetingDate,
-        summary,
-        attendees,
-        shareScope,
-        teamId: shareScope === 'team' ? selectedTeam.firestoreId : null,
-        authorUid: authUserUid,
-        authorName,
-        createdAt: serverTimestamp(),
-      });
-      setSecurityTalkForm({
-        title: '',
-        meetingDate: getTodayDateString(),
-        summary: '',
-        shareScope: 'all',
-        teamId: '',
-        attendeeUids: [],
-      });
-    } catch (error) {
-      console.error('Impossible d’enregistrer la causerie sécurité :', {
-        projectCode: myProjectCode, shareScope, teamId: shareScope === 'team' ? selectedTeam.firestoreId : null,
-      }, error);
-      setSecurityTalkFormError(t('security.saveError'));
-      reportFirebaseError('Impossible d’enregistrer la causerie sécurité', error);
-    } finally {
-      setSecurityTalkSaving(false);
-    }
-  };
 
   const chatVisibleTeams = useMemo(() => activeProjectTeams.filter(team =>
     isAdmin
@@ -3969,7 +3776,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         archivedAt: new Date().toISOString(),
         archivedBy: `${currentUser?.firstName || ''} ${currentUser?.name || ''}`.trim()
       });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error('Erreur archivage réclamation :', e);
+      showFeedbackToast(t('complaints.archiveError'), 'error');
+    }
   };
 
   const handleRestoreReclamation = async (item) => {
@@ -3980,7 +3790,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         archivedBy: null,
         isArchived: false
       });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error('Erreur restauration réclamation :', e);
+      showFeedbackToast(t('complaints.restoreError'), 'error');
+    }
   };
 
   const equipmentContext = useMemo(() => {
@@ -5920,7 +5733,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       }, `planning-${myProjectCode}-${selectedYear}-S${String(selectedWeek).padStart(2, '0')}.xlsx`);
     } catch (error) {
       console.error('Erreur export du planning :', error);
-      showFeedbackToast(t('attendance.report.failed'), 'error');
+      showFeedbackToast(t('planning.exportFailed'), 'error');
     }
   };
 
@@ -5930,7 +5743,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     { tab: 'planning', label: t('nav.planning'), Icon: CalendarIcon, primary: true, visible: hasAccess('planning') },
     { tab: 'reclamations', label: t('nav.complaints'), Icon: AlertTriangle, primary: true, visible: hasAccess('reclamations') },
     { tab: 'requests', label: t('nav.material'), Icon: ClipboardList, primary: true, visible: hasAccess('requests') },
-    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, visible: hasAccess('pointage') },
+    { tab: 'pointage', label: t('nav.attendance'), Icon: Clock, primary: true, badge: pointageBadge, visible: hasAccess('pointage') && pointageMode !== 'none' },
     { tab: 'workers', label: t('nav.workers'), Icon: Users, visible: hasAccess('workers') },
     { tab: 'tools', label: t('nav.tools'), Icon: Wrench, visible: hasAccess('tools'), locked: isTabLocked('tools') },
     { tab: 'quitus', label: t('nav.quitus'), Icon: ClipboardSignature, visible: hasAccess('quitus'), locked: isTabLocked('quitus') },
@@ -6498,405 +6311,17 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           </section>
         )}
 
+
         {activeTab === 'security' && hasAccess('security') && (
-          <section className="space-y-3 md:space-y-4">
-            <PageHeader title={t('security.title')} description={t('security.description')} />
-
-            <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-              <section className="min-w-0 app-panel p-4 md:p-5">
-                <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-                  <h2 className="text-sm font-black text-slate-900">{t('security.filters')}</h2>
-                  <Segmented
-                    label={t('security.filters')}
-                    value={securityTalkFilter}
-                    onChange={setSecurityTalkFilter}
-                    options={[
-                      { id: 'all', text: t('security.filterAll') },
-                      { id: 'everyone', text: t('security.filterProject') },
-                      { id: 'team', text: t('security.filterTeam') },
-                    ]}
-                  />
-                </div>
-
-                {securityTalkFilter === 'team' && (
-                  <div className="mt-3 max-w-xs">
-                    <label htmlFor="security-talk-team-filter" className="mb-1 block text-xs font-semibold text-slate-600">
-                      {t('security.selectTeam')}
-                    </label>
-                    <select
-                      id="security-talk-team-filter"
-                      value={securityTalkTeamFilter}
-                      onChange={event => setSecurityTalkTeamFilter(event.target.value)}
-                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
-                    >
-                      <option value="all">{t('security.anyTeam')}</option>
-                      {securityTalkTeamOptions.map(team => (
-                        <option key={team.firestoreId} value={team.firestoreId}>
-                          {team.name || team.teamName || team.specialty || t('security.teamFallback')}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {securityTalksError && (
-                  <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                    {securityTalksError}
-                  </p>
-                )}
-
-                {securityTalksLoading ? (
-                  <p className="py-12 text-center text-sm text-slate-600">{t('security.loading')}</p>
-                ) : visibleSecurityTalks.length === 0 ? (
-                  <p className="py-12 text-center text-sm text-slate-600">{t('security.empty')}</p>
-                ) : (
-                  <div className="divide-y divide-slate-200">
-                    {visibleSecurityTalks.map(talk => {
-                      const team = securityTalkTeamOptions.find(option => option.firestoreId === talk.teamId);
-                      const meetingDate = new Date(`${talk.meetingDate}T00:00:00`);
-                      const createdAt = talk.createdAt?.toDate?.();
-                      const signatures = securitySignaturesByTalkId[talk.firestoreId] || [];
-                      const currentUserSignature = signatures.find(
-                        signature => signature.signerUid === authUserUid
-                      );
-                      const currentUserCanSign = canSignSecurityTalk(talk, securitySignatureContext);
-                      const isSigningThisTalk = securitySigningTalkId === talk.firestoreId;
-                      const attendeeNames = (Array.isArray(talk.attendees) ? talk.attendees : [])
-                        .map(attendee => typeof attendee === 'string'
-                          ? attendee
-                          : attendee?.name || attendee?.uid)
-                        .filter(Boolean);
-                      return (
-                        <article key={talk.firestoreId} className="py-4 last:pb-0">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h3 className="break-words text-sm font-black text-slate-900">{talk.title}</h3>
-                              <p className="mt-1 text-xs font-semibold text-slate-500">
-                                {Number.isNaN(meetingDate.getTime())
-                                  ? talk.meetingDate
-                                  : meetingDate.toLocaleDateString(dateLocale, { dateStyle: 'long' })}
-                              </p>
-                            </div>
-                            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                              talk.shareScope === 'team'
-                                ? 'bg-blue-100 text-blue-800'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}>
-                              {talk.shareScope === 'team'
-                                ? team?.name || team?.teamName || team?.specialty || t('security.teamFallback')
-                                : t('security.allProject')}
-                            </span>
-                          </div>
-                          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
-                            {talk.summary}
-                          </p>
-                          <div className="mt-3 border-t border-slate-200 pt-3">
-                            <p className="text-[11px] font-black text-slate-500">
-                              {t('security.attendeeList')} · {attendeeNames.length}
-                            </p>
-                            <p className="mt-1 break-words text-xs text-slate-700">
-                              {attendeeNames.join(', ') || '—'}
-                            </p>
-                          </div>
-                          <div className="mt-3 border-t border-slate-200 pt-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-[11px] font-black text-slate-500">
-                                {t('security.signatures')} · {signatures.length}
-                              </p>
-                              {currentUserCanSign && (
-                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                                  currentUserSignature
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}>
-                                  {currentUserSignature
-                                    ? t('security.signatureSigned')
-                                    : t('security.signaturePending')}
-                                </span>
-                              )}
-                            </div>
-                            {signatures.length > 0 ? (
-                              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-                                {signatures.map(signature => {
-                                  const signedAt = signature.signedAt?.toDate?.();
-                                  return (
-                                    <li
-                                      key={signature.firestoreId}
-                                      className="flex min-w-0 items-center gap-2 rounded-xl border border-emerald-100 bg-white p-2"
-                                    >
-                                      <img
-                                        src={signature.signatureData}
-                                        alt={t('security.signatureBy', { name: signature.signerName || signature.signerUid })}
-                                        className="h-10 w-24 shrink-0 object-contain"
-                                      />
-                                      <span className="min-w-0">
-                                        <span className="block truncate text-[11px] font-bold text-slate-800">
-                                          {signature.signerName || signature.signerUid}
-                                        </span>
-                                        {signedAt && (
-                                          <time
-                                            dateTime={signedAt.toISOString()}
-                                            className="block text-[11px] text-slate-500"
-                                          >
-                                            {signedAt.toLocaleString(dateLocale)}
-                                          </time>
-                                        )}
-                                      </span>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            ) : (
-                              <p className="mt-1 text-xs text-slate-500">{t('security.noSignatures')}</p>
-                            )}
-                            {currentUserCanSign && !currentUserSignature && (
-                              <div className="mt-3">
-                                {!isSigningThisTalk ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSecuritySigningTalkId(talk.firestoreId);
-                                      setSecuritySignatureHasInk(false);
-                                      setSecuritySignatureError('');
-                                    }}
-                                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-3.5 text-sm font-bold text-white transition hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:min-h-9 md:text-xs"
-                                  >
-                                    <PenLine className="h-4 w-4" aria-hidden="true" />
-                                    {t('security.sign')}
-                                  </button>
-                                ) : (
-                                  <div className="space-y-2 rounded-xl border border-slate-300 bg-white p-3">
-                                    <p className="text-xs font-semibold text-slate-700">
-                                      {t('security.signatureInstructions')}
-                                    </p>
-                                    <canvas
-                                      ref={securitySignatureCanvasRef}
-                                      width={600}
-                                      height={180}
-                                      aria-label={t('security.signatureCanvasLabel')}
-                                      onPointerDown={event => {
-                                        const canvas = event.currentTarget;
-                                        const bounds = canvas.getBoundingClientRect();
-                                        const context = canvas.getContext('2d');
-                                        if (!context) return;
-                                        context.strokeStyle = '#0f172a';
-                                        context.lineWidth = 4;
-                                        context.lineCap = 'round';
-                                        context.lineJoin = 'round';
-                                        const x = (event.clientX - bounds.left) * canvas.width / bounds.width;
-                                        const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
-                                        context.beginPath();
-                                        context.arc(x, y, 2, 0, Math.PI * 2);
-                                        context.fillStyle = '#0f172a';
-                                        context.fill();
-                                        context.beginPath();
-                                        context.moveTo(x, y);
-                                        canvas.setPointerCapture(event.pointerId);
-                                        setSecuritySignatureHasInk(true);
-                                        setSecuritySignatureError('');
-                                      }}
-                                      onPointerMove={event => {
-                                        const canvas = event.currentTarget;
-                                        if (!canvas.hasPointerCapture(event.pointerId)) return;
-                                        const bounds = canvas.getBoundingClientRect();
-                                        const context = canvas.getContext('2d');
-                                        if (!context) return;
-                                        context.lineTo(
-                                          (event.clientX - bounds.left) * canvas.width / bounds.width,
-                                          (event.clientY - bounds.top) * canvas.height / bounds.height
-                                        );
-                                        context.stroke();
-                                      }}
-                                      onPointerUp={event => {
-                                        const canvas = event.currentTarget;
-                                        if (canvas.hasPointerCapture(event.pointerId)) {
-                                          canvas.releasePointerCapture(event.pointerId);
-                                        }
-                                      }}
-                                      className="h-36 w-full touch-none rounded-lg border border-dashed border-slate-300 bg-slate-50"
-                                    />
-                                    {securitySignatureError && (
-                                      <p role="alert" className="text-xs font-medium text-red-700">
-                                        {securitySignatureError}
-                                      </p>
-                                    )}
-                                    <div className="flex flex-wrap justify-end gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const canvas = securitySignatureCanvasRef.current;
-                                          canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-                                          setSecuritySignatureHasInk(false);
-                                          setSecuritySignatureError('');
-                                        }}
-                                        className="inline-flex items-center gap-1.5 app-key px-3 py-2 text-xs font-semibold"
-                                      >
-                                        <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
-                                        {t('security.clearSignature')}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSecuritySigningTalkId('');
-                                          setSecuritySignatureHasInk(false);
-                                          setSecuritySignatureError('');
-                                        }}
-                                        className="app-cancel px-3 py-2 text-xs font-semibold"
-                                      >
-                                        {t('common.cancel')}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={!securitySignatureHasInk || securitySignatureSavingTalkId === talk.firestoreId}
-                                        onClick={() => handleSecuritySignatureSubmit(talk)}
-                                        className={PRIMARY_BUTTON}
-                                      >
-                                        {securitySignatureSavingTalkId === talk.firestoreId
-                                          ? t('common.saving')
-                                          : t('security.validateSignature')}
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <p className="mt-3 text-[11px] text-slate-500">
-                            {t('security.author')} {talk.authorName || talk.authorUid}
-                            {createdAt && ` · ${createdAt.toLocaleString(dateLocale)}`}
-                          </p>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-
-              <form onSubmit={handleCreateSecurityTalk} className="h-fit space-y-4 app-panel p-4 md:p-5">
-                <h2 className="text-sm font-black text-slate-900">{t('security.createTitle')}</h2>
-                <div>
-                  <label htmlFor="security-talk-title" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t('security.theme')}
-                  </label>
-                  <input
-                    id="security-talk-title"
-                    required
-                    maxLength={160}
-                    value={securityTalkForm.title}
-                    onChange={event => setSecurityTalkForm(form => ({ ...form, title: event.target.value }))}
-                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="security-talk-date" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t('security.date')}
-                  </label>
-                  <input
-                    id="security-talk-date"
-                    type="date"
-                    required
-                    value={securityTalkForm.meetingDate}
-                    onChange={event => setSecurityTalkForm(form => ({ ...form, meetingDate: event.target.value }))}
-                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="security-talk-summary" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t('security.summary')}
-                  </label>
-                  <textarea
-                    id="security-talk-summary"
-                    required
-                    maxLength={5000}
-                    rows={4}
-                    value={securityTalkForm.summary}
-                    onChange={event => setSecurityTalkForm(form => ({ ...form, summary: event.target.value }))}
-                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full resize-y px-3 py-2.5"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="security-talk-scope" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t('security.shareScope')}
-                  </label>
-                  <select
-                    id="security-talk-scope"
-                    value={securityTalkScope.shareScope}
-                    onChange={event => setSecurityTalkForm(form => ({
-                      ...form,
-                      shareScope: event.target.value,
-                      teamId: event.target.value === 'team' ? securityTalkTeamOptions[0]?.firestoreId || '' : '',
-                      attendeeUids: [],
-                    }))}
-                    className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
-                  >
-                    {canPublishSecurityToProject && <option value="all">{t('security.allProject')}</option>}
-                    <option value="team" disabled={securityTalkTeamOptions.length === 0}>{t('security.team')}</option>
-                  </select>
-                  {!canPublishSecurityToProject && (
-                    <p className="mt-1 text-xs text-slate-500">{t('security.projectScopeRestricted')}</p>
-                  )}
-                </div>
-                {securityTalkScope.shareScope === 'team' && (
-                  <div>
-                    <label htmlFor="security-talk-team" className="mb-1 block text-xs font-semibold text-slate-700">
-                      {t('security.selectTeam')}
-                    </label>
-                    <select
-                      id="security-talk-team"
-                      required
-                      value={securityTalkScope.teamId}
-                      onChange={event => setSecurityTalkForm(form => ({
-                        ...form,
-                        teamId: event.target.value,
-                        attendeeUids: [],
-                      }))}
-                      className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 md:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full px-3 font-semibold"
-                    >
-                      <option value="">{t('security.selectTeam')}</option>
-                      {securityTalkTeamOptions.map(team => (
-                        <option key={team.firestoreId} value={team.firestoreId}>
-                          {team.name || team.teamName || team.specialty || t('security.teamFallback')}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <fieldset className="max-h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3">
-                  <legend className="px-1 text-xs font-semibold text-slate-700">{t('security.attendees')}</legend>
-                  {securityTalkAttendeeOptions.length === 0 ? (
-                    <p className="py-2 text-xs text-slate-500">{t('security.noAttendees')}</p>
-                  ) : securityTalkAttendeeOptions.map(member => (
-                    <label key={member.uid} className="flex items-center gap-2 text-xs text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={securityTalkForm.attendeeUids.includes(member.uid)}
-                        onChange={event => setSecurityTalkForm(form => ({
-                          ...form,
-                          attendeeUids: event.target.checked
-                            ? [...new Set([...form.attendeeUids, member.uid])]
-                            : form.attendeeUids.filter(uid => uid !== member.uid),
-                        }))}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                      />
-                      <span>{member.name}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                {securityTalkFormError && (
-                  <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                    {securityTalkFormError}
-                  </p>
-                )}
-                <button
-                  type="submit"
-                  disabled={securityTalkSaving}
-                  className="app-cta inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 w-full disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {securityTalkSaving ? t('common.saving') : t('security.save')}
-                </button>
-              </form>
-            </div>
-          </section>
+          <SecurityPage
+            key={myProjectCode}
+            {...{
+              t, dateLocale, myProjectCode, authUserUid, currentUser, projectRoster, reportFirebaseError, securityTalks, securityTalksLoading,
+              securityTalksError, securitySignaturesByTalkId, securitySignatureContext, securityTalkTeamOptions, securityTalkScope,
+              canPublishSecurityToProject, securityTalkFilter, setSecurityTalkFilter, securityTalkTeamFilter, setSecurityTalkTeamFilter,
+              securityTalkForm, setSecurityTalkForm,
+            }}
+          />
         )}
 
         {activeTab === 'dashboard' && hasProjectAccess && (
@@ -8495,7 +7920,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               <button type="button" onClick={() => setShowUserModal(false)} aria-label={t('common.close')} className={`app-icon -mr-1.5 transition-colors ${FOCUS}`}><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
 
-            <form onSubmit={handleSaveUserModal} className="space-y-4 p-4 md:p-5">
+            <form onSubmit={submitLocked('member', handleSaveUserModal)} className="space-y-4 p-4 md:p-5">
               <div className="flex flex-col items-center justify-center space-y-3 pb-2 border-b border-slate-100">
                 <div className="relative group">
                   {userModalData.photoURL ? (
@@ -8623,12 +8048,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </div>
               )}
 
-              {isAdmin && <NotifTabFields t={t} value={userModalData} onPatch={patch => setUserModalData(previous => ({ ...previous, ...patch }))} />}
+              {isAdmin && <NotifTabFields t={t} value={userModalData} office={isOfficeRole(userModalData.initialProfile?.projectMembership)} onPatch={patch => setUserModalData(previous => ({ ...previous, ...patch }))} />}
               {isAdmin && userModalData.firestoreId !== authenticatedUserId && (
                 <AccessRightFields
                   t={t}
                   value={userModalData}
                   lead={isLeadWithTeam(userModalData.initialProfile?.projectMembership)}
+                  office={isOfficeRole(userModalData.initialProfile?.projectMembership)}
                   onPatch={patch => setUserModalData(previous => ({ ...previous, ...patch }))}
                 />
               )}
@@ -8667,9 +8093,10 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 </button>
                 <button 
                   type="submit" 
+                  disabled={isBusy('member')}
                   className={PRIMARY_BUTTON}
                 >
-                  {t('common.save')}
+                  {t(isBusy('member') ? 'common.saving' : 'common.save')}
                 </button>
               </div>
             </form>
@@ -8679,7 +8106,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
 
       {showApproveModal && userToApprove && (
         <div className="fixed inset-0 bg-slate-900/45 flex items-center justify-center overflow-x-clip p-4 z-50">
-          <form onSubmit={handleConfirmApprove} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md min-w-0 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto overflow-x-clip">
+          <form onSubmit={submitLocked('approve', handleConfirmApprove)} className="bg-white p-4 md:p-5 rounded-xl w-full max-w-md min-w-0 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto overflow-x-clip">
             <div>
               <h3 className="text-lg font-bold text-slate-900">{t('memberForm.approveTitle', { name: `${userToApprove.firstName || ''} ${userToApprove.name || ''}`.trim() })}</h3>
               <p className="text-xs text-slate-500 mt-0.5">{t('memberForm.approveHelp')}</p>
@@ -8715,17 +8142,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             </div>
 
-            <NotifTabFields t={t} value={approvePermissions} onPatch={patch => setApprovePermissions(previous => ({ ...previous, ...patch }))} />
+            <NotifTabFields t={t} value={approvePermissions} office={isOfficeRole(approveDecision)} onPatch={patch => setApprovePermissions(previous => ({ ...previous, ...patch }))} />
             <AccessRightFields
               t={t}
               value={approvePermissions}
               lead={isLeadWithTeam(approveDecision)}
+              office={isOfficeRole(approveDecision)}
               onPatch={patch => setApprovePermissions(previous => ({ ...previous, ...patch }))}
             />
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <button type="button" onClick={() => { setShowApproveModal(false); setUserToApprove(null); setMembershipToApprove(null); }} className={CANCEL_BUTTON}>{t('common.cancel')}</button>
-              <button type="submit" className={PRIMARY_BUTTON}>{t('memberForm.approveConfirm')}</button>
+              <button type="submit" disabled={isBusy('approve')} className={PRIMARY_BUTTON}>{t(isBusy('approve') ? 'common.saving' : 'memberForm.approveConfirm')}</button>
             </div>
           </form>
         </div>
@@ -9630,14 +9058,15 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         <button
           type="submit"
           form="join-chantier-form"
+          disabled={isBusy('join')}
           className={PRIMARY_BUTTON}
         >
-          {t('joinForm.submit')}
+          {t(isBusy('join') ? 'common.saving' : 'joinForm.submit')}
         </button>
       </div>
     )}
   >
-    <form id="join-chantier-form" onSubmit={handleJoinAdditionalChantier}>
+    <form id="join-chantier-form" onSubmit={submitLocked('join', handleJoinAdditionalChantier)}>
       <label htmlFor="join-chantier-code" className="mb-1 block text-xs font-semibold text-slate-500">
         {t('joinForm.codeLabel')} <span aria-hidden="true">*</span>
       </label>
@@ -9658,35 +9087,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   </Sheet>
 )}
 
-{/* --- PASSER EN COMPTE CRÉATEUR --- */}
-{showCreatorUpgradeModal && (
-  <Sheet
-    placement="center"
-    title={t('creatorAccess.title')}
-    closeLabel={t('common.close')}
-    onClose={() => setShowCreatorUpgradeModal(false)}
-    footer={(
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => setShowCreatorUpgradeModal(false)}
-          className="app-cancel min-h-11 px-4 py-2 text-sm font-semibold"
-        >
-          {t('common.close')}
-        </button>
-        <button
-          type="button"
-          onClick={handleActivateCreatorTestAccess}
-          className="inline-flex min-h-11 items-center gap-2 app-cta px-5 py-2 text-sm font-bold"
-        >
-          <Crown className="h-4 w-4" aria-hidden="true" /> {t('creatorAccess.request')}
-        </button>
-      </div>
-    )}
-  >
-    <p className="text-sm leading-relaxed text-slate-700">{t('creatorAccess.body')}</p>
-  </Sheet>
-)}
       {pushPromptMode && (
         <div
           role="dialog"

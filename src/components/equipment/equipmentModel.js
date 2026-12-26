@@ -31,7 +31,6 @@ export const EVENT_TYPES = Object.freeze({
 });
 
 export const HOLDER_KINDS = Object.freeze({ DEPOT: 'depot', TEAM: 'team', MEMBER: 'member', OTHER: 'other' });
-export const STATUS_FILTERS = Object.freeze(['all', 'assigned', 'free', 'problems']);
 export const MAX_NOTE_LENGTH = 500;
 export const DEPOT_LABEL = 'Dépôt Central';
 

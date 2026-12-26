@@ -180,7 +180,7 @@ export default {
     accessRequestPending: 'O seu pedido de acesso a esta obra já está pendente de aprovação.',
     accessRequestSent: 'Pedido enviado para a obra {{code}}. O administrador tem de aprovar o acesso.',
     invalidProjectCode: 'Código da obra inválido ou pedido recusado. Verifique o código e tente novamente.',
-    creatorActivationRequired: 'A ativação da conta de criador tem de ser concedida pelo servidor. Contacte um administrador.',
+    accessRequestFailed: 'Pedido não enviado. Verifique a ligação e tente novamente.',
   },
   dashboard: {
     accessChecking: "A verificar o seu acesso à obra…",
@@ -1154,6 +1154,7 @@ export default {
     attachmentLabel: 'Anexo',
   },
   planning: {
+    exportFailed: 'Não foi possível exportar o planeamento. Tente novamente.',
     table: { slot: "Dia / Período", team: "Equipa", lot: "Lote / Fração", instruction: "Instruções", actions: "Ações", project: "Obra", summary: "Resumo do período apresentado", sheets: "Folhas de rota", tasks: "Tarefas", days: "Dias planeados", files: "Documentos PDF", search: "Procurar um nome, um lote, uma instrução", noMatch: "Nenhuma folha corresponde a esta pesquisa", noMatchHint: "Experimente outra palavra ou limpe a pesquisa.", clearSearch: "Limpar a pesquisa", exportExcel: "Exportar para Excel", date: "Data", time: "Horário", people: "Trabalhadores", place: "Fração", category: "Lote", slotName: "Período" },
     categories: {
       label: "Categoria (opcional)",
@@ -1286,6 +1287,8 @@ export default {
     saveError: 'Não foi possível criar a reclamação. Tente novamente.',
     resolveError: 'Não foi possível guardar a resolução. Tente novamente.',
     updateError: 'Não foi possível alterar a reclamação. Tente novamente.',
+    archiveError: 'Não foi possível arquivar a reclamação. Tente novamente.',
+    restoreError: 'Não foi possível restaurar a reclamação. Tente novamente.',
     kpiUrgent: 'Urgentes',
     kpiOpen: 'Em curso',
     kpiToday: 'Marcações hoje',
@@ -1696,7 +1699,7 @@ export default {
     },
     extraProjects: "Afetar também a",
     endAt: "Fim da missão",
-    endAtHint: "A missão fica no histórico depois de terminar.",
+    endAtHint: "O acesso abre logo após a validação. A missão fica no histórico depois de terminar.",
     endAtRequired: "Indique uma data de fim (hoje ou mais tarde).",
     missionQuota: "Fórmula Essentiel: {{used}}/{{limit}} missões em curso nesta obra (temporários e externos).",
     missionQuotaFull: "Limite Essentiel atingido: {{limit}} missões em curso. Encerre uma missão ou mude de fórmula.",
@@ -1767,7 +1770,7 @@ export default {
   },
   deleteAccount: {
     title: "Eliminar a minha conta",
-    description: "Apaga definitivamente a sua conta e os seus contactos. Os registos de horas, reclamações e autos já guardados ficam na obra.",
+    description: "Apaga definitivamente a sua conta e os seus contactos. Os registos de horas, reclamações, autos e palestras de segurança já guardados ficam na obra; as suas mensagens do chat ficam lá sem o seu nome.",
     open: "Eliminar a minha conta…",
     password: "Palavra-passe atual",
     confirm: "Eliminar definitivamente",
@@ -2181,11 +2184,6 @@ export default {
     codePlaceholder: "Ex.: CHT-AB12CD",
     submit: "Enviar o pedido",
   },
-  creatorAccess: {
-    title: "Tornar-se criador de obras",
-    body: "A criação de obras tem de ser ativada para a sua conta. Contacte um administrador para pedir a ativação.",
-    request: "Pedir a ativação",
-  },
   confirmActions: {
     unsentTitle: "Há registos que ainda não foram enviados",
     unsentBody: "Este dispositivo não conseguiu contactar o servidor. Se terminar a sessão agora, estes registos serão perdidos.",
@@ -2534,6 +2532,7 @@ export default {
     resetDone: "Horário padrão reposto.",
     saveError: "Não foi possível guardar o horário da obra. Tente novamente.",
     errors: { dayOrder: "O fim deve ser depois do início.", noWorkingDay: "Indique pelo menos um dia de trabalho.", lunchStart: "Hora de início da pausa inválida.", breakMinutes: "A pausa deve durar entre 0 e 120 minutos." },
+    restModeSaveError: 'O modo de descanso não foi alterado. Verifique a ligação e tente novamente.',
     restModeHours: "Horário aplicado: {{hours}}",
     restModeProjectOff: "Modo de descanso desativado nesta obra · notificações contínuas",
     range: "{{from}} – {{to}}",

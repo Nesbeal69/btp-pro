@@ -9,9 +9,7 @@ import {
   TERRAIN_ROLES,
   NON_FIELD_TERRAIN_ROLES,
   isFieldWorkerRole,
-  buildProjectScopeFields,
   buildProjectMembershipFields,
-  buildProjectTeamFields,
   getPrivateProfileUids,
   getReadableProjectMemberships,
   canManageProjectScope,
@@ -81,34 +79,14 @@ test('normalizes legacy projects without requiring a companyId', () => {
   assert.equal(project.companyId, null);
 });
 
-test('normalizes company projects and old single-conductor assignment', () => {
-  const project = normalizeProjectScope({
-    companyId: 'company-a',
-    conductorId: 'conductor-a',
-  });
-
-  assert.equal(project.mode, PROJECT_MODES.COMPANY);
-  assert.deepEqual(project.conductorIds, ['conductor-a']);
+test('normalizes company projects', () => {
+  assert.equal(normalizeProjectScope({ companyId: 'company-a' }).mode, PROJECT_MODES.COMPANY);
 });
 
-test('builds compatible scope fields for both project modes', () => {
-  const individual = buildProjectScopeFields({ ownerId: 'owner-a' });
-  assert.equal(individual.ownerId, 'owner-a');
-  assert.equal(individual.createdByUid, 'owner-a');
-  assert.equal(Object.hasOwn(individual, 'companyId'), false);
-
-  const company = buildProjectScopeFields({
-    mode: PROJECT_MODES.COMPANY,
-    ownerId: 'conductor-a',
-    companyId: 'company-a',
-    conductorIds: ['conductor-b', 'conductor-a'],
-  });
-  assert.deepEqual(company.conductorIds, ['conductor-a', 'conductor-b']);
-});
-
-test('limits company management to the same company and explicit conductor assignment', () => {
+test('limits company management to the admins of the same company; the retired conductor role opens nothing', () => {
   assert.equal(getCompanyRole({ role: 'company_admin' }), null);
   assert.equal(getCompanyRole({ companyRole: 'company_admin' }), 'company_admin');
+  assert.equal(getCompanyRole({ companyRole: 'conducteur_travaux' }), null);
 
   const project = {
     code: 'SITE-1',
@@ -149,18 +127,7 @@ test('limits company management to the same company and explicit conductor assig
     userUid: 'conductor-b',
     projectCode: 'SITE-1',
     status: 'approved',
-    chantierRole: 'member',
-  }), true);
-  assert.equal(canManageProjectScope(project, {
-    ...approved,
-    uid: 'conductor-c',
-    companyId: 'company-a',
-    companyRole: 'conducteur_travaux',
-  }, {
-    userUid: 'conductor-c',
-    projectCode: 'SITE-1',
-    status: 'approved',
-    chantierRole: 'member',
+    chantierRole: 'conducteur_travaux',
   }), false);
   assert.equal(canManageProjectScope(project, {
     ...approved,
@@ -174,13 +141,12 @@ test('requires an approved project membership for project management', () => {
   const project = {
     code: 'SITE-1',
     companyId: 'company-a',
-    conductorIds: ['conductor-a'],
   };
   const user = {
-    uid: 'conductor-a',
+    uid: 'admin-a',
     status: 'approved',
     companyId: 'company-a',
-    companyRole: 'conducteur_travaux',
+    companyRole: 'company_admin',
   };
 
   for (const status of ['pending', 'rejected']) {
@@ -296,24 +262,13 @@ test('builds simple project-scoped terrain metadata', () => {
   });
 });
 
-test('builds and normalizes chantier team documents', () => {
+test('normalizes chantier team documents', () => {
   assert.equal(PROJECT_TEAM_COLLECTION, 'chantier_teams');
-  const teamFields = buildProjectTeamFields({
-    projectCode: ' site-1 ',
-    name: ' Équipe Plomberie ',
-    createdByUid: ' user-a ',
-  });
-  assert.deepEqual(teamFields, {
-    projectCode: 'SITE-1',
-    name: 'Équipe Plomberie',
-    createdByUid: 'user-a',
-    status: 'active',
-  });
-  assert.deepEqual(normalizeProjectTeam(teamFields, 'team-a'), {
+  const teamFields = { projectCode: 'SITE-1', name: 'Équipe Plomberie', createdByUid: 'user-a', status: 'active' };
+  assert.deepEqual(normalizeProjectTeam({ ...teamFields, projectCode: ' site-1 ', name: ' Équipe Plomberie ' }, 'team-a'), {
     ...teamFields,
     teamId: 'team-a',
   });
-  assert.throws(() => buildProjectTeamFields({ projectCode: 'SITE-1', name: 'Équipe' }), TypeError);
 });
 
 test('keeps team assignment on project memberships and supports legacy unassigned records', () => {
@@ -518,7 +473,7 @@ test('company chantiers: attached, paid by the company or created by its owner (
   assert.deepEqual(companyChantiers(null, company), []);
 });
 
-test('full admin rights exclude site direction and assigned conductors', () => {
+test('full admin rights exclude site direction and the retired conductor role', () => {
   const user = { uid: 'u', status: 'approved' };
   const member = extra => ({ userUid: 'u', projectCode: 'SITE', status: 'approved', chantierRole: 'member', ...extra });
   const project = { code: 'SITE', createdByUid: 'boss' };
@@ -539,7 +494,7 @@ test('attente de la fiche du chantier : seulement quand elle peut changer le rô
   assert.equal(roleDependsOnProject(user(), member), false);
   assert.equal(roleDependsOnProject(user(), admin), false);
   assert.equal(roleDependsOnProject(user({ companyRole: 'company_admin', companyId: 'c' }), member), true);
-  assert.equal(roleDependsOnProject(user({ companyRole: 'conducteur_travaux', companyId: 'c' }), admin), true);
+  assert.equal(roleDependsOnProject(user({ companyRole: 'conducteur_travaux', companyId: 'c' }), member), false);
   assert.equal(roleDependsOnProject(user({ accountTier: 'creator' }), member), true);
   // Administrateur par son adhésion : même réponse avec ou sans la fiche.
   assert.equal(canManageProjectScope({ code: 'P1' }, user(), admin), true);

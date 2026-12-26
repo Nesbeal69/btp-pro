@@ -60,13 +60,7 @@ function canAdministerProject({ uid, user, membership, project }) {
   const companyId = project.companyId;
   const isCompany = project.mode === "company" || (project.mode !== "individual" && typeof companyId === "string" && companyId);
   if (!isCompany) return project.ownerId === uid || project.createdByUid === uid;
-  if (user.companyId !== companyId) return false;
-  if (user.companyRole === "company_admin") return true;
-  const conductorIds = Array.isArray(project.conductorIds) ? project.conductorIds : [];
-  return user.companyRole === "conducteur_travaux" && (
-    project.ownerId === uid || project.createdByUid === uid || project.conductorId === uid
-    || conductorIds.includes(uid) || membership.chantierRole === "conducteur_travaux"
-  );
+  return Boolean(companyId) && user.companyId === companyId && user.companyRole === "company_admin";
 }
 
 const isPilotRole = role => PILOT_TERRAIN_ROLES.includes(lower(role));

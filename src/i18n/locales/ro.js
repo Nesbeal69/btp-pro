@@ -180,7 +180,7 @@ export default {
     accessRequestPending: 'Cererea de acces la acest șantier este deja în așteptarea aprobării.',
     accessRequestSent: 'Cerere trimisă pentru șantierul {{code}}. Administratorul trebuie să aprobe accesul.',
     invalidProjectCode: 'Cod de șantier invalid sau cerere respinsă. Verificați codul și încercați din nou.',
-    creatorActivationRequired: 'Activarea contului de creator trebuie acordată de server. Contactați un administrator.',
+    accessRequestFailed: 'Cererea nu a fost trimisă. Verificați conexiunea și încercați din nou.',
   },
   dashboard: {
     accessChecking: "Se verifică accesul dvs. la șantier…",
@@ -1155,6 +1155,7 @@ export default {
     attachmentLabel: 'Atașament',
   },
   planning: {
+    exportFailed: 'Planificarea nu a putut fi exportată. Încercați din nou.',
     table: { slot: "Zi / Interval", team: "Echipă", lot: "Lot / Locuință", instruction: "Instrucțiuni", actions: "Acțiuni", project: "Șantier", summary: "Sinteza perioadei afișate", sheets: "Foi de lucru", tasks: "Sarcini", days: "Zile planificate", files: "Documente PDF", search: "Căutați un nume, un lot, o instrucțiune", noMatch: "Nicio foaie nu corespunde căutării", noMatchHint: "Încercați alt cuvânt sau ștergeți căutarea.", clearSearch: "Șterge căutarea", exportExcel: "Exportă în Excel", date: "Data", time: "Orar", people: "Muncitori", place: "Locuință", category: "Lot", slotName: "Interval" },
     categories: {
       label: "Categorie (opțional)",
@@ -1288,6 +1289,8 @@ export default {
     saveError: 'Reclamația nu a putut fi creată. Încercați din nou.',
     resolveError: 'Rezolvarea nu a putut fi salvată. Încercați din nou.',
     updateError: 'Reclamația nu a putut fi modificată. Încercați din nou.',
+    archiveError: 'Reclamația nu a putut fi arhivată. Încercați din nou.',
+    restoreError: 'Reclamația nu a putut fi restaurată. Încercați din nou.',
     kpiUrgent: 'Urgente',
     kpiOpen: 'În curs',
     kpiToday: 'Programări astăzi',
@@ -1698,7 +1701,7 @@ export default {
     },
     extraProjects: "Alocă și la",
     endAt: "Sfârșitul misiunii",
-    endAtHint: "Misiunea rămâne în istoric după încheiere.",
+    endAtHint: "Accesul se deschide imediat după validare. Misiunea rămâne în istoric după încheiere.",
     endAtRequired: "Indicați o dată de sfârșit (azi sau mai târziu).",
     missionQuota: "Abonament Essentiel: {{used}}/{{limit}} misiuni în curs pe acest șantier (temporari și externi).",
     missionQuotaFull: "Plafon Essentiel atins: {{limit}} misiuni în curs. Închideți o misiune sau schimbați abonamentul.",
@@ -1769,7 +1772,7 @@ export default {
   },
   deleteAccount: {
     title: "Șterge contul meu",
-    description: "Șterge definitiv contul și datele dvs. de contact. Pontajele, reclamațiile și procesele-verbale deja înregistrate rămân pe șantier.",
+    description: "Șterge definitiv contul și datele dvs. de contact. Pontajele, reclamațiile, procesele-verbale și instructajele de securitate deja înregistrate rămân pe șantier; mesajele dvs. din chat rămân fără numele dvs.",
     open: "Șterge contul meu…",
     password: "Parola actuală",
     confirm: "Șterge definitiv",
@@ -2184,11 +2187,6 @@ export default {
     codePlaceholder: "Ex.: CHT-AB12CD",
     submit: "Trimite cererea",
   },
-  creatorAccess: {
-    title: "Deveniți creator de șantiere",
-    body: "Crearea de șantiere trebuie activată pentru contul dvs. Contactați un administrator pentru a cere activarea.",
-    request: "Cere activarea",
-  },
   confirmActions: {
     unsentTitle: "Unele date nu au fost încă trimise",
     unsentBody: "Acest dispozitiv nu a putut contacta serverul. Dacă vă deconectați acum, aceste date se vor pierde.",
@@ -2537,6 +2535,7 @@ export default {
     resetDone: "Programul implicit a fost restabilit.",
     saveError: "Programul șantierului nu a putut fi salvat. Încercați din nou.",
     errors: { dayOrder: "Sfârșitul trebuie să fie după început.", noWorkingDay: "Indicați cel puțin o zi lucrătoare.", lunchStart: "Ora de început a pauzei este invalidă.", breakMinutes: "Pauza trebuie să dureze între 0 și 120 de minute." },
+    restModeSaveError: 'Modul de repaus nu a fost schimbat. Verificați conexiunea și încercați din nou.',
     restModeHours: "Program aplicat: {{hours}}",
     restModeProjectOff: "Mod repaus dezactivat pentru acest șantier · notificări permanente",
     range: "{{from}} – {{to}}",

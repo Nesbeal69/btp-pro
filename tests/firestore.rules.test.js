@@ -96,7 +96,7 @@ test.beforeEach(async () => {
     const companyProfiles = {
       'company-admin': { companyId: 'company-a', companyRole: 'company_admin' },
       'company-admin-other': { companyId: 'company-b', companyRole: 'company_admin' },
-      'conductor-a': { companyId: 'company-a', companyRole: 'conducteur_travaux' },
+      'conductor-a': { companyId: 'company-a', companyRole: 'company_admin' },
       'conductor-b': { companyId: 'company-a', companyRole: 'conducteur_travaux' },
     };
 
@@ -1683,7 +1683,7 @@ test('companies are readable by their admin only; Stripe data and event log are 
   const as = uid => testEnv.authenticatedContext(uid).firestore();
   await assertSucceeds(getDoc(doc(as('company-admin'), 'companies', 'company-a')));
   // Conducteur de la même entreprise, administrateur d'une autre, membres et chantier : refusés.
-  for (const uid of ['conductor-a', 'company-admin-other', 'admin-a', 'worker-a']) {
+  for (const uid of ['conductor-b', 'company-admin-other', 'admin-a', 'worker-a']) {
     await assertFails(getDoc(doc(as(uid), 'companies', 'company-a')));
   }
   await assertFails(getDocs(collection(as('company-admin'), 'companies')));
@@ -1693,7 +1693,7 @@ test('companies are readable by their admin only; Stripe data and event log are 
   await assertFails(setDoc(doc(as('company-admin'), 'stripeEvents', 'evt_2'), { type: 'x' }));
   // Le profil ne peut pas s'attribuer une entreprise ni le rôle d'administrateur d'entreprise.
   await assertFails(updateDoc(doc(as('worker-a'), 'users', 'worker-a'), { companyId: 'company-a', companyRole: 'company_admin' }));
-  await assertFails(updateDoc(doc(as('conductor-a'), 'users', 'conductor-a'), { companyRole: 'company_admin' }));
+  await assertFails(updateDoc(doc(as('conductor-b'), 'users', 'conductor-b'), { companyRole: 'company_admin' }));
 });
 
 test('Essentiel chantier: Pro-only roles, team leads and direct team creation are refused to the browser', async () => {
@@ -1975,7 +1975,7 @@ test('project team list query is readable by admins and coordination roles', asy
   assert.deepEqual(await listTeams('direction-office'), ['team-a', 'team-b', 'team-c']);
 });
 
-test('company admins and assigned conductors receive project-admin permissions only in scope', async () => {
+test('company admins receive project-admin permissions only in scope, the retired conductor role none', async () => {
   const companyAdminDb = testEnv.authenticatedContext('company-admin').firestore();
   const otherCompanyAdminDb = testEnv.authenticatedContext('company-admin-other').firestore();
   const assignedConductorDb = testEnv.authenticatedContext('conductor-a').firestore();
@@ -3441,7 +3441,6 @@ test('outillage cloisonné : en attente bloqué, compagnon limité à ses outils
   const conductor = ctx('conductor-a');
   await assertSucceeds(equipment(conductor, where('projectCode', '==', projectCode)));
   assert.deepEqual(ids(await assertSucceeds(equipment(conductor, where('projectCode', '==', 'SITE-2')))), ['site-2-tool', 'tool-site-2']);
-  await assertFails(equipment(conductor, where('companyId', '==', 'company-a'), where('locationType', '==', 'depot')));
 
   // Gestionnaire outillage désigné et administrateur : tout le parc du chantier, anciens outils compris.
   assert.ok(ids(await assertSucceeds(equipment(ctx('equipment-manager'), where('projectCode', '==', projectCode)))).includes('other-team-b'));

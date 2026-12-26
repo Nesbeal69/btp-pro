@@ -23,11 +23,11 @@ const Group = ({ Icon, title, children }) => (
 const GRID = 'grid grid-cols-2 gap-x-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs';
 
 // Alertes reçues par onglet. `value` : fiche en cours de saisie ; `onPatch` reçoit les champs changés.
-export function NotifTabFields({ t, value, onPatch }) {
+export function NotifTabFields({ t, value, onPatch, office = false }) {
   return (
     <Group Icon={Bell} title={t('memberForm.notifTabs')}>
       <div className={GRID}>
-        {TABS.map(([tab, label]) => (
+        {TABS.filter(([tab]) => !office || tab !== 'pointage').map(([tab, label]) => (
           <Check key={tab} label={t(label)} checked={value.notifTabs?.[tab] ?? true} onChange={checked => onPatch({ notifTabs: { ...value.notifTabs, [tab]: checked } })} />
         ))}
       </div>
@@ -36,8 +36,9 @@ export function NotifTabFields({ t, value, onPatch }) {
 }
 
 // Droits par module, tels qu'enregistrés. `lead` : chef d'équipe avec une équipe, à qui les règles ouvrent tout son
-// périmètre quelles que soient les cases ; elles ne sont donc pas proposées.
-export function AccessRightFields({ t, value, onPatch, lead = false }) {
+// périmètre quelles que soient les cases ; elles ne sont donc pas proposées. `office` : bureau, sans Pointage
+// (rien à saisir ni à valider) ; le droit enregistré n'est pas modifié.
+export function AccessRightFields({ t, value, onPatch, lead = false, office = false }) {
   if (lead) {
     return (
       <Group Icon={Shield} title={t('memberForm.accessTabs')}>
@@ -48,7 +49,7 @@ export function AccessRightFields({ t, value, onPatch, lead = false }) {
   return (
     <Group Icon={Shield} title={t('memberForm.accessTabs')}>
       <div className={GRID}>
-        {RIGHTS.map(([field, label]) => <Check key={field} label={t(label)} checked={value[field] === true} onChange={checked => onPatch({ [field]: checked })} />)}
+        {RIGHTS.filter(([field]) => !office || field !== 'canViewPointage').map(([field, label]) => <Check key={field} label={t(label)} checked={value[field] === true} onChange={checked => onPatch({ [field]: checked })} />)}
       </div>
       <div className={GRID}>
         {CREATION_RIGHTS.map(([field, label]) => <Check key={field} label={t(label)} checked={value[field] === true} onChange={checked => onPatch({ [field]: checked })} />)}

@@ -9,7 +9,6 @@ import {
   buildRejection,
   buildValidation,
   buildWorkerSubmission,
-  countPendingReviews,
   splitPendingReviews,
   defaultHoursFor,
   entryFromRecord,
@@ -132,7 +131,6 @@ test('la synthèse repère oublis, demandes et absences sans compter une demande
   assert.equal(summary.counts.absences, 1);
   assert.equal(summary.totalHours, 16);
   assert.equal(summary.validatedHours, 16);
-  assert.equal(countPendingReviews(records), 2);
 });
 
 test('valeurs par défaut de saisie', () => {
@@ -180,6 +178,5 @@ test('rappel pointage : seules les journées des 7 derniers jours sont comptées
     { date: '2026-09-01', status: 'Présent', hours: 8, state: 'validated', isValidated: true },
   ];
   assert.deepEqual(splitPendingReviews(records, '2026-12-20'), { recent: 2, older: 2 });
-  assert.equal(countPendingReviews(records), 4);
   assert.deepEqual(splitPendingReviews([], '2026-12-20'), { recent: 0, older: 0 });
 });

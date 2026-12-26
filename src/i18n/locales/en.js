@@ -177,7 +177,7 @@ export default {
     accessRequestPending: 'Your request to join this site is already awaiting approval.',
     accessRequestSent: 'Request sent for site {{code}}. The site administrator must approve your access.',
     invalidProjectCode: 'Invalid site code or the request was denied. Check the code and try again.',
-    creatorActivationRequired: 'Creator account activation must be granted by the server. Contact an administrator.',
+    accessRequestFailed: 'Request not sent. Check your connection and try again.',
   },
   dashboard: {
     accessChecking: "Checking your access to the site…",
@@ -1151,6 +1151,7 @@ export default {
     attachmentLabel: 'Attachment',
   },
   planning: {
+    exportFailed: 'Could not export the schedule. Try again.',
     table: { slot: "Day / Slot", team: "Team", lot: "Trade / Unit", instruction: "Instructions", actions: "Actions", project: "Site", summary: "Summary of the period shown", sheets: "Work sheets", tasks: "Tasks", days: "Planned days", files: "PDF documents", search: "Search a name, trade or instruction", noMatch: "No sheet matches this search", noMatchHint: "Try another word or clear the search.", clearSearch: "Clear search", exportExcel: "Export to Excel", date: "Date", time: "Hours", people: "Workers", place: "Unit", category: "Trade", slotName: "Slot" },
     categories: {
       label: "Category (optional)",
@@ -1282,6 +1283,8 @@ export default {
     saveError: 'Could not create the snag. Please try again.',
     resolveError: 'Could not save the resolution. Please try again.',
     updateError: 'Could not update the snag. Please try again.',
+    archiveError: 'Could not archive the snag. Please try again.',
+    restoreError: 'Could not restore the snag. Please try again.',
     kpiUrgent: 'Urgent',
     kpiOpen: 'Open',
     kpiToday: 'Appointments today',
@@ -1692,7 +1695,7 @@ export default {
     },
     extraProjects: "Also assign to",
     endAt: "Assignment end",
-    endAtHint: "The assignment stays in the history after it ends.",
+    endAtHint: "Access opens as soon as you approve. The assignment stays in the history after it ends.",
     endAtRequired: "Enter an end date (today or later).",
     missionQuota: "Essentiel plan: {{used}}/{{limit}} assignments in progress on this site (temps and externals).",
     missionQuotaFull: "Essentiel cap reached: {{limit}} assignments in progress. End an assignment or change plan.",
@@ -1763,7 +1766,7 @@ export default {
   },
   deleteAccount: {
     title: "Delete my account",
-    description: "Permanently erases your account and contact details. Time entries, claims and sign-offs already recorded stay with the site.",
+    description: "Permanently erases your account and contact details. Time entries, claims, sign-offs and safety talks already recorded stay with the site; your chat messages stay there without your name.",
     open: "Delete my account…",
     password: "Current password",
     confirm: "Delete permanently",
@@ -2177,11 +2180,6 @@ export default {
     codePlaceholder: "E.g. CHT-AB12CD",
     submit: "Send request",
   },
-  creatorAccess: {
-    title: "Become a site creator",
-    body: "Site creation must be enabled for your account. Contact an administrator to request it.",
-    request: "Request activation",
-  },
   confirmActions: {
     unsentTitle: "Some entries have not been sent yet",
     unsentBody: "This device could not reach the server. If you sign out now, these entries will be lost.",
@@ -2530,6 +2528,7 @@ export default {
     resetDone: "Default hours restored.",
     saveError: "Unable to save the site working hours. Please try again.",
     errors: { dayOrder: "End must be after start.", noWorkingDay: "Select at least one working day.", lunchStart: "Invalid break start time.", breakMinutes: "The break must last between 0 and 120 minutes." },
+    restModeSaveError: 'Rest mode was not changed. Check your connection and try again.',
     restModeHours: "Hours applied: {{hours}}",
     restModeProjectOff: "Quiet mode disabled for this site · notifications always on",
     range: "{{from}} – {{to}}",

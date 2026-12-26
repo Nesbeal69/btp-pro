@@ -5,10 +5,7 @@ export const PROJECT_MODES = Object.freeze({
 
 export const PROJECT_TEAM_COLLECTION = 'chantier_teams';
 
-export const COMPANY_ROLES = Object.freeze([
-  'company_admin',
-  'conducteur_travaux',
-]);
+export const COMPANY_ROLES = Object.freeze(['company_admin']);
 
 export const TERRAIN_ROLES = Object.freeze([
   'chef_equipe',
@@ -182,22 +179,6 @@ export function hasProjectTabPermission(user = {}, tabName) {
   const u = asObject(user);
   const permissionField = TAB_PERMISSION_FIELDS[tabName];
   return permissionField ? u[permissionField] !== false : true;
-}
-
-export function buildProjectTeamFields({ projectCode, name, createdByUid } = {}) {
-  const normalizedProjectCode = normalizeProjectCode(projectCode);
-  const normalizedName = typeof name === 'string' ? name.trim() : '';
-  const normalizedCreatorUid = cleanId(createdByUid);
-  if (!normalizedProjectCode) throw new TypeError('projectCode must be a non-empty string');
-  if (!normalizedName) throw new TypeError('name must be a non-empty string');
-  if (!normalizedCreatorUid) throw new TypeError('createdByUid must be a non-empty user uid');
-
-  return {
-    projectCode: normalizedProjectCode,
-    name: normalizedName,
-    createdByUid: normalizedCreatorUid,
-    status: 'active',
-  };
 }
 
 export function normalizeProjectTeam(team = {}, teamId) {
@@ -440,7 +421,7 @@ export function filterProjectPlansForTeam(records, {
 }
 
 /**
- * Project documents use mode/ownerId/companyId/conductorIds.
+ * Project documents use mode/ownerId/companyId.
  * Legacy records infer their mode from companyId and ownerId from createdByUid.
  */
 export function normalizeProjectScope(project = {}) {
@@ -450,18 +431,12 @@ export function normalizeProjectScope(project = {}) {
   const mode = explicitMode === PROJECT_MODES.COMPANY || explicitMode === PROJECT_MODES.INDIVIDUAL
     ? explicitMode
     : companyId ? PROJECT_MODES.COMPANY : PROJECT_MODES.INDIVIDUAL;
-  const conductorIds = uniqueIds(
-    Array.isArray(p.conductorIds)
-      ? p.conductorIds
-      : [p.conductorId]
-  );
 
   return {
     ...p,
     mode,
     ownerId: cleanId(p.ownerId) || cleanId(p.createdByUid) || null,
     companyId: companyId || null,
-    conductorIds,
   };
 }
 
@@ -482,37 +457,6 @@ export function isCompanyChantier(project, { companyId, ownerUid } = {}) {
 // Compteur « Chantiers accessibles » : chantiers de l'entreprise parmi ceux où l'utilisateur a accès.
 export function companyChantiers(projects, company = {}) {
   return (Array.isArray(projects) ? projects : []).filter(project => isCompanyChantier(project, company));
-}
-
-export function buildProjectScopeFields({
-  mode = PROJECT_MODES.INDIVIDUAL,
-  ownerId,
-  companyId,
-  conductorIds = [],
-} = {}) {
-  const normalizedOwnerId = cleanId(ownerId);
-  const normalizedCompanyId = cleanId(companyId);
-  if (!normalizedOwnerId) throw new TypeError('ownerId must be a non-empty user uid');
-  if (![PROJECT_MODES.INDIVIDUAL, PROJECT_MODES.COMPANY].includes(mode)) {
-    throw new TypeError(`Unsupported project mode: ${mode}`);
-  }
-  if (mode === PROJECT_MODES.COMPANY && !normalizedCompanyId) {
-    throw new TypeError('companyId is required for company projects');
-  }
-  if (mode === PROJECT_MODES.INDIVIDUAL && normalizedCompanyId) {
-    throw new TypeError('companyId is not used for individual projects');
-  }
-
-  const fields = {
-    mode,
-    ownerId: normalizedOwnerId,
-    createdByUid: normalizedOwnerId,
-  };
-  if (mode === PROJECT_MODES.COMPANY) {
-    fields.companyId = normalizedCompanyId;
-    fields.conductorIds = uniqueIds([normalizedOwnerId, ...conductorIds]);
-  }
-  return fields;
 }
 
 export function buildProjectMembershipFields({
@@ -569,8 +513,8 @@ export function hasFullProjectAdminRights(project, user, membership = {}) {
 // sans rôle d'entreprise ni compte créateur : inutile alors de l'attendre avant de lire les données du chantier.
 export function roleDependsOnProject(user, membership) {
   if (normalizeRoleToken(membership?.chantierRole) === 'admin'
-    || normalizeTerrainRole(membership?.terrainRole) === 'direction_chantier') return getCompanyRole(user) === 'conducteur_travaux';
-  return ['company_admin', 'conducteur_travaux'].includes(getCompanyRole(user))
+    || normalizeTerrainRole(membership?.terrainRole) === 'direction_chantier') return false;
+  return getCompanyRole(user) === 'company_admin'
     || ['creator', 'enterprise'].includes(user?.accountTier) || user?.canCreateChantiers === true;
 }
 
@@ -597,20 +541,7 @@ export function canManageProjectScope(project, user, membership = {}) {
 
   if (scope.mode === PROJECT_MODES.COMPANY) {
     const sameCompany = scope.companyId && cleanId(user.companyId) === scope.companyId;
-    if (getCompanyRole(user) === 'company_admin' && sameCompany) return true;
-
-    return (
-      (
-        sameCompany
-        && getCompanyRole(user) === 'conducteur_travaux'
-        && (
-          scope.ownerId === userId
-          || scope.conductorIds.includes(userId)
-          || (approvedMembership && normalizeRoleToken(m.chantierRole) === 'conducteur_travaux')
-        )
-      )
-      || hasProjectAdminMembership
-    );
+    return Boolean(getCompanyRole(user) === 'company_admin' && sameCompany) || hasProjectAdminMembership;
   }
 
   return scope.ownerId === userId || hasProjectAdminMembership;

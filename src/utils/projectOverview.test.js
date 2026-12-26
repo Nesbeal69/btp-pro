@@ -7,10 +7,10 @@ const member = (uid, extra = {}) => ({ userUid: uid, projectCode: 'CUR', status:
 test('membres : approuvés du chantier, une fois chacun, responsables d’abord', () => {
   const people = projectPeople([
     member('zoe'), member('ana'), member('bob', { terrainRole: 'direction_chantier' }), member('adm', { chantierRole: 'admin' }),
-    member('cond', { chantierRole: 'conducteur_travaux' }), member('ana'), member('wait', { status: 'pending' }), member('else', { projectCode: 'OTHER' }), { status: 'approved' },
+    member('cond', { terrainRole: 'bureau_coordination' }), member('ana'), member('wait', { status: 'pending' }), member('else', { projectCode: 'OTHER' }), { status: 'approved' },
   ], 'cur');
-  assert.deepEqual(people.map(person => person.uid), ['adm', 'cond', 'bob', 'ana', 'zoe']);
-  assert.deepEqual(projectLeads(people).map(person => person.uid), ['adm', 'cond', 'bob']);
+  assert.deepEqual(people.map(person => person.uid), ['adm', 'bob', 'cond', 'ana', 'zoe']);
+  assert.deepEqual(projectLeads(people).map(person => person.uid), ['adm', 'bob', 'cond']);
   assert.equal(people[0].initial, 'AX');
   assert.deepEqual(projectPeople(null, 'CUR'), []);
 });

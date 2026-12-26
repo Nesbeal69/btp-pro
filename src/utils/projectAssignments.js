@@ -102,24 +102,3 @@ export function assignmentFields({ type, startAt = '', endAt = '' }) {
     endAt: type === 'permanent' ? null : (endAt || null),
   };
 }
-
-// Vivier de l'entreprise : entrées enregistrées, plus le propriétaire et les administrateurs délégués
-// (anciennes entreprises sans `staff`) comme administrateurs actifs.
-export function companyStaff(company) {
-  const staff = company?.staff && typeof company.staff === 'object' ? company.staff : {};
-  const entries = new Map(Object.entries(staff)
-    .filter(([uid, entry]) => clean(uid) && entry && typeof entry === 'object')
-    .map(([uid, entry]) => [uid, {
-      uid,
-      role: STAFF_ROLES.includes(clean(entry.role)) ? clean(entry.role) : 'employee',
-      status: STAFF_STATUSES.includes(clean(entry.status)) ? clean(entry.status) : 'active',
-      name: clean(entry.name),
-      since: clean(entry.since) || null,
-    }]));
-  const admins = [clean(company?.ownerUid), ...(Array.isArray(company?.adminUids) ? company.adminUids.map(clean) : [])];
-  for (const uid of admins) {
-    if (uid && !entries.has(uid)) entries.set(uid, { uid, role: 'admin', status: 'active', name: '', since: null });
-  }
-  return [...entries.values()];
-}
-

@@ -37,7 +37,7 @@ async function seedWorld() {
     [ids.admX]: { companyId: x, companyRole: "company_admin" },
     [ids.admY]: { companyId: y, companyRole: "company_admin" },
     [ids.mgr]: {},
-    [ids.cond]: { companyId: x, companyRole: "conducteur_travaux" },
+    [ids.cond]: {},
     [ids.comp]: {},
     [ids.lead]: {},
   };
@@ -46,12 +46,12 @@ async function seedWorld() {
   }
   await db.doc(`companies/${x}`).set({ ownerUid: ids.admX, scope: "company" });
   await db.doc(`companies/${y}`).set({ ownerUid: ids.admY, scope: "company" });
-  await db.doc(`chantiers/${a}`).set({ code: a, status: "active", billingPlan: "pro", mode: "company", companyId: x, createdByUid: ids.admX, conductorIds: [ids.cond] });
+  await db.doc(`chantiers/${a}`).set({ code: a, status: "active", billingPlan: "pro", mode: "company", companyId: x, createdByUid: ids.admX });
   await db.doc(`chantiers/${b}`).set({ code: b, status: "active", billingPlan: "pro", mode: "company", companyId: y, createdByUid: ids.admY });
   await member(ids.admX, a, { chantierRole: "admin" });
   await member(ids.admY, b, { chantierRole: "admin" });
   await member(ids.mgr, a, { canManageEquipment: true });
-  await member(ids.cond, a, { chantierRole: "conducteur_travaux" });
+  await member(ids.cond, a, { terrainRole: "direction_chantier" });
   await member(ids.comp, a);
   await member(ids.lead, a, { terrainRole: "chef_equipe", teamId: "t1" });
   return { x, y, a, b, ids, as: Object.fromEntries(Object.entries(ids).map(([key, uid]) => [key, as(uid)])) };

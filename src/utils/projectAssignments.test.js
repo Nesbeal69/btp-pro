@@ -27,11 +27,6 @@ const requests = [
   { extraProjectCodes: Array.from({ length: 11 }, (_, index) => `CHT-${index}AAAA`) },
   { type: 'chef' },
 ];
-const companies = [
-  {},
-  { ownerUid: 'o', adminUids: ['d', 'o'] },
-  { ownerUid: 'o', staff: { w: { role: 'foreman', status: 'suspended', name: ' Nom ' }, x: { role: 'boss', status: '?' }, y: null } },
-];
 
 test('copie navigateur alignée sur le serveur', () => {
   for (const key of ['ASSIGNMENT_TYPES', 'SEAT_TYPES', 'STAFF_ROLES', 'STAFF_STATUSES', 'MAX_EXTRA_PROJECTS']) {
@@ -43,7 +38,6 @@ test('copie navigateur alignée sur le serveur', () => {
     assert.equal(client.countsAsMission(member), server.countsAsMission(member));
   }
   for (const request of requests) assert.deepEqual(client.parseAssignmentRequest(request), server.parseAssignmentRequest(request));
-  for (const company of companies) assert.deepEqual(client.companyStaff(company), server.companyStaff(company));
   for (const type of ['permanent', 'interim']) {
     assert.deepEqual(client.assignmentFields({ type, startAt: '2026-03-02', endAt: '2026-04-30' }),
       server.assignmentFields({ type, startAt: '2026-03-02', endAt: '2026-04-30' }));

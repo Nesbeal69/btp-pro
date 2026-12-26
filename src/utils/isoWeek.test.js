@@ -5,15 +5,12 @@ import {
   isoWeekDates,
   isoWeekOf,
   isoWeekStart,
-  isoWeeksInYear,
   isoWeekday,
   sameIsoWeek,
   shiftIsoWeek,
 } from './isoWeek.js';
 
 test('2026 compte 53 semaines ISO et la semaine 53 déborde sur janvier 2027', () => {
-  assert.equal(isoWeeksInYear(2026), 53);
-  assert.equal(isoWeeksInYear(2027), 52);
   assert.deepEqual(isoWeekOf('2026-12-28'), { year: 2026, week: 53 });
   assert.deepEqual(isoWeekOf('2027-01-01'), { year: 2026, week: 53 });
   assert.deepEqual(isoWeekOf('2027-01-03'), { year: 2026, week: 53 });

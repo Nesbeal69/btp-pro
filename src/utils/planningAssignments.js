@@ -9,9 +9,6 @@ export function plansForDay(plans, { date, canViewAll = false, ...scope }) {
   return canViewAll ? dayPlans : filterProjectPlansForUser(dayPlans, scope);
 }
 
-// Tâche adressée à toute une équipe, et non à une personne.
-export const isTeamWidePlan = plan => Boolean(plan?.teamId) && planSelectedIds(plan).includes('all');
-
 export function planRecipientName(plan) {
   return Array.isArray(plan?.assignedUserNames) && plan.assignedUserNames.length
     ? plan.assignedUserNames.filter(Boolean).join(', ')
