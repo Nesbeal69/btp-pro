@@ -10,7 +10,11 @@ const STEPS = Object.freeze({
   join: ['path', 'join', 'contact', 'password'],
   create: ['path', 'usage', 'site', 'contact', 'password'],
 });
-export const signupSteps = type => STEPS[type] || STEPS.join;
+// Compte Google : pas de mot de passe à choisir, la dernière étape ne garde que les conditions.
+export const signupSteps = (type, google = false) => {
+  const steps = STEPS[type] || STEPS.join;
+  return google ? steps.map(id => (id === 'password' ? 'terms' : id)) : steps;
+};
 export const SIGNUP_PARAM = 'inscription';
 export const MIN_PASSWORD_LENGTH = 6;
 
@@ -21,6 +25,7 @@ export const EMPTY_SIGNUP = Object.freeze({
   siteName: '', siteCity: '', siteType: '', siteRole: '',
   firstName: '', lastName: '', phone: '', sharePhone: true, email: '',
   password: '', acceptTerms: false,
+  google: false, // session Google ouverte, inscription à terminer (App.jsx)
 });
 
 // Rôle déclaré par le créateur du chantier. `specialty` est un simple libellé affiché sur sa fiche :
@@ -56,7 +61,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Erreurs d'une étape : { champ: motif }, traduites par « signup.errors.<motif> ».
 export function signupStepErrors(step, form) {
   const errors = {};
-  const id = signupSteps(form.type)[step - 1];
+  const id = signupSteps(form.type, form.google)[step - 1];
   if (id === 'path') {
     if (!['join', 'create'].includes(form.type)) errors.type = 'choose';
   } else if (id === 'usage') {
@@ -83,6 +88,8 @@ export function signupStepErrors(step, form) {
   } else if (id === 'password') {
     if (!form.password) errors.password = 'required';
     else if (form.password.length < MIN_PASSWORD_LENGTH) errors.password = 'passwordShort';
+    if (!form.acceptTerms) errors.acceptTerms = 'terms';
+  } else if (id === 'terms') {
     if (!form.acceptTerms) errors.acceptTerms = 'terms';
   }
   return errors;
@@ -113,8 +120,8 @@ const ERROR_STEPS = Object.freeze({
   'auth.errors.emailInUse': 'contact',
   'auth.errors.invalidEmail': 'contact',
 });
-export function stepForSignupError(key, type) {
-  const steps = signupSteps(type);
+export function stepForSignupError(key, type, google = false) {
+  const steps = signupSteps(type, google);
   return steps.indexOf(ERROR_STEPS[key]) + 1 || steps.length;
 }
 

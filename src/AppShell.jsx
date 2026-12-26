@@ -186,6 +186,7 @@ function Shell() {
             onTogglePassword: () => guest.setShowRegPassword(value => !value),
             onSubmit: send('handleRegister'),
           }}
+          google={{ ready: ready && Boolean(App), onContinue: send('handleGoogle'), onCancel: send('handleGoogleCancel') }}
           onOpenLegal={openLegalDocument}
           onBackToLogin={() => { guest.setAuthMode('login'); guest.setAuthError(''); }}
           onOpenLanding={() => { pushAppPath(HOME_PATH); guest.setShowVitrine(true); }}

@@ -101,6 +101,7 @@ export default {
       roleHint: "Shown on your profile. You remain the site administrator.",
     },
     contact: { title: "Who are you?", subtitle: "These details identify your account to the team.", phone: "Mobile phone (optional)" },
+    terms: { title: "Last step", subtitle: "Accept the terms to create your account." },
     password: {
       title: "Secure your account", subtitle: "Last step: choose a password.",
       hint: "At least 6 characters, 12 recommended.", strength: "Strength:",
@@ -125,6 +126,15 @@ export default {
     createProjectHint: "Create a new site and become its administrator.",
     createProjectSubmit: "Create the site", yourDetails: "Your details",
     appCheckBlocked: "Security check failed. Open www.batirpluspro.com directly, turn off any ad blocker for this site, then try again.",
+    google: {
+      or: "or",
+      continue: "Continue with Google",
+      signedInAs: "Google account: {{email}}",
+      change: "Use another account",
+      blocked: "The Google window was blocked. Press the button again, or allow pop-ups for this site.",
+      passwordAccount: "This address already has an account with a password. Sign in with your email and password.",
+      unavailable: "Google sign-in is not available right now. Use your email and password.",
+    },
     errors: {
       initFailed: "Unable to start the sign-in services. You can try again by reloading the page.",
       servicesUnavailable: "Sign-in services are unavailable. Check your connection and try again.",
@@ -1777,6 +1787,8 @@ export default {
     busy: "Deleting…",
     passwordRequired: "Enter your current password.",
     wrongPassword: "Incorrect password.",
+    googleHint: "Google will ask you to confirm your account.",
+    googleFailed: "Google account not confirmed. Try again with the account you use to sign in.",
     owner: "This account manages a site or holds a subscription. Write to contact@batirpluspro.com to delete it.",
     failed: "The account was not deleted. Try again.",
     done: "Your account has been deleted.",

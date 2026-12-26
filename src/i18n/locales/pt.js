@@ -103,6 +103,7 @@ export default {
       roleHint: "Aparece na sua ficha. Continua a ser administrador da obra.",
     },
     contact: { title: "Quem é?", subtitle: "Estes dados identificam a sua conta junto da equipa.", phone: "Telemóvel (facultativo)" },
+    terms: { title: "Último passo", subtitle: "Aceite as condições para criar a sua conta." },
     password: {
       title: "Proteja a sua conta", subtitle: "Último passo: escolha uma palavra-passe.",
       hint: "Mínimo de 6 caracteres, 12 recomendados.", strength: "Robustez:",
@@ -127,6 +128,15 @@ export default {
     createProjectHint: "Criar uma nova obra e tornar-se o seu administrador.",
     createProjectSubmit: "Criar a obra", yourDetails: "Os seus dados",
     appCheckBlocked: "Não foi possível concluir a verificação de segurança. Abra www.batirpluspro.com diretamente, desative um eventual bloqueador de anúncios para este site e tente novamente.",
+    google: {
+      or: "ou",
+      continue: "Continuar com o Google",
+      signedInAs: "Conta Google: {{email}}",
+      change: "Mudar de conta",
+      blocked: "A janela do Google foi bloqueada. Prima novamente o botão ou autorize as janelas para este site.",
+      passwordAccount: "Este endereço já tem uma conta com palavra-passe. Inicie sessão com o seu e-mail e a sua palavra-passe.",
+      unavailable: "O início de sessão com o Google não está disponível de momento. Utilize o seu e-mail e a sua palavra-passe.",
+    },
     errors: {
       initFailed: "Não foi possível iniciar os serviços de ligação. Pode tentar novamente recarregando a página.",
       servicesUnavailable: "Os serviços de ligação não estão disponíveis. Verifique a sua ligação e tente novamente.",
@@ -1781,6 +1791,8 @@ export default {
     busy: "A eliminar…",
     passwordRequired: "Introduza a sua palavra-passe atual.",
     wrongPassword: "Palavra-passe incorreta.",
+    googleHint: "O Google vai pedir-lhe que confirme a sua conta.",
+    googleFailed: "Conta Google não confirmada. Tente novamente com a conta que utiliza para iniciar sessão.",
     owner: "Esta conta administra uma obra ou tem uma subscrição. Escreva para contact@batirpluspro.com para a eliminar.",
     failed: "A conta não foi eliminada. Tente novamente.",
     done: "A sua conta foi eliminada.",

@@ -103,6 +103,7 @@ export default {
       roleHint: "Apare pe fișa dvs. Rămâneți administratorul șantierului.",
     },
     contact: { title: "Cine sunteți?", subtitle: "Aceste date vă identifică contul în echipă.", phone: "Telefon mobil (opțional)" },
+    terms: { title: "Ultimul pas", subtitle: "Acceptați condițiile pentru a vă crea contul." },
     password: {
       title: "Securizați-vă contul", subtitle: "Ultimul pas: alegeți o parolă.",
       hint: "Minimum 6 caractere, 12 recomandate.", strength: "Nivel de siguranță:",
@@ -127,6 +128,15 @@ export default {
     createProjectHint: "Creați un șantier nou și deveniți administratorul lui.",
     createProjectSubmit: "Creează șantierul", yourDetails: "Datele dvs.",
     appCheckBlocked: "Verificarea de securitate a eșuat. Deschideți direct www.batirpluspro.com, dezactivați un eventual blocant de reclame pentru acest site, apoi încercați din nou.",
+    google: {
+      or: "sau",
+      continue: "Continuați cu Google",
+      signedInAs: "Cont Google: {{email}}",
+      change: "Schimbați contul",
+      blocked: "Fereastra Google a fost blocată. Apăsați din nou butonul sau permiteți ferestrele pentru acest site.",
+      passwordAccount: "Această adresă are deja un cont cu parolă. Conectați-vă cu e-mailul și parola.",
+      unavailable: "Conectarea cu Google nu este disponibilă momentan. Folosiți e-mailul și parola.",
+    },
     errors: {
       initFailed: "Serviciile de conectare nu au putut fi pornite. Puteți reîncerca reîncărcând pagina.",
       servicesUnavailable: "Serviciile de conectare nu sunt disponibile. Verificați conexiunea și reîncercați.",
@@ -1783,6 +1793,8 @@ export default {
     busy: "Se șterge…",
     passwordRequired: "Introduceți parola actuală.",
     wrongPassword: "Parolă incorectă.",
+    googleHint: "Google vă va cere să confirmați contul.",
+    googleFailed: "Contul Google nu a fost confirmat. Reîncercați cu contul folosit la conectare.",
     owner: "Acest cont administrează un șantier sau are un abonament. Scrieți la contact@batirpluspro.com pentru a-l șterge.",
     failed: "Contul nu a fost șters. Reîncercați.",
     done: "Contul dvs. a fost șters.",

@@ -6,7 +6,7 @@ import {
   SIGNUP_ROLES, isValidSignupCode, normalizeSignupCode, passwordStrength, signupStepErrors, signupSteps,
 } from '../utils/signupWizard';
 import { formatMobile, mobileFromEvent } from '../utils/phone';
-import { EmailInput, Field, PasswordInput, SubmitButton } from './AuthFields';
+import { EmailInput, Field, GoogleButton, PasswordInput, SubmitButton } from './AuthFields';
 import { checkboxClass, focusClass, inputClass, linkClass } from './authStyles';
 
 // Inscription guidée, une question par écran. Purement visuel : les réponses, l'étape et l'envoi à
@@ -222,16 +222,18 @@ function ContactStep({ t, form, update, errorOf }) {
           </span>
         </label>
       )}
-      <Field label={t('auth.email')} error={errorOf('email')}>
-        {field => <EmailInput {...field} t={t} value={form.email} onChange={email => update({ email })} />}
-      </Field>
+      {/* Compte Google : l'adresse est celle du compte ouvert, elle ne se modifie pas ici. */}
+      {!form.google && (
+        <Field label={t('auth.email')} error={errorOf('email')}>
+          {field => <EmailInput {...field} t={t} value={form.email} onChange={email => update({ email })} />}
+        </Field>
+      )}
     </>
   );
 }
 
 function SecurityStep({ t, form, update, errorOf, showPassword, onTogglePassword, onOpenLegal }) {
   const strength = passwordStrength(form.password);
-  const termsError = errorOf('acceptTerms');
   return (
     <>
       <div>
@@ -255,32 +257,39 @@ function SecurityStep({ t, form, update, errorOf, showPassword, onTogglePassword
           </div>
         )}
       </div>
-      <div>
-        <label className="flex min-h-10 cursor-pointer items-start gap-2.5 text-sm text-slate-900">
-          <input
-            type="checkbox"
-            checked={form.acceptTerms}
-            onChange={event => update({ acceptTerms: event.target.checked })}
-            aria-invalid={termsError ? true : undefined}
-            aria-describedby={termsError ? 'signup-terms-error' : undefined}
-            className={`mt-0.5 ${checkboxClass}`}
-          />
-          <span>{t('auth.acceptTerms')}</span>
-        </label>
-        {termsError && <p id="signup-terms-error" className="pl-6.5 text-[0.8125rem] font-medium text-red-700">{termsError}</p>}
-        <div className="flex flex-wrap gap-x-4 pl-6.5">
-          <button type="button" onClick={() => onOpenLegal('cgu')} className={`min-h-10 ${linkClass}`}>{t('auth.readTerms')}</button>
-          <button type="button" onClick={() => onOpenLegal('privacy')} className={`min-h-10 ${linkClass}`}>{t('auth.readPrivacy')}</button>
-        </div>
-      </div>
+      <TermsField t={t} form={form} update={update} errorOf={errorOf} onOpenLegal={onOpenLegal} />
     </>
   );
 }
 
+function TermsField({ t, form, update, errorOf, onOpenLegal }) {
+  const termsError = errorOf('acceptTerms');
+  return (
+    <div>
+      <label className="flex min-h-10 cursor-pointer items-start gap-2.5 text-sm text-slate-900">
+        <input
+          type="checkbox"
+          checked={form.acceptTerms}
+          onChange={event => update({ acceptTerms: event.target.checked })}
+          aria-invalid={termsError ? true : undefined}
+          aria-describedby={termsError ? 'signup-terms-error' : undefined}
+          className={`mt-0.5 ${checkboxClass}`}
+        />
+        <span>{t('auth.acceptTerms')}</span>
+      </label>
+      {termsError && <p id="signup-terms-error" className="pl-6.5 text-[0.8125rem] font-medium text-red-700">{termsError}</p>}
+      <div className="flex flex-wrap gap-x-4 pl-6.5">
+        <button type="button" onClick={() => onOpenLegal('cgu')} className={`min-h-10 ${linkClass}`}>{t('auth.readTerms')}</button>
+        <button type="button" onClick={() => onOpenLegal('privacy')} className={`min-h-10 ${linkClass}`}>{t('auth.readPrivacy')}</button>
+      </div>
+    </div>
+  );
+}
+
 // `notice` : message d'erreur du serveur, affiché sous le titre de l'étape.
-export default function SignupWizard({ t, register, notice, onOpenLegal }) {
+export default function SignupWizard({ t, register, google, notice, onOpenLegal }) {
   const { form, step, submitting } = register;
-  const steps = signupSteps(form.type);
+  const steps = signupSteps(form.type, form.google);
   const stepId = steps[step - 1];
   // Erreurs montrées seulement après un essai de passage à l'étape suivante, puis à jour à chaque saisie.
   const [checkedStep, setCheckedStep] = useState(0);
@@ -322,6 +331,12 @@ export default function SignupWizard({ t, register, notice, onOpenLegal }) {
         <h1 id={titleId} ref={titleRef} tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-900 outline-none sm:text-[1.75rem] sm:leading-9">{t(`signup.${stepId}.title`)}</h1>
         <p className="mt-1.5 text-[0.9375rem] leading-relaxed text-slate-600">{t(`signup.${stepId}.subtitle`)}</p>
         {notice && <div className="mt-5">{notice}</div>}
+        {form.google && (
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 rounded-lg bg-blue-50 px-3.5 py-2 text-sm text-slate-900 ring-1 ring-blue-200">
+            <span className="min-w-0 flex-1 wrap-anywhere">{t('auth.google.signedInAs', { email: form.email })}</span>
+            <button type="button" onClick={google.onCancel} disabled={submitting} className={`min-h-10 ${linkClass}`}>{t('auth.google.change')}</button>
+          </div>
+        )}
         <fieldset disabled={submitting} className="mt-6 min-w-0 space-y-5">
           {stepId === 'path' && <PathStep {...stepProps} titleId={titleId} />}
           {stepId === 'usage' && <UsageStep {...stepProps} titleId={titleId} />}
@@ -331,6 +346,7 @@ export default function SignupWizard({ t, register, notice, onOpenLegal }) {
           {stepId === 'password' && (
             <SecurityStep {...stepProps} showPassword={register.showPassword} onTogglePassword={register.onTogglePassword} onOpenLegal={onOpenLegal} />
           )}
+          {stepId === 'terms' && <TermsField {...stepProps} onOpenLegal={onOpenLegal} />}
         </fieldset>
         <div className="mt-7 flex gap-3">
           {step > 1 && (
@@ -344,6 +360,7 @@ export default function SignupWizard({ t, register, notice, onOpenLegal }) {
               : t(submitting ? 'signup.creating' : 'signup.finish')}
           </SubmitButton>
         </div>
+        {stepId === 'path' && !form.google && <div className="mt-5"><GoogleButton t={t} ready={google.ready} onClick={google.onContinue} disabled={submitting} /></div>}
       </form>
     </div>
   );
