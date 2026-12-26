@@ -1,4 +1,5 @@
-// Photos de mise à jour d'une réclamation : le passage ne garde que le chemin. Lues seulement dans l'historique du lieu ouvert.
+// Photos d'une réclamation (problème signalé, puis passages) : Firestore ne garde que le chemin.
+// Lues seulement dans la fiche (photo du signalement) et dans l'historique du lieu ouvert.
 import { readBlob, uploadOnce } from '../../utils/lazyStorage';
 
 export const reclamationPhotoPath = (projectCode, reclamationId, photoId) => `reclamations/${projectCode}/${reclamationId}/${photoId}.jpg`;

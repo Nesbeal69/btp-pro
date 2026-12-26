@@ -38,6 +38,7 @@ export const SecurityPage = lazyView(loadSecurity, 'default', PAGE);
 export const RequestsPage = lazyView(loadRequests, 'default', PAGE);
 export const ReclamationsPage = lazyView(loadReclamations, 'ReclamationsPage', PAGE);
 export const ReclamationUpdateSheet = lazyView(loadReclamations, 'ReclamationUpdateSheet');
+export const ReclamationPhotoField = lazyView(loadReclamations, 'ReclamationPhotoField');
 
 export const EquipmentModeGate = lazyView(loadEquipment, 'EquipmentModeGate', PAGE);
 export const EquipmentTab = lazyView(loadEquipment, 'EquipmentTab', PAGE);

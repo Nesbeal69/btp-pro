@@ -24,7 +24,7 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [photoTaken, setPhotoTaken] = useState(false);
+  const [photosTaken, setPhotosTaken] = useState([]);
   const buildingsId = useId();
   const latest = useRef(initial);
   const dirty = useRef(false);
@@ -33,19 +33,20 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
   progress.current ||= { revision: initial.revision, uploaded: new Set(), photos: photosOf(initial).map(photo => photo.path) };
   const locked = readOnly || quitus.status === 'signed';
 
-  const change = update => {
+  // `prefill` : contenu proposé d'office, qui ne suffit pas à enregistrer un brouillon.
+  const change = (update, prefill = false) => {
     const next = update(latest.current);
     latest.current = next;
-    dirty.current = true;
+    if (!prefill) dirty.current = true;
     setQuitus(next);
   };
-  const setAnswer = (id, value) => change(current => {
+  const setAnswer = (id, value, prefill) => change(current => {
     const answer = typeof value === 'function' ? value(current.answers[id]) : value;
     return {
       ...current,
       answers: { ...current.answers, [id]: Array.isArray(answer) ? answer.map(photo => (photo.path ? photo : { ...photo, path: photoPath(projectCode, current.id, photo.id) })) : answer },
     };
-  });
+  }, prefill);
 
   // Un enregistrement à la fois : le suivant attend, sinon la révision serait dépassée.
   const save = useCallback(signing => {
@@ -133,12 +134,30 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
     doc.save(`quitus-${name || 'document'}.pdf`);
   });
 
-  // Copie de la photo de la réclamation dans ce quitus : elle est figée avec lui à la signature.
-  const photoTarget = !locked && origin?.photo ? photoField(quitus, origin.photo.after) : null;
-  const takePhoto = () => act('photo', async () => {
-    const blob = origin.photo.blob || await api.readPhoto(origin.photo.path);
-    setAnswer(photoTarget.id, current => [...(current || []), { id: newId(), blob }].slice(0, LIMITS.photos));
-    setPhotoTaken(true);
+  // Copie des photos de la réclamation dans ce quitus : elles sont figées avec lui à la signature.
+  const originPhotos = locked || !origin ? [] : [
+    { id: 'report', label: 'quitus.takePhoto', photo: origin.reportPhoto },
+    { id: 'visit', label: 'quitus.takeVisitPhoto', photo: origin.photo },
+  ].flatMap(source => {
+    const target = source.photo && photoField(quitus, source.photo.after);
+    return target ? [{ ...source, target, taken: photosTaken.includes(source.id) }] : [];
+  })
+    // Brouillon repris : la photo du signalement y est sans doute déjà si « Photos avant » est rempli.
+    .filter(source => source.id !== 'report' || source.taken || !quitus.answers?.[source.target.id]?.length);
+  const copyPhoto = async ({ id, photo, target }, prefill) => {
+    const blob = photo.blob || await api.readPhoto(photo.path);
+    setAnswer(target.id, current => [...(current || []), { id: newId(), blob }].slice(0, LIMITS.photos), prefill);
+    setPhotosTaken(current => [...current, id]);
+  };
+  const takePhoto = source => act('photo', () => copyPhoto(source));
+
+  // Nouveau quitus : la photo du signalement va d'office dans « Photos avant ». Illisible (réseau) : le bouton reste.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    const report = originPhotos.find(source => source.id === 'report');
+    if (prefilled.current || initial.revision || !report) return;
+    prefilled.current = true;
+    act('photo', () => copyPhoto(report, true).catch(failure => console.warn('Photo de la réclamation non reprise :', failure)));
   });
 
   const missing = new Set(showMissing && !locked ? missingFields(quitus).map(item => item.id) : []);
@@ -164,9 +183,9 @@ export default function QuitusFill({ t, locale, api, db, projectCode, projectNam
         <div data-quitus-origin className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
           <p className="font-bold">{origin.label}</p>
           {origin.observation && <p className="line-clamp-4 whitespace-pre-wrap break-words">{origin.observation}</p>}
-          {photoTarget && (photoTaken
-            ? <p role="status" className="font-semibold">{t('quitus.photoTaken', { name: photoTarget.label })}</p>
-            : <button type="button" disabled={Boolean(busy)} onClick={takePhoto} className={CANCEL_BUTTON}>{busy === 'photo' ? spinner : <Camera className="h-4 w-4" aria-hidden="true" />}{t('quitus.takePhoto')}</button>)}
+          {originPhotos.map(source => (source.taken
+            ? <p key={source.id} role="status" className="font-semibold">{t('quitus.photoTaken', { name: source.target.label })}</p>
+            : <button key={source.id} type="button" disabled={Boolean(busy)} onClick={() => takePhoto(source)} className={`${CANCEL_BUTTON} mr-2`}>{busy === 'photo' ? spinner : <Camera className="h-4 w-4" aria-hidden="true" />}{t(source.label)}</button>))}
         </div>
       )}
 

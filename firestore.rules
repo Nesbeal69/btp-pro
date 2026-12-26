@@ -2630,8 +2630,10 @@ service cloud.firestore {
         return data.keys().hasOnly([
             'building', 'apartment', 'floor', 'clientName', 'observation', 'urgency', 'hasRdv', 'rdvDate',
             'rdvTime', 'projectCode', 'teamId', 'targetTeamIds', 'scopeType', 'createdByUid', 'createdBy',
-            'status', 'createdAt', 'passages'
+            'status', 'createdAt', 'passages', 'photoPath'
           ])
+          // Photo du signalement : dans le dossier Storage de cette réclamation, jamais modifiée ensuite.
+          && (!('photoPath' in data) || data.photoPath.matches('reclamations/' + data.projectCode + '/' + documentId + '/[A-Za-z0-9-]+[.]jpg'))
           && optionalText(data, 'building', 200)
           && optionalText(data, 'apartment', 200)
           && optionalText(data, 'floor', 200)

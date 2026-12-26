@@ -151,6 +151,9 @@ test('quitus lié : badge partout, bouton dans la fiche selon les droits, photo 
   const open = detail(linked);
   assert.ok(open.includes('complaints.quitus.open') && open.includes('complaints.quitus.signed') && !open.includes('animate-spin'));
   assert.ok(renderToStaticMarkup(React.createElement(History, { t, locale: 'fr-FR', entries: unitHistory([linked], [], linked), currentId: 'a', onOpen: noop, onClose: noop })).includes('animate-spin'));
+  // Photo jointe au signalement : visible dès la fiche.
+  assert.ok(detail(rec('b', '2', { photoPath: 'reclamations/C/b/p.jpg' })).includes('complaints.reportPhoto'));
+  assert.ok(!detail(rec('b', '2')).includes('complaints.reportPhoto'));
   assert.ok(detail(rec('b', '2')).includes('complaints.quitus.create'));
   assert.ok(detail(rec('b', '2', { quitusId: 'q', quitusStatus: 'draft' })).includes('complaints.quitus.draft'));
   assert.ok(!detail(rec('b', '2'), readOnly).includes('data-complaint-quitus'));
@@ -180,6 +183,10 @@ test('origine d’un quitus : référence, lieu et photo la plus récente, ou ce
   const blob = {};
   assert.equal(origin.reclamationOrigin(item, { t, photoBlob: blob }).photo.blob, blob);
   assert.equal(origin.reclamationOrigin(rec('x', '1'), { t }).photo, null);
+  // Photo du signalement : toujours « avant », à part de celle d'une intervention.
+  assert.equal(made.reportPhoto, null);
+  const reported = origin.reclamationOrigin({ ...item, photoPath: 'signalement' }, { t, photoBlob: blob, photoStatus: 'Fait' });
+  assert.deepEqual([reported.reportPhoto, reported.photo.after], [{ path: 'signalement', after: false }, true]);
 });
 
 test('agenda et états vides', () => {

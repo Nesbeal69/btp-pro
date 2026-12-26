@@ -288,6 +288,19 @@ test('réclamation : aucun lien à la création, rien sur un chantier archivé',
   await assertFails(createLinked('w1'));
 });
 
+test('réclamation créée avec une photo : seulement dans son propre dossier, chemin figé ensuite', async () => {
+  const claim = { projectCode: CODE, status: 'À faire', observation: 'x', createdBy: 'A', createdByUid: 'adm', teamId: null, targetTeamIds: [], scopeType: 'project', passages: [] };
+  const create = (id, photoPath) => setDoc(doc(as('adm'), 'reclamations', id), { ...claim, photoPath });
+  for (const path of [`reclamations/${CODE}/autre/a.jpg`, 'reclamations/AUTRE/p1/a.jpg', `quitus/${CODE}/p1/a.jpg`, `reclamations/${CODE}/p1/../a.jpg`, 'https://exemple.fr/a.jpg', '', 3, null]) {
+    await assertFails(create('p1', path));
+  }
+  const path = `reclamations/${CODE}/p1/0a1b-2c.jpg`;
+  await assertSucceeds(create('p1', path));
+  await assertSucceeds(uploadBytes(ref(files('adm'), path), new Uint8Array([1]), { contentType: 'image/jpeg' }));
+  await assertFails(updateDoc(doc(as('adm'), 'reclamations', 'p1'), { photoPath: `reclamations/${CODE}/p1/b.jpg` }));
+  await assertSucceeds(updateDoc(doc(as('adm'), 'reclamations', 'p1'), { observation: 'y' }));
+});
+
 test('dossier des réclamations : réglé par un responsable', async () => {
   const flag = (uid, value) => updateDoc(doc(as(uid), forms, 'f'), { forReclamations: value, updatedAt: serverTimestamp(), updatedBy: uid });
   await assertFails(flag('w1', true));

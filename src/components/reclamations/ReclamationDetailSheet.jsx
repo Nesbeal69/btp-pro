@@ -3,10 +3,12 @@ import { quitusState } from '../../utils/reclamationQuitus';
 import { appointmentOf, urgencyOf } from '../../utils/reclamations';
 import DeletionCountdown from '../ui/DeletionCountdown';
 import { Sheet } from '../ui/Sheet';
+import StoredPhoto from '../ui/StoredPhoto';
 import { deletionDate, deletionDay } from '../../utils/archiveExpiry';
 import { availabilityOf, shortTitle } from '../../utils/reclamationText';
 import { QuitusBadge, RdvBox, StatusBadge, Title, UrgencyBadge } from './ReclamationParts';
 import { placeLabel, reportedLabel } from './reclamationLabels';
+import { readReclamationPhoto } from './reclamationPhotos';
 import { CANCEL_BUTTON } from '../ui/focus';
 import { PRIMARY } from './reclamationStyle';
 
@@ -67,6 +69,7 @@ export default function ReclamationDetailSheet({ t, locale, today, item, archive
       <Section id="incident" Icon={AlertTriangle} tone="text-red-600" title={t('complaints.incident')}>
         <p className="break-words text-base font-bold leading-snug text-slate-950"><Title t={t} item={item} /></p>
         {fullText.replace(/[\s.]+$/, '') !== shortTitle(fullText) && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-900">{fullText}</p>}
+        {item.photoPath && <StoredPhoto path={item.photoPath} read={readReclamationPhoto} label={t('complaints.reportPhoto')} />}
       </Section>
       <Section id="contact" Icon={CalendarDays} tone="text-blue-600" title={t('complaints.availabilityContact')}>
         <RdvBox t={t} locale={locale} rdv={rdv} />
