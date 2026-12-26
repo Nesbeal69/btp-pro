@@ -1,21 +1,19 @@
 // Mise à jour d'une réclamation : statut, note, photo facultative et choix de clôture quand un quitus existe.
 // `draft` ({ id, status, details, photo }) appartient à App.jsx : il est gardé pendant la signature du quitus.
 // `quitusAction` : 'none' (pas d'accès), 'create' ou 'open'.
-import { useId, useRef, useState } from 'react';
-import { Camera, CheckCircle2, ClipboardSignature, Loader2, PenLine, TriangleAlert } from 'lucide-react';
+import { useId, useState } from 'react';
+import { CheckCircle2, ClipboardSignature, Loader2, PenLine, TriangleAlert } from 'lucide-react';
 import { placeName, shortTitle } from '../../utils/reclamationText';
 import { quitusState } from '../../utils/reclamationQuitus';
-import { photoToJpeg } from '../quitus/quitusImages';
 import { CANCEL_BUTTON, FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../ui/focus';
 import { Sheet } from '../ui/Sheet';
-import StoredPhoto from '../ui/StoredPhoto';
+import ReclamationPhotoField from './ReclamationPhotoField';
 
 const LABEL = 'mb-1.5 block text-sm font-semibold text-slate-800';
 const FIELD = `app-field w-full px-3 py-2 text-base md:text-sm ${FOCUS}`;
 
 export default function ReclamationUpdateSheet({ t, item, draft, onChange, quitusAction, onSave, onQuitus, onCancel, onClose }) {
   const id = useId();
-  const fileRef = useRef(null);
   const [busy, setBusy] = useState(''); // 'photo' ou 'save'
   const [error, setError] = useState('');
   const state = quitusState(item);
@@ -24,15 +22,6 @@ export default function ReclamationUpdateSheet({ t, item, draft, onChange, quitu
   const canQuitus = done && state !== 'signed' && quitusAction !== 'none';
   const spinner = <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />;
 
-  const pick = async file => {
-    if (!file) return;
-    setBusy('photo');
-    setError('');
-    try { onChange({ photo: { id: globalThis.crypto.randomUUID(), blob: await photoToJpeg(file) } }); } catch (failure) {
-      console.error('Photo refusée :', failure);
-      setError(t('complaints.photoError'));
-    } finally { setBusy(''); }
-  };
   const submit = async event => {
     event.preventDefault();
     if (busy) return;
@@ -78,14 +67,7 @@ export default function ReclamationUpdateSheet({ t, item, draft, onChange, quitu
           <label htmlFor={`${id}-note`} className={LABEL}>{t('complaints.note')} <span className="text-red-700" aria-hidden="true">*</span></label>
           <textarea id={`${id}-note`} rows={4} aria-required="true" value={draft.details} placeholder={t('complaints.noteHint')} onChange={event => onChange({ details: event.target.value })} className={`${FIELD} resize-none`} />
         </div>
-        <div className="space-y-2">
-          <p id={`${id}-photo`} className={`${LABEL} mb-0`}>{t('complaints.photoOptional')}</p>
-          {draft.photo && <StoredPhoto blob={draft.photo.blob} label={t('complaints.photo')} removeLabel={t('complaints.removePhoto')} onRemove={() => onChange({ photo: null })} />}
-          <input ref={fileRef} type="file" accept="image/*" hidden onChange={event => { pick(event.target.files[0]); event.target.value = ''; }} />
-          <button type="button" aria-describedby={`${id}-photo`} disabled={Boolean(busy)} onClick={() => fileRef.current.click()} className={draft.photo ? CANCEL_BUTTON : SECONDARY_BUTTON}>
-            {busy === 'photo' ? spinner : <Camera className="h-4 w-4" aria-hidden="true" />}{t(draft.photo ? 'complaints.replacePhoto' : 'complaints.addPhoto')}
-          </button>
-        </div>
+        <ReclamationPhotoField t={t} photo={draft.photo} label={t('complaints.photo')} labelClass={`${LABEL} mb-0`} disabled={Boolean(busy)} onChange={photo => onChange({ photo })} onBusy={on => setBusy(on ? 'photo' : '')} />
         {askSignature && (
           <div role="status" className="flex gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

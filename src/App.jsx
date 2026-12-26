@@ -38,7 +38,7 @@ import {
   BillingPanel, CompanyEquipmentView, DashboardActivity, DashboardCustomizeSheet, DashboardHeader, DashboardPlanning,
   DashboardToday, DashboardWidgets, DaySummary, EquipmentModeGate, EquipmentSettings, EquipmentTab, PlanAttachedFiles,
   PlanCategoryField, PlanSlotSelect, PlanningMatrix, PlanningMemberSheet, PlanningPlanCard, PlanningTable, PointageTab,
-  ReclamationUpdateSheet, ReclamationsPage, RequestsPage, SecurityPage, preloadPrivateViews,
+  ReclamationPhotoField, ReclamationUpdateSheet, ReclamationsPage, RequestsPage, SecurityPage, preloadPrivateViews,
 } from './privateViews';
 import { isRehabEnabled } from './modules/rehab/featureFlag';
 import DeleteAccountSection from './components/DeleteAccountSection';
@@ -335,7 +335,8 @@ const isLeadWithTeam = member => member?.terrainRole === 'chef_equipe' && Boolea
 const isOfficeRole = member => member?.terrainRole === 'bureau_coordination' && member.chantierRole !== 'admin';
 // `editingId` : demande en cours de correction par son auteur (jamais enregistré).
 const emptyRequest = () => ({ items: '', quantity: 1, urgency: 'Normal', description: '', attachmentName: '', attachmentData: '' });
-const emptyReclamation = () => ({ building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
+// `photo` ({ id, blob }) et `sentPath` (réclamation créée, photo encore à envoyer) restent dans l'écran.
+const emptyReclamation = () => ({ photo: null, sentPath: '', building: '', apartment: '', floor: '', clientName: '', observation: '', urgency: 'Normal', hasRdv: false, rdvDate: '', rdvTime: '' });
 const emptyPlan = () => ({
   targetUserId: 'all',
   targetUserIds: ['all'],
@@ -697,6 +698,7 @@ export default function App({ guest, onStage, actionsRef }) {
   const [showAddReclamationModal, setShowAddReclamationModal] = useState(false);
   const [newReclamation, setNewReclamation] = useState(emptyReclamation);
   const [newReclamationTargetTeamIds, setNewReclamationTargetTeamIds] = useState([]);
+  const [reclamationPhotoBusy, setReclamationPhotoBusy] = useState(false);
   const [dispatchDraft, setDispatchDraft] = useState({});
   const [reclamationStatusFilter, setReclamationStatusFilter] = useState('À faire');
   const [reclamationSearch, setReclamationSearch] = useState('');
@@ -3602,10 +3604,40 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   );
   const agendaSelectedDate = selectedRdvDate || today;
 
+  const closeNewReclamation = () => {
+    setShowAddReclamationModal(false);
+    // Déjà enregistrée : la prochaine ouverture repart d'un formulaire vide.
+    if (newReclamation.sentPath) { setNewReclamationTargetTeamIds([]); setNewReclamation(emptyReclamation()); }
+  };
+  // Les règles Storage lisent la réclamation : la photo part après elle. Un échec se rattrape sans créer de doublon.
+  const sendNewReclamationPhoto = async (path, photo) => {
+    try {
+      // Hors ligne, Storage réessaierait plusieurs minutes sans rien dire.
+      if (window.navigator.onLine === false) throw new Error('offline');
+      await uploadReclamationPhoto(path, photo.blob);
+      return true;
+    } catch (error) {
+      console.error('Photo de réclamation non envoyée :', error);
+      // Chantier changé entre-temps : le formulaire a déjà été vidé.
+      setNewReclamation(current => (current.photo === photo ? { ...current, sentPath: path } : current));
+      showFeedbackToast(t('complaints.photoNotSent'), 'error');
+      return false;
+    }
+  };
   const handleCreateReclamation = async (e) => {
   e.preventDefault();
+  if (reclamationPhotoBusy) return;
+  const { photo, sentPath, ...reclamationFields } = newReclamation;
+  if (sentPath) {
+    if (await sendNewReclamationPhoto(sentPath, photo)) closeNewReclamation();
+    return;
+  }
   if (!newReclamation.apartment || !newReclamation.observation || !myProjectCode || !currentUser) return;
   if (isTeamLead && !activeTeamId) return;
+  if (photo && window.navigator.onLine === false) {
+    showFeedbackToast(t('complaints.photoOffline'), 'error');
+    return;
+  }
   try {
     const creatorFullName = `${currentUser.firstName || ''} ${currentUser.name}`.trim();
     const createdByUid = String(authUserUid).trim();
@@ -3627,8 +3659,11 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     }
     const teamId = targetTeamIds[0] || (isAdmin ? null : activeTeamId || null);
     const scopeType = teamId ? 'team' : isAdmin ? 'project' : 'user';
-    await addDoc(collection(db, "reclamations"), {
-      ...newReclamation,
+    const reclamationRef = doc(collection(db, 'reclamations'));
+    const photoPath = photo && reclamationPhotoPath(myProjectCode, reclamationRef.id, photo.id);
+    await setDoc(reclamationRef, {
+      ...reclamationFields,
+      ...(photoPath ? { photoPath } : {}),
       hasRdv: !!newReclamation.hasRdv,
       rdvDate: newReclamation.hasRdv ? newReclamation.rdvDate : '',
       rdvTime: newReclamation.hasRdv ? newReclamation.rdvTime : '',
@@ -3644,6 +3679,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     });
 
     // Les destinataires sont notifiés côté serveur (Cloud Function notifyReclamationCreated).
+    if (photoPath && !await sendNewReclamationPhoto(photoPath, photo)) return;
     setShowAddReclamationModal(false);
     setNewReclamationTargetTeamIds([]);
     setNewReclamation(emptyReclamation());
@@ -7752,15 +7788,16 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
           placement="center"
           title="Nouvelle Réclamation"
           closeLabel={t('common.close')}
-          onClose={() => setShowAddReclamationModal(false)}
+          onClose={closeNewReclamation}
           footer={(
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowAddReclamationModal(false)} className={CANCEL_BUTTON}>Annuler</button>
-              <button type="submit" form="new-reclamation-form" disabled={isBusy('reclamation')} className={PRIMARY_BUTTON}>{isBusy('reclamation') ? t('common.saving') : 'Enregistrer'}</button>
+              <button type="button" onClick={closeNewReclamation} className={CANCEL_BUTTON}>{newReclamation.sentPath ? t('common.close') : 'Annuler'}</button>
+              <button type="submit" form="new-reclamation-form" disabled={isBusy('reclamation') || reclamationPhotoBusy} className={PRIMARY_BUTTON}>{isBusy('reclamation') ? t('common.saving') : newReclamation.sentPath ? t('complaints.resendPhoto') : 'Enregistrer'}</button>
             </div>
           )}
         >
-          <form id="new-reclamation-form" onSubmit={submitLocked('reclamation', handleCreateReclamation)} className="space-y-4">
+          <form id="new-reclamation-form" onSubmit={submitLocked('reclamation', handleCreateReclamation)}>
+            <fieldset disabled={Boolean(newReclamation.sentPath)} className="min-w-0 space-y-4">
             <ProjectField
               t={t}
               activeCode={myProjectCode}
@@ -7912,6 +7949,18 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs h-24"
               />
             </div>
+
+            <ReclamationPhotoField
+              t={t}
+              photo={newReclamation.photo}
+              label={t('complaints.reportPhoto')}
+              labelClass="text-xs font-medium text-slate-700"
+              disabled={isBusy('reclamation') || Boolean(newReclamation.sentPath)}
+              onChange={photo => setNewReclamation(current => ({ ...current, photo }))}
+              onBusy={setReclamationPhotoBusy}
+            />
+            </fieldset>
+            {newReclamation.sentPath && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{t('complaints.photoNotSent')}</p>}
           </form>
         </Sheet>
       )}

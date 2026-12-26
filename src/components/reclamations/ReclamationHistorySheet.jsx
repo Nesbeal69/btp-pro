@@ -1,5 +1,6 @@
 import { History } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
+import StoredPhoto from '../ui/StoredPhoto';
 import { CANCEL_BUTTON } from '../ui/focus';
 import { urgencyOf } from '../../utils/reclamations';
 import { shortTitle } from '../../utils/reclamationText';
@@ -35,6 +36,7 @@ export default function ReclamationHistorySheet({ t, locale, entries, currentId,
               <p className="text-xs tabular-nums text-slate-600">{reportedLabel(t, item, locale)}</p>
             </div>
             {text.replace(/[\s.]+$/, '') !== shortTitle(text) && <p className="whitespace-pre-wrap break-words text-[13px] text-slate-800">{text}</p>}
+            {item.photoPath && <StoredPhoto path={item.photoPath} read={readReclamationPhoto} label={t('complaints.reportPhoto')} />}
             <div className="space-y-2 border-t border-slate-200 pt-3">
               <h5 className="text-xs font-bold tabular-nums text-slate-700">{t('complaints.history', { count: (item.passages || []).length })}</h5>
               <PassageList t={t} locale={locale} passages={item.passages || []} readPhoto={readReclamationPhoto} />
