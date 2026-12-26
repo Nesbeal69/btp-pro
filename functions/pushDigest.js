@@ -34,9 +34,10 @@ function nextWorkingInstant(instant, schedule) {
 const digestRef = (db, uid, projectCode) => db.collection("pushDigests").doc(`${uid}_${projectCode}`);
 
 // Une écriture par personne au repos. Idempotent si le déclencheur est rejoué. Renvoie le nombre de personnes.
-async function deferPush(db, { notificationId, projectCode, project, uids, instant }) {
+// `until` : heure après laquelle l'alerte ne sert plus (début de la tâche rappelée) ; reprise plus tardive = rien.
+async function deferPush(db, { notificationId, projectCode, project, uids, instant, until = null }) {
   const due = uids.length ? nextWorkingInstant(instant, project?.workSchedule) : null;
-  if (!due) return 0;
+  if (!due || (until && due > until)) return 0;
   for (let index = 0; index < uids.length; index += 450) {
     const batch = db.batch();
     uids.slice(index, index + 450).forEach(uid => batch.set(digestRef(db, uid, projectCode), {

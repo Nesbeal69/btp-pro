@@ -44,7 +44,7 @@ function clearDraft(scope, date) {
 const sameEntry = (a, b) => ['dayType', 'hours', 'startTime', 'endTime', 'reason']
   .every(key => String(a?.[key] ?? '') === String(b?.[key] ?? ''));
 
-export default function WorkerPointage({ t, locale, today, weekDates, records, draftScope, actions, workSchedule = null }) {
+export default function WorkerPointage({ t, locale, today, weekDates, records, draftScope, actions, readOnly = false, workSchedule = null }) {
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
   const [draftVersion, setDraftVersion] = useState(0);
@@ -160,7 +160,7 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
         {summary.days.map(({ date, record }) => {
           const isToday = date === today;
           const isFuture = date > today;
-          const editable = workerCanEditDate(date, today);
+          const editable = !readOnly && workerCanEditDate(date, today);
           const weekend = !isWorkingDay(date, workSchedule);
           const draft = drafts[date];
           const state = record ? record.state : draft ? STATES.DRAFT : STATES.MISSING;
@@ -168,7 +168,9 @@ export default function WorkerPointage({ t, locale, today, weekDates, records, d
           const showMissing = !record && !draft && !isFuture && !weekend;
 
           let action = null;
-          if (isFuture) {
+          if (readOnly) {
+            action = null;
+          } else if (isFuture) {
             action = <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />{t('attendance.availableOnDay')}</span>;
           } else if (!record || state === STATES.SUBMITTED || state === STATES.REJECTED) {
             if (editable) {

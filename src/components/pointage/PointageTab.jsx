@@ -27,6 +27,7 @@ export default function PointageTab({
   teams,
   showTeamFilter,
   actions,
+  readOnly = false, // chantier archivé : consultation seule
   workSchedule = null,
   projectName = '',
   selfName = '',
@@ -110,6 +111,7 @@ export default function PointageTab({
           records={lead ? normalized.filter(isOwn) : normalized}
           draftScope={draftScope}
           actions={actions}
+          readOnly={readOnly}
           workSchedule={workSchedule}
         />
       )}
@@ -124,6 +126,7 @@ export default function PointageTab({
           teams={teams}
           showTeamFilter={showTeamFilter}
           actions={actions}
+          readOnly={readOnly}
           workSchedule={workSchedule}
           onOpenWeek={onWeekChange}
         />

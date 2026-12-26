@@ -37,7 +37,7 @@ test("uses Paris local time including daylight-saving gaps and repeated hours", 
 });
 
 test("validates deployment configuration, offsets and bounded catch-up", () => {
-  assert.deepEqual(reminderConfig({}), { enabled: true, leadMinutes: 0 });
+  assert.deepEqual(reminderConfig({}), { enabled: true, leadMinutes: 30 });
   assert.deepEqual(reminderConfig({ SCHEDULED_REMINDERS_ENABLED: "false", SCHEDULED_REMINDER_LEAD_MINUTES: "15" }),
     { enabled: false, leadMinutes: 15 });
   assert.throws(() => reminderConfig({ SCHEDULED_REMINDERS_ENABLED: "no" }));

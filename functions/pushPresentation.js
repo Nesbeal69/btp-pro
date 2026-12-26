@@ -9,6 +9,8 @@ const MODULE_PREFIXES = Object.freeze({
   reclamations: "⚠️",
   tools: "🔧",
   security: "🦺",
+  accounts: "👤",
+  dashboard: "✅",
 });
 const REMINDER_PREFIX = "⏰";
 const TITLE_MAX_BYTES = 240;

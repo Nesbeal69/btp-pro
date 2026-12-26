@@ -84,6 +84,8 @@ const COPY = {
     ],
     "tools.problem": (p, l) => ["Problème signalé sur un outil", `${toolLabel(p, l)} : ${l.conditions[p.condition] || p.condition}${detail(p)}`],
     "security.talk": p => ["Nouvelle causerie sécurité", `Nouvelle causerie à consulter : ${p.title}`],
+    "accounts.requested": p => ["Demande d'accès au chantier", `${p.name || "Une personne"} demande à rejoindre le chantier.`],
+    "accounts.approved": () => ["Accès accepté", "Vous avez maintenant accès au chantier."],
   },
   en: {
     "planning.plan": (p, l) => ["New daily plan", `Schedule updated for ${formatDate(p.date, "en")} (${p.teamName || l.allProject})`],
@@ -101,6 +103,8 @@ const COPY = {
     ],
     "tools.problem": (p, l) => ["Tool issue reported", `${toolLabel(p, l)}: ${l.conditions[p.condition] || p.condition}${detail(p)}`],
     "security.talk": p => ["New safety briefing", `New briefing to review: ${p.title}`],
+    "accounts.requested": p => ["Site access request", `${p.name || "Someone"} is asking to join the site.`],
+    "accounts.approved": () => ["Access approved", "You now have access to the site."],
   },
   pt: {
     "planning.plan": (p, l) => ["Nova folha de serviço", `Planeamento atualizado para ${formatDate(p.date, "pt")} (${p.teamName || l.allProject})`],
@@ -118,6 +122,8 @@ const COPY = {
     ],
     "tools.problem": (p, l) => ["Problema reportado numa ferramenta", `${toolLabel(p, l)}: ${l.conditions[p.condition] || p.condition}${detail(p)}`],
     "security.talk": p => ["Nova reunião de segurança", `Nova reunião para consultar: ${p.title}`],
+    "accounts.requested": p => ["Pedido de acesso à obra", `${p.name || "Uma pessoa"} pede para entrar na obra.`],
+    "accounts.approved": () => ["Acesso aceite", "Já tem acesso à obra."],
   },
   ro: {
     "planning.plan": (p, l) => ["Fișă de lucru nouă", `Planificare actualizată pentru ${formatDate(p.date, "ro")} (${p.teamName || l.allProject})`],
@@ -135,6 +141,8 @@ const COPY = {
     ],
     "tools.problem": (p, l) => ["Problemă semnalată la o unealtă", `${toolLabel(p, l)}: ${l.conditions[p.condition] || p.condition}${detail(p)}`],
     "security.talk": p => ["Discuție nouă de siguranță", `Discuție nouă de consultat: ${p.title}`],
+    "accounts.requested": p => ["Cerere de acces la șantier", `${p.name || "O persoană"} cere să se alăture șantierului.`],
+    "accounts.approved": () => ["Acces acceptat", "Aveți acum acces la șantier."],
   },
 };
 
@@ -154,7 +162,6 @@ function renderNotification(textKey, params = {}, language = "fr") {
   return { title: truncate(title, TITLE_MAX), message: truncate(message, MESSAGE_MAX) };
 }
 
-/** Texte de secours d'un push sans message, dans la langue du destinataire. */
 // Résumé des push gardés pendant le mode repos (au moins deux alertes).
 const DIGEST_TITLES = {
   fr: count => `${count} alertes depuis la fin de journée`,
@@ -166,6 +173,7 @@ function digestTitle(language, count) {
   return (DIGEST_TITLES[language] || DIGEST_TITLES.fr)(count);
 }
 
+/** Texte de secours d'un push sans message, dans la langue du destinataire. */
 function pushFallbackMessage(language) {
   return (LABELS[language] || LABELS.fr).pushFallback;
 }

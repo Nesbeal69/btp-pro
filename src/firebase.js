@@ -40,9 +40,10 @@ export function onDbChange(listener) {
 }
 
 // Avant une déconnexion : laisse 3 s aux saisies pas encore envoyées, effacées ensuite avec le cache.
+// Renvoie false s'il en reste.
 export const flushPendingWrites = () => Promise.race([
-  waitForPendingWrites(db).catch(() => {}),
-  new Promise(resolve => { setTimeout(resolve, 3000); }),
+  waitForPendingWrites(db).then(() => true, () => true),
+  new Promise(resolve => { setTimeout(resolve, 3000, false); }),
 ]);
 
 // Google Analytics n'est plus chargé automatiquement : il dépose des traceurs soumis

@@ -131,9 +131,12 @@ test("4 : plus de 400 anciennes missions closes n'empêchent pas de fermer les m
 });
 
 test("8 : un membre retiré ou refusé ne revient pas d'office ; l'intérim d'office a une date de fin", { skip }, async () => {
-  const { code } = await seedProject("auto", { autoInterim: true });
+  const companyId = `auto-co-${run}`;
+  const { code } = await seedProject("auto", { autoInterim: true, companyId });
   const fresh = `auto-new-${run}`;
   await seedUser(fresh);
+  // Déjà dans le vivier de l'entreprise : condition de l'entrée d'office.
+  await db.doc(`companies/${companyId}`).set({ staff: { [fresh]: { role: "employee", status: "active" } } });
   const freshId = await seedMember(fresh, code, { status: "pending", terrainRole: null });
   assert.equal((await syncMembershipRequest(db, freshId)).action, "auto-interim");
   const member = await data(`chantier_members/${freshId}`);

@@ -55,6 +55,27 @@ function requestCreatedIntent(request, requestId, eventTime) {
   };
 }
 
+/** Demande d'accès : les administrateurs du chantier. Demande acceptée : la personne, à la même occasion que son accès. */
+function membershipIntent(before, after, eventId, eventTime) {
+  const projectCode = text(after?.projectCode, 80);
+  const memberUid = uidOf(after?.userUid);
+  if (!projectCode || !memberUid || after.chantierRole !== "member" || before?.status === after.status) return null;
+  const base = { projectCode, createdAt: eventTime, eventParts: ["membership", projectCode, memberUid, eventId] };
+  if (after.status === "pending") {
+    return {
+      ...base, tabName: "accounts", kind: "access-request", createdByUid: memberUid, textKey: "accounts.requested",
+      textParams: { name: text(after.userName, 120) }, include: { admins: true }, excludeUids: [memberUid],
+    };
+  }
+  if (after.status === "approved" && before?.status === "pending") {
+    return {
+      ...base, tabName: "dashboard", kind: "access-approved", createdByUid: null, textKey: "accounts.approved",
+      textParams: {}, include: { uids: [memberUid] }, excludeUids: [],
+    };
+  }
+  return null;
+}
+
 /** Matériel arrivé au dépôt : le demandeur, une seule fois (quand la date de réception apparaît). */
 function requestReceivedIntent(before, after, requestId, eventTime) {
   if (!after || before?.receivedDate || !after.receivedDate) return null;
@@ -189,6 +210,7 @@ module.exports = {
   PROBLEM_CONDITIONS,
   equipmentCreatedIntent,
   equipmentEventIntents,
+  membershipIntent,
   planCreatedIntent,
   reclamationCreatedIntent,
   reclamationTransferIntents,

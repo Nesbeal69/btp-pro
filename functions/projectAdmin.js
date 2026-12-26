@@ -442,8 +442,10 @@ function parseRoleAndPermissions(source, keys) {
 // n'est lu que si l'appel annonce des droits par adhésion ; sinon il suit la lecture du matériel.
 const sendsMemberAccess = data => data?.accessScope === "membership";
 
-function parseApprovalProfile(data) {
-  const source = data.profile && typeof data.profile === "object" ? data.profile : null;
+function parseApprovalProfile(data, terrainRole) {
+  const sent = data.profile && typeof data.profile === "object" ? data.profile : null;
+  // Application non rechargée : elle n'envoie pas encore le droit Quitus, qui suit alors le rôle.
+  const source = sent && { ...sent, canViewQuitus: sent.canViewQuitus ?? accessPreset(terrainRole).canViewQuitus };
   const invalid = () => fail("invalid-argument", "invalid-profile", "Profil invalide.");
   const updates = parseRoleAndPermissions(source, ACCESS_FIELDS);
   if (!sendsMemberAccess(data)) updates.canAddRequest = updates.canViewRequests;
@@ -645,7 +647,7 @@ async function approveMember(db, auth, data = {}, { now = () => new Date(), emai
         || upper(user.activeChantierCode || user.projectCode) !== projectCode) {
         throw fail("failed-precondition", "request-not-pending", "Cette demande n'est plus en attente.");
       }
-      profileUpdates = parseApprovalProfile(data);
+      profileUpdates = parseApprovalProfile(data, terrainRole);
     } else if (user.status !== "approved") {
       throw fail("failed-precondition", "account-not-approved", "Ce compte doit d'abord être validé.");
     }
@@ -680,7 +682,8 @@ async function approveMember(db, auth, data = {}, { now = () => new Date(), emai
       ...CLEARED_END_FIELDS(),
     });
     if (profileUpdates) {
-      tx.update(userRef, { ...profileUpdates, status: "approved", projectCode, activeChantierCode: projectCode });
+      const { canViewQuitus: _projectOnly, ...accountUpdates } = profileUpdates;
+      tx.update(userRef, { ...accountUpdates, status: "approved", projectCode, activeChantierCode: projectCode });
     }
     extraWrites.forEach(write => write());
     if (activatePool) activatePool();
@@ -844,8 +847,8 @@ async function closeExpiredMissions(db, { now = () => new Date(), limit = 400 } 
 
 // ---------- Politique d'entrée par code (par chantier) ----------
 
-// { projectCode, autoInterim } : désactivé par défaut. Activé, une demande d'un compte déjà validé
-// est acceptée d'office comme intérimaire (sans place) ; un nouveau compte reste toujours en attente.
+// { projectCode, autoInterim } : désactivé par défaut. Activé, la demande d'une personne déjà connue de l'entreprise
+// est acceptée d'office comme intérimaire (sans place) ; toute autre personne reste en attente.
 async function setChantierEntryPolicy(db, auth, data = {}, { emailUnconfirmed = false } = {}) {
   const uid = requireUid(auth);
   const projectCode = requireProjectCode(data.projectCode);
@@ -868,15 +871,28 @@ async function setChantierEntryPolicy(db, auth, data = {}, { emailUnconfirmed = 
 // À chaque écriture d'une adhésion (déclencheur Firestore, pas d'appel navigateur) :
 // - demande en attente : demande d'accès dans le vivier de l'entreprise (entrée « pending ») si la
 //   personne n'y figure pas ; acceptation d'office comme intérimaire seulement si le chantier l'a activée
-//   (autoInterim) et que le compte est déjà validé ;
+//   (autoInterim) et que la personne est déjà connue de l'entreprise ;
 // - demande refusée, révoquée ou acceptée hors salarié : la demande d'accès « pending » née de ce
 //   chantier est retirée (un salarié validé, lui, y est passé « active » par approveMember).
 const AUTO_INTERIM_DAYS = 30;
 const MAX_PENDING_REQUESTS = 5;
 
 // Déjà refusée, retirée ou en fin de mission sur ce chantier : le code seul ne la fait pas revenir.
-const wasTurnedAway = member => Boolean(member.rejectedAt || member.removedAt || member.endedAt
+const wasRemoved = member => Boolean(member.rejectedAt || member.removedAt
   || (Array.isArray(member.removedHistory) && member.removedHistory.length));
+const wasTurnedAway = member => wasRemoved(member) || Boolean(member.endedAt);
+
+// Déjà connue de l'entreprise : dans son vivier, ou validée un jour sur un autre de ses chantiers sans en avoir été retirée.
+// Un compte validé par une autre entreprise ne suffit pas : le code du chantier circule.
+async function isKnownPerson(tx, db, project, projectCode, memberUid, entry) {
+  if (entry?.status === "active") return true;
+  const others = (await tx.get(db.collection("chantier_members").where("userUid", "==", memberUid))).docs
+    .map(document => document.data())
+    .filter(other => upper(other.projectCode) !== projectCode && clean(other.projectCode) && other.approvedAt
+      && (other.status === "approved" || (other.status === "revoked" && other.endedAt)) && !wasRemoved(other));
+  const projects = await Promise.all(others.map(other => tx.get(db.collection("chantiers").doc(upper(other.projectCode)))));
+  return projects.some(snapshot => snapshot.exists && sameOrganization(project, snapshot.data()));
+}
 
 async function syncMembershipRequest(db, membershipId, { now = () => new Date() } = {}) {
   return db.runTransaction(async tx => {
@@ -905,7 +921,8 @@ async function syncMembershipRequest(db, membershipId, { now = () => new Date() 
         return { action: "too-many-pending" };
       }
       const eligible = project.autoInterim === true && !isClosed(project) && user?.status === "approved"
-        && !wasTurnedAway(member) && !(await hasDuplicateNumericId(tx, db, memberUid, user));
+        && !wasTurnedAway(member) && await isKnownPerson(tx, db, project, projectCode, memberUid, entry)
+        && !(await hasDuplicateNumericId(tx, db, memberUid, user));
       // Plafond de missions atteint (Essentiel) : la demande reste en attente de l'administrateur.
       const auto = eligible && !(await missionCheck(tx, db, project, projectCode, membershipId)).exceeded;
       if (auto) {
@@ -1054,7 +1071,8 @@ function sameOrganization(project, other) {
   return Boolean(clean(project.createdByUid)) && clean(project.createdByUid) === clean(other.createdByUid);
 }
 
-const EDITABLE_PERMISSIONS = Object.freeze(ACCESS_FIELDS.filter(key => key !== "canAddRequest"));
+// Droits ajoutés après coup : une application non rechargée ne les envoie pas, leur valeur est alors gardée.
+const LATER_PERMISSIONS = Object.freeze(["canAddRequest", "canViewQuitus"]);
 
 // Membre validé du chantier, hors administrateur, et portée de son compte : `shared` quand il travaille aussi
 // pour une autre entreprise (son nom, sa photo et son rôle affiché ne se modifient alors pas d'ici).
@@ -1094,7 +1112,7 @@ async function updateMemberPermissions(db, auth, data = {}) {
   const projectCode = requireProjectCode(data.projectCode);
   const memberUid = requireTarget(uid, data);
   const { role, ...access } = parseRoleAndPermissions(data,
-    typeof data.canAddRequest === "boolean" ? ACCESS_FIELDS : EDITABLE_PERMISSIONS);
+    ACCESS_FIELDS.filter(key => !LATER_PERMISSIONS.includes(key) || typeof data[key] === "boolean"));
 
   return db.runTransaction(async tx => {
     const { user, userRef, member, memberRef, shared } = await loadEditableMember(tx, db, uid, projectCode, memberUid);
@@ -1106,13 +1124,17 @@ async function updateMemberPermissions(db, auth, data = {}) {
   });
 }
 
-// { projectCode, userUid, name?, firstName?, sharePhone?, photoURL?, restModeEnabled?, notifTabs?, phone? } :
+// { projectCode, userUid, name?, firstName?, photoURL?, notifTabs?, phone? } :
 // coordonnées d'un membre, tenues par l'administrateur du chantier. Elles valent sur tous ses chantiers : refusé
-// pour un administrateur et pour une personne qui travaille aussi pour une autre entreprise.
+// pour un administrateur et pour une personne qui travaille aussi pour une autre entreprise. Le mode repos (droit à la
+// déconnexion) et le partage du numéro n'appartiennent qu'à la personne : toujours refusés ici.
 async function updateMemberProfile(db, auth, data = {}) {
   const uid = requireUid(auth);
   const projectCode = requireProjectCode(data.projectCode);
   const memberUid = requireTarget(uid, data);
+  if (data.sharePhone !== undefined || data.restModeEnabled !== undefined) {
+    throw fail("permission-denied", "personal-setting", "Seule la personne concernée change ce réglage.");
+  }
   const errors = [];
   const updates = {};
   const text = (key, max, required = false) => {
@@ -1125,11 +1147,6 @@ async function updateMemberProfile(db, auth, data = {}) {
   text("firstName", 100);
   text("photoURL", 800000);
   if (updates.photoURL && !/^(data:image\/(png|jpeg|webp|gif);base64,|https:\/\/)/.test(updates.photoURL)) errors.push("photoURL:invalid");
-  ["sharePhone", "restModeEnabled"].forEach(key => {
-    if (data[key] === undefined) return;
-    if (typeof data[key] !== "boolean") errors.push(`${key}:invalid`);
-    else updates[key] = data[key];
-  });
   if (data.notifTabs !== undefined) {
     const tabs = data.notifTabs;
     if (!tabs || typeof tabs !== "object" || Array.isArray(tabs)

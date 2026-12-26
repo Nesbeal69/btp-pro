@@ -9,6 +9,9 @@ const tabPermissions = {
   tools: "canViewTools",
   pointage: "canViewPointage",
   security: null,
+  // Demandes d'accès (envoyées aux seuls administrateurs) et accès accepté (à la personne) : functions/index.js.
+  accounts: null,
+  dashboard: null,
 };
 
 function isValidUserId(value) {

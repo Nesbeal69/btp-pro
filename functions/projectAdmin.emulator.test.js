@@ -547,10 +547,12 @@ test("intérim : transfert entre deux chantiers administrés, passage salarié, 
   await seedUser(worker, { accountTier: "member" });
   const id = await seedMember(worker, from, { status: "pending", terrainRole: null });
 
-  // Désactivé par défaut : la demande reste en attente ; activé : intérim d'office pour un compte validé.
+  // Désactivé par défaut : la demande reste en attente ; activé : intérim d'office pour une personne déjà connue.
   assert.equal((await syncMembershipRequest(db, id)).action, "pool-request");
   assert.equal((await db.doc(`chantier_members/${id}`).get()).data().status, "pending");
   await setChantierEntryPolicy(db, owner, { projectCode: from, autoInterim: true });
+  assert.equal((await syncMembershipRequest(db, id)).action, "pending", "inconnu de l'entreprise");
+  await db.doc(`companies/${companyId}`).update({ [`staff.${worker}.status`]: "active" });
   assert.equal((await syncMembershipRequest(db, id)).action, "auto-interim");
   // Ancienne mission sans date de fin (l'intérim d'office en a une désormais) : la date reste exigée.
   await db.doc(`chantier_members/${id}`).update({ endAt: "" });

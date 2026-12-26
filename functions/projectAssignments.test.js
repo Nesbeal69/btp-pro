@@ -153,7 +153,7 @@ test("code chantier → reste en attente, demande d'accès dans le vivier (inté
   assert.equal((await syncMembershipRequest(db, `w1_${A}`, { now: NOW })).action, "pending");
 });
 
-test("intérim d'office : seulement si le chantier l'active et que le compte est déjà validé", async () => {
+test("intérim d'office : seulement si le chantier l'active et que la personne est déjà connue de l'entreprise", async () => {
   const db = world({
     "users/n1": account("pending", { projectCode: A }),
     [`chantier_members/n1_${A}`]: pendingRequest("n1", A),
@@ -163,6 +163,9 @@ test("intérim d'office : seulement si le chantier l'active et que le compte est
   await setChantierEntryPolicy(db, ADMIN, { projectCode: A, autoInterim: true });
   assert.equal(db.store.get(`chantiers/${A}`).autoInterim, true);
 
+  // Compte validé ailleurs, inconnu ici : il attend.
+  assert.equal((await syncMembershipRequest(db, `w1_${A}`, { now: NOW })).action, "pool-request");
+  db.store.set("companies/co1", { ...db.store.get("companies/co1"), staff: { w1: { role: "employee", status: "active" } } });
   assert.equal((await syncMembershipRequest(db, `w1_${A}`, { now: NOW })).action, "auto-interim");
   const auto = member(db, `w1_${A}`);
   assert.equal(auto.status, "approved");
@@ -366,8 +369,8 @@ test("Essentiel : ajout / transfert refusé vers un chantier au plafond de missi
 });
 
 test("intérim d'office : plafond atteint → la demande reste en attente de l'administrateur", async () => {
-  const db = world(missions(A, 3));
+  const db = world({ ...missions(A, 3), "companies/co1": { scope: "company", ownerUid: "adm1", staff: { w1: { role: "employee", status: "active" } } } });
   db.store.set(`chantiers/${A}`, { ...db.store.get(`chantiers/${A}`), autoInterim: true });
-  assert.equal((await syncMembershipRequest(db, `w1_${A}`, { now: NOW })).action, "pool-request");
+  assert.equal((await syncMembershipRequest(db, `w1_${A}`, { now: NOW })).action, "pending");
   assert.equal(member(db, `w1_${A}`).status, "pending");
 });

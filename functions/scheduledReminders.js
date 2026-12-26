@@ -49,7 +49,7 @@ function parisInstant(date, time) {
 function reminderConfig(env = process.env) {
   const enabled = env.SCHEDULED_REMINDERS_ENABLED ?? "true";
   if (!["true", "false"].includes(enabled)) throw new Error("SCHEDULED_REMINDERS_ENABLED must be true or false");
-  const minutes = env.SCHEDULED_REMINDER_LEAD_MINUTES ?? "0";
+  const minutes = env.SCHEDULED_REMINDER_LEAD_MINUTES ?? "30";
   if (!/^\d+$/.test(minutes) || Number(minutes) > 1440) {
     throw new Error("SCHEDULED_REMINDER_LEAD_MINUTES must be an integer between 0 and 1440");
   }

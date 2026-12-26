@@ -8,7 +8,7 @@
 // Retard de paiement : le délai de grâce (15 ou 30 jours) tient lieu de délai. Autre fin d'abonnement : 15 jours.
 
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
-const { PAID_PLAN_IDS, PLAN_LIMITS, companyPlanId, isArchived, isReadOnly } = require("./billingPlans");
+const { PAID_PLAN_IDS, PLAN_LIMITS, companyPlanId, isArchived, isClosed, isReadOnly } = require("./billingPlans");
 const { scopeProjectDocs } = require("./companyScope");
 
 const PROJECT_CHOICE_DAYS = 15;
@@ -86,4 +86,19 @@ async function lockExcessProjects(db, { now = Date.now(), limit = 100 } = {}) {
   return { locked };
 }
 
-module.exports = { PROJECT_CHOICE_DAYS, applyCompanyPlan, lockExcessProjects, planProjectLock };
+// Chantier archivé, en lecture seule ou rouvert : état recopié sur ses adhésions (`chantierClosed`). storage.rules lit déjà
+// l'adhésion et n'a pas droit à une troisième lecture : c'est ainsi qu'il refuse toute photo sur un chantier fermé.
+// Relit l'état courant : rejouable, et sans écriture si rien ne change.
+async function syncClosedChantier(db, projectCode) {
+  const closed = isClosed((await db.collection("chantiers").doc(projectCode).get()).data());
+  const { docs } = await db.collection("chantier_members").where("projectCode", "==", projectCode).get();
+  const stale = docs.filter(document => (document.data().chantierClosed === true) !== closed);
+  for (let index = 0; index < stale.length; index += 450) {
+    const batch = db.batch();
+    stale.slice(index, index + 450).forEach(document => batch.update(document.ref, { chantierClosed: closed ? true : FieldValue.delete() }));
+    await batch.commit();
+  }
+  return { closed, updated: stale.length };
+}
+
+module.exports = { PROJECT_CHOICE_DAYS, applyCompanyPlan, lockExcessProjects, planProjectLock, syncClosedChantier };

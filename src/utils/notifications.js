@@ -1,7 +1,7 @@
 import { deleteToken, getToken, onMessage } from "firebase/messaging";
 import { deleteDoc, doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { auth, db, getMessagingInstance } from "../firebase";
-import { registerOwnedToken, removeOwnedToken } from "./fcmTokenLifecycle";
+import { registerOwnedToken, releaseDevice, removeOwnedToken } from "./fcmTokenLifecycle";
 
 export const VAPID_KEY = "BObEpIaa54lTV4WW9t0AUAZvf7Q4a4EAfmPZHNkx8In76ZF8I5_goElSEEQoCwJqThnOmLLoa8SSg9FrEJ3H09A";
 
@@ -41,30 +41,28 @@ async function getMessagingAndRegistration() {
   return registration ? { messaging, registration } : null;
 }
 
+// `reason` : clé de notifications.errors (traductions).
 async function activateNotifications({ vapidKey, userId, requestPermission }) {
   if (typeof window === "undefined" || !("Notification" in window)) {
-    return { ok: false, message: "Notifications non supportées sur cet appareil." };
+    return { ok: false, reason: 'unsupported' };
   }
   if (!userId || auth?.currentUser?.uid !== userId) {
-    return { ok: false, message: "Connectez-vous pour activer les notifications." };
+    return { ok: false, reason: 'signIn' };
   }
   if (!("serviceWorker" in navigator)) {
-    return { ok: false, message: "Le service worker n'est pas supporté sur ce navigateur." };
+    return { ok: false, reason: 'unsupported' };
   }
 
   const messaging = await getMessagingInstance();
   if (!messaging) {
-    return {
-      ok: false,
-      message: "Sur iPhone, installe d'abord l'appli sur l'écran d'accueil via Safari."
-    };
+    return { ok: false, reason: 'install' };
   }
 
   const permission = Notification.permission === "granted"
     ? "granted"
     : requestPermission ? await Notification.requestPermission() : Notification.permission;
   if (permission !== "granted") {
-    return { ok: false, message: "Permission de notification refusée ou bloquée." };
+    return { ok: false, reason: 'denied' };
   }
 
   const registration = await navigator.serviceWorker.register("/firebase-messaging-sw.js", {
@@ -91,7 +89,14 @@ async function activateNotifications({ vapidKey, userId, requestPermission }) {
     },
   });
 
-  return { ok: true, token, message: "Notifications activées sur cet appareil." };
+  return { ok: true, token };
+}
+
+// Copie locale de l'application, pour l'ouvrir sans réseau. Même service worker que les push : aucun droit demandé ici.
+export function installerModeHorsLigne() {
+  if (!import.meta.env.PROD || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("/firebase-messaging-sw.js", { scope: "/" })
+    .catch(error => console.warn("Mode hors connexion indisponible :", error));
 }
 
 export function activerNotifications({ vapidKey = VAPID_KEY, userId }) {
@@ -103,17 +108,17 @@ export function activerNotifications({ vapidKey = VAPID_KEY, userId }) {
 
 async function deactivateNotifications({ vapidKey, userId }) {
   if (!userId || auth?.currentUser?.uid !== userId) {
-    return { ok: false, message: "Connectez-vous pour désactiver les notifications." };
+    return { ok: false, reason: 'signIn' };
   }
 
   const messagingContext = await getMessagingAndRegistration();
   if (!messagingContext) {
-    return { ok: true, message: "Aucune inscription de notification n'a été trouvée." };
+    return { ok: true };
   }
 
   requireCurrentUser(userId);
   const subscription = await messagingContext.registration.pushManager.getSubscription();
-  if (!subscription) return { ok: true, message: "Aucune inscription de notification n'a été trouvée." };
+  if (!subscription) return { ok: true };
   const token = Notification.permission === "granted"
     ? await getToken(messagingContext.messaging, {
       vapidKey,
@@ -143,7 +148,7 @@ async function deactivateNotifications({ vapidKey, userId }) {
     console.warn("Token push révoqué ; son ancien document Firestore pourra être supprimé lors d'un prochain envoi.");
   }
 
-  return { ok: true, message: "Notifications désactivées sur cet appareil." };
+  return { ok: true };
 }
 
 export function desactiverNotifications({ vapidKey = VAPID_KEY, userId }) {
@@ -152,9 +157,17 @@ export function desactiverNotifications({ vapidKey = VAPID_KEY, userId }) {
 
 export function preparerDeconnexionNotifications(userId) {
   logoutInProgress = true;
-  return enqueueTokenOperation(async () => {
-    const result = await deactivateNotifications({ vapidKey: VAPID_KEY, userId });
-    if (!result.ok) throw new Error(result.message);
+  // Ne bloque jamais la déconnexion : au plus 12 s, et l'appareil est désinscrit localement en cas d'échec.
+  return releaseDevice({
+    online: navigator.onLine !== false,
+    deactivate: () => enqueueTokenOperation(async () => {
+      const result = await deactivateNotifications({ vapidKey: VAPID_KEY, userId });
+      if (!result.ok) throw new Error(result.reason);
+    }),
+    unsubscribe: async () => {
+      const registration = await navigator.serviceWorker?.getRegistration('/');
+      await (await registration?.pushManager?.getSubscription())?.unsubscribe();
+    },
   });
 }
 
@@ -169,7 +182,7 @@ export function synchroniserNotificationsSession(userId) {
     const enabled = window.localStorage.getItem(`btp:fcm-enabled:${userId}`) === "true";
     if (enabled && Notification.permission === "granted") {
       const result = await activateNotifications({ vapidKey: VAPID_KEY, userId, requestPermission: false });
-      if (!result.ok) throw new Error(result.message);
+      if (!result.ok) throw new Error(result.reason);
     } else {
       await deactivateNotifications({ vapidKey: VAPID_KEY, userId });
     }

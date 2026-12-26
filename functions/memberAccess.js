@@ -7,7 +7,7 @@
 
 const ACCESS_FIELDS = Object.freeze([
   "canViewPlanning", "canViewRequests", "canViewReclamations", "canViewWorkers",
-  "canViewTools", "canViewPointage", "canAddReclamation", "canAddRequest",
+  "canViewTools", "canViewPointage", "canAddReclamation", "canAddRequest", "canViewQuitus",
 ]);
 
 const clean = value => String(value ?? "").trim();
@@ -17,6 +17,8 @@ const clean = value => String(value ?? "").trim();
 function memberRight(member, user, field) {
   if (typeof member?.[field] === "boolean") return member[field];
   if (field === "canAddRequest") return memberRight(member, user, "canViewRequests");
+  // Droit ajouté après coup, jamais porté par le compte : ouvert, sauf aux intervenants (même repli dans les règles).
+  if (field === "canViewQuitus") return clean(member?.terrainRole).toLowerCase() !== "intervenant";
   return user?.[field] === true;
 }
 
@@ -38,6 +40,7 @@ function accessPreset(terrainRole) {
     canViewPointage: !office && !intervenant,
     canAddReclamation: false,
     canAddRequest: !intervenant,
+    canViewQuitus: !intervenant,
   };
 }
 
