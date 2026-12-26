@@ -224,6 +224,7 @@ import {
 } from './components/pointage/pointageModel';
 import EmptyState from './components/ui/EmptyState';
 import PageHeader from './components/ui/PageHeader';
+import PlanAssigneeField from './components/PlanAssigneeField';
 import SearchField from './components/ui/SearchField';
 import Segmented from './components/ui/Segmented';
 import StatStrip from './components/ui/StatStrip';
@@ -242,7 +243,7 @@ import { subscribeQuery } from './utils/liveReads';
 import { combineStatus } from './utils/readStatus';
 import { subscribeWithRetry } from './utils/retryingSubscription';
 import {
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, plansForDay, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, nextPlanDate, planDuplicateDraft, planRecipientName, planSelectedIds, plansForDay,
   teamLeadAssignment,
 } from './utils/planningAssignments';
 import { isOwnRequest, legacyRequesterId, isRequestReceived } from './utils/materialRequests';
@@ -252,6 +253,7 @@ import {
   canPublishSecurityTalkToProject,
   countPendingSecurityTalkSignatures,
   effectiveSecurityTalkScope,
+  securityTalkIdsToWatch,
 } from './utils/securityTalks';
 
 import { 
@@ -684,7 +686,6 @@ export default function App({ guest, onStage, actionsRef }) {
   const [selectedWorkerFilter, setSelectedWorkerFilter] = useState('all');
   
   const [editingPlan, setEditingPlan] = useState(null);
-  const [planningAssigneeSearch, setPlanningAssigneeSearch] = useState('');
   const [newPlanData, setNewPlanData] = useState(emptyPlan);
 
   const [showAddRequestModal, setShowAddRequestModal] = useState(false);
@@ -1345,7 +1346,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     keepDraftRef.current = false;
     [setSelectedWorkerFilter, setPlanningTeamFilter, setProjectSpecialtyFilter, setWorkerRoleFilter, setRequestStatusFilter,
       setRequestWorkerFilter, setSecurityTalkFilter, setSecurityTalkTeamFilter].forEach(reset => reset('all'));
-    [setPlanningSearch, setPlanningAssigneeSearch, setWorkerSearch, setRequestSearch, setReclamationSearch, setSelectedRdvDate,
+    [setPlanningSearch, setWorkerSearch, setRequestSearch, setReclamationSearch, setSelectedRdvDate,
       setChatDraft, setChatError, setEditSignalementText,
       setNewProjectTeamName, setNewProjectTeamSpecialty, setNewProjectTeamZone, setNewProjectTeamLeadId,
       setProjectTeamMemberSearch, setRenamingProjectTeamName].forEach(clear => clear(''));
@@ -2671,11 +2672,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
     : null;
   const securitySignaturesByTalkId = currentSecuritySignatureData?.byTalkId || EMPTY_SECURITY_SIGNATURES;
   const securityTalkIdsKey = useMemo(
-    () => securityTalks
-      .map(talk => String(talk.firestoreId || ''))
-      .filter(Boolean)
-      .sort()
-      .join('\u0000'),
+    () => securityTalkIdsToWatch(securityTalks).join('\u0000'),
     [securityTalks]
   );
   const securitySignatureContext = {
@@ -2734,6 +2731,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
         talksById.set(talkSnapshot.id, {
           ...talkSnapshot.data(),
           firestoreId: talkSnapshot.id,
+          pendingWrite: talkSnapshot.metadata.hasPendingWrites,
         });
       }));
       const talks = [...talksById.values()].sort((left, right) =>
@@ -5118,7 +5116,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
       availableIds: approvedProjectMembers.map(member => member.userIdNum || member.id).filter(Boolean),
     });
     const { droppedRecipients, ...data } = draft;
-    setPlanningAssigneeSearch('');
     setNewPlanData({
       ...data,
       teamId: isTeamLead ? activeTeamId : data.teamId,
@@ -5674,7 +5671,6 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
   const openMatrixCreate = (row, date) => {
     if (!canCreatePlans) return;
     const memberId = Number(row.key);
-    setPlanningAssigneeSearch('');
     setNewPlanData(prev => ({
       ...prev,
       duplicatedFrom: '',
@@ -6595,7 +6591,7 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
                     options={['list', 'grid'].map(id => ({ id, text: t(`planning.matrix.views.${id}`) }))}
                   />
                   {canCreatePlans && (
-                    <button type="button" onClick={() => { setPlanningAssigneeSearch(''); setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className={PRIMARY_BUTTON}>
+                    <button type="button" onClick={() => { setNewPlanData(prev => prev.duplicatedFrom ? { targetUserId: 'all', targetUserIds: ['all'], teamId: isTeamLead ? activeTeamId : '', date: getTodayDateString(), tasksList: [{ ...defaultPlanTask(getTodayDateString(), PLAN_SLOT_TYPES.FULL_DAY), title: '', description: '' }], files: [] } : ({ ...prev, teamId: isTeamLead ? activeTeamId : '', targetUserIds: ['all'], tasksList: prev.tasksList.length === 1 && !prev.tasksList[0].title && !prev.tasksList[0].description ? [{ ...prev.tasksList[0], ...defaultPlanTask(prev.date, PLAN_SLOT_TYPES.FULL_DAY) }] : prev.tasksList })); setShowAddPlanModal(true); }} className={PRIMARY_BUTTON}>
                       <Plus className="h-4 w-4" aria-hidden="true" /> {t('planning.assignDay')}
                     </button>
                   )}
@@ -8541,69 +8537,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               </label>
             )}
 
-            <div>
-              <label className="mb-1.5 block text-sm font-bold text-slate-800">Assigner à (1 ou plusieurs compagnons) :</label>
-              <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Compagnons sélectionnés">
-                <span className="text-sm font-semibold text-slate-700">
-                  {newPlanData.targetUserIds.includes('all') ? 'Toute la sélection' : `${newPlanData.targetUserIds.length} sélectionné(s)`}
-                </span>
-                {!newPlanData.targetUserIds.includes('all') && newPlanData.targetUserIds.map(id => {
-                  const member = planningAssigneeCandidates.find(u => String(u.userIdNum || u.id) === String(id));
-                  return (
-                    <span key={id} className="inline-flex items-center gap-1 rounded-lg bg-blue-100 py-0.5 pl-2.5 pr-0.5 text-sm font-semibold text-blue-900">
-                      {member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}
-                      <button type="button" aria-label={`Retirer ${member ? `${member.firstName || ''} ${member.name || ''}`.trim() : id}`} onClick={() => setNewPlanData(prev => ({ ...prev, targetUserIds: prev.targetUserIds.filter(value => String(value) !== String(id)) }))} className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-blue-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"><X className="h-4 w-4" aria-hidden="true" /></button>
-                    </span>
-                  );
-                })}
-              </div>
-              <div className="relative mb-2">
-                <input type="search" value={planningAssigneeSearch} onChange={e => setPlanningAssigneeSearch(e.target.value)} placeholder="Rechercher un compagnon" aria-label="Rechercher un compagnon" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-3 pr-20 text-base font-semibold text-slate-950 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" />
-                {planningAssigneeSearch && <button type="button" onClick={() => setPlanningAssigneeSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-2 text-sm font-bold text-blue-700">Effacer</button>}
-              </div>
-              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-slate-200 font-bold text-slate-950">
-                  <input 
-                    type="checkbox" 
-                    checked={!newPlanData.targetUserIds || newPlanData.targetUserIds.includes('all')}
-                    onChange={e => {
-                      if (e.target.checked) {
-                        setNewPlanData({...newPlanData, targetUserIds: ['all']});
-                      } else {
-                        setNewPlanData({...newPlanData, targetUserIds: []});
-                      }
-                    }}
-                    className="h-5 w-5 shrink-0 accent-blue-600"
-                  />
-                  <span>{t(newPlanData.teamId ? 'planning.allTeam' : 'planning.allProject')}</span>
-                </label>
-                
-                {searchPlanningMembers(planningAssigneeCandidates, planningAssigneeSearch).map(u => {
-                  const uid = Number(u.userIdNum || u.id);
-                  const isChecked = newPlanData.targetUserIds?.some(id => String(id) === String(uid));
-                  return (
-                    <label key={u.firestoreId} className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold text-slate-800">
-                      <input 
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={e => {
-                          let current = [...(newPlanData.targetUserIds || [])];
-                          if (current.includes('all')) current = [];
-                          if (e.target.checked) {
-                            current.push(uid);
-                          } else {
-                            current = current.filter(id => id !== uid);
-                          }
-                          setNewPlanData({...newPlanData, targetUserIds: current});
-                        }}
-                        className="h-5 w-5 shrink-0 accent-blue-600"
-                      />
-                      <span>{u.firstName} {u.name} ({u.role})</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
+            <PlanAssigneeField
+              t={t}
+              members={planningAssigneeCandidates}
+              teamId={newPlanData.teamId}
+              selected={newPlanData.targetUserIds}
+              onChange={update => setNewPlanData(prev => ({ ...prev, targetUserIds: update(prev.targetUserIds) }))}
+            />
 
             <div className="space-y-3 pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -8835,45 +8775,13 @@ const projectCreationLocked = canCreateChantiers && !companyLoading && !checkBil
               />
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-sm font-bold text-slate-800">Assigner à (1 ou plusieurs compagnons) :</label>
-              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-slate-200 font-bold text-slate-950">
-                  <input
-                    type="checkbox"
-                    checked={editingPlan.targetUserIds?.includes('all')}
-                    onChange={e => setEditingPlan({
-                      ...editingPlan,
-                      targetUserIds: e.target.checked ? ['all'] : []
-                    })}
-                    className="h-5 w-5 shrink-0 accent-blue-600"
-                  />
-                  <span>Toute l'équipe</span>
-                </label>
-
-                {approvedProjectMembers.filter(u => !editingPlan.teamId || u.teamId === editingPlan.teamId).map(u => {
-                  const uid = u.userIdNum || u.id;
-                  const isChecked = editingPlan.targetUserIds?.some(id => String(id) === String(uid));
-                  return (
-                    <label key={u.firestoreId} className="flex min-h-11 cursor-pointer items-center gap-2.5 font-semibold text-slate-800">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={e => {
-                          const current = (editingPlan.targetUserIds || []).filter(id => id !== 'all');
-                          const updated = e.target.checked
-                            ? (current.some(id => String(id) === String(uid)) ? current : [...current, uid])
-                            : current.filter(id => String(id) !== String(uid));
-                          setEditingPlan({ ...editingPlan, targetUserIds: updated });
-                        }}
-                        className="h-5 w-5 shrink-0 accent-blue-600"
-                      />
-                      <span>{u.firstName} {u.name} ({u.role})</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
+            <PlanAssigneeField
+              t={t}
+              members={approvedProjectMembers.filter(member => !editingPlan.teamId || member.teamId === editingPlan.teamId)}
+              teamId={editingPlan.teamId}
+              selected={editingPlan.targetUserIds}
+              onChange={update => setEditingPlan(prev => ({ ...prev, targetUserIds: update(prev.targetUserIds) }))}
+            />
 
             <div className="space-y-3 pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

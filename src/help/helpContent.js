@@ -59,7 +59,7 @@ export const HELP_LABEL_KEYS = Object.freeze({
   restMode: 'notifications.restMode',
   activateDevice: 'notifications.activateDevice',
   sign: 'security.sign',
-  newTalk: 'security.createTitle',
+  newTalk: 'security.create',
   joinProject: 'dashboard.joinProject',
   createProject: 'dashboard.createProject',
   report: 'tools.actions.report',

@@ -20,7 +20,7 @@ export default {
   },
   security: {
     title: 'Causeries sécurité', description: 'Partagez les points de prévention du chantier actif.',
-    createTitle: 'Nouvelle causerie', theme: 'Thème / titre', date: 'Date de la réunion',
+    create: 'Créer une causerie', createTitle: 'Nouvelle causerie', theme: 'Thème / titre', date: 'Date de la réunion',
     summary: 'Résumé de la réunion', attendees: 'Personnes présentes',
     shareScope: 'Portée du partage', allProject: 'Tout le monde', team: 'Une équipe',
     selectTeam: 'Choisir une équipe', filters: 'Filtres rapides', filterAll: 'Tout',
@@ -52,6 +52,7 @@ export default {
     dashboardDescription: 'Causeries du chantier et signatures à suivre.',
   },
   common: {
+    searchPerson: 'Rechercher une personne', removePerson: 'Retirer {{name}}',
     deletedOn: 'Suppression le {{date}}', daysLeft: '{{count}} j', deletionTonight: 'Cette nuit',
     cancel: 'Annuler', close: 'Fermer', save: 'Enregistrer', delete: 'Supprimer',
     edit: 'Modifier', search: 'Rechercher', all: 'Tous', allStatuses: 'Tous les statuts',
@@ -1931,7 +1932,7 @@ export default {
       },
       securitySign: {
         q: "Comment signer une causerie sécurité ?",
-        answer: "Onglet « {{securityTab}} » : ouvrez la causerie marquée « {{signaturePending}} », puis « {{sign}} » et signez avec le doigt ou la souris. Pour en publier une, remplissez « {{newTalk}} ».",
+        answer: "Onglet « {{securityTab}} » : ouvrez la causerie marquée « {{signaturePending}} », puis « {{sign}} » et signez avec le doigt ou la souris. Pour en publier une, cliquez sur « {{newTalk}} ».",
         keywords: "securite, causerie, causeries, signer, signature, prevention, reunion, quart d heure",
       },
       language: {

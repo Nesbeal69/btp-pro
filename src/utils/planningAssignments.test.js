@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   plansForDay,
-  buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, searchPlanningMembers,
+  buildPlanAssignments, canManagePlan, groupPlanningAssignments, planRecipientName, planSelectedIds, togglePlanRecipient,
   nextPlanDate, planDuplicateDraft, teamLeadAssignment,
 } from './planningAssignments.js';
 
@@ -21,18 +21,18 @@ test('one personal document per recipient retains the shared team and grouping',
   assert.equal(groupPlanningAssignments([{ firestoreId: 'old-1' }, { firestoreId: 'old-2' }]).length, 2);
 });
 
-test('broadcasts and accent-insensitive member search preserve their semantics', () => {
+test('broadcasts preserve their semantics', () => {
   const [broadcast] = buildPlanAssignments({}, 'group', ['all'], [], 'Toute l’équipe');
   assert.deepEqual(broadcast.targetUserIds, ['all']);
   assert.equal(planRecipientName(broadcast), 'Toute l’équipe');
-  const members = [
-    { firstName: 'Samir', name: 'Ibrahim' },
-    { firstName: 'Émile', name: 'Dupont' },
-    { firstName: 'Ilyes', name: 'Amer' },
-    { firstName: 'Karim', name: 'Test' },
-  ];
-  assert.deepEqual(searchPlanningMembers(members, 'i').map(member => member.firstName), ['Samir', 'Ilyes', 'Émile', 'Karim']);
-  assert.deepEqual(searchPlanningMembers(members, 'emile').map(member => member.firstName), ['Émile']);
+});
+
+test('« tout le monde » et les personnes choisies s’excluent', () => {
+  assert.deepEqual(togglePlanRecipient(undefined, 12), [12]);
+  assert.deepEqual(togglePlanRecipient(['all'], 'all'), []);
+  assert.deepEqual(togglePlanRecipient([12], 15), [12, 15]);
+  assert.deepEqual(togglePlanRecipient(['12', 15], 12), [15]);
+  assert.deepEqual(togglePlanRecipient([12, 15], 'all'), ['all']);
 });
 
 test('a team lead manages only the team plans he created, administrators manage every plan', () => {

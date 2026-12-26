@@ -20,7 +20,7 @@ export default {
   },
   security: {
     title: 'Discuții de siguranță', description: 'Partajați măsurile de prevenție pentru șantierul activ.',
-    createTitle: 'Discuție nouă de siguranță', theme: 'Temă / titlu', date: 'Data întâlnirii',
+    create: 'Creează o discuție', createTitle: 'Discuție nouă de siguranță', theme: 'Temă / titlu', date: 'Data întâlnirii',
     summary: 'Rezumatul întâlnirii', attendees: 'Persoane prezente',
     shareScope: 'Partajează cu', allProject: 'Toată lumea', team: 'O echipă',
     selectTeam: 'Alegeți o echipă', filters: 'Filtre rapide', filterAll: 'Toate',
@@ -52,6 +52,7 @@ export default {
     dashboardDescription: 'Discuții de siguranță și semnături de urmărit.',
   },
   common: {
+    searchPerson: 'Caută o persoană', removePerson: 'Elimină {{name}}',
     deletedOn: 'Ștergere pe {{date}}', daysLeft: '{{count}} z', deletionTonight: 'La noapte',
     cancel: 'Anulează', close: 'Închide', save: 'Salvează', delete: 'Șterge', edit: 'Editează',
     search: 'Caută', all: 'Toate', allStatuses: 'Toate stările',
@@ -1936,7 +1937,7 @@ export default {
       },
       securitySign: {
         q: "Cum semnez o discuție de securitate?",
-        answer: "Fila „{{securityTab}}”: deschideți discuția marcată „{{signaturePending}}”, apoi „{{sign}}” și semnați cu degetul sau cu mouse-ul. Pentru a publica una, completați „{{newTalk}}”.",
+        answer: "Fila „{{securityTab}}”: deschideți discuția marcată „{{signaturePending}}”, apoi „{{sign}}” și semnați cu degetul sau cu mouse-ul. Pentru a publica una, apăsați „{{newTalk}}”.",
         keywords: "securitate, discutie, semna, semnatura, preventie, sedinta, instructaj",
       },
       language: {
